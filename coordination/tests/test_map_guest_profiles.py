@@ -477,11 +477,29 @@ class MapGuestConfigTests(unittest.TestCase):
         self.assertFalse((ROOT / "boot/out/map-guest-v1").exists())
         self.assertFalse((ROOT / "boot/expected-sha256sums.map-guest-v1").exists())
         prov = _load_json(LANE / "PROVENANCE.json")
-        self.assertEqual(prov["status"], "lightweight-static-only-runtime-pending")
-        self.assertEqual(prov["runtime"]["state"], "pending")
+        self.assertEqual(
+            prov["status"],
+            "lightweight-static-plus-gated-own-check-runtime-evidence",
+        )
+        self.assertEqual(prov["runtime"]["state"], "gated-own-check-evidence-recorded")
+        self.assertEqual(
+            prov["runtime"]["independent_review"],
+            "archived-independent-static-runtime-artifact-review-pass",
+        )
+        self.assertEqual(prov["runtime"]["intended_artifact_namespace"], "boot/out/map-guest-v1")
+        self.assertEqual(prov["runtime"]["intended_pin_file"], "boot/expected-sha256sums.map-guest-v1")
         self.assertIs(prov["runtime"]["artifacts_published"], False)
         self.assertIsNone(prov["runtime"]["artifact_namespace"])
         self.assertEqual(prov["source_origin"]["preserved_versions_untouched"], ["v3", "v2"])
+        evidence = prov["runtime_evidence"]
+        self.assertEqual(evidence["directory"], "evidence/runtime")
+        self.assertIn("evidence/runtime/README.md", evidence["files"])
+        self.assertIn("evidence/runtime/independent-review.txt", evidence["files"])
+        for rel, expected in evidence["files"].items():
+            path = LANE / rel
+            self.assertTrue(path.is_file(), rel)
+            self.assertEqual(path.stat().st_size, expected["bytes"], rel)
+            self.assertEqual(_sha_file(path), expected["sha256"], rel)
 
     def test_public_hydrated_profile_parity_and_clean_candidate(self) -> None:
         config = orch.load_config(ROOT)
