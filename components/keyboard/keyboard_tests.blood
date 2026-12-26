@@ -1,0 +1,739 @@
+/// Native Blood tests for the bounded PC keyboard scancode translator.
+/// These are source-stage tests for a future compile slot; the current lane also
+/// runs an independent Python model test suite without compiling Blood.
+namespace keyboard.tests;
+
+priv fn fallback_event() -> keyboard.KeyEvent {
+    keyboard.KeyEvent {
+        key: keyboard.KeyCode.Escape,
+        pressed: false,
+        modifiers: keyboard.Modifiers.none(),
+    }
+}
+
+priv fn event_of(step: keyboard.Step) -> keyboard.KeyEvent {
+    match step.event {
+        .Some(ev) => ev,
+        .None => fallback_event(),
+    }
+}
+
+priv fn has_event(step: keyboard.Step) -> bool {
+    match step.event {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+test "normal make and break translate with modifier snapshots" {
+    let t = keyboard.Translator.new()
+    let s1 = t.feed(0x2au8)
+    assert s1.status is keyboard.StepStatus.Ok
+    let e1 = event_of(s1)
+    assert e1.key == keyboard.KeyCode.LeftShift
+    assert e1.pressed
+    assert e1.modifiers.shift()
+    let s2 = t.feed(0x1eu8)
+    let e2 = event_of(s2)
+    assert e2.key == keyboard.KeyCode.A
+    assert e2.pressed
+    assert e2.modifiers.shift()
+    assert e2.ascii() == Option.Some(65u8)
+    let s3 = t.feed(0x9eu8)
+    let e3 = event_of(s3)
+    assert e3.key == keyboard.KeyCode.A
+    assert !e3.pressed
+    let s4 = t.feed(0xaau8)
+    let e4 = event_of(s4)
+    assert e4.key == keyboard.KeyCode.LeftShift
+    assert !e4.pressed
+    assert !e4.modifiers.shift()
+    assert t.events_emitted() == 4u64
+}
+
+test "extended sequences, fake shifts and print screen" {
+    let t = keyboard.Translator.new()
+    let s1 = t.feed(0xe0u8)
+    assert !has_event(s1)
+    let s2 = t.feed(0x2au8)
+    assert !has_event(s2)
+    assert !t.modifiers().shift()
+    let s3 = t.feed(0xe0u8)
+    assert !has_event(s3)
+    let s4 = t.feed(0x37u8)
+    let e4 = event_of(s4)
+    assert e4.key == keyboard.KeyCode.PrintScreen
+    assert e4.pressed
+    assert !e4.modifiers.shift()
+    let s5 = t.feed(0xe0u8)
+    assert !has_event(s5)
+    let s6 = t.feed(0xb7u8)
+    let e6 = event_of(s6)
+    assert e6.key == keyboard.KeyCode.PrintScreen
+    assert !e6.pressed
+    let s7 = t.feed(0xe0u8)
+    assert !has_event(s7)
+    let s8 = t.feed(0xaau8)
+    assert !has_event(s8)
+    assert !t.modifiers().shift()
+}
+
+test "pause sequence consumes six bytes without toggling modifiers" {
+    let t = keyboard.Translator.new()
+    let s1 = t.feed(0xe1u8)
+    let s2 = t.feed(0x1du8)
+    let s3 = t.feed(0x45u8)
+    let s4 = t.feed(0xe1u8)
+    let s5 = t.feed(0x9du8)
+    let s6 = t.feed(0xc5u8)
+    assert !has_event(s1) && !has_event(s2) && !has_event(s3)
+    assert !has_event(s4) && !has_event(s5)
+    let e6 = event_of(s6)
+    assert e6.key == keyboard.KeyCode.Pause
+    assert e6.pressed
+    assert !e6.modifiers.ctrl()
+    assert !e6.modifiers.num_lock
+    assert t.malformed_count() == 0u64
+}
+
+test "malformed prefixes recover and reprocess the next byte" {
+    let t = keyboard.Translator.new()
+    let s1 = t.feed(0xe0u8)
+    assert t.pending()
+    let s2 = t.feed(0x1eu8)
+    assert s2.status is keyboard.StepStatus.MalformedRecovered
+    let e2 = event_of(s2)
+    assert e2.key == keyboard.KeyCode.A
+    assert e2.pressed
+    assert !t.pending()
+    assert t.malformed_count() == 1u64
+    let s3 = t.feed(0x00u8)
+    assert s3.status is keyboard.StepStatus.IgnoredProtocol
+    assert !has_event(s3)
+    let s4 = t.feed(0x59u8)
+    assert s4.status is keyboard.StepStatus.UnknownKey
+    assert !has_event(s4)
+}
+
+test "batch translation stops at caller output capacity" {
+    let t = keyboard.Translator.new()
+    let input = [0x1eu8, 0x9eu8, 0x1fu8, 0x9fu8]
+    let out: [keyboard.KeyEvent; 2] = [fallback_event(); 2]
+    let r = t.feed_bytes(input, mut out)
+    assert r.consumed == 2u64
+    assert r.emitted == 2u64
+    assert r.overflow
+    assert out[0].key == keyboard.KeyCode.A
+    assert out[1].key == keyboard.KeyCode.A
+    assert !out[1].pressed
+    let out2: [keyboard.KeyEvent; 2] = [fallback_event(); 2]
+    let r2 = t.feed_bytes([0x1fu8, 0x9fu8], mut out2)
+    assert r2.consumed == 2u64
+    assert r2.emitted == 2u64
+    assert !r2.overflow
+    assert out2[0].key == keyboard.KeyCode.S
+}
+
+test "US ASCII translation honors shift, caps lock and num lock" {
+    let t = keyboard.Translator.new()
+    let s1 = t.feed(0x3au8)
+    let e1 = event_of(s1)
+    assert e1.modifiers.caps_lock
+    let s2 = t.feed(0x1eu8)
+    let e2 = event_of(s2)
+    assert e2.ascii() == Option.Some(65u8)
+    let s3 = t.feed(0x2au8)
+    assert has_event(s3)
+    let s4 = t.feed(0x1eu8)
+    let e4 = event_of(s4)
+    assert e4.ascii() == Option.Some(97u8)
+    let s5 = t.feed(0xaau8)
+    assert has_event(s5)
+    let s6 = t.feed(0x45u8)
+    let e6 = event_of(s6)
+    assert e6.modifiers.num_lock
+    let s7 = t.feed(0x52u8)
+    let e7 = event_of(s7)
+    assert e7.ascii() == Option.Some(48u8)
+}
+
+test "protocol bytes are ignored while 0xAA remains left shift break" {
+    let t = keyboard.Translator.new()
+    let s1 = t.feed(0x2au8)
+    assert has_event(s1)
+    let s2 = t.feed(0xaau8)
+    let e2 = event_of(s2)
+    assert e2.key == keyboard.KeyCode.LeftShift
+    assert !e2.pressed
+    assert t.ignored_count() == 0u64
+    let s3 = t.feed(0xfau8)
+    assert s3.status is keyboard.StepStatus.IgnoredProtocol
+    assert !has_event(s3)
+    assert t.ignored_count() == 1u64
+    let s4 = t.feed(0x83u8)
+    let e4 = event_of(s4)
+    assert e4.key == keyboard.KeyCode.Digit2
+    assert !e4.pressed
+}
+
+test "reset clears pending prefix, modifiers and counters" {
+    let t = keyboard.Translator.new()
+    let s1 = t.feed(0x2au8)
+    assert has_event(s1)
+    let s2 = t.feed(0xe0u8)
+    assert !has_event(s2)
+    assert t.pending()
+    t.reset()
+    assert !t.pending()
+    assert !t.modifiers().shift()
+    assert t.bytes_fed() == 0u64
+    assert t.events_emitted() == 0u64
+    let s3 = t.feed(0x1eu8)
+    let e3 = event_of(s3)
+    assert e3.key == keyboard.KeyCode.A
+    assert !e3.modifiers.shift()
+}
+
+test "batch counters include malformed reprocessed bytes" {
+    let t = keyboard.Translator.new()
+    let out: [keyboard.KeyEvent; 4] = [fallback_event(); 4]
+    let r = t.feed_bytes([0xe0u8, 0xfau8], mut out)
+    assert r.malformed == 1u64
+    assert r.ignored == 1u64
+    assert r.unknown == 0u64
+    let t2 = keyboard.Translator.new()
+    let out2: [keyboard.KeyEvent; 4] = [fallback_event(); 4]
+    let r2 = t2.feed_bytes([0xe0u8, 0x59u8], mut out2)
+    assert r2.malformed == 1u64
+    assert r2.ignored == 0u64
+    assert r2.unknown == 1u64
+}
+
+test "capacity one resumes with remaining extended break bytes" {
+    let t = keyboard.Translator.new()
+    let out: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r = t.feed_bytes([0xe0u8, 0x48u8, 0xe0u8, 0xc8u8], mut out)
+    assert r.consumed == 2u64
+    assert r.emitted == 1u64
+    assert r.overflow
+    assert out[0].key == keyboard.KeyCode.Up
+    assert out[0].pressed
+    let out2: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r2 = t.feed_bytes([0xe0u8, 0xc8u8], mut out2)
+    assert r2.consumed == 2u64
+    assert r2.emitted == 1u64
+    assert !r2.overflow
+    assert out2[0].key == keyboard.KeyCode.Up
+    assert !out2[0].pressed
+}
+
+priv fn assert_split_matches(stream: [u8], cut: u64) {
+    let full = keyboard.Translator.new()
+    let full_out: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let full_r = full.feed_bytes(stream, mut full_out)
+    assert !full_r.overflow
+    assert full_r.consumed == stream.len()
+    assert full_r.emitted == full.events_emitted()
+
+    let split = keyboard.Translator.new()
+    let out1: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let r1 = split.feed_bytes(stream[0..cut], mut out1)
+    assert !r1.overflow
+    assert r1.consumed == cut
+    assert r1.emitted == split.events_emitted()
+    let out2: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let r2 = split.feed_bytes(stream[cut..stream.len()], mut out2)
+    assert !r2.overflow
+    assert r2.consumed == stream.len() - cut
+    assert r1.emitted + r2.emitted == full_r.emitted
+    assert r1.malformed + r2.malformed == full_r.malformed
+    assert r1.ignored + r2.ignored == full_r.ignored
+    assert r1.unknown + r2.unknown == full_r.unknown
+    let i: u64 = 0u64
+    while i < r1.emitted {
+        assert out1[i] == full_out[i]
+        i = i + 1u64
+    }
+    let j: u64 = 0u64
+    while j < r2.emitted {
+        assert out2[j] == full_out[r1.emitted + j]
+        j = j + 1u64
+    }
+    assert split.events_emitted() == full.events_emitted()
+    assert split.bytes_fed() == full.bytes_fed()
+    assert split.malformed_count() == full.malformed_count()
+    assert split.ignored_count() == full.ignored_count()
+    assert split.unknown_count() == full.unknown_count()
+    assert split.modifiers() == full.modifiers()
+    assert split.pending() == full.pending()
+}
+
+priv fn assert_all_single_splits(stream: [u8]) {
+    let cut: u64 = 1u64
+    while cut < stream.len() {
+        assert_split_matches(stream, cut)
+        cut = cut + 1u64
+    }
+}
+
+priv fn assert_three_way_matches(stream: [u8], cut1: u64, cut2: u64) {
+    let full = keyboard.Translator.new()
+    let full_out: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let full_r = full.feed_bytes(stream, mut full_out)
+    assert !full_r.overflow
+    let split = keyboard.Translator.new()
+    let out1: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let r1 = split.feed_bytes(stream[0..cut1], mut out1)
+    assert !r1.overflow
+    let out2: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let r2 = split.feed_bytes(stream[cut1..cut2], mut out2)
+    assert !r2.overflow
+    let out3: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let r3 = split.feed_bytes(stream[cut2..stream.len()], mut out3)
+    assert !r3.overflow
+    assert r1.consumed == cut1
+    assert r2.consumed == cut2 - cut1
+    assert r3.consumed == stream.len() - cut2
+    assert r1.emitted + r2.emitted + r3.emitted == full_r.emitted
+    assert r1.malformed + r2.malformed + r3.malformed == full_r.malformed
+    assert r1.ignored + r2.ignored + r3.ignored == full_r.ignored
+    assert r1.unknown + r2.unknown + r3.unknown == full_r.unknown
+    let i: u64 = 0u64
+    while i < r1.emitted {
+        assert out1[i] == full_out[i]
+        i = i + 1u64
+    }
+    let j: u64 = 0u64
+    while j < r2.emitted {
+        assert out2[j] == full_out[r1.emitted + j]
+        j = j + 1u64
+    }
+    let k: u64 = 0u64
+    while k < r3.emitted {
+        assert out3[k] == full_out[r1.emitted + r2.emitted + k]
+        k = k + 1u64
+    }
+    assert split.events_emitted() == full.events_emitted()
+    assert split.bytes_fed() == full.bytes_fed()
+    assert split.malformed_count() == full.malformed_count()
+    assert split.ignored_count() == full.ignored_count()
+    assert split.unknown_count() == full.unknown_count()
+    assert split.modifiers() == full.modifiers()
+    assert split.pending() == full.pending()
+}
+
+priv fn assert_all_three_way_splits(stream: [u8]) {
+    let cut1: u64 = 1u64
+    while cut1 + 1u64 < stream.len() {
+        let cut2: u64 = cut1 + 1u64
+        while cut2 < stream.len() {
+            assert_three_way_matches(stream, cut1, cut2)
+            cut2 = cut2 + 1u64
+        }
+        cut1 = cut1 + 1u64
+    }
+}
+
+priv fn assert_retry_capacity_one(stream: [u8]) {
+    let full = keyboard.Translator.new()
+    let full_out: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let full_r = full.feed_bytes(stream, mut full_out)
+    assert !full_r.overflow
+    let t = keyboard.Translator.new()
+    let pos: u64 = 0u64
+    let total: u64 = 0u64
+    let guard: u64 = 0u64
+    while pos < stream.len() {
+        guard = guard + 1u64
+        assert guard < 1000u64
+        let out: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+        let r = t.feed_bytes(stream[pos..stream.len()], mut out)
+        assert r.consumed > 0u64
+        assert r.emitted <= 1u64
+        if r.emitted == 1u64 {
+            assert out[0] == full_out[total]
+            total = total + 1u64
+        }
+        pos = pos + r.consumed
+    }
+    assert total == full_r.emitted
+    assert t.events_emitted() == full.events_emitted()
+    assert t.bytes_fed() == full.bytes_fed()
+    assert t.malformed_count() == full.malformed_count()
+    assert t.ignored_count() == full.ignored_count()
+    assert t.unknown_count() == full.unknown_count()
+    assert t.modifiers() == full.modifiers()
+    assert t.pending() == full.pending()
+}
+
+priv fn assert_retry_capacity_two(stream: [u8]) {
+    let full = keyboard.Translator.new()
+    let full_out: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let full_r = full.feed_bytes(stream, mut full_out)
+    assert !full_r.overflow
+    let t = keyboard.Translator.new()
+    let pos: u64 = 0u64
+    let total: u64 = 0u64
+    let guard: u64 = 0u64
+    while pos < stream.len() {
+        guard = guard + 1u64
+        assert guard < 1000u64
+        let out: [keyboard.KeyEvent; 2] = [fallback_event(); 2]
+        let r = t.feed_bytes(stream[pos..stream.len()], mut out)
+        assert r.consumed > 0u64
+        assert r.emitted <= 2u64
+        let e: u64 = 0u64
+        while e < r.emitted {
+            assert out[e] == full_out[total]
+            total = total + 1u64
+            e = e + 1u64
+        }
+        pos = pos + r.consumed
+    }
+    assert total == full_r.emitted
+    assert t.events_emitted() == full.events_emitted()
+    assert t.bytes_fed() == full.bytes_fed()
+    assert t.malformed_count() == full.malformed_count()
+    assert t.ignored_count() == full.ignored_count()
+    assert t.unknown_count() == full.unknown_count()
+    assert t.modifiers() == full.modifiers()
+    assert t.pending() == full.pending()
+}
+
+test "every single split boundary matches full stream" {
+    assert_all_single_splits([0x1eu8, 0x9eu8, 0x1fu8, 0x9fu8])
+    assert_all_single_splits([0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_all_single_splits([0xe0u8, 0x48u8, 0xc8u8])
+    assert_all_single_splits([0xe0u8, 0x2au8, 0xe0u8, 0x37u8, 0xe0u8, 0xb7u8, 0xe0u8, 0xaau8])
+    assert_all_single_splits([0xe1u8, 0x1du8, 0x45u8, 0xe1u8, 0x9du8, 0xc5u8, 0x1eu8, 0x9eu8])
+    assert_all_single_splits([0xe0u8, 0x1eu8, 0x9eu8])
+    assert_all_single_splits([0xe1u8, 0x1eu8, 0x9eu8])
+    assert_all_single_splits([0xe0u8, 0xfau8, 0x1eu8])
+    assert_all_single_splits([0xe0u8, 0x59u8, 0x1eu8])
+    assert_all_single_splits([0xe0u8, 0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_all_single_splits([0xe1u8, 0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_all_single_splits([0x2au8, 0x36u8, 0xaau8, 0xb6u8, 0x1du8, 0xe0u8, 0x1du8, 0x9du8, 0xe0u8, 0x9du8])
+    assert_all_single_splits([0xe1u8, 0x1du8, 0x45u8, 0xe1u8, 0x1eu8, 0x9eu8])
+}
+
+test "every three-way split matches full stream" {
+    assert_all_three_way_splits([0x1eu8, 0x9eu8, 0x1fu8, 0x9fu8])
+    assert_all_three_way_splits([0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_all_three_way_splits([0xe0u8, 0x48u8, 0xc8u8])
+    assert_all_three_way_splits([0xe0u8, 0x2au8, 0xe0u8, 0x37u8, 0xe0u8, 0xb7u8, 0xe0u8, 0xaau8])
+    assert_all_three_way_splits([0xe1u8, 0x1du8, 0x45u8, 0xe1u8, 0x9du8, 0xc5u8, 0x1eu8, 0x9eu8])
+    assert_all_three_way_splits([0xe0u8, 0x1eu8, 0x9eu8])
+    assert_all_three_way_splits([0xe1u8, 0x1eu8, 0x9eu8])
+    assert_all_three_way_splits([0xe0u8, 0xfau8, 0x1eu8])
+    assert_all_three_way_splits([0xe0u8, 0x59u8, 0x1eu8])
+    assert_all_three_way_splits([0xe0u8, 0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_all_three_way_splits([0xe1u8, 0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_all_three_way_splits([0x2au8, 0x36u8, 0xaau8, 0xb6u8, 0x1du8, 0xe0u8, 0x1du8, 0x9du8, 0xe0u8, 0x9du8])
+    assert_all_three_way_splits([0xe1u8, 0x1du8, 0x45u8, 0xe1u8, 0x1eu8, 0x9eu8])
+}
+
+test "backpressure capacity zero and exact capacity" {
+    let t = keyboard.Translator.new()
+    let empty_out: [keyboard.KeyEvent; 0] = []
+    let r = t.feed_bytes([0x1eu8], mut empty_out)
+    assert r.consumed == 0u64
+    assert r.emitted == 0u64
+    assert r.overflow
+    assert r.malformed == 0u64 && r.ignored == 0u64 && r.unknown == 0u64
+    assert t.bytes_fed() == 0u64
+    assert t.events_emitted() == 0u64
+    assert !t.pending()
+    let empty_input: [u8; 0] = []
+    let r2 = t.feed_bytes(empty_input, mut empty_out)
+    assert r2.consumed == 0u64
+    assert r2.emitted == 0u64
+    assert !r2.overflow
+    let t2 = keyboard.Translator.new()
+    let out: [keyboard.KeyEvent; 2] = [fallback_event(); 2]
+    let r3 = t2.feed_bytes([0x1eu8, 0x9eu8], mut out)
+    assert r3.consumed == 2u64
+    assert r3.emitted == 2u64
+    assert !r3.overflow
+    assert out[0].key == keyboard.KeyCode.A && out[0].pressed
+    assert out[1].key == keyboard.KeyCode.A && !out[1].pressed
+}
+
+test "backpressure capacity one retries exact remaining suffix" {
+    let t = keyboard.Translator.new()
+    let out: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r = t.feed_bytes([0xe0u8, 0x48u8, 0xe0u8, 0xc8u8], mut out)
+    assert r.consumed == 2u64
+    assert r.emitted == 1u64
+    assert r.overflow
+    assert out[0].key == keyboard.KeyCode.Up && out[0].pressed
+    let out2: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r2 = t.feed_bytes([0xe0u8, 0xc8u8], mut out2)
+    assert r2.consumed == 2u64
+    assert r2.emitted == 1u64
+    assert !r2.overflow
+    assert out2[0].key == keyboard.KeyCode.Up && !out2[0].pressed
+
+    let t2 = keyboard.Translator.new()
+    let out3: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r3 = t2.feed_bytes([0xe0u8, 0x48u8, 0xc8u8], mut out3)
+    assert r3.consumed == 2u64
+    assert r3.emitted == 1u64
+    assert r3.overflow
+    assert out3[0].key == keyboard.KeyCode.Up && out3[0].pressed
+    let out4: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r4 = t2.feed_bytes([0xc8u8], mut out4)
+    assert r4.consumed == 1u64
+    assert r4.emitted == 1u64
+    assert !r4.overflow
+    assert out4[0].key == keyboard.KeyCode.Keypad8 && !out4[0].pressed
+}
+
+test "backpressure retries non-event and malformed prefixes" {
+    let t = keyboard.Translator.new()
+    let out: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r = t.feed_bytes([0x00u8, 0x59u8, 0xe0u8, 0x1eu8, 0x1fu8], mut out)
+    assert r.consumed == 4u64
+    assert r.emitted == 1u64
+    assert r.overflow
+    assert r.malformed == 0u64
+    assert r.ignored == 1u64
+    assert r.unknown == 1u64
+    assert out[0].key == keyboard.KeyCode.A && out[0].pressed
+    let out2: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r2 = t.feed_bytes([0x1fu8], mut out2)
+    assert r2.consumed == 1u64
+    assert r2.emitted == 1u64
+    assert !r2.overflow
+    assert out2[0].key == keyboard.KeyCode.S && out2[0].pressed
+
+    let t2 = keyboard.Translator.new()
+    let out3: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r3 = t2.feed_bytes([0xe0u8, 0xfau8, 0x1eu8, 0x1fu8], mut out3)
+    assert r3.consumed == 3u64
+    assert r3.emitted == 1u64
+    assert r3.overflow
+    assert r3.malformed == 1u64
+    assert r3.ignored == 1u64
+    assert r3.unknown == 0u64
+    assert out3[0].key == keyboard.KeyCode.A && out3[0].pressed
+    let out4: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r4 = t2.feed_bytes([0x1fu8], mut out4)
+    assert r4.consumed == 1u64
+    assert r4.emitted == 1u64
+    assert !r4.overflow
+    assert out4[0].key == keyboard.KeyCode.S && out4[0].pressed
+
+    let t3 = keyboard.Translator.new()
+    let out5: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r5 = t3.feed_bytes([0x1eu8, 0x00u8, 0x59u8], mut out5)
+    assert r5.consumed == 1u64
+    assert r5.emitted == 1u64
+    assert r5.overflow
+    assert out5[0].key == keyboard.KeyCode.A && out5[0].pressed
+    let out6: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r6 = t3.feed_bytes([0x00u8, 0x59u8], mut out6)
+    assert r6.consumed == 2u64
+    assert r6.emitted == 0u64
+    assert !r6.overflow
+    assert r6.ignored == 1u64 && r6.unknown == 1u64
+
+    let t4 = keyboard.Translator.new()
+    let out7: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r7 = t4.feed_bytes([0x1eu8, 0xe0u8], mut out7)
+    assert r7.consumed == 1u64 && r7.emitted == 1u64 && r7.overflow
+    let out8: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r8 = t4.feed_bytes([0xe0u8], mut out8)
+    assert r8.consumed == 1u64 && r8.emitted == 0u64 && !r8.overflow
+    assert t4.pending()
+    let out9: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r9 = t4.feed_bytes([0x48u8], mut out9)
+    assert r9.consumed == 1u64 && r9.emitted == 1u64 && !r9.overflow
+    assert out9[0].key == keyboard.KeyCode.Up && out9[0].pressed
+}
+
+test "retry capacity one and two reproduce full stream" {
+    assert_retry_capacity_one([0x1eu8, 0x9eu8, 0x1fu8, 0x9fu8])
+    assert_retry_capacity_one([0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_retry_capacity_one([0xe0u8, 0x48u8, 0xc8u8])
+    assert_retry_capacity_one([0xe0u8, 0x2au8, 0xe0u8, 0x37u8, 0xe0u8, 0xb7u8, 0xe0u8, 0xaau8])
+    assert_retry_capacity_one([0xe1u8, 0x1du8, 0x45u8, 0xe1u8, 0x9du8, 0xc5u8, 0x1eu8, 0x9eu8])
+    assert_retry_capacity_one([0xe0u8, 0x1eu8, 0x9eu8])
+    assert_retry_capacity_one([0xe1u8, 0x1eu8, 0x9eu8])
+    assert_retry_capacity_one([0xe0u8, 0xfau8, 0x1eu8])
+    assert_retry_capacity_one([0xe0u8, 0x59u8, 0x1eu8])
+    assert_retry_capacity_one([0xe0u8, 0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_retry_capacity_one([0xe1u8, 0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_retry_capacity_one([0x2au8, 0x36u8, 0xaau8, 0xb6u8, 0x1du8, 0xe0u8, 0x1du8, 0x9du8, 0xe0u8, 0x9du8])
+    assert_retry_capacity_one([0xe1u8, 0x1du8, 0x45u8, 0xe1u8, 0x1eu8, 0x9eu8])
+    assert_retry_capacity_two([0x1eu8, 0x9eu8, 0x1fu8, 0x9fu8])
+    assert_retry_capacity_two([0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+    assert_retry_capacity_two([0xe0u8, 0x48u8, 0xc8u8])
+    assert_retry_capacity_two([0xe1u8, 0x1du8, 0x45u8, 0xe1u8, 0x9du8, 0xc5u8, 0x1eu8, 0x9eu8])
+    assert_retry_capacity_two([0xe0u8, 0xfau8, 0x1eu8])
+    assert_retry_capacity_two([0xe0u8, 0x59u8, 0x1eu8])
+}
+
+test "batch counters equal translator deltas across retries" {
+    let t = keyboard.Translator.new()
+    let out: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r1 = t.feed_bytes([0xe0u8, 0xfau8, 0x1eu8, 0x1fu8], mut out)
+    assert r1.consumed == 3u64
+    assert r1.malformed == 1u64 && r1.ignored == 1u64 && r1.unknown == 0u64
+    assert t.malformed_count() == 1u64 && t.ignored_count() == 1u64 && t.unknown_count() == 0u64
+    let out2: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r2 = t.feed_bytes([0x1fu8], mut out2)
+    assert r2.consumed == 1u64
+    assert r2.malformed == 0u64 && r2.ignored == 0u64 && r2.unknown == 0u64
+    assert t.malformed_count() == 1u64 && t.ignored_count() == 1u64 && t.unknown_count() == 0u64
+    let t2 = keyboard.Translator.new()
+    let out3: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r3 = t2.feed_bytes([0xe0u8, 0x59u8, 0x1eu8, 0x1fu8], mut out3)
+    assert r3.consumed == 3u64
+    assert r3.malformed == 1u64 && r3.ignored == 0u64 && r3.unknown == 1u64
+    assert t2.malformed_count() == 1u64 && t2.ignored_count() == 0u64 && t2.unknown_count() == 1u64
+}
+
+test "zero capacity and empty input preserve accounting" {
+    let t = keyboard.Translator.new()
+    let s1 = t.feed(0x2au8)
+    assert has_event(s1)
+    let s2 = t.feed(0xe0u8)
+    assert !has_event(s2)
+    assert t.pending()
+    let before_fed = t.bytes_fed()
+    let before_events = t.events_emitted()
+    let before_malformed = t.malformed_count()
+    let before_ignored = t.ignored_count()
+    let before_unknown = t.unknown_count()
+    let before_modifiers = t.modifiers()
+    let empty_out: [keyboard.KeyEvent; 0] = []
+    let r = t.feed_bytes([0x00u8, 0x59u8, 0xe0u8, 0x1eu8], mut empty_out)
+    assert r.consumed == 0u64 && r.emitted == 0u64 && r.overflow
+    assert r.malformed == 0u64 && r.ignored == 0u64 && r.unknown == 0u64
+    assert t.bytes_fed() == before_fed
+    assert t.events_emitted() == before_events
+    assert t.malformed_count() == before_malformed
+    assert t.ignored_count() == before_ignored
+    assert t.unknown_count() == before_unknown
+    assert t.modifiers() == before_modifiers
+    assert t.pending()
+    let empty_input: [u8; 0] = []
+    let r2 = t.feed_bytes(empty_input, mut empty_out)
+    assert r2.consumed == 0u64 && r2.emitted == 0u64 && !r2.overflow
+    assert r2.malformed == 0u64 && r2.ignored == 0u64 && r2.unknown == 0u64
+    let out: [keyboard.KeyEvent; 2] = [fallback_event(); 2]
+    let r3 = t.feed_bytes([0x00u8, 0x59u8], mut out)
+    assert r3.consumed == 2u64 && r3.emitted == 0u64 && !r3.overflow
+    assert r3.malformed == 1u64 && r3.ignored == 1u64 && r3.unknown == 1u64
+    assert t.malformed_count() == before_malformed + 1u64
+    assert t.ignored_count() == before_ignored + 1u64
+    assert t.unknown_count() == before_unknown + 1u64
+    assert t.bytes_fed() == before_fed + 2u64
+}
+
+test "empty chunks preserve stream state and counters" {
+    let t = keyboard.Translator.new()
+    let out: [keyboard.KeyEvent; 4] = [fallback_event(); 4]
+    let r0 = t.feed_bytes([], mut out)
+    assert r0.consumed == 0u64 && r0.emitted == 0u64 && !r0.overflow
+    assert r0.malformed == 0u64 && r0.ignored == 0u64 && r0.unknown == 0u64
+    let r1 = t.feed_bytes([0xe0u8], mut out)
+    assert r1.consumed == 1u64 && r1.emitted == 0u64 && !r1.overflow
+    assert t.pending() && t.bytes_fed() == 1u64
+    let r2 = t.feed_bytes([], mut out)
+    assert r2.consumed == 0u64 && r2.emitted == 0u64 && !r2.overflow
+    assert r2.malformed == 0u64 && r2.ignored == 0u64 && r2.unknown == 0u64
+    assert t.pending() && t.bytes_fed() == 1u64
+    let r3 = t.feed_bytes([0x48u8, 0xc8u8], mut out)
+    assert r3.consumed == 2u64 && r3.emitted == 2u64 && !r3.overflow
+    assert out[0].key == keyboard.KeyCode.Up && out[0].pressed
+    assert out[1].key == keyboard.KeyCode.Keypad8 && !out[1].pressed
+    assert t.bytes_fed() == 3u64 && t.events_emitted() == 2u64
+}
+
+test "empty input and exact output capacity conserve accounting" {
+    let t = keyboard.Translator.new()
+    let empty: [u8; 0] = []
+    let out: [keyboard.KeyEvent; 4] = [fallback_event(); 4]
+    let r = t.feed_bytes(empty, mut out)
+    assert r.consumed == 0u64 && r.emitted == 0u64 && !r.overflow
+    assert r.malformed == 0u64 && r.ignored == 0u64 && r.unknown == 0u64
+    assert t.bytes_fed() == 0u64
+    let r2 = t.feed_bytes([0x1eu8, 0x9eu8, 0x1fu8, 0x9fu8], mut out)
+    assert r2.consumed == 4u64 && r2.emitted == 4u64 && !r2.overflow
+    assert r2.malformed == 0u64 && r2.ignored == 0u64 && r2.unknown == 0u64
+    assert out[0].key == keyboard.KeyCode.A && out[0].pressed
+    assert out[1].key == keyboard.KeyCode.A && !out[1].pressed
+    assert out[2].key == keyboard.KeyCode.S && out[2].pressed
+    assert out[3].key == keyboard.KeyCode.S && !out[3].pressed
+    let out1: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r3 = t.feed_bytes([0x20u8, 0x9fu8], mut out1)
+    assert r3.consumed == 1u64 && r3.emitted == 1u64 && r3.overflow
+    let out2: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+    let r4 = t.feed_bytes([0x9fu8], mut out2)
+    assert r4.consumed == 1u64 && r4.emitted == 1u64 && !r4.overflow
+    assert out2[0].key == keyboard.KeyCode.S && !out2[0].pressed
+}
+
+priv fn assert_retry_conserves_accounting(stream: [u8]) {
+    let full = keyboard.Translator.new()
+    let full_out: [keyboard.KeyEvent; 32] = [fallback_event(); 32]
+    let full_r = full.feed_bytes(stream, mut full_out)
+    assert !full_r.overflow
+    assert full_r.consumed == stream.len()
+
+    let t = keyboard.Translator.new()
+    let pos = 0u64
+    let total_consumed = 0u64
+    let total_emitted = 0u64
+    let total_malformed = 0u64
+    let total_ignored = 0u64
+    let total_unknown = 0u64
+    let guard = 0u64
+    while pos < stream.len() {
+        guard = guard + 1u64
+        assert guard < 1000u64
+        let before_malformed = t.malformed_count()
+        let before_ignored = t.ignored_count()
+        let before_unknown = t.unknown_count()
+        let out: [keyboard.KeyEvent; 1] = [fallback_event(); 1]
+        let r = t.feed_bytes(stream[pos..stream.len()], mut out)
+        assert r.consumed > 0u64
+        assert r.emitted <= 1u64
+        if r.consumed < stream.len() - pos {
+            assert r.overflow
+        } else {
+            assert !r.overflow
+        }
+        assert r.malformed == t.malformed_count() - before_malformed
+        assert r.ignored == t.ignored_count() - before_ignored
+        assert r.unknown == t.unknown_count() - before_unknown
+        total_consumed = total_consumed + r.consumed
+        total_emitted = total_emitted + r.emitted
+        total_malformed = total_malformed + r.malformed
+        total_ignored = total_ignored + r.ignored
+        total_unknown = total_unknown + r.unknown
+        pos = pos + r.consumed
+    }
+    assert total_consumed == stream.len()
+    assert total_emitted == full_r.emitted
+    assert total_malformed == full_r.malformed
+    assert total_ignored == full_r.ignored
+    assert total_unknown == full_r.unknown
+    assert t.bytes_fed() == full.bytes_fed()
+    assert t.events_emitted() == full.events_emitted()
+    assert t.malformed_count() == full.malformed_count()
+    assert t.ignored_count() == full.ignored_count()
+    assert t.unknown_count() == full.unknown_count()
+    assert t.modifiers() == full.modifiers()
+    assert t.pending() == full.pending()
+}
+
+test "chunked retries conserve consumed bytes and batch counters" {
+    assert_retry_conserves_accounting([0x1eu8, 0x9eu8, 0x1fu8, 0x9fu8])
+    assert_retry_conserves_accounting([0xe0u8, 0x48u8, 0xc8u8])
+    assert_retry_conserves_accounting([0xe1u8, 0x1du8, 0x45u8, 0xe1u8, 0x9du8, 0xc5u8])
+    assert_retry_conserves_accounting([0xe0u8, 0xfau8, 0x00u8, 0x59u8, 0x1eu8])
+    assert_retry_conserves_accounting([0x1eu8, 0x00u8, 0x59u8])
+    assert_retry_conserves_accounting([0xe0u8, 0xe0u8, 0x48u8, 0xe0u8, 0xc8u8])
+}

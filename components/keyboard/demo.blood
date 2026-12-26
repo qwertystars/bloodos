@@ -1,0 +1,75 @@
+/// Small no-heap self-test for the direct x64 backend and future host tests.
+/// Operates only on local caller-owned arrays; no port I/O or hardware access.
+namespace keyboard.demo;
+
+priv fn fallback_event() -> keyboard.KeyEvent {
+    keyboard.KeyEvent {
+        key: keyboard.KeyCode.Escape,
+        pressed: false,
+        modifiers: keyboard.Modifiers.none(),
+    }
+}
+
+priv fn is_event(step: keyboard.Step, key: keyboard.KeyCode, pressed: bool) -> bool {
+    match step.event {
+        .Some(ev) => ev.key == key && ev.pressed == pressed,
+        .None => false,
+    }
+}
+
+priv fn has_event(step: keyboard.Step) -> bool {
+    match step.event {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+pub fn main() -> u8 {
+    let t = keyboard.Translator.new()
+    let s1 = t.feed(0x2au8)
+    if !is_event(s1, keyboard.KeyCode.LeftShift, true) { return 1u8 }
+    let s2 = t.feed(0x1eu8)
+    if !is_event(s2, keyboard.KeyCode.A, true) { return 2u8 }
+    match s2.event {
+        .Some(ev) => {
+            if !ev.modifiers.shift() { return 3u8 }
+            match ev.ascii() {
+                .Some(ch) => {
+                    if ch != 65u8 { return 4u8 }
+                },
+                .None => return 5u8,
+            }
+        },
+        .None => return 6u8,
+    }
+    let s3 = t.feed(0x9eu8)
+    if !is_event(s3, keyboard.KeyCode.A, false) { return 7u8 }
+    let s4 = t.feed(0xaau8)
+    if !is_event(s4, keyboard.KeyCode.LeftShift, false) { return 8u8 }
+    let s5 = t.feed(0xe0u8)
+    if has_event(s5) { return 9u8 }
+    let s6 = t.feed(0x48u8)
+    if !is_event(s6, keyboard.KeyCode.Up, true) { return 10u8 }
+    let s7 = t.feed(0xc8u8)
+    if !is_event(s7, keyboard.KeyCode.Up, false) { return 11u8 }
+    let s8 = t.feed(0xe1u8)
+    let s9 = t.feed(0x1du8)
+    let s10 = t.feed(0x45u8)
+    let s11 = t.feed(0xe1u8)
+    let s12 = t.feed(0x9du8)
+    let s13 = t.feed(0xc5u8)
+    if has_event(s8) || has_event(s9) || has_event(s10) || has_event(s11) || has_event(s12) {
+        return 12u8
+    }
+    if !is_event(s13, keyboard.KeyCode.Pause, true) { return 13u8 }
+    if t.malformed_count() != 0u64 { return 14u8 }
+    let input = [0x1eu8, 0x9eu8, 0x1fu8, 0x9fu8]
+    let out: [keyboard.KeyEvent; 2] = [fallback_event(); 2]
+    let r = t.feed_bytes(input, mut out)
+    if r.consumed != 2u64 || r.emitted != 2u64 || !r.overflow { return 15u8 }
+    if out[0].key != keyboard.KeyCode.A || out[1].key != keyboard.KeyCode.A {
+        return 16u8
+    }
+    if out[1].pressed { return 17u8 }
+    0u8
+}
