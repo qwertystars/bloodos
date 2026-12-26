@@ -1,0 +1,88 @@
+{
+  "checks": 202,
+  "details": {
+    "crafted_exhaustion_samples": {
+      "cases": [
+        "minimal-false-counteroverflow",
+        "mixed-true-exhaustion",
+        "exact-boundary",
+        "generic-due-attached-future",
+        "queue-capacity-atomic-retry",
+        "mixed-tick-failure-retry"
+      ],
+      "scope": "model-only injected near-u64::MAX next_order; not public-API reachable in bounded tests",
+      "tick_order_delta_samples": 4
+    },
+    "minimal_false_counteroverflow": {
+      "fixed_next_order_unchanged": true,
+      "fixed_tick": [
+        "ok",
+        {
+          "kind": "Idle"
+        }
+      ],
+      "frozen_explicit_expiry": "ok",
+      "frozen_tick": [
+        "err",
+        "CounterOverflow"
+      ],
+      "scope": "model-only; injected private next_order=u64::MAX"
+    },
+    "random_differential": {
+      "coverage": {
+        "blocks": 976,
+        "charged": 15,
+        "deadline_ops": 536,
+        "err": 3656,
+        "expiries": 133,
+        "idle": 368,
+        "ok": 3772,
+        "slice_expired": 20,
+        "ticks": 403,
+        "wakes": 1006
+      },
+      "scope": "host Python models only; no compiler/runtime",
+      "seeds": 50,
+      "steps": 8000
+    },
+    "static": {
+      "clock_identical": true,
+      "fifo_transition_functions_checked": [
+        "block",
+        "block_until",
+        "cancel",
+        "cancel_deadline",
+        "due_wake_count",
+        "exit",
+        "expire_due",
+        "expire_one",
+        "spawn",
+        "tick",
+        "wake_all",
+        "wake_one",
+        "wake_slot",
+        "yield"
+      ],
+      "inputs": {
+        "inputs/fixed/clock.blood": "ea2a4678dc897708cf15de241033d2f763bd89f1d22e4a29a8f4082b47f41e85",
+        "inputs/fixed/clock_tests.blood": "567c5de866f2c979d902023c2c9c382dba9866fffa1817140a11667480c392e8",
+        "inputs/fixed/scheduler.blood": "81b6c3adfb2ca5c4ce12399602613a8f53852472b1b60d92230bb3a9086c6c79",
+        "inputs/frozen/clock.blood": "ea2a4678dc897708cf15de241033d2f763bd89f1d22e4a29a8f4082b47f41e85",
+        "inputs/frozen/clock_tests.blood": "0fc380ad2318b6d7e1a26ff6dc50029986580371795e000585fa65095809151d",
+        "inputs/frozen/scheduler.blood": "0812d76eaf126f08dae810c57d218580a71640391a8c9fde46f1a70c57d6112c"
+      },
+      "isolated_fix_normalization_equal": true,
+      "native_tests": {
+        "fixed": 10,
+        "frozen": 7,
+        "status": "uncompiled static inspection only"
+      },
+      "order_increments_scheduler": 5,
+      "queue_order_increments": 1
+    }
+  },
+  "failures": [],
+  "schema": 1,
+  "scope": "host static/Python-model verification only; native Blood tests are uncompiled static inputs; near-u64::MAX FIFO order exhaustion is injected private-state model-only evidence and not public-API reachable in bounded tests",
+  "status": "PASS"
+}

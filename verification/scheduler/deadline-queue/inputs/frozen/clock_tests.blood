@@ -1,0 +1,314 @@
+/// Deterministic Blood VM tests for the bounded monotonic clock, stable deadline queue, and
+/// scheduler deadline integration. All time is logical; no wall clock, threads, heap, or host
+/// timer behavior is involved. These are model tests, not kernel/clock-source evidence.
+namespace scheduler.clock_tests;
+
+priv fn pick_one(mut s: scheduler.Scheduler) -> scheduler.TaskId fails { scheduler.SchedulerError } {
+    match s.pick_next()? {
+        .Some(id) => id,
+        .None => fail scheduler.SchedulerError.NoRunningTask,
+    }
+}
+
+priv fn new_scheduler_error(config: scheduler.Config) -> Option<scheduler.SchedulerError> {
+    match (try scheduler.Scheduler.new(config)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+test "monotonic clock advances only forward with checked overflow and relative deadlines" {
+    let c = clock.MonotonicClock.new()
+    assert c.now_ns() == 0u64
+    assert c.remaining_ns(10u64) == 10u64
+    assert c.deadline_after(0u64)? == 0u64
+    assert c.deadline_after(25u64)? == 25u64
+    let started = clock.MonotonicClock.starting_at(100u64)
+    assert started.now_ns() == 100u64
+    assert started.remaining_ns(100u64) == 0u64
+    assert started.remaining_ns(99u64) == 0u64
+    assert started.remaining_ns(140u64) == 40u64
+    assert started.deadline_after(0xffffffffffffffffu64 - 100u64)? == 0xffffffffffffffffu64
+    assert (try started.deadline_after(0xffffffffffffffffu64 - 99u64))
+        is .Err(clock.ClockError.ClockOverflow)
+
+    let running = clock.MonotonicClock.new()
+    assert running.advance_ns(5u64)? == 5u64
+    assert running.advance_to(20u64)? == 20u64
+    assert running.now_ns() == 20u64
+    assert (try running.advance_to(19u64)) is .Err(clock.ClockError.NonMonotonic)
+    assert running.now_ns() == 20u64
+    assert running.advance_ns(0u64)? == 20u64
+    assert running.advance_ns(0xffffffffffffffffu64 - 20u64)? == 0xffffffffffffffffu64
+    assert (try running.advance_ns(1u64)) is .Err(clock.ClockError.ClockOverflow)
+    assert running.now_ns() == 0xffffffffffffffffu64
+}
+
+test "deadline queue validates capacity and expires equal deadlines in stable insertion order" {
+    assert (try clock.DeadlineQueue.new(0u64)) is .Err(clock.ClockError.InvalidConfig)
+    assert (try clock.DeadlineQueue.new(clock.MAX_DEADLINES + 1u64))
+        is .Err(clock.ClockError.InvalidConfig)
+    let q = clock.DeadlineQueue.new(2u64)?
+    assert q.capacity() == 2u64 && q.len() == 0u64
+    assert q.audit_ok()
+    assert q.next_deadline_ns() == Option.None
+    assert q.pop_due(0xffffffffffffffffu64) == Option.None
+
+    let first = q.schedule(100u64, 11u64)?
+    assert first == clock.DeadlineId { slot: 0u64, generation: 1u64 }
+    let second = q.schedule(100u64, 22u64)?
+    assert second == clock.DeadlineId { slot: 1u64, generation: 1u64 }
+    assert (try q.schedule(100u64, 33u64)) is .Err(clock.ClockError.CapacityExhausted)
+    assert q.len() == 2u64 && q.next_deadline_ns() == Option.Some(100u64)
+    assert q.peek_due(99u64) == Option.None
+    assert q.due_count(100u64) == 2u64
+
+    // Cancel the lowest slot and recycle it: stable order still prefers the older second entry.
+    q.cancel(first)?
+    assert q.due_count(100u64) == 1u64
+    assert q.deadline(first) == Option.None && !q.is_live(first)
+    assert (try q.cancel(first)) is .Err(clock.ClockError.StaleHandle)
+    let third = q.schedule(100u64, 33u64)?
+    assert third == clock.DeadlineId { slot: 0u64, generation: 2u64 }
+    assert q.audit_ok()
+
+    let e1 = match q.pop_due(100u64) {
+        .Some(value) => value,
+        .None => fail clock.ClockError.StaleHandle,
+    }
+    assert e1.id == second && e1.tag == 22u64 && e1.deadline_ns == 100u64
+    assert q.deadline(second) == Option.None
+    assert (try q.cancel(second)) is .Err(clock.ClockError.StaleHandle)
+    let e2 = match q.pop_due(100u64) {
+        .Some(value) => value,
+        .None => fail clock.ClockError.StaleHandle,
+    }
+    assert e2.id == third && e2.tag == 33u64
+    assert q.len() == 0u64 && q.audit_ok()
+
+    // A later deadline can be inserted before an earlier one; due selection is by deadline.
+    let late = q.schedule(50u64, 1u64)?
+    let early = q.schedule(10u64, 2u64)?
+    let e3 = match q.pop_due(60u64) {
+        .Some(value) => value,
+        .None => fail clock.ClockError.StaleHandle,
+    }
+    assert e3.id == early && e3.tag == 2u64
+    let e4 = match q.pop_due(60u64) {
+        .Some(value) => value,
+        .None => fail clock.ClockError.StaleHandle,
+    }
+    assert e4.id == late && e4.tag == 1u64
+    assert q.audit_ok()
+}
+
+test "scheduler deadline configuration and schedule_after overflow are atomic" {
+    assert new_scheduler_error(scheduler.Config { max_deadlines: 0u64 })
+        == Option.Some(scheduler.SchedulerError.InvalidConfig)
+    assert new_scheduler_error(scheduler.Config { max_deadlines: clock.MAX_DEADLINES + 1u64 })
+        == Option.Some(scheduler.SchedulerError.InvalidConfig)
+    assert new_scheduler_error(scheduler.Config { ns_per_tick: 0u64 })
+        == Option.Some(scheduler.SchedulerError.InvalidConfig)
+
+    let s = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 4u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 10u64,
+        max_deadlines: 1u64,
+        ns_per_tick: 1u64,
+    })?
+    assert s.now_ns() == 0u64 && s.monotonic_ns() == 0u64
+    let d = s.schedule_after(100u64, 7u64)?
+    assert s.deadline_count() == 1u64
+    assert s.next_deadline_ns() == Option.Some(100u64)
+    assert s.deadline(d) == Option.Some(clock.DeadlineInfo {
+        id: d,
+        deadline_ns: 100u64,
+        tag: 7u64,
+        order: 1u64,
+    })
+    assert s.tick(1u64)? == scheduler.TickResult.Idle
+    assert s.now() == 1u64 && s.now_ns() == 1u64 && s.deadline_count() == 1u64
+    assert (try s.schedule_after(0xffffffffffffffffu64, 8u64))
+        is .Err(scheduler.SchedulerError.DeadlineOverflow)
+    assert (try s.schedule_after(10u64, 9u64)) is .Err(scheduler.SchedulerError.CapacityExhausted)
+    assert s.deadline_count() == 1u64 && s.deadline(d) != Option.None
+    assert s.audit_ok()
+}
+
+test "scheduler tick advances monotonic clock and expires deadlines stably" {
+    let s = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 4u64,
+        base_slice: 4u64,
+        wakeup_credit: 2u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 4u64,
+        ns_per_tick: 10u64,
+    })?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let c = s.spawn(0i64)?
+    let first = pick_one(mut s)?
+    assert first == a
+    let da = s.block_current_until(1u64, 100u64)?
+    assert da == a
+    let second = pick_one(mut s)?
+    assert second == b
+    let db = s.block_current_until(2u64, 100u64)?
+    assert db == b
+    let third = pick_one(mut s)?
+    assert third == c
+    let dc = s.block_current_until(3u64, 100u64)?
+    assert dc == c
+    assert s.blocked_count() == 3u64 && s.deadline_count() == 3u64
+    assert s.task_deadline(a) != Option.None
+    assert s.task_deadline(b) != Option.None
+    assert s.task_deadline(c) != Option.None
+
+    assert s.tick(9u64)? == scheduler.TickResult.Idle
+    assert s.now() == 9u64 && s.now_ns() == 90u64
+    assert s.blocked_count() == 3u64 && s.deadline_count() == 3u64
+    assert s.peek_due_deadline() == Option.None
+
+    assert s.tick(1u64)? == scheduler.TickResult.Idle
+    assert s.now_ns() == 100u64
+    assert s.blocked_count() == 0u64 && s.deadline_count() == 0u64
+    assert s.task_deadline(a) == Option.None && s.task_deadline(b) == Option.None
+    assert s.task_deadline(c) == Option.None
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Runnable)
+    assert s.task_state(b) == Option.Some(scheduler.TaskState.Runnable)
+    assert s.task_state(c) == Option.Some(scheduler.TaskState.Runnable)
+    let wa = pick_one(mut s)?
+    assert wa == a
+    assert s.tick(1u64)? == scheduler.TickResult.Charged { id: a }
+    let exited = s.exit_current()?
+    assert exited == a
+    let wb = pick_one(mut s)?
+    assert wb == b
+    assert s.tick(1u64)? == scheduler.TickResult.Charged { id: b }
+    let exited_b = s.exit_current()?
+    assert exited_b == b
+    let wc = pick_one(mut s)?
+    assert wc == c
+    assert s.audit_ok()
+}
+
+test "expired deadline handles become stale and explicit expiry wakes attached task atomically" {
+    let s = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 4u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 10u64,
+        max_deadlines: 2u64,
+        ns_per_tick: 1u64,
+    })?
+    let a = s.spawn(0i64)?
+    let picked = pick_one(mut s)?
+    assert picked == a
+    assert s.block_current_for(9u64, 5u64)? == a
+    assert s.tick(5u64)? == scheduler.TickResult.Idle
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Runnable)
+    assert s.deadline_count() == 0u64
+    let generic = s.schedule_deadline(1u64, 55u64)?
+    assert s.tick(0u64)? == scheduler.TickResult.Idle
+    assert s.deadline_count() == 0u64
+    assert s.deadline(generic) == Option.None
+    assert (try s.cancel_deadline(generic)) is .Err(scheduler.SchedulerError.StaleHandle)
+    assert s.audit_ok()
+
+    let queued = s.schedule_deadline(5u64, 1u64)?
+    let expired = match s.expire_next_deadline()? {
+        .Some(value) => value,
+        .None => fail scheduler.SchedulerError.StaleHandle,
+    }
+    assert expired.id == queued && expired.tag == 1u64 && expired.deadline_ns == 5u64
+    assert s.deadline(queued) == Option.None
+    assert s.expire_next_deadline()? == Option.None
+    assert s.audit_ok()
+}
+
+test "task cancellation, wake, exit, and block failure retire attached deadlines" {
+    let s = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 3u64,
+        base_slice: 2u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 10u64,
+        max_deadlines: 1u64,
+        ns_per_tick: 1u64,
+    })?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let picked = pick_one(mut s)?
+    assert picked == a
+    assert s.block_current_until(4u64, 20u64)? == a
+    let held = match s.task_deadline(a) {
+        .Some(id) => id,
+        .None => fail scheduler.SchedulerError.StaleHandle,
+    }
+    // Queue is full while a's deadline is live; blocking b with a deadline fails atomically.
+    let picked_b = pick_one(mut s)?
+    assert picked_b == b
+    assert (try s.block_current_for(5u64, 3u64)) is .Err(scheduler.SchedulerError.CapacityExhausted)
+    assert s.task_state(b) == Option.Some(scheduler.TaskState.Running)
+    assert s.task_deadline(b) == Option.None
+    assert s.waiter_count(4u64) == 1u64
+
+    // Explicit wake cancels a's deadline and clears its attachment.
+    assert s.wake_one(4u64)? == Option.Some(a)
+    assert s.deadline(held) == Option.None
+    assert s.deadline_count() == 0u64
+    assert s.task_deadline(a) == Option.None
+    assert s.cancel(b)? == ()
+    assert s.cancel(a)? == ()
+    assert s.active_count() == 0u64 && s.audit_ok()
+
+    // Cancel and exit paths clear attached deadlines too.
+    let c = s.spawn(0i64)?
+    let picked_c = pick_one(mut s)?
+    assert picked_c == c
+    assert s.block_current_until(7u64, 100u64)? == c
+    let c_deadline = match s.task_deadline(c) {
+        .Some(id) => id,
+        .None => fail scheduler.SchedulerError.StaleHandle,
+    }
+    assert s.cancel(c)? == ()
+    assert s.deadline(c_deadline) == Option.None
+    assert s.deadline_count() == 0u64
+    assert s.audit_ok()
+}
+
+test "scheduler tick failure leaves monotonic clock, deadlines, and accounting unchanged" {
+    let s = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 3u64,
+        base_slice: 100u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 2u64,
+        ns_per_tick: 2u64,
+    })?
+    let a = s.spawn(19i64)?
+    let b = s.spawn(0i64)?
+    let picked = pick_one(mut s)?
+    assert picked == a
+    let d = s.schedule_after(4u64, 1u64)?
+    // u64::MAX * 2 overflows the tick-to-ns conversion before any mutation.
+    assert (try s.tick(0xffffffffffffffffu64)) is .Err(scheduler.SchedulerError.ClockOverflow)
+    assert s.now() == 0u64 && s.now_ns() == 0u64
+    assert s.deadline(d) != Option.None && s.deadline_count() == 1u64
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Running)
+    assert s.audit_ok()
+
+    // Accounting overflow also leaves clock and due deadline untouched.
+    assert (try s.tick(1u64 << 62u64)) is .Err(scheduler.SchedulerError.AccountingOverflow)
+    assert s.now() == 0u64 && s.now_ns() == 0u64
+    assert s.deadline(d) != Option.None && s.deadline_count() == 1u64
+    assert s.audit_ok()
+
+    // A successful tick advances by ns_per_tick and expires the due generic deadline.
+    assert s.tick(2u64)? == scheduler.TickResult.Charged { id: a }
+    assert s.now() == 2u64 && s.now_ns() == 4u64
+    assert s.deadline(d) == Option.None && s.deadline_count() == 0u64
+    assert s.task_state(b) == Option.Some(scheduler.TaskState.Runnable)
+    assert s.audit_ok()
+}
