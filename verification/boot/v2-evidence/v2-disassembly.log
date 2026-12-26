@@ -1,0 +1,254 @@
+== 32-bit setup at 0x100010 ==
+
+/home/srijan/.cache/tmp/opencode/verify-boot-v2-static/setup.bin:     file format binary
+
+
+Disassembly of section .data:
+
+00100010 <.data>:
+  100010:	fa                   	cli
+  100011:	a3 00 50 00 02       	mov    %eax,0x2005000
+  100016:	89 1d 08 50 00 02    	mov    %ebx,0x2005008
+  10001c:	0f 01 15 f0 02 10 00 	lgdtl  0x1002f0
+  100023:	66 b8 10 00          	mov    $0x10,%ax
+  100027:	8e d8                	mov    %eax,%ds
+  100029:	8e c0                	mov    %eax,%es
+  10002b:	8e d0                	mov    %eax,%ss
+  10002d:	0f 01 1d f0 03 10 00 	lidtl  0x1003f0
+  100034:	0f 20 e0             	mov    %cr4,%eax
+  100037:	0d 20 02 00 00       	or     $0x220,%eax
+  10003c:	0f 22 e0             	mov    %eax,%cr4
+  10003f:	b8 00 00 00 01       	mov    $0x1000000,%eax
+  100044:	0f 22 d8             	mov    %eax,%cr3
+  100047:	b9 80 00 00 c0       	mov    $0xc0000080,%ecx
+  10004c:	0f 32                	rdmsr
+  10004e:	0d 00 09 00 00       	or     $0x900,%eax
+  100053:	0f 30                	wrmsr
+  100055:	0f 20 c0             	mov    %cr0,%eax
+  100058:	0d 01 00 01 80       	or     $0x80010001,%eax
+  10005d:	0f 22 c0             	mov    %eax,%cr0
+  100060:	ea 00 03 10 00 08 00 	ljmp   $0x8,$0x100300
+
+== 64-bit trampoline at 0x100300 ==
+
+/home/srijan/.cache/tmp/opencode/verify-boot-v2-static/tramp.bin:     file format binary
+
+
+Disassembly of section .data:
+
+0000000000100300 <.data>:
+  100300:	fc                   	cld
+  100301:	db e3                	fninit
+  100303:	48 bc f0 4f 00 02 00 	movabs $0x2004ff0,%rsp
+  10030a:	00 00 00 
+  10030d:	48 b8 b0 b4 40 00 00 	movabs $0x40b4b0,%rax
+  100314:	00 00 00 
+  100317:	ff d0                	call   *%rax
+  100319:	0f b6 c0             	movzbl %al,%eax
+  10031c:	66 ba 01 05          	mov    $0x501,%dx
+  100320:	ef                   	out    %eax,(%dx)
+  100321:	f4                   	hlt
+  100322:	eb fe                	jmp    0x100322
+
+== #UD trap handler at 0x100380 ==
+
+/home/srijan/.cache/tmp/opencode/verify-boot-v2-static/handler.bin:     file format binary
+
+
+Disassembly of section .data:
+
+0000000000100380 <.data>:
+  100380:	89 f8                	mov    %edi,%eax
+  100382:	66 ba 01 05          	mov    $0x501,%dx
+  100386:	ef                   	out    %eax,(%dx)
+  100387:	f4                   	hlt
+  100388:	eb fe                	jmp    0x100388
+
+== payload entry stub/tail and main head at 0x40b4b0 ==
+
+boot/out/kernel-payload.elf:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000402000 <.text>:
+  402000:	31 ed                	xor    %ebp,%ebp
+  402002:	48 83 e4 f0          	and    $0xfffffffffffffff0,%rsp
+  402006:	e8 a5 94 00 00       	call   0x40b4b0
+  40200b:	0f 0b                	ud2
+  40200d:	f4                   	hlt
+  40200e:	eb fe                	jmp    0x40200e
+  402010:	cc                   	int3
+  402011:	cc                   	int3
+  402012:	cc                   	int3
+  402013:	cc                   	int3
+  402014:	cc                   	int3
+  402015:	cc                   	int3
+  402016:	cc                   	int3
+  402017:	cc                   	int3
+  402018:	cc                   	int3
+  402019:	cc                   	int3
+  40201a:	cc                   	int3
+  40201b:	cc                   	int3
+  40201c:	cc                   	int3
+  40201d:	cc                   	int3
+  40201e:	cc                   	int3
+  40201f:	cc                   	int3
+  402020:	55                   	push   %rbp
+  402021:	48 89 e5             	mov    %rsp,%rbp
+  402024:	48 83 ec 60          	sub    $0x60,%rsp
+  402028:	48                   	rex.W
+  402029:	b8 ff ff ff ff       	mov    $0xffffffff,%eax
+  40202e:	ff                   	(bad)
+  40202f:	ff                   	.byte 0xff
+
+boot/out/kernel-payload.elf:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+000000000040b4b0 <.text+0x94b0>:
+  40b4b0:	55                   	push   %rbp
+  40b4b1:	48 89 e5             	mov    %rsp,%rbp
+  40b4b4:	48 83 ec 70          	sub    $0x70,%rsp
+  40b4b8:	48 89 5d 98          	mov    %rbx,-0x68(%rbp)
+  40b4bc:	ff 15 b6 5c ff ff    	call   *-0xa34a(%rip)        # 0x401178
+  40b4c2:	88 45 ff             	mov    %al,-0x1(%rbp)
+  40b4c5:	0f b6 5d ff          	movzbl -0x1(%rbp),%ebx
+  40b4c9:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  40b4d0:	00 00 00 
+  40b4d3:	48 89 c7             	mov    %rax,%rdi
+  40b4d6:	81 e7 ff 00 00 00    	and    $0xff,%edi
+  40b4dc:	48 89 de             	mov    %rbx,%rsi
+  40b4df:	48 89 f0             	mov    %rsi,%rax
+  40b4e2:	48 89 f9             	mov    %rdi,%rcx
+  40b4e5:	48 39 c8             	cmp    %rcx,%rax
+  40b4e8:	0f 85 1c 00 00 00    	jne    0x40b50a
+  40b4ee:	e9 5f 00 00 00       	jmp    0x40b552
+  40b4f3:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  40b4fa:	00 00 00 
+  40b4fd:	48 89 45 f0          	mov    %rax,-0x10(%rbp)
+  40b501:	4c 8d 5d e8          	lea    -0x18(%rbp),%r11
+  40b505:	e9 4d 00 00 00       	jmp    0x40b557
+  40b50a:	48 b8 64 00 00 00 00 	movabs $0x64,%rax
+  40b511:	00 00 00 
+  40b514:	48 89 c6             	mov    %rax,%rsi
+  40b517:	81 e6 ff 00 00 00    	and    $0xff,%esi
+  40b51d:	48 89 df             	mov    %rbx,%rdi
+  40b520:	48 89 f0             	mov    %rsi,%rax
+  40b523:	48 89 f9             	mov    %rdi,%rcx
+  40b526:	48 01 c8             	add    %rcx,%rax
+  40b529:	49 89 c2             	mov    %rax,%r10
+  40b52c:	41 81 e2 ff 00 00 00 	and    $0xff,%r10d
+  40b533:	4c 39 d0             	cmp    %r10,%rax
+  40b536:	0f 85 5d 01 00 00    	jne    0x40b699
+  40b53c:	88 45 fe             	mov    %al,-0x2(%rbp)
+  40b53f:	0f b6 45 fe          	movzbl -0x2(%rbp),%eax
+  40b543:	81 e0 ff 00 00 00    	and    $0xff,%eax
+  40b549:	48 8b 5d 98          	mov    -0x68(%rbp),%rbx
+  40b54d:	48 89 ec             	mov    %rbp,%rsp
+  40b550:	5d                   	pop    %rbp
+  40b551:	c3                   	ret
+  40b552:	e9 9c ff ff ff       	jmp    0x40b4f3
+  40b557:	4c 8d 5d e8          	lea    -0x18(%rbp),%r11
+  40b55b:	48 b8 05 00 00 00 00 	movabs $0x5,%rax
+  40b562:	00 00 00 
+  40b565:	48 89 45 f8          	mov    %rax,-0x8(%rbp)
+  40b569:	48 83 ec 10          	sub    $0x10,%rsp
+  40b56d:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  40b571:	49 8b 03             	mov    (%r11),%rax
+  40b574:	48 89 04 24          	mov    %rax,(%rsp)
+  40b578:	48 8b 3c 24          	mov    (%rsp),%rdi
+  40b57c:	ff 15 fe 5b ff ff    	call   *-0xa402(%rip)        # 0x401180
+  40b582:	48 83 c4 10          	add    $0x10,%rsp
+  40b586:	48 89 45 f0          	mov    %rax,-0x10(%rbp)
+  40b58a:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  40b58e:	4c 8b 55 f0          	mov    -0x10(%rbp),%r10
+  40b592:	4d 89 13             	mov    %r10,(%r11)
+  40b595:	48 b8 02 00 00 00 00 	movabs $0x2,%rax
+  40b59c:	00 00 00 
+  40b59f:	48 89 c7             	mov    %rax,%rdi
+  40b5a2:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  40b5a6:	4d 8b 13             	mov    (%r11),%r10
+  40b5a9:	4c 89 55 e8          	mov    %r10,-0x18(%rbp)
+  40b5ad:	48 8b 45 e8          	mov    -0x18(%rbp),%rax
+  40b5b1:	48 89 f9             	mov    %rdi,%rcx
+  40b5b4:	48 29 c8             	sub    %rcx,%rax
+  40b5b7:	0f 82 cd 00 00 00    	jb     0x40b68a
+  40b5bd:	48                   	rex.W
+  40b5be:	89                   	.byte 0x89
+  40b5bf:	45                   	rex.RB
+
+== trap stub integer_overflow at 0x414130 and bounds at 0x414190 ==
+
+boot/out/kernel-payload.elf:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000414130 <.text+0x12130>:
+  414130:	bf 01 00 00 00       	mov    $0x1,%edi
+  414135:	0f 0b                	ud2
+  414137:	f4                   	hlt
+  414138:	eb fe                	jmp    0x414138
+  41413a:	cc                   	int3
+  41413b:	cc                   	int3
+  41413c:	cc                   	int3
+  41413d:	cc                   	int3
+  41413e:	cc                   	int3
+  41413f:	cc                   	int3
+  414140:	cc                   	int3
+  414141:	cc                   	int3
+  414142:	cc                   	int3
+  414143:	cc                   	int3
+  414144:	cc                   	int3
+  414145:	cc                   	int3
+  414146:	cc                   	int3
+  414147:	cc                   	int3
+  414148:	cc                   	int3
+  414149:	cc                   	int3
+  41414a:	cc                   	int3
+  41414b:	cc                   	int3
+  41414c:	cc                   	int3
+  41414d:	cc                   	int3
+  41414e:	cc                   	int3
+  41414f:	cc                   	int3
+
+boot/out/kernel-payload.elf:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000414190 <.text+0x12190>:
+  414190:	bf e0 00 00 00       	mov    $0xe0,%edi
+  414195:	0f 0b                	ud2
+  414197:	f4                   	hlt
+  414198:	eb fe                	jmp    0x414198
+  41419a:	cc                   	int3
+  41419b:	cc                   	int3
+  41419c:	cc                   	int3
+  41419d:	cc                   	int3
+  41419e:	cc                   	int3
+  41419f:	cc                   	int3
+  4141a0:	cc                   	int3
+  4141a1:	cc                   	int3
+  4141a2:	cc                   	int3
+  4141a3:	cc                   	int3
+  4141a4:	cc                   	int3
+  4141a5:	cc                   	int3
+  4141a6:	cc                   	int3
+  4141a7:	cc                   	int3
+  4141a8:	cc                   	int3
+  4141a9:	cc                   	int3
+  4141aa:	cc                   	int3
+  4141ab:	cc                   	int3
+  4141ac:	cc                   	int3
+  4141ad:	cc                   	int3
+  4141ae:	cc                   	int3
+  4141af:	cc                   	int3
+
+== syscall mnemonics in payload .text ==
+none
+
+== ud2 occurrences in payload .text ==
+103

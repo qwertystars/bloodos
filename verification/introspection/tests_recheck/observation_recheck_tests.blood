@@ -1,0 +1,231 @@
+/// Observation/characterization tests for residual recheck findings.
+///
+/// Prepared during static review only; not yet compiled/executed pending the memory-gated
+/// heavy recheck. Each test asserts current behavior for a documented residual or observed
+/// leakage concern so the accompanying probes can assert stricter intended behavior later.
+namespace verify.introspection.observation_recheck;
+
+priv fn gen(raw: u64) -> introspection.GenerationId {
+    introspection.GenerationId.from_raw(raw)
+}
+
+priv fn cfg() -> sessions.Config {
+    sessions.Config {
+        max_displays: 8u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 32u64,
+    }
+}
+
+priv fn cfg_omitted_diff() -> sessions.Config {
+    sessions.Config {
+        max_displays: 8u64,
+        max_delegation_depth: 4u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 32u64,
+        display_memory_units: 7u64,
+        memory_budget_units: 300u64,
+    }
+}
+
+priv fn manifest() -> introspection.Manifest {
+    introspection.Manifest.from_config(gen(1u64), cfg())
+}
+
+priv fn manifest_diff() -> introspection.Manifest {
+    introspection.Manifest {
+        generation: gen(1u64),
+        main_display: cfg().main_display,
+        first_agent_display: cfg().first_agent_display,
+        max_sessions: cfg().max_sessions + 7u64,
+        max_displays: cfg().max_displays,
+    }
+}
+
+priv fn manifest_mismatch() -> introspection.Manifest {
+    introspection.Manifest {
+        generation: gen(1u64),
+        main_display: cfg().main_display,
+        first_agent_display: cfg().first_agent_display,
+        max_sessions: cfg().max_sessions + 1u64,
+        max_displays: cfg().max_displays,
+    }
+}
+
+priv fn q(
+    scope: introspection.Scope,
+    selector: introspection.Selector,
+) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope,
+        selector,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+priv fn ok_snapshot(
+    mut s: introspection.Service,
+    caller: introspection.Caller,
+    query: introspection.StateQuery,
+) -> Option<introspection.StateSnapshot> {
+    match (try s.query(caller, query)) {
+        .Ok(snapshot) => Option.Some(snapshot),
+        .Err(_) => Option.None,
+    }
+}
+
+priv fn audit_for(
+    s: introspection.Service,
+    caller: introspection.Caller,
+) -> Option<Vec<introspection.AuditRecord>> {
+    match (try s.audit_records_for(caller)) {
+        .Ok(records) => Option.Some(records),
+        .Err(_) => Option.None,
+    }
+}
+
+priv fn has_running(snapshot: introspection.StateSnapshot, id: sessions.SessionId) -> bool {
+    for i in 0..snapshot.running.len() {
+        if snapshot.running[i].session == id {
+            return true
+        }
+    }
+    false
+}
+
+test "observation recheck R1: default identical-history services accept each other's callers" {
+    let a = introspection.Service.new(cfg(), manifest())?
+    let aa = a.create_session(sessions.SessionKind.HeadlessAgent)?
+    let da = a.open_display(aa)?
+    let ac = a.bind(aa)?
+    let b = introspection.Service.new(cfg(), manifest())?
+    let ba = b.create_session(sessions.SessionKind.HeadlessAgent)?
+    // Same catalog prefix (id 1, generation 1, epoch 1, kind HeadlessAgent); B has no display.
+    assert da.number != 0u64
+    let borrowed = match ok_snapshot(
+        mut b, ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert borrowed.running.len() == 1u64
+    assert borrowed.running[0].session == ba
+    assert borrowed.running[0].display is .None
+    assert borrowed.running[0].relation is introspection.VisibilityRelation.SelfSession
+}
+
+test "observation recheck R2: default key collides across differing omitted config/manifest fields" {
+    let a = introspection.Service.new(cfg(), manifest())?
+    let _ah = a.create_session(sessions.SessionKind.Human)?
+    let aa = a.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _da = a.open_display(aa)?
+    let ac = a.bind(aa)?
+
+    // B differs in display_memory_units, memory_budget_units, max_delegation_depth and the
+    // manifest's declared max_sessions, but matches every field hashed by default_service_key.
+    let b = introspection.Service.new(cfg_omitted_diff(), manifest_diff())?
+    let _bh = b.create_session(sessions.SessionKind.Human)?
+    let ba = b.create_session(sessions.SessionKind.HeadlessAgent)?
+    let borrowed = match ok_snapshot(
+        mut b, ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert borrowed.running.len() == 1u64
+    assert has_running(borrowed, ba)
+    assert borrowed.declared[0].max_sessions == cfg().max_sessions + 7u64
+    assert borrowed.observed[0].config_max_sessions == cfg().max_sessions
+    assert borrowed.declared[0].max_sessions != borrowed.observed[0].config_max_sessions
+}
+
+test "observation recheck R3: caller-scoped audit records leak global sequence gaps" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let hc = s.bind(human)?
+    let ac = s.bind(a)?
+
+    let _ = match ok_snapshot(
+        mut s, ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    let _ = match ok_snapshot(
+        mut s, hc, q(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    let _ = match ok_snapshot(
+        mut s, ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    let agent_audit = match audit_for(s, ac) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert agent_audit.len() == 2u64
+    // Per-actor id is dense (1,2), but global insertion sequence skips the human's record at 2.
+    assert agent_audit[0].id == 1u64
+    assert agent_audit[1].id == 2u64
+    assert agent_audit[0].sequence == 1u64
+    assert agent_audit[1].sequence == 3u64
+    let human_audit = match audit_for(s, hc) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert human_audit.len() == 1u64
+    assert human_audit[0].id == 1u64
+    assert human_audit[0].sequence == 2u64
+}
+
+test "observation recheck R4: Summary hides error diagnostics while reporting Complete" {
+    let s = introspection.Service.new(cfg(), manifest_mismatch())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let failed = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    s.fail_next_display_start(failed)
+    assert (try s.open_display(failed)) is .Err(sessions.Failure.DisplayStartFailed)
+    let hc = s.bind(human)?
+
+    let full = match ok_snapshot(
+        mut s, hc, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert full.running.len() == 2u64
+    assert full.diagnostics.len() >= 2u64
+    assert has_running(full, failed)
+    let full_completeness = full.completeness
+    assert full_completeness is introspection.Completeness.Complete
+
+    let summary_query = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Summary,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let summary = match ok_snapshot(mut s, hc, summary_query) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert summary.diagnostics.len() == 0u64
+    assert summary.running.len() == 0u64
+    assert summary.completeness is introspection.Completeness.Complete
+    assert summary.total_items == 2u64
+    assert summary.declared[0].max_sessions != summary.observed[0].config_max_sessions
+}

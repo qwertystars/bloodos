@@ -1,0 +1,47 @@
+image sha256 809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340 size 143801
+payload sha256 fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a size 82712
+ELF32 ET_EXEC EM_386 entry=0x100010 phoff=52 phent=32 phnum=5
+PH0: type=1 off=0x1000 vaddr=0x100000 paddr=0x100000 filesz=0x2000 memsz=0x2000 flags=5 align=0x1000
+PH1: type=1 off=0x3000 vaddr=0x1000000 paddr=0x1000000 filesz=0x5000 memsz=0x5000 flags=6 align=0x1000
+PH2: type=1 off=0x8000 vaddr=0x2001000 paddr=0x2001000 filesz=0x7000 memsz=0x7000 flags=6 align=0x1000
+PH3: type=1 off=0xf000 vaddr=0x400000 paddr=0x400000 filesz=0x1208 memsz=0x1208 flags=4 align=0x1000
+PH4: type=1 off=0x11000 vaddr=0x402000 paddr=0x402000 filesz=0x121b9 memsz=0x121b9 flags=5 align=0x1000
+multiboot header at file 0x1000: magic=0x1badb002 flags=0x2 checksum=0xe4524ffc sum=0x0
+setup code at 0x100010..0x100067 (87 bytes) matches emitter bytes
+GDT/gdt descriptor match
+payload PH0: type=0x1 flags=4 off=0x0 vaddr=0x400000 paddr=0x400000 filesz=0x1208 memsz=0x1208 align=0x1000
+payload PH1: type=0x1 flags=5 off=0x2000 vaddr=0x402000 paddr=0x402000 filesz=0x121b9 memsz=0x121b9 align=0x1000
+payload PH2: type=0x6474e551 flags=6 off=0x0 vaddr=0x0 paddr=0x0 filesz=0x0 memsz=0x0 align=0x10
+payload entry stub call rel32=0x94a5, main=0x40b4b0
+payload freestanding startup tail: ud2; hlt; jmp $; 7x int3 matches emitter pin
+trampoline 0x100300..0x100324 (36 bytes): cld; fninit; rsp=0x2004ff0; rax=0x40b4b0; call rax; movzx eax,al; dx=0x501; out dx,eax; hlt; jmp $
+trap handler 0x100380..0x10038a: mov eax,edi; mov dx,0x501; out dx,eax; hlt; jmp $
+IDTR desc: limit=4095 base=0x101000
+IDT gate[6] bytes=80030800008e10000000000000000000 target=0x100380 selector=0x8 ist=0 type_attr=0x8e
+IDT: only vector 6 present, 64-bit interrupt gate DPL0 type 0x8e, target 0x100380
+PML4[0]=0x1001003 PDPT[0]=0x1002003
+PD: 512 entries; PD[2]->PT_PAYLOAD(0x1004003), PD[8]=0x1000083|NX, PD[16]->PT_STACK(0x1003003), others 2MiB 0x83
+PD[0] boot/low 2MiB = 0x83 (RWX huge page, includes boot/IDT/GDT at 0x100000..0x101fff)
+PT_STACK[0]=0 absent guard 0x2000000; [1..511] map 0x2001000..0x201ff000 RW+NX (stack 0x2001000..0x2004fff, handoff 0x2005000, bitmap 0x2006000..0x2007fff)
+PT_PAYLOAD: exact R/NX pages for .rodata/.got 0x400000..0x401fff (2 pages) and RX pages for .text 0x402000..0x414fff (19 pages); other entries absent
+handoff static fields:
+  +0x00 eax magic (runtime, static zero): 0x0
+  +0x04 version: 1  +0x08 ebx (runtime, static zero): 0x0  +0x10 magic: 0x444f4c42
+  +0x14 count: 7  +0x18 bitmap_base: 0x2006000  +0x20 bitmap_bytes: 0x2000  +0x28 bitmap_words: 1024
+  +0x30 window_base: 0x0  +0x38 window_count: 32768
+  +0x180 slice header: 0x2006000 1024
+  reserved[0] = 0x100000..0x102000
+  reserved[1] = 0x1000000..0x1005000
+  reserved[2] = 0x2000000..0x2005000
+  reserved[3] = 0x2005000..0x2006000
+  reserved[4] = 0x2006000..0x2008000
+  reserved[5] = 0x400000..0x401208
+  reserved[6] = 0x402000..0x4141b9
+handoff reserved table: 7 ranges = boot, page tables, guard+stack, handoff, bitmap, payload R, payload RX; tail/slack zero
+payload segments copied verbatim into image with same flags/vaddr
+payload .text: literal 0f05 count=0 []
+image boot seg: literal 0f05 count=0 []
+both executable guest segments contain zero literal 0f05 bytes
+integer_overflow freestanding trap stubs (bf 01.. ud2 hlt jmp): ['0x414130']
+all freestanding trap stub codes: [('0x414100', '0x9'), ('0x414130', '0x1'), ('0x414160', '0x4'), ('0x414190', '0xe0')]
+structure verification PASS

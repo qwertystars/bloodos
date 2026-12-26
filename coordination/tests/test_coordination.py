@@ -75,13 +75,52 @@ class RepositoryCoordinationTests(unittest.TestCase):
             any(test.get("symbol") == "test_external_anchor_verification_uses_os_keyring_and_distinguishes_locks"
                 and test.get("state") == "present" for test in trust["tests"])
         )
+        scope_entry = by_id["RC-INV-09"]
+        self.assertEqual(scope_entry["status"], "closed")
+        self.assertEqual(scope_entry["closure_scope"], "verified_scratch_fixture_preflight_ordering_scope")
+        for path, heading in (
+            ("verification/inventory/SCOPE_VERDICT.md", "Preflight ordering before downloads/writes (local fixtures only)"),
+            ("verification/inventory/BOOTSTRAP_VERDICT.md", "Verdict"),
+            ("verification/inventory/BOOTSTRAP_VERDICT.md", "Original programmatic counterexample rerun (scratch fixtures)"),
+            ("verification/inventory/BOOTSTRAP_VERDICT.md", "Valid seed offline in scratch"),
+        ):
+            self.assertTrue(
+                any(ref.get("path") == path and ref.get("heading") == heading for ref in scope_entry["evidence"]),
+                f"{path}#{heading}",
+            )
+        self.assertFalse(any(test.get("state") == "required" for test in scope_entry["tests"]))
+        for path, heading in (
+            ("verification/inventory/SCOPE_VERDICT.md", "Verdict"),
+            ("verification/inventory/SCOPE_VERDICT.md", "Separated trust limits (unchanged by scope fix)"),
+            ("verification/inventory/BOOTSTRAP_VERDICT.md", "Tests and downstream"),
+        ):
+            self.assertTrue(
+                any(ref.get("path") == path and ref.get("heading") == heading for ref in trust["evidence"]),
+                f"trust caveat evidence {path}#{heading}",
+            )
+        self.assertIn("G-TRUST-01", trust["source_ids"])
+        self.assertEqual(trust["status"], "open")
+        inventory_status = v.load_json(ROOT, "coordination/status.json")
+        impl = {item["id"]: item for item in inventory_status["implementation"]}
+        for iid in ("inventory-baseline", "inventory-verification"):
+            self.assertNotIn("RC-INV-09", impl[iid]["known_root_causes"])
+            self.assertTrue(
+                any(ref.get("path") == "verification/inventory/BOOTSTRAP_VERDICT.md" for ref in impl[iid]["evidence"])
+            )
+            self.assertIn("rc-inv-08", [x.lower() for x in impl[iid]["known_root_causes"]])
         for path in (
             "verification/inventory/RECHECK.md",
+            "verification/inventory/SCOPE_VERDICT.md",
+            "verification/inventory/BOOTSTRAP_VERDICT.md",
             "verification/inventory/recheck-fetch.log",
             "verification/inventory/recheck-test-run.log",
             "verification/inventory/recheck-independent.json",
             "verification/inventory/recheck-coordination-validate.log",
             "verification/inventory/recheck-coordination-tests.log",
+            "verification/inventory/recheck-scope-lock-checks.json",
+            "verification/inventory/recheck-scope-tests.log",
+            "verification/inventory/recheck-bootstrap-checks.json",
+            "verification/inventory/recheck-bootstrap-tests.log",
         ):
             self.assertTrue((ROOT / path).is_file(), path)
         readme_agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
@@ -285,6 +324,9 @@ class RepositoryCoordinationTests(unittest.TestCase):
         self.assertIn("stack", memory_gaps)
         self.assertIn("guest bridge", memory_gaps)
         self.assertIn("rc-comp-mem-01", [x.lower() for x in memory["root_causes"]])
+        memory_verification = " ".join(memory["verification_scope"]).lower()
+        self.assertIn("recheck-update", memory_verification)
+        self.assertIn("storage", memory_verification)
 
         register = v.load_json(ROOT, "coordination/root-causes.json")
         by_id = {entry["id"]: entry for entry in register["entries"]}
@@ -293,7 +335,8 @@ class RepositoryCoordinationTests(unittest.TestCase):
             self.assertEqual(by_id[rid]["status"], "open")
         self.assertEqual(by_id["RC-COMP-REC-02"]["status"], "closed")
         self.assertEqual(by_id["RC-COMP-REC-03"]["status"], "closed")
-        self.assertEqual(by_id["RC-COMP-MEM-01"]["status"], "open_pending_fix_recheck")
+        self.assertEqual(by_id["RC-COMP-MEM-01"]["status"], "closed")
+        self.assertEqual(by_id["RC-COMP-MEM-01"]["closure_scope"], "verified_host_model_storage_and_fixture_scope_only")
         graph = v.load_json(ROOT, "coordination/dependency-graph.json")
         nodes = {node["id"]: node for node in graph["nodes"]}
         self.assertEqual(nodes["sessions-component-prototype"]["state"], "actual")
@@ -330,13 +373,32 @@ class RepositoryCoordinationTests(unittest.TestCase):
         register = v.load_json(ROOT, "coordination/root-causes.json")
         by_id = {entry["id"]: entry for entry in register["entries"]}
         mem = by_id["RC-COMP-MEM-01"]
-        self.assertEqual(mem["status"], "open_pending_fix_recheck")
+        self.assertEqual(mem["status"], "closed")
+        self.assertEqual(mem["closure_scope"], "verified_host_model_storage_and_fixture_scope_only")
         self.assertEqual(mem["category"], "component_model_handoff_finding")
         mem_summary = mem["summary"].lower()
         self.assertIn("no functional defect", mem_summary)
         self.assertIn("bitmap", mem_summary)
         self.assertIn("stack", mem_summary)
+        self.assertIn("recheck-update", mem_summary)
         self.assertIn("not booted-guest", mem_summary)
+        self.assertFalse(any(test.get("state") == "required" for test in mem["tests"]))
+        for heading in (
+            "Scoped verdict",
+            "1. Corrected StorageOverflow vs BadStorage boundary",
+            "2. Independent legacy v1 and provisional v2 fixture verification",
+            "3. Harness fixes for orchestration REPORT finding D3",
+            "4. Current layout discrepancies (snapshot, no guest assumption)",
+        ):
+            self.assertTrue(
+                any(
+                    ref.get("path") == "verification/memory/RECHECK-UPDATE.md" and ref.get("heading") == heading
+                    for ref in mem["evidence"]
+                ),
+                heading,
+            )
+        self.assertIn("RC-BOOT-02", mem["related"])
+        self.assertIn("RC-BOOT-03", mem["related"])
         d1 = by_id["RC-COMP-REC-02"]
         self.assertEqual(d1["status"], "closed")
         self.assertTrue(
@@ -357,9 +419,14 @@ class RepositoryCoordinationTests(unittest.TestCase):
         self.assertIn("journal sequence ownership", d2["closure_note"].lower())
         for path in (
             "verification/memory/REPORT.md",
+            "verification/memory/RECHECK-UPDATE.md",
             "verification/memory/evidence/summary.txt",
             "verification/memory/evidence/stack-probe.log",
             "verification/memory/evidence/handoff-check.log",
+            "verification/memory/recheck/evidence-v2/summary.txt",
+            "verification/memory/recheck/evidence-v2/recheck-vm.log",
+            "verification/memory/recheck/evidence-v2/fixture-layout-summary.log",
+            "verification/memory/recheck/evidence-v2/isolated-exercise.log",
             "verification/recovery/REPORT.md",
             "verification/recovery/RECHECK.md",
             "verification/recovery/D2-RECHECK.md",
@@ -394,7 +461,7 @@ class RepositoryCoordinationTests(unittest.TestCase):
             rid = f"RC-COMPAT-{i:02d}"
             self.assertIn(rid, by_id)
             entry = by_id[rid]
-            expected_status = "open" if i == 7 else "open_pending_fix_recheck"
+            expected_status = "open" if i == 7 else "closed"
             self.assertEqual(entry["status"], expected_status)
             self.assertEqual(entry["category"], "compatibility_verification_finding")
             self.assertTrue(
@@ -404,10 +471,25 @@ class RepositoryCoordinationTests(unittest.TestCase):
                     for ref in entry["evidence"]
                 )
             )
+            self.assertTrue(
+                any(
+                    ref.get("path") == "verification/compatibility/RECHECK.md"
+                    and ref.get("heading") == "Historical findings closure"
+                    for ref in entry["evidence"]
+                )
+            )
+            if i <= 6:
+                self.assertEqual(entry["closure_scope"], "verified_static_metadata_schema_scope")
+                self.assertFalse(any(test.get("state") == "required" for test in entry["tests"]))
+            else:
+                self.assertNotIn("closure_scope", entry)
         for path in (
             "verification/compatibility/REPORT.md",
+            "verification/compatibility/RECHECK.md",
             "verification/compatibility/evidence/independent-verify.log",
             "verification/compatibility/evidence/inputs-unchanged.log",
+            "verification/compatibility/recheck-evidence/recheck-independent.log",
+            "verification/compatibility/recheck-evidence/recheck-tests.log",
             "verification/compatibility/scripts/verify.py",
             "verification/compatibility/run.sh",
         ):
@@ -420,8 +502,15 @@ class RepositoryCoordinationTests(unittest.TestCase):
         self.assertIn("verification-compatibility", {e["id"] for e in registry["entries"]})
         criteria = v.load_json(ROOT, "coordination/release-criteria.json")
         gcompat = next(g for g in criteria["gates"] if g["id"] == "G-COMPAT")
-        for i in range(1, 8):
-            self.assertIn(f"RC-COMPAT-{i:02d}", gcompat["blocked_by_root_causes"])
+        for i in range(1, 7):
+            self.assertNotIn(f"RC-COMPAT-{i:02d}", gcompat["blocked_by_root_causes"])
+        self.assertIn("RC-COMPAT-07", gcompat["blocked_by_root_causes"])
+        status = v.load_json(ROOT, "coordination/status.json")
+        impl = {item["id"]: item for item in status["implementation"]}
+        self.assertIn("recheck", impl["compatibility-selection"]["summary"].lower())
+        surface = next(x for x in status["compatibility"]["actual_surfaces"] if x["id"] == "compatibility-package-selection")
+        self.assertEqual(surface["status"], "static_slice_rechecked_static_only")
+        self.assertTrue(any("RC-COMPAT-01..06" in claim and "closed" in claim for claim in status["compatibility"]["non_claims"]))
 
     def test_session_verification_recheck_closures_at_model_scope(self) -> None:
         original = (ROOT / "verification/sessions/REPORT.md").read_text(encoding="utf-8")
@@ -526,9 +615,36 @@ class RepositoryCoordinationTests(unittest.TestCase):
         by_id = {entry["id"]: entry for entry in register["entries"]}
         elf = by_id["RC-COMP-ELF-01"]
         self.assertEqual(elf["status"], "open")
-        self.assertIn("static", elf["summary"].lower())
-        self.assertIn("does not map", elf["summary"].lower())
-        self.assertIn("no independent verification", elf["summary"].lower())
+        elf_summary = elf["summary"].lower()
+        self.assertIn("static", elf_summary)
+        self.assertIn("no loading/mapping/execution", elf_summary)
+        self.assertIn("verification/elf/report.md", elf_summary)
+        self.assertIn("verification/elf/placement-report.md", elf_summary)
+        self.assertTrue(
+            any(
+                ref.get("path") == "verification/elf/REPORT.md" and ref.get("heading") == "Outcome"
+                for ref in elf["evidence"]
+            )
+        )
+        placement = by_id["RC-COMP-ELF-02"]
+        self.assertEqual(placement["status"], "closed")
+        self.assertEqual(placement["closure_scope"], "verified_static_policy_forged_plan_recheck_scope")
+        self.assertEqual(placement["category"], "component_model_verification_finding")
+        self.assertTrue(
+            any(
+                ref.get("path") == "verification/elf/PLACEMENT-REPORT.md"
+                and ref.get("heading") == "Defects — forged/inconsistent `LoadPlan` rechecks"
+                for ref in placement["evidence"]
+            )
+        )
+        for heading in ("Verdict", "Historical failures rechecked against updated code"):
+            self.assertTrue(
+                any(
+                    ref.get("path") == "verification/elf/RECHECK.md" and ref.get("heading") == heading
+                    for ref in placement["evidence"]
+                )
+            )
+        self.assertFalse(any(t.get("state") == "required" for t in placement["tests"]))
         status = v.load_json(ROOT, "coordination/status.json")
         model = status["component_models"]["elf"]
         self.assertEqual(model["source_path"], "components/elf")
@@ -537,18 +653,30 @@ class RepositoryCoordinationTests(unittest.TestCase):
         gaps = " ".join(model["remaining_verification_gaps"]).lower()
         self.assertIn("loadplan", scope.replace(" ", ""))
         self.assertIn("pt_load", scope.lower())
-        self.assertIn("no independent verification report", gaps)
+        self.assertIn("placement", scope)
+        self.assertIn("rc-comp-elf-01", gaps)
         self.assertIn("no loading", gaps)
+        self.assertTrue(
+            any(
+                ref.get("path") == "verification/elf/RECHECK.md" and ref.get("heading") == "Verdict"
+                for ref in status["component_models"]["elf"]["evidence"]
+            )
+        )
         graph = v.load_json(ROOT, "coordination/dependency-graph.json")
         node = next(n for n in graph["nodes"] if n["id"] == "elf-load-plan-prototype")
         self.assertEqual(node["state"], "actual")
         self.assertIn("RC-COMP-ELF-01", node["root_causes"])
+        self.assertIn("RC-COMP-ELF-02", node["root_causes"])
         registry = v.load_json(ROOT, "coordination/repositories.json")
-        self.assertIn("components-elf-model", {e["id"] for e in registry["entries"]})
+        repo_ids = {e["id"] for e in registry["entries"]}
+        self.assertIn("components-elf-model", repo_ids)
+        self.assertIn("verification-elf", repo_ids)
         for path, heading in (
             ("components/elf/README.md", "What the validator checks"),
             ("components/elf/README.md", "Limits and non-claims"),
             ("components/elf/README.md", "Build, tests, and observed evidence"),
+            ("verification/elf/REPORT.md", "Outcome"),
+            ("verification/elf/PLACEMENT-REPORT.md", "Defects — forged/inconsistent `LoadPlan` rechecks"),
         ):
             headings = v.markdown_headings((ROOT / path).read_text(encoding="utf-8"))
             self.assertIn(heading, headings)
@@ -557,6 +685,68 @@ class RepositoryCoordinationTests(unittest.TestCase):
             "components/elf/evidence/fixture-verification.txt",
             "components/elf/test.sh",
             "components/elf/tests/test_extract_fixtures.py",
+            "components/elf/placement_tests.blood",
+            "verification/elf/REPORT.md",
+            "verification/elf/PLACEMENT-REPORT.md",
+            "verification/elf/RECHECK.md",
+            "verification/elf/evidence/placement-summary.txt",
+            "verification/elf/evidence/recheck-summary.txt",
+            "verification/elf/tests/placement_counterexamples.blood",
+            "verification/elf/tests/placement_recheck_metadata_tests.blood",
+        ):
+            self.assertTrue((ROOT / path).is_file(), path)
+
+    def test_boot_v2_and_introspection_scoped_status(self) -> None:
+        register = v.load_json(ROOT, "coordination/root-causes.json")
+        by_id = {entry["id"]: entry for entry in register["entries"]}
+        self.assertEqual(by_id["RC-BOOT-V2-01"]["status"], "open_next_iteration")
+        self.assertEqual(by_id["RC-COMP-INTRO-01"]["status"], "closed")
+        self.assertEqual(by_id["RC-COMP-INTRO-01"]["closure_scope"], "verified_host_policy_model_f1_f3_r1_r4_scope_only")
+        status = v.load_json(ROOT, "coordination/status.json")
+        impl = {item["id"]: item for item in status["implementation"]}
+        boot = impl["boot-milestone"]
+        self.assertIn("historical", boot["maturity"])
+        self.assertIn("v2", boot["summary"].lower())
+        self.assertIn("809ddf3f", boot["summary"])
+        self.assertIn("fa6144fd", boot["summary"])
+        self.assertIn("7d0b9297", boot["summary"])
+        self.assertIn("56c97a2e", boot["summary"])
+        intro = impl["components-introspection"]
+        self.assertEqual(intro["status"], "prototype")
+        self.assertIn("F1", intro["summary"])
+        self.assertIn("independent", intro["summary"].lower())
+        self.assertIn("R1-R4", intro["summary"])
+        self.assertIn("VERDICT.md", " ".join(ref.get("path", "") for ref in intro["evidence"]))
+        model = status["component_models"]["introspection"]
+        self.assertEqual(model["source_path"], "components/introspection")
+        self.assertEqual(model["workstream_node"], "introspection-component-prototype")
+        self.assertIn("RC-COMP-INTRO-01", model["root_causes"])
+        graph = v.load_json(ROOT, "coordination/dependency-graph.json")
+        node = next(n for n in graph["nodes"] if n["id"] == "introspection-component-prototype")
+        self.assertEqual(node["state"], "actual")
+        self.assertIn("RC-COMP-INTRO-01", node["root_causes"])
+        repositories = v.load_json(ROOT, "coordination/repositories.json")
+        repo_ids = {e["id"] for e in repositories["entries"]}
+        self.assertIn("components-introspection-model", repo_ids)
+        self.assertIn("verification-introspection", repo_ids)
+        for path in (
+            "components/introspection/introspection.blood",
+            "components/introspection/introspection_tests.blood",
+            "components/introspection/conformance-probes.sh",
+            "components/introspection/evidence/conformance-probes.txt",
+            "verification/introspection/REPORT.md",
+            "verification/introspection/RECHECK.md",
+            "verification/introspection/VERDICT.md",
+            "verification/introspection/evidence/summary.txt",
+            "verification/introspection/evidence-r2/conformance-test-vm.log",
+            "verification/introspection/test_r2.sh",
+            "verification/introspection/tests_r2/r2_conformance_tests.blood",
+            "boot/README.md",
+            "boot/evidence/v2-test-run.txt",
+            "boot/evidence/v2-artifacts.txt",
+            "boot/evidence/v2-provenance.txt",
+            "boot/MEMORY-HANDOFF.md",
+            "boot/expected-sha256sums",
         ):
             self.assertTrue((ROOT / path).is_file(), path)
 

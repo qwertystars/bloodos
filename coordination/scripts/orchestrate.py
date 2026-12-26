@@ -29,11 +29,15 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = 1
-ORCHESTRATOR_VERSION = "1.1.0"
+ORCHESTRATOR_VERSION = "1.2.0"
 ALLOWED_STATUSES = {"pass", "failure", "blocked", "skipped"}
 ALLOWED_KINDS = {"isolated_copy_commands", "boot_artifact_integrity"}
 BANNED_COPY_SUFFIXES = {".pyc", ".pyo"}
 HEX64_RE = re.compile(r"[0-9a-f]{64}")
+HYDRATED_PREFIX = "hydrated:"
+BOOT_SCOPE = "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"
+CURRENT_BOOT_SCOPE = "current_v2_source_rebuild_not_historical_v1_artifact_proof"
+INPUT_PROFILES = ("public_checkout", "hydrated_inputs")
 
 
 class OrchestrationError(RuntimeError):
@@ -176,6 +180,11 @@ def load_config(root: Path, config_path: Path | None = None) -> dict[str, Any]:
                     raise OrchestrationError(f"{where}: invalid tool prerequisite {prereq!r}")
             elif prereq.startswith("path:"):
                 _safe_relative(root, prereq.split(":", 1)[1], f"{where} prerequisite")
+            elif prereq.startswith(HYDRATED_PREFIX):
+                rel = prereq.split(":", 1)[1]
+                if not rel.strip():
+                    raise OrchestrationError(f"{where}: invalid hydrated prerequisite {prereq!r}")
+                _safe_relative(root, rel, f"{where} prerequisite")
             elif prereq not in {"blood", "llvm-bin"}:
                 raise OrchestrationError(f"{where}: unsupported prerequisite {prereq!r}")
         env = suite.get("env", {})
@@ -220,6 +229,18 @@ def load_config(root: Path, config_path: Path | None = None) -> dict[str, Any]:
             raise OrchestrationError(f"{where}.timeout_s must be positive number")
         if timeout_s > max_timeout:
             raise OrchestrationError(f"{where}.timeout_s {timeout_s} exceeds max_timeout_s {max_timeout}")
+    profiles = data.get("input_profiles")
+    if profiles is not None:
+        if not isinstance(profiles, dict):
+            raise OrchestrationError("orchestration input_profiles must be object")
+        for pname, hydration in (("public_checkout", "absent"), ("hydrated_inputs", "complete")):
+            spec = profiles.get(pname)
+            if not isinstance(spec, dict):
+                raise OrchestrationError(f"orchestration input_profiles.{pname} missing")
+            if not isinstance(spec.get("description"), str) or not spec["description"].strip():
+                raise OrchestrationError(f"orchestration input_profiles.{pname}.description missing")
+            if spec.get("hydration") != hydration:
+                raise OrchestrationError(f"orchestration input_profiles.{pname}.hydration must be {hydration!r}")
     return data
 
 
@@ -317,6 +338,54 @@ def tree_hash(root: Path, rel_paths: list[str]) -> dict[str, Any]:
     }
 
 
+def _source_identities(root: Path, rel_paths: list[str]) -> dict[str, Any]:
+    """Record per-input and combined source identities for evidence freshness."""
+    paths = sorted(set(rel_paths))
+    per_path: dict[str, dict[str, Any]] = {}
+    for rel in paths:
+        hashed = tree_hash(root, [rel])
+        per_path[rel] = {
+            "sha256": hashed["sha256"],
+            "entries": hashed["entries"],
+            "bytes": hashed["bytes"],
+            "missing": hashed["missing"],
+        }
+    combined = tree_hash(root, paths)
+    return {
+        "paths": paths,
+        "per_path": per_path,
+        "combined_sha256": combined["sha256"],
+        "entries": combined["entries"],
+        "bytes": combined["bytes"],
+        "missing": combined["missing"],
+    }
+
+
+def _source_identity_record(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    per_path: dict[str, dict[str, Any]] = {}
+    for rel in before["paths"]:
+        before_entry = before["per_path"][rel]
+        after_entry = after["per_path"].get(rel, {})
+        per_path[rel] = {
+            "before_sha256": before_entry["sha256"],
+            "after_sha256": after_entry.get("sha256"),
+            "entries": before_entry["entries"],
+            "bytes": before_entry["bytes"],
+            "missing": before_entry["missing"],
+            "unchanged": before_entry["sha256"] == after_entry.get("sha256"),
+        }
+    return {
+        "paths": before["paths"],
+        "per_path": per_path,
+        "combined_before_sha256": before["combined_sha256"],
+        "combined_after_sha256": after["combined_sha256"],
+        "combined_entries": before["entries"],
+        "combined_bytes": before["bytes"],
+        "combined_missing": before["missing"],
+        "unchanged": before == after,
+    }
+
+
 def _toolchain_defaults() -> tuple[str, str, str]:
     toolchain = os.environ.get("BLOODOS_TOOLCHAIN") or str(Path.home() / ".cache/tmp/opencode/bloodos-toolchain")
     blood = os.environ.get("BLOOD") or str(Path(toolchain) / "v0.0.23" / "blood")
@@ -324,6 +393,68 @@ def _toolchain_defaults() -> tuple[str, str, str]:
         Path(toolchain) / "temp-deps/root/usr/lib/llvm-21/bin"
     )
     return toolchain, blood, llvm_bin
+
+
+def _read_hydrated_lock(root: Path, lock_rel: str) -> tuple[list[dict[str, Any]], str | None]:
+    try:
+        lock_path = _safe_relative(root, lock_rel, f"hydrated prerequisite {lock_rel}")
+        if not lock_path.is_file():
+            return [], f"missing hydration lock: {lock_rel}"
+        data = json.loads(lock_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, OrchestrationError) as exc:
+        return [], f"invalid hydration lock {lock_rel}: {exc}"
+    packages = data.get("packages") if isinstance(data, dict) else None
+    if not isinstance(packages, list) or not packages:
+        return [], f"empty/invalid hydration lock: {lock_rel}"
+    entries: list[dict[str, Any]] = []
+    for pkg in packages:
+        if not isinstance(pkg, dict) or not isinstance(pkg.get("deb_path"), str):
+            return [], f"malformed package entry in hydration lock {lock_rel}"
+        try:
+            deb_path = _safe_relative(lock_path.parent, pkg["deb_path"], f"hydration entry {lock_rel}")
+        except OrchestrationError as exc:
+            return [], str(exc)
+        selected = pkg.get("selected_origin") if isinstance(pkg.get("selected_origin"), dict) else {}
+        sha = selected.get("sha256") or pkg.get("inventory_sha256")
+        size = pkg.get("inventory_size_bytes")
+        if not isinstance(sha, str) or not HEX64_RE.fullmatch(sha) or isinstance(size, bool) or not isinstance(size, int) or size < 0:
+            return [], f"unpinned package entry in hydration lock {lock_rel}"
+        entries.append({"path": deb_path, "sha256": sha, "size": size, "deb_path": pkg["deb_path"]})
+    return entries, None
+
+
+def _hydration_counts(root: Path, config: dict[str, Any]) -> tuple[int, int, list[str]]:
+    lock_rels = sorted({
+        prereq[len(HYDRATED_PREFIX):]
+        for suite in config.get("suites", [])
+        for key in ("required_prerequisites", "optional_prerequisites")
+        for prereq in suite.get(key, [])
+        if isinstance(prereq, str) and prereq.startswith(HYDRATED_PREFIX)
+    })
+    expected = 0
+    present = 0
+    errors: list[str] = []
+    for rel in lock_rels:
+        entries, err = _read_hydrated_lock(root, rel)
+        if err:
+            errors.append(err)
+            continue
+        expected += len(entries)
+        for entry in entries:
+            if entry["path"].is_file() and not entry["path"].is_symlink():
+                present += 1
+    return expected, present, errors
+
+
+def detect_input_profile(root: Path, config: dict[str, Any]) -> str:
+    expected, present, errors = _hydration_counts(root, config)
+    if errors or expected == 0:
+        return "unknown"
+    if present == 0:
+        return "public_checkout"
+    if present == expected:
+        return "hydrated_inputs"
+    return "partial_hydration"
 
 
 def resolve_prerequisite(
@@ -353,6 +484,30 @@ def resolve_prerequisite(
         p = _safe_relative(root, rel, f"prerequisite {name}")
         available = p.exists()
         detail = str(p)
+    elif name.startswith(HYDRATED_PREFIX):
+        lock_rel = name[len(HYDRATED_PREFIX):]
+        entries, err = _read_hydrated_lock(root, lock_rel)
+        if err:
+            available = False
+            detail = err
+        else:
+            missing: list[str] = []
+            mismatched: list[str] = []
+            for entry in entries:
+                p = entry["path"]
+                if not p.is_file() or p.is_symlink():
+                    missing.append(entry["deb_path"])
+                    continue
+                try:
+                    if p.stat().st_size != entry["size"] or _file_sha256(p) != entry["sha256"]:
+                        mismatched.append(entry["deb_path"])
+                except OSError:
+                    mismatched.append(entry["deb_path"])
+            available = not missing and not mismatched
+            if available:
+                detail = f"{len(entries)} pinned hydrated packages present"
+            else:
+                detail = f"hydrated packages incomplete: missing={missing[:4]} mismatched={mismatched[:4]}"
     else:
         raise OrchestrationError(f"unsupported prerequisite: {name!r}")
     return {"name": name, "available": available, "detail": detail}
@@ -702,7 +857,7 @@ def verify_boot_artifacts(root: Path, config: dict[str, Any]) -> dict[str, Any]:
         return {
             "status": "failure",
             "reason": "unsafe_manifest_name",
-            "scope": spec.get("scope", "historical_pinned_artifacts_only_not_current_source_rebuild"),
+            "scope": spec.get("scope", "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"),
             "current_source_rebuild": False,
             "files": [],
             "errors": ["unsafe_manifest_name"],
@@ -761,7 +916,7 @@ def verify_boot_artifacts(root: Path, config: dict[str, Any]) -> dict[str, Any]:
     result = {
         "status": "pass" if not errors else "failure",
         "reason": "verified" if not errors else ";".join(errors),
-        "scope": spec.get("scope", "historical_pinned_artifacts_only_not_current_source_rebuild"),
+        "scope": spec.get("scope", "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"),
         "current_source_rebuild": False,
         "historical_artifacts_only": True,
         "out_dir": str(out_dir),
@@ -1006,6 +1161,11 @@ def _execute_suite(
         "LC_ALL": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
+    # Preserve verified heavy-job scope markers for nested boot/test.sh gate checks;
+    # boot/test.sh still validates its own cgroup scope before trusting them.
+    for heavy_env in ("BLOODOS_HEAVY_SERIAL", "BLOODOS_BUILD_JOBS"):
+        if heavy_env in os.environ:
+            env[heavy_env] = os.environ[heavy_env]
     for path_item in suite.get("prepend_path", []):
         expanded = _expand(path_item, ctx)
         env["PATH"] = expanded + os.pathsep + env["PATH"]
@@ -1198,6 +1358,10 @@ def run_orchestration(
     started = time.monotonic()
     deadline = started + max_total
     results: list[dict[str, Any]] = []
+    selected_source_paths = sorted({
+        rel for suite in selected for rel in suite.get("preserve_paths", [])
+    })
+    source_before = _source_identities(root, selected_source_paths)
     try:
         for suite in selected:
             now = time.monotonic()
@@ -1247,8 +1411,13 @@ def run_orchestration(
             ))
     finally:
         scratch_info = _cleanup_run_dir(run_dir, scratch_root, ownership)
+    source_after = _source_identities(root, selected_source_paths)
+    source_identity_record = _source_identity_record(source_before, source_after)
     counts = _summary_counts(results)
     overall = _overall_status(counts)
+    source_unchanged = source_identity_record["unchanged"]
+    if not source_unchanged:
+        overall = "failure"
     if not scratch_info["run_dir_removed"] or scratch_info.get("error"):
         overall = "failure"
         counts["failure"] += 1
@@ -1261,11 +1430,13 @@ def run_orchestration(
         "timestamp_utc": _utc_now(),
         "invocation": invocation,
         "root": str(root),
+        "input_profile": detect_input_profile(root, config),
         "input_freshness": {
             "config_sha256": config_sha256,
             "orchestrator_sha256": orchestrator_sha256,
             "git_head": git_head,
         },
+        "source_identities": source_identity_record,
         "bounds": {
             "max_total_duration_s": max_total,
             "max_timeout_s": bounds["max_timeout_s"],
@@ -1278,7 +1449,7 @@ def run_orchestration(
         },
         "selection": [s["id"] for s in selected],
         "results": results,
-        "source_tree_preserved": all(
+        "source_tree_preserved": source_unchanged and all(
             (r.get("source_integrity") is None or r["source_integrity"]["unchanged"])
             for r in results
         ),
@@ -1287,6 +1458,8 @@ def run_orchestration(
     }
     if not summary["scratch"]["run_dir_removed"] or summary["scratch"].get("error"):
         summary["reason"] = "scratch_cleanup_failed"
+    elif not source_unchanged:
+        summary["reason"] = "source_identities_changed_during_run"
     _write_outputs(summary, output_path, log_path)
     return summary
 
@@ -1346,7 +1519,7 @@ def _write_fixture_boot(
             "manifest_sha256": _bytes_sha256(manifest_bytes),
             "files": pins,
             "archives": archives,
-            "scope": "historical_pinned_artifacts_only_not_current_source_rebuild",
+            "scope": "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild",
         },
     }
 
@@ -1375,6 +1548,8 @@ def run_self_test(
     results: list[dict[str, Any]] = []
     started = time.monotonic()
     max_tail_chars = int(bounds.get("max_log_tail_chars", 8000))
+    self_test_paths = [config["boot_artifacts"]["out_dir"]]
+    source_before = _source_identities(root, self_test_paths)
     try:
         fixture_root = run_dir / "fixture"
         for name in ("fake-pass", "fake-fail", "fake-mutate"):
@@ -1719,7 +1894,7 @@ def run_self_test(
             "observed_status": current["status"],
             "observed_reason": current["reason"],
             "passed": current["status"] == "pass"
-            and current.get("scope") == "historical_pinned_artifacts_only_not_current_source_rebuild"
+            and current.get("scope") == "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"
             and current.get("current_source_rebuild") is False,
         })
         boot_suite = next((s for s in config["suites"] if s["id"] == "boot-artifacts"), None)
@@ -1735,8 +1910,8 @@ def run_self_test(
             "passed": bool(
                 boot_suite
                 and rebuild_suite
-                and boot_suite.get("scope") == "historical_pinned_artifacts_only_not_current_source_rebuild"
-                and rebuild_suite.get("scope") == "current_source_rebuild_not_historical_artifact_proof"
+                and boot_suite.get("scope") == "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"
+                and rebuild_suite.get("scope") == "current_v2_source_rebuild_not_historical_v1_artifact_proof"
                 and rebuild_suite.get("default_enabled") is False
             ),
         })
@@ -1755,10 +1930,20 @@ def run_self_test(
         })
     finally:
         scratch_info = _cleanup_run_dir(run_dir, scratch_root, ownership)
+    source_after = _source_identities(root, self_test_paths)
+    source_identity_record = _source_identity_record(source_before, source_after)
+    checks.append({
+        "name": "source-identities-unchanged",
+        "expected_status": "unchanged",
+        "observed_status": "unchanged" if source_identity_record["unchanged"] else "changed",
+        "observed_reason": source_identity_record["combined_before_sha256"][:16],
+        "passed": source_identity_record["unchanged"],
+    })
     counts = _summary_counts(results)
     checks_pass = all(c["passed"] for c in checks)
     overall = "pass" if (
         checks_pass
+        and source_identity_record["unchanged"]
         and scratch_info["run_dir_removed"]
         and not scratch_info.get("error")
     ) else "failure"
@@ -1771,11 +1956,13 @@ def run_self_test(
         "timestamp_utc": _utc_now(),
         "invocation": invocation,
         "root": str(root),
+        "input_profile": detect_input_profile(root, config),
         "input_freshness": {
             "config_sha256": config_sha256,
             "orchestrator_sha256": orchestrator_sha256,
             "git_head": git_head,
         },
+        "source_identities": source_identity_record,
         "bounds": {
             "max_total_duration_s": bounds["max_total_duration_s"],
             "max_timeout_s": bounds["max_timeout_s"],
@@ -1814,6 +2001,17 @@ def _render_log(summary: dict[str, Any]) -> str:
         lines.append(
             "config_sha256={config_sha256} orchestrator_sha256={orchestrator_sha256} git_head={git_head}".format(
                 **summary["input_freshness"]
+            )
+        )
+    if "source_identities" in summary:
+        ident = summary["source_identities"]
+        lines.append(
+            "source_identities before={combined_before_sha256} after={combined_after_sha256} "
+            "paths={paths} unchanged={unchanged}".format(
+                combined_before_sha256=ident.get("combined_before_sha256"),
+                combined_after_sha256=ident.get("combined_after_sha256"),
+                paths=",".join(ident.get("paths", [])),
+                unchanged=ident.get("unchanged"),
             )
         )
     if summary["mode"] == "run":
@@ -1933,7 +2131,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "verify-boot":
+            boot_paths = [config["boot_artifacts"]["out_dir"]]
+            source_before = _source_identities(root, boot_paths)
             result = verify_boot_artifacts(root, config)
+            source_after = _source_identities(root, boot_paths)
+            source_identity_record = _source_identity_record(source_before, source_after)
+            overall_status = result["status"] if source_identity_record["unchanged"] else "failure"
             payload = {
                 "schema": SCHEMA_VERSION,
                 "type": "boot_artifact_verification",
@@ -1942,16 +2145,17 @@ def main(argv: list[str] | None = None) -> int:
                     "config_sha256": _file_sha256(root / "coordination" / "orchestration.json"),
                     "orchestrator_sha256": _file_sha256(Path(__file__).resolve()),
                 },
+                "source_identities": source_identity_record,
                 "boot_verification": result,
-                "overall_status": result["status"],
+                "overall_status": overall_status,
             }
             if args.out is not None:
                 _write_outputs(payload, args.out, None)
             if getattr(args, "json", False):
                 print(json.dumps(payload, indent=2, sort_keys=True))
             else:
-                print(f"boot-artifacts: {result['status']} ({result['reason']})")
-            return 0 if result["status"] == "pass" else 1
+                print(f"boot-artifacts: {overall_status} ({result['reason']})")
+            return 0 if overall_status == "pass" else 1
 
         toolchain, default_blood, default_llvm = _toolchain_defaults()
         blood = str(Path(getattr(args, "blood", None) or default_blood))

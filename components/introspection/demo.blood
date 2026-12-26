@@ -34,7 +34,7 @@ priv fn run() -> () fails { sessions.Failure } {
     let manifest = introspection.Manifest.from_config(
         introspection.GenerationId.from_raw(1u64), cfg,
     )
-    let s = introspection.Service.new(cfg, manifest)?
+    let s = introspection.Service.new_with_key(cfg, manifest, 9001u64)?
     let human = s.create_session(sessions.SessionKind.Human)?
     let agent = s.create_session(sessions.SessionKind.HeadlessAgent)?
     let _private = s.open_display(agent)?
@@ -77,7 +77,9 @@ priv fn run() -> () fails { sessions.Failure } {
         ac, q(introspection.Scope.Sessions, introspection.Selector.Session(human)),
     )) {
         .Ok(_) => false,
-        .Err(err) => err.code == introspection.FailureCode.AuthorityRevoked,
+        .Err(err) => err.code == introspection.FailureCode.ScopeDenied
+            && err.detail == 0u64
+            && err.capability is .None,
     }
     require(revoked)?
     s.advance_generation(introspection.GenerationId.from_raw(2u64))

@@ -1,148 +1,209 @@
 # Coordination orchestration evidence and host-tooling cleanup
 
-This directory stores durable, bounded, machine-readable snapshots from
-`coordination/scripts/orchestrate.py` (`orchestrator_version=1.1.0`,
-`config_version=2`). All build/test work runs on private scratch copies outside
-the repository, never in place.
+This directory stores bounded, machine-readable snapshots from
+`coordination/scripts/orchestrate.py` (`orchestrator_version=1.2.0`,
+`config_version=3`). All build/test work runs on private scratch copies outside
+the repository, never in place. Heavy suite reruns must be coordinated through
+the memory-safe opt-in gate in
+[`coordination/scripts/heavy_job.py`](../../scripts/heavy_job.py); see root
+[`AGENTS.md`](../../../AGENTS.md) for UID-stable lock, child-held lock, fixed
+per-user scope, 4 GiB budget plus 5 GiB remaining reservation, cgroup control
+fail-closed rules, and deferral guidance.
 
 ## Reproduce
 
 ```sh
-# Stable component subset (default suites; private scratch/caches, bounded time/output)
+# Stable default subset (6 suites; private scratch/caches, bounded time/output)
 python3 -B coordination/scripts/orchestrate.py run \
   --out coordination/evidence/orchestration/stable-subset.json \
   --log coordination/evidence/orchestration/stable-subset.log
 
-# Fault-injected status/deadline/output/diagnostic/isolation/ownership/boot self-test
+# Fault-injected self-test (statuses/deadlines/output/diagnostics/isolation/source-identity/boot)
 python3 -B coordination/scripts/orchestrate.py self-test \
   --out coordination/evidence/orchestration/fault-injection.json \
   --log coordination/evidence/orchestration/fault-injection.log
 
-# Fail-closed pinned historical boot artifact check only (includes legacy-v1 archive)
+# Fail-closed pinned artifact check: v2 top-level + separate historical v1 archive
 python3 -B coordination/scripts/orchestrate.py verify-boot --json
 
-# Opt-in suites (examples; each runs in its own private scratch copy)
-python3 -B coordination/scripts/orchestrate.py run --suite elf-model --out /tmp/elf.json
+# Opt-in suites (each runs in its own private scratch copy)
 python3 -B coordination/scripts/orchestrate.py run --suite compatibility-tests --out /tmp/compat.json
 python3 -B coordination/scripts/orchestrate.py run --all --out /tmp/all.json
+
+# Memory-safe gate for heavy reruns (one heavy job per user at a time)
+python3 -B coordination/scripts/heavy_job.py preflight
+python3 -B coordination/scripts/heavy_job.py run -- <heavy command> [args...]
 ```
 
 The default stable subset is `sessions-model`, `recovery-model`,
-`memory-model`, `boot-artifacts`. `elf-model` and validation/verification/boot-
-rebuild suites are opt-in so current-source drift is diagnosed separately and
-never counted as stable success.
+`memory-model`, `boot-artifacts`, `elf-model`, and `introspection-model`.
+`elf-model` and `introspection-model` are default with settled inputs;
+`introspection-model` also runs `components/introspection/conformance-probes.sh`
+against the copied `verification/introspection/probes` sources. Validation,
+verification, and current-boot-v2-rebuild suites remain opt-in; the opt-in
+`boot-milestone-current` suite copies `boot`, `toolchain`,
+`coordination/scripts/heavy_job.py` (self-gating dependency) and
+`components/memory` (required byte-checked mirror dependency), and child-suite
+environment propagates verified heavy-scope markers without trusting them until
+`boot/test.sh` checks its own cgroup limits. Suites requiring downloaded `.deb`
+payloads (`elf-model`, `compatibility-tests`, `verification-compatibility`)
+require `hydrated:compatibility/debs.lock.json`; on a public checkout without
+hydrated payloads they are `blocked`, never passed or silently skipped.
 
-## Evidence files
+## Evidence and immutable identities
 
-- `stable-subset.json` / `.log` — versioned machine-readable summary
-  (`schema=1`, `type=orchestration_summary`, `orchestrator_version=1.1.0`,
-  `config_version=2`) with per-suite status (`pass|failure|blocked|skipped`),
-  scope, prerequisites, step argv/exit/timeout/output-limit/duration/log hash and
-  diagnostic excerpt, source/input before/after hashes, scratch ownership/cleanup
-  fields, config/orchestrator SHA-256 and git HEAD freshness, and overall summary.
-- `fault-injection.json` / `.log` — deterministic self-test evidence exercising
-  pass/failure/blocked/skipped statuses, bounded timeout, cumulative deadline
-  across steps, live output-limit kill + bounded log, bounded diagnostics that
-  retain FAIL/Traceback/AssertionError, copy-only source isolation, preexisting
-  scratch-root preservation, and boot artifact tamper/pin/manifest/extra/
-  unlisted/legacy-archive/missing fail-closed checks plus historical-vs-current
-  boot scope separation.
-- `opt-in-diagnostics.json` / `.log` — captured opt-in snapshot separating
-  passing validation suites from diagnosed residuals (see below). It is an
-  intentionally failing snapshot where residuals remain; it is not a release or
-  success claim.
+- `stable-subset.json` / `.log` — immutable-snapshot summary (`schema=1`,
+  `type=orchestration_summary`, `orchestrator_version=1.2.0`,
+  `config_version=3`) with per-suite status/scope/prerequisites/steps/log hash,
+  diagnostic excerpt, source before/after hashes, scratch ownership, config/
+  orchestrator/git `input_freshness`, and per-preserve-path + combined
+  `source_identities`. Recorded run: **pass 6/6** at
+  `2026-12-26T10:18:49Z` from the immutable snapshot below; it is historical
+  evidence maturity relative to later boot v2 hardening/introspection R1-R4
+  changes and not a current live claim.
+- `fault-injection.json` / `.log` — deterministic self-test: pass/failure/
+  blocked/skipped statuses, bounded timeout/cumulative deadline, live output
+  cap + bounded log, bounded diagnostics retaining FAIL/Traceback/Assertion,
+  copy isolation, scratch-root preservation, source identities, and boot
+  tamper/pin/manifest/extra/unlisted/legacy-archive/missing checks plus
+  historical-vs-current boot scope separation. Recorded **22/22 checks pass**
+  at `2026-12-26T10:18:50Z`.
+- `opt-in-diagnostics.json` / `.log` — immutable-snapshot opt-in diagnostics
+  from `2026-12-26T10:21:28Z` (6 pass, 2 failure: `boot-milestone-current`
+  `std.PhysRegion` against old pinned compiler and `verification-compatibility`
+  step exit 1). It is historical diagnostic evidence only; the boot lane has
+  since completed v2 and compatibility changed after the snapshot.
+- `snapshot-provenance.json` — immutable source snapshot identity (non-`.git`
+  manifest hash/count/bytes, git head, config/orchestrator hashes, and per-input
+  hashes at snapshot time). `snapshot_manifest_sha256` is the SHA-256 of the
+  source manifest, not a host path.
+- `input-profiles.json` — reproducible source profiles:
+  - `public_checkout`: published HEAD checkout plus candidate boot-v2/
+    introspection/toolchain files to publish together, with hydrated `.deb`
+    payloads absent (`hydration=absent`); suites requiring `hydrated:`
+    prerequisites (`elf-model`, `compatibility-tests`,
+    `verification-compatibility`) are blocked, never passed/skipped.
+  - `hydrated_inputs`: the same public checkout plus pinned
+    `compatibility/primary/debs` (44 packages) and
+    `compatibility/service-providers/primary/debs` payloads
+    (`hydration=complete`); hydrated suites may run. Live checkout currently
+    matches the hydrated profile matrix exactly.
+  It records exact per-input hashes and a combined input hash for all 21
+  configured preserve paths (including the boot-suite gate dependency),
+  published Git head, immutable snapshot tree identity, and current config/
+  orchestrator hashes. The current live checkout matches `hydrated_inputs`;
+  a public checkout without debs matches `public_checkout` and blocks
+  hydrated-dependent suites.
+- `freshness-deferred.json` — explicit deferral marker: recorded orchestration
+  evidence is validated strictly against its immutable snapshot provenance;
+  current source identities are validated strictly against the selected
+  reproducible profile, not mutable per-path live hashes. Heavy suite reruns
+  remain deferred under memory-safe policy.
+- `historical-opt-in-diagnostics.json` / `.log` — preserved earlier v1.1.0
+  snapshot (`2026-12-26T09:26:53Z`, 5 failures), kept only as historical
+  evidence. Updated ELF `RECHECK.md` attributes the old `elf-model` failure to
+  empty-slice standalone-helper fallback (now fixed); historical compatibility/
+  inventory failures recorded concurrent protected-path edits and were
+  superseded by lane fixes/rechecks.
 
 The summaries record bounded tails/diagnostic excerpts and hashes rather than
 copying large logs or live inventory counts. A run that detects any protected
 source-tree mutation fails closed (`source_tree_preserved=false`).
 
-## Historical boot artifacts vs current boot rebuild
+## Boot v2 artifacts vs historical v1 archive
 
-- `boot-artifacts` verifies only the **independently verified historical pinned
-  artifacts** in `boot/out` and its explicitly pinned `legacy-v1` archive. It
-  checks exact manifest/file pins, manifest hash, and rejects extra/unlisted
-  files/directories, symlinks, tampering, stale pins, or missing files. It does
-  not claim the current `boot/`/`toolchain/` sources rebuild to these artifacts.
-- `boot-milestone-current` is a separate opt-in current-source rebuild suite.
-  It copies the current mutable `boot`/`toolchain` trees into scratch and runs
-  `boot/test.sh`. On this snapshot it fails (`std.PhysRegion` is unbound in the
-  pinned Blood v0.0.23 compiler), so it is never counted as historical artifact
-  verification or release success. Current rebuild work is owned by the boot/
-  toolchain lanes and must be evaluated separately from the historical pins.
+- `boot-artifacts` verifies **exact pinned v2 artifacts** at top level:
+  `boot-image.elf` SHA-256
+  `809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340`,
+  `kernel-payload.elf`
+  `fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a`,
+  `SHA256SUMS`
+  `101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6`.
+- The separate `legacy-v1/` directory must exactly match historical v1 pins:
+  `boot-image.elf`
+  `7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c`,
+  `kernel-payload.elf`
+  `56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea`,
+  `SHA256SUMS`
+  `256035dab7cb90b61c3c1b737889ca8ea66822187672cee11cfe79fc111474db`.
+  Historical v1 files are never accepted as substitutions for v2 top-level
+  artifacts and v2 files are never accepted inside `legacy-v1`; missing, extra/
+  unlisted, symlink, duplicate, malformed, stale, changed, or mismatched entries
+  fail closed. This verifies pinned artifacts only and makes no current-source
+  rebuild claim.
+- `boot-milestone-current` is opt-in for the completed v2 freestanding rebuild
+  (patched Blood toolchain/std-store, QEMU required, private patched/boot work
+  dirs) and copies `coordination/scripts/heavy_job.py` plus the required
+  `components/memory` mirror. Boot lane evidence records 53/53 checks and
+  historical v1 evidence is preserved under `boot/evidence/legacy-v1`;
+  independent static review `verification/boot/V2-STATIC-REVIEW.md` confirms
+  artifact/structure/handoff/provenance static claims and defers provisioning/
+  build/QEMU re-execution. The static-hardening pass (`boot/V2-RUNTIME-FOLLOWUP.md`,
+  `boot/evidence/v2-static-hardening.txt`) corrected legacy-v1 syscall-byte
+  wording and guard #PF docs, strengthened provisioning fixed-hash checks,
+  self-gated `boot/test.sh` through `heavy_job.py` without nested scopes,
+  required/byte-checked the memory mirror, and staged/verified publication with
+  error handling while preserving v2 binaries. Remaining runtime recheck and
+  hardening items (boot/IDT RWX huge page, MAPPED_LIMIT/raw-pointer trust,
+  partial multi-page probe coverage, emitter input/duplicate-page/alias/OSABI
+  details, unhandled guard #PF handler) stay open under `RC-BOOT-V2-01`.
 
-## Opt-in diagnostics snapshot (2026-12-26T09:26:53Z, fail-closed)
+## Introspection verification reconciliation
 
-`opt-in-diagnostics.json` records:
-
-- **Pass (4)**: `compatibility-tests`, `verification-memory`,
-  `verification-sessions-recheck`, `verification-recovery`.
-- **Diagnosed failures/residuals (5)**:
-  - `elf-model`: current `components/elf` standalone direct-x64 demo build
-    invokes Clang/native link under stripped `PATH` (source/test drift owned by
-    the ELF lane); VM/fixture tests pass but suite is not counted success.
-  - `evaluation-tests`: full isolated copies now include `boot` and `toolchain`,
-    but one blood-smoke test fails because current `boot/kernel` source is
-    incompatible with the pinned Blood compiler (same current-source drift).
-  - `boot-milestone-current`: fails with unbound `std.PhysRegion` on current
-    boot/kernel versus pinned compiler; historical `boot-artifacts` still passes
-    independently.
-  - `verification-compatibility`: script step exits 0 but protected
-    `compatibility`/`inventory` paths changed concurrently during the run, so
-    source-integrity check fails closed and it is not counted success.
-  - `inventory-tests`: test step exits 0 but protected `inventory` paths changed
-    concurrently during the ~97s run, so source-integrity check fails closed and
-    it is not counted success.
-
-The verification-memory harness previously failed under a fresh HOME before
-executing tests; its owning lane has since updated it and the orchestration
-snapshot now passes it with a precreated private scratch parent. Compatibility
-and memory harnesses remain owned by their separate lanes; orchestration only
-runs them from isolated copies and reports failures honestly.
+`introspection-model` runs the component harness plus F1-F3 conformance probes
+and negative Caller compile probes in isolated scratch. The updated component
+implements F1-F3 and R1-R4: unbound `Service.new` fails closed and positive
+callers require trusted explicit `Service.new_with_key` identity (covering
+identical histories and differing omitted config/manifest fields), caller-local
+audit sequences are dense, and `Depth.Summary` reports `Completeness.Degraded`
+with error/critical counts. Independent `verification/introspection/VERDICT.md`
+confirms R1-R4 fixed and F1-F3 regression behavior preserved in gated VM/native
+runs (5/5 conformance, 1/1 key-reuse observation, negative Caller probes, and
+historical-artifact preservation); `RC-COMP-INTRO-01` is closed at verified
+host policy-model scope. Historical `REPORT.md`, `RECHECK.md`, old probes and
+evidence are preserved exactly and distinguished from current behavior (old
+probes that call unbound `Service.new` for positive issuance or expect pre-fix
+R1-R4 behavior are superseded, not claimed green). Same-key reuse intentionally
+shares identity for colliding raw ids/generations/epochs and remains a host
+trust obligation; no OS enforcement, authentication, secret broker, durable
+audit, or I5/I2/G3/G6 conformance is claimed.
 
 ## Isolation, deadlines, output limits, and scratch ownership
 
 - Each run creates a private `0700` run directory under
   `~/.cache/tmp/opencode/bloodos-coordination-orch` (override `--scratch-root`
-  outside the repository). Existing scratch roots are never chmodded or deleted:
-  the summary records `scratch_root_existed_before`,
-  `scratch_root_created_by_run`, `scratch_root_chmod_applied`,
-  `scratch_root_mode_before/after`, `scratch_root_preserved_existing`, and
-  `scratch_root_removed_by_run`; only a root created by this run is removed.
-- Every suite uses isolated `repo/`, `cache/`, `db/`, `pkgcache/`, `tmp/`, `home/`,
-  and optional suite `setup_dirs` inside private scratch. Copies are complete for
-  the suite's inputs (including `boot`/`toolchain` for evaluation tests and
-  compatibility/debs + pinned debs for ELF fixtures) and must be covered by
-  `preserve_paths`.
-- One monotonic global deadline is set at run start; suites and each step
-  receive the remaining time, cumulative multi-step overruns fail closed, and
-  remaining suites are `blocked` when the global budget is exhausted.
-- Output is captured live through pipes; crossing `max_output_bytes` kills the
-  process group while running and records failure. Logs are bounded; failure
-  excerpts preserve head/tail plus matching FAIL/ERROR/Traceback/Assertion lines
-  rather than dropping them behind a large trailing dump.
-- Source/evidence paths in `preserve_paths` are hashed before/after; any change
-  marks the suite failure (`source_tree_modified`). Scratch suite directories
-  and created roots are removed and verified absent in the summary.
-- **Temporary host tooling:** orchestration uses only preinstalled Python
-  stdlib, bash/coreutils, `file`/`readelf`/`ldd`/`strings`/`objdump`,
-  `dpkg-deb`, `gpgv`, optional QEMU, and the preserved Blood compiler plus
-  temporary Clang/LLD extraction as host-only build/test tools. Nothing is
-  installed or redistributed; no package code is executed; no source lane is
-  run in place. These dependencies remain tracked in
+  outside repository). Existing scratch roots are never chmodded/deleted; only
+  a root created by this run is removed, and ownership fields are reported.
+- Every suite uses isolated `repo/`, `cache/`, `db/`, `pkgcache/`, `tmp/`,
+  `home/`, and optional `setup_dirs`. Copies are complete for suite inputs and
+  must be covered by `preserve_paths`.
+- One monotonic global deadline covers suites and cumulative steps; remaining
+  suites are `blocked` when budget exhausts. Output is captured live through
+  pipes; crossing `max_output_bytes` kills the process group and logs are
+  bounded; diagnostic excerpts preserve head/tail plus matching failure lines.
+- Config/orchestrator hashes, git HEAD, immutable provenance, per-path source
+  identities, public/hydrated profiles, and scratch cleanup are recorded.
+  Required prerequisites include `tool:strings` for `verification-memory` and
+  `hydrated:compatibility/debs.lock.json` where needed; missing required
+  prerequisites produce `blocked`, missing optional prerequisites `skipped`.
+- **Temporary host tooling:** Python stdlib, bash/coreutils, `file`/`readelf`/
+  `ldd`/`strings`/`objdump`, `dpkg-deb`, `gpgv`, optional QEMU, preserved Blood
+  compiler plus temporary Clang/LLD extraction, and for the opt-in heavy gate
+  user `systemd-run`/`systemctl` transient scopes only. Nothing is installed or
+  redistributed; no package code is executed; no source lane runs in place.
+  Dependencies remain tracked in
   [`../../temporary-dependencies.json`](../../temporary-dependencies.json)
-  (TD-01, TD-02, TD-05, TD-06, TD-07, TD-11) for replacement/removal as Blood
-  becomes self-hosted and native validation tooling replaces host helpers.
-- Cleanup verification after evidence capture: confirm
-  `~/.cache/tmp/opencode/bloodos-coordination-orch` is absent or has no
-  orphaned `run-*`/`self-test-*` directories, no `__pycache__` exists under
-  `coordination/`, and source paths remain unchanged.
+  (TD-01, TD-02, TD-05, TD-06, TD-07, TD-11).
+- Cleanup verification: no orphaned `run-*`/`self-test-*` directories, no
+  `__pycache__` under `coordination/`, and source paths preserved.
 
 ## Scope and non-claims
 
-Orchestrated suites validate existing pure Blood component prototypes and
-static/validation suites on the host from isolated copies. They do not execute
-Ubuntu packages, boot an OS image, establish kernel/loader/enforcement/durability
+Orchestrated suites validate pure Blood component prototypes and static/
+validation suites on the host from isolated copies. They do not execute Ubuntu
+packages, boot an OS image, establish kernel/loader/enforcement/durability
 behavior, or make Ubuntu-equivalence, all-Blood release, agent-performance, or
-security claims. Boot artifact validation only proves byte integrity/pin
-freshness for checked-in historical artifacts; it does not turn the historical
-QEMU milestone or failing current rebuild into a kernel or release result.
+security claims. Public/hydrated profile matches and immutable snapshot
+identity checks do not convert historical results into current-source or
+independent verification results; deferred heavy validations are explicitly
+marked and not claimed complete.

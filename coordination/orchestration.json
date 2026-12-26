@@ -2,9 +2,9 @@
   "schema": 1,
   "type": "orchestration_config",
   "updated": "2026-12-26",
-  "config_version": 2,
-  "orchestrator_version": "1.1.0",
-  "description": "Central bounded build/test orchestration for existing BloodOS components and validation suites. Every suite works on private scratch copies/caches outside the repository; source trees and independent evidence are preserved.",
+  "config_version": 3,
+  "orchestrator_version": "1.2.0",
+  "description": "Central bounded build/test orchestration for existing BloodOS components and validation suites. Every suite works on private scratch copies/caches outside the repository; source trees and independent evidence are preserved; summaries record config/orchestrator and per-input source identities for freshness verification.",
   "bounds": {
     "default_timeout_s": 60,
     "max_timeout_s": 180,
@@ -21,13 +21,13 @@
   "boot_artifacts": {
     "out_dir": "boot/out",
     "manifest": "SHA256SUMS",
-    "manifest_sha256": "256035dab7cb90b61c3c1b737889ca8ea66822187672cee11cfe79fc111474db",
+    "manifest_sha256": "101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6",
     "files": {
-      "boot-image.elf": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
-      "kernel-payload.elf": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea"
+      "boot-image.elf": "809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340",
+      "kernel-payload.elf": "fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a"
     },
-    "fail_closed": "Manifest and both artifacts plus explicitly pinned legacy-v1 historical archive tree must exist. Top-level and archive manifest bytes must match pinned SHA-256; manifest entries must exactly equal configured files; each file hash must match manifest and pin; every directory/file under out_dir must be declared/pinned; any missing, extra/unlisted, symlink, duplicate, malformed, stale, changed, or mismatched artifact fails closed. This verifies historical pinned artifacts only and makes no current-source rebuild claim.",
-    "scope": "historical_pinned_artifacts_only_not_current_source_rebuild",
+    "fail_closed": "Top-level boot/out boot-image.elf, kernel-payload.elf and SHA256SUMS must exactly match pinned v2 hashes and manifest bytes. The separate legacy-v1/ directory must exactly match pinned historical v1 hashes and manifest bytes; its files are never accepted as substitutions for top-level v2 artifacts and top-level v2 files are never accepted inside legacy-v1. Every directory/file under out_dir must be declared; missing, extra/unlisted, symlink, duplicate, malformed, stale, changed, or mismatched entries fail closed. This verifies pinned artifacts only and makes no current-source rebuild claim.",
+    "scope": "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild",
     "archives": {
       "legacy-v1": {
         "manifest": "SHA256SUMS",
@@ -200,7 +200,7 @@
     },
     {
       "id": "boot-artifacts",
-      "title": "Pinned boot artifact integrity (fail closed on stale/mismatch)",
+      "title": "Pinned boot v2 artifacts + separate historical v1 archive (exact hashes, no substitution)",
       "kind": "boot_artifact_integrity",
       "default_enabled": true,
       "preserve_paths": [
@@ -209,13 +209,13 @@
       "required_prerequisites": [],
       "optional_prerequisites": [],
       "timeout_s": 10,
-      "scope": "historical_pinned_artifacts_only_not_current_source_rebuild"
+      "scope": "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"
     },
     {
       "id": "elf-model",
-      "title": "ELF64 load-plan static validator model (opt-in; isolated component harness)",
+      "title": "ELF64 load-plan static validator and placement model (isolated component harness)",
       "kind": "isolated_copy_commands",
-      "default_enabled": false,
+      "default_enabled": true,
       "copies": [
         "components/elf",
         "compatibility/debs.lock.json",
@@ -236,7 +236,8 @@
         "tool:ldd",
         "tool:strings",
         "tool:timeout",
-        "tool:grep"
+        "tool:grep",
+        "hydrated:compatibility/debs.lock.json"
       ],
       "optional_prerequisites": [
         "llvm-bin"
@@ -264,6 +265,64 @@
       "scope": "static_elf_load_plan_metadata_only_not_mapping_execution_or_runtime_equivalence"
     },
     {
+      "id": "introspection-model",
+      "title": "Structured state/introspection policy model + F1-F3 conformance probes over sessions (isolated component harness)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": true,
+      "copies": [
+        "components/introspection",
+        "components/sessions",
+        "verification/introspection/probes"
+      ],
+      "preserve_paths": [
+        "components/introspection",
+        "components/sessions",
+        "verification/introspection/probes"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "blood",
+        "llvm-bin",
+        "tool:sha256sum",
+        "tool:cp",
+        "tool:rm",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:grep"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 90,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_INTROSPECTION_WORK": "{suite_root}/introspection-work",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}",
+        "BLOODOS_INTROSPECTION_PROBES_WORK": "{suite_root}/introspection-probes-work"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "component-test-sh",
+          "argv": [
+            "bash",
+            "./components/introspection/test.sh"
+          ]
+        },
+        {
+          "name": "conformance-probes",
+          "argv": [
+            "bash",
+            "./components/introspection/conformance-probes.sh"
+          ]
+        }
+      ],
+      "scope": "structured_query_policy_model_only_not_enforcement_auth_or_os_evidence"
+    },
+    {
       "id": "compatibility-tests",
       "title": "Compatibility static-slice validation suite (isolated copy + inventory; opt-in while lane updates)",
       "kind": "isolated_copy_commands",
@@ -282,7 +341,8 @@
         "tool:dpkg-deb",
         "tool:readelf",
         "tool:nm",
-        "tool:gpgv"
+        "tool:gpgv",
+        "hydrated:compatibility/debs.lock.json"
       ],
       "optional_prerequisites": [],
       "timeout_s": 90,
@@ -393,38 +453,53 @@
     },
     {
       "id": "boot-milestone-current",
-      "title": "Current boot/toolchain source rebuild (NOT historical artifact proof; may fail if current sources need different compiler/backend)",
+      "title": "Current boot v2 freestanding source rebuild (patched toolchain; not a historical v1 artifact proof)",
       "kind": "isolated_copy_commands",
       "default_enabled": false,
       "copies": [
         "boot",
-        "toolchain"
+        "toolchain",
+        "coordination/scripts/heavy_job.py",
+        "components/memory"
       ],
       "preserve_paths": [
         "boot",
-        "toolchain"
+        "toolchain",
+        "coordination/scripts/heavy_job.py",
+        "components/memory"
       ],
       "workdir": "{repo}",
       "required_prerequisites": [
         "tool:bash",
         "blood",
+        "llvm-bin",
+        "tool:qemu-system-x86_64",
+        "tool:python3",
         "tool:timeout",
         "tool:readelf",
         "tool:strings",
+        "tool:file",
         "tool:sha256sum",
+        "tool:sed",
+        "tool:awk",
         "tool:cmp",
         "tool:cp",
+        "tool:rm",
+        "tool:mkdir",
         "tool:chmod",
-        "tool:grep"
+        "tool:grep",
+        "tool:tar",
+        "tool:patch",
+        "tool:id",
+        "tool:cat",
+        "tool:mv"
       ],
-      "optional_prerequisites": [
-        "tool:qemu-system-x86_64",
-        "llvm-bin"
-      ],
+      "optional_prerequisites": [],
       "timeout_s": 75,
       "env": {
         "BLOOD": "{blood}",
-        "BLOODOS_TOOLCHAIN": "{suite_root}/no-toolchain",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_PATCHED_TOOLCHAIN": "{suite_root}/patched-toolchain",
         "BLOODOS_BOOT_WORK": "{suite_root}/boot-work",
         "BLOOD_CACHE_DIR": "{cache}",
         "BLOOD_PKG_CACHE": "{pkgcache}"
@@ -441,7 +516,7 @@
           ]
         }
       ],
-      "scope": "current_source_rebuild_not_historical_artifact_proof"
+      "scope": "current_v2_source_rebuild_not_historical_v1_artifact_proof"
     },
     {
       "id": "verification-compatibility",
@@ -470,7 +545,8 @@
         "tool:diff",
         "tool:find",
         "tool:xargs",
-        "tool:git"
+        "tool:git",
+        "hydrated:compatibility/debs.lock.json"
       ],
       "optional_prerequisites": [],
       "timeout_s": 150,
@@ -518,7 +594,8 @@
         "tool:objdump",
         "tool:file",
         "tool:sha256sum",
-        "tool:grep"
+        "tool:grep",
+        "tool:strings"
       ],
       "optional_prerequisites": [
         "llvm-bin"
@@ -638,5 +715,15 @@
       ],
       "scope": "independent_recovery_model_recheck_only_not_durability_or_g4"
     }
-  ]
+  ],
+  "input_profiles": {
+    "public_checkout": {
+      "description": "Reproducible published/tracked checkout without downloaded gitignored compatibility/primary/debs payloads; suites requiring hydrated: prerequisites must be blocked, never passed.",
+      "hydration": "absent"
+    },
+    "hydrated_inputs": {
+      "description": "Published/tracked checkout plus pinned compatibility/primary/debs payloads verified against compatibility/debs.lock.json; hydrated: prerequisites may run.",
+      "hydration": "complete"
+    }
+  }
 }

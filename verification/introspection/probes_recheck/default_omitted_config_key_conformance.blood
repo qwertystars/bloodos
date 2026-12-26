@@ -1,0 +1,69 @@
+/// Recheck conformance probe R2: default `Service.new` keys must not collide for services
+/// with differing config/manifest policy fields that default_service_key omits.
+///
+/// Prepared during static review; expected to FAIL against the current component because
+/// default_service_key ignores display_memory_units, memory_budget_units,
+/// max_delegation_depth, and manifest policy fields (only manifest.generation is mixed).
+namespace verify.probe;
+
+priv fn cfg_a() -> sessions.Config {
+    sessions.Config {
+        max_displays: 8u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 32u64,
+    }
+}
+
+priv fn cfg_b() -> sessions.Config {
+    sessions.Config {
+        max_displays: 8u64,
+        max_delegation_depth: 4u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 32u64,
+        display_memory_units: 7u64,
+        memory_budget_units: 300u64,
+    }
+}
+
+priv fn manifest_a() -> introspection.Manifest {
+    introspection.Manifest.from_config(
+        introspection.GenerationId.from_raw(1u64), cfg_a(),
+    )
+}
+
+priv fn manifest_b() -> introspection.Manifest {
+    introspection.Manifest {
+        generation: introspection.GenerationId.from_raw(1u64),
+        main_display: cfg_a().main_display,
+        first_agent_display: cfg_a().first_agent_display,
+        max_sessions: cfg_a().max_sessions + 7u64,
+        max_displays: cfg_a().max_displays,
+    }
+}
+
+priv fn q() -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+test "recheck conformance R2: differing omitted config/manifest must isolate default services" {
+    let a = introspection.Service.new(cfg_a(), manifest_a())?
+    let aa = a.create_session(sessions.SessionKind.HeadlessAgent)?
+    let caller_a = a.bind(aa)?
+
+    let b = introspection.Service.new(cfg_b(), manifest_b())?
+    let _ba = b.create_session(sessions.SessionKind.HeadlessAgent)?
+    match (try b.query(caller_a, q())) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err.code == introspection.FailureCode.Unauthenticated,
+    }
+}

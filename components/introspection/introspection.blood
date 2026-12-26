@@ -419,6 +419,7 @@ pub enum ClockSource {
 pub enum Completeness {
     Complete,
     Partial { unknown_fields: u64 },
+    Degraded { error_diagnostics: u64, critical_diagnostics: u64 },
 }
 
 /// I5 StateSnapshot response. Declared, observed, and running records are distinct arrays.
@@ -459,6 +460,7 @@ pub enum AuditOutcome {
 @derive(Eq, Show, Copy)
 pub struct AuditRecord {
     pub id: u64,
+    pub sequence: u64,
     pub actor: Option<sessions.SessionId>,
     pub action: AuditAction,
     pub scope: Scope,
@@ -497,16 +499,22 @@ pub fn Manifest.from_config(generation: GenerationId, config: sessions.Config) -
 priv struct Registration {
     id: sessions.SessionId,
     generation: GenerationId,
+    generation_epoch: u64,
     sensitive_digest: Option<u64>,
 }
 
-/// Opaque caller binding issued only by `Service.bind`. Private fields prevent tests/clients
-/// from forging a role, privilege, or generation override; the host boundary would supply an
-/// authenticated session identity here.
+/// Opaque caller binding explicitly issued only by `Service.bind` on a keyed service.
+/// Private fields prevent tests/clients from forging a role, privilege, generation override,
+/// or service identity; the host transport boundary stands in for authentication. A binding
+/// is tied to the explicit trusted service identity key supplied to `Service.new_with_key`
+/// (never to a config/history hash), the bound session, generation, and epoch. Unbound
+/// services created with `Service.new` cannot issue callers and fail closed.
 @derive(Eq, Show, Copy)
 pub struct Caller {
+    priv service_key: u64,
     priv session: sessions.SessionId,
     priv bound_generation: GenerationId,
+    priv bound_epoch: u64,
 }
 
 /// Session id of a bound caller.
@@ -516,28 +524,62 @@ pub fn Caller.session_id(c: Caller) -> sessions.SessionId {
 
 /// Query service isolated over a real `sessions.Realm`.
 pub struct Service {
+    priv identity: Option<u64>,
     priv realm: sessions.Realm,
     priv generation: GenerationId,
+    priv generation_epoch: u64,
+    priv generations_used: Vec<GenerationId>,
     priv manifest: Manifest,
     priv sessions: Vec<Registration>,
     priv caps: Vec<sessions.CapId>,
     priv audit: Vec<AuditRecord>,
-    priv next_audit: u64,
     priv revision: u64,
 }
 
-/// Creates a service over a fresh real session realm. The manifest declares the provider's
-/// expected policy generation; observed config is always read from the realm.
+/// Creates an **unbound** service over a fresh real session realm. It has no caller identity
+/// and cannot issue callers (`Service.bind`, `grant_for`, `delegate_for`,
+/// `audit_records_for`, and any query with a Caller fail closed with `Unauthenticated`).
+/// The manifest declares the provider's expected policy generation; observed config is always
+/// read from the realm. Production/query hosts must use `Service.new_with_key` with an
+/// explicit trusted unique identity issued by the host; no config/manifest/history hash is
+/// ever used as an identity.
 pub fn Service.new(config: sessions.Config, manifest: Manifest) -> Service fails { sessions.Failure } {
     let realm = sessions.Realm.new(config)?
+    let used: Vec<GenerationId> = [manifest.generation]
     Service {
+        identity: Option.None,
         realm,
         generation: manifest.generation,
+        generation_epoch: 1u64,
+        generations_used: used,
         manifest,
         sessions: [],
         caps: [],
         audit: [],
-        next_audit: 1u64,
+        revision: 0u64,
+    }
+}
+
+/// Explicit trusted-issuance constructor: the host supplies a unique service identity key
+/// (opaque model token) that is bound into every issued Caller and checked on all operations.
+/// Uniqueness is a host trust obligation; the token is not cryptographic authentication.
+pub fn Service.new_with_key(
+    config: sessions.Config,
+    manifest: Manifest,
+    service_key: u64,
+) -> Service fails { sessions.Failure } {
+    let realm = sessions.Realm.new(config)?
+    let used: Vec<GenerationId> = [manifest.generation]
+    Service {
+        identity: Option.Some(service_key),
+        realm,
+        generation: manifest.generation,
+        generation_epoch: 1u64,
+        generations_used: used,
+        manifest,
+        sessions: [],
+        caps: [],
+        audit: [],
         revision: 0u64,
     }
 }
@@ -551,6 +593,7 @@ pub fn Service.create_session(
     s.sessions.push(Registration {
         id,
         generation: s.generation,
+        generation_epoch: s.generation_epoch,
         sensitive_digest: Option.None,
     })
     s.revision += 1u64
@@ -562,6 +605,9 @@ pub fn Service.open_display(
     mut s: Service,
     session: sessions.SessionId,
 ) -> sessions.Display fails { sessions.Failure } {
+    if !registration_is_current(s, session) {
+        fail sessions.Failure.SessionFailed
+    }
     let display = s.realm.open_display(session)?
     s.revision += 1u64
     display
@@ -576,7 +622,64 @@ pub fn Service.grant(
     rights: sessions.Rights,
     ttl_ticks: u64,
 ) -> sessions.CapId fails { sessions.Failure } {
+    // Host pass-through still rejects stale-generation participants; explicit trusted
+    // Caller issuance is available through `grant_for`.
+    if !registration_is_current(s, owner) || !registration_is_current(s, target) {
+        fail sessions.Failure.SessionFailed
+    }
     let id = s.realm.grant(owner, target, display, rights, ttl_ticks)?
+    s.caps.push(id)
+    s.revision += 1u64
+    id
+}
+
+/// Explicit trusted Caller-bound capability issuance. Validates the caller binding (service
+/// identity, live session, current generation epoch), rejects a stale/non-live target with a
+/// structured failure, and delegates the actual grant rule to the real `sessions.Realm`.
+pub fn Service.grant_for(
+    mut s: Service,
+    caller: Caller,
+    target: sessions.SessionId,
+    display: sessions.Display,
+    rights: sessions.Rights,
+    ttl_ticks: u64,
+) -> sessions.CapId fails { QueryError } {
+    validate_caller(s, caller, Scope.Capabilities, Option.Some(target))?
+    match find_registration_index(s, target) {
+        .Some(i) => {
+            let target_reg = s.sessions[i]
+            if target_reg.generation != s.generation
+                || target_reg.generation_epoch != s.generation_epoch
+            {
+                fail query_error(
+                    s,
+                    StateQuery {
+                        schema: SchemaVersion.new(SUPPORTED_SCHEMA_MAJOR, SUPPORTED_SCHEMA_MINOR),
+                        scope: Scope.Capabilities,
+                        selector: Selector.Session(target),
+                        depth: Depth.Full,
+                        include_evidence: false,
+                        required_capabilities: 0u64,
+                        expected_generation: Option.None,
+                        page: Page { limit: 1u64, cursor: 0u64 },
+                    },
+                    FailureCode.SessionStale,
+                    target_reg.generation.raw(),
+                    Option.None,
+                )
+            }
+        }
+        .None => {
+            fail mutation_query_error(
+                s, Scope.Capabilities, Option.Some(target), FailureCode.ScopeDenied, 0u64,
+                Option.None,
+            )
+        }
+    }
+    let id = match (try s.realm.grant(caller.session, target, display, rights, ttl_ticks)) {
+        .Ok(v) => v,
+        .Err(reason) => fail mutation_failure_error(s, caller.session, reason),
+    }
     s.caps.push(id)
     s.revision += 1u64
     id
@@ -591,7 +694,52 @@ pub fn Service.delegate(
     rights: sessions.Rights,
     ttl_ticks: u64,
 ) -> sessions.CapId fails { sessions.Failure } {
+    if !registration_is_current(s, actor) || !registration_is_current(s, target) {
+        fail sessions.Failure.SessionFailed
+    }
     let id = s.realm.delegate(actor, parent, target, rights, ttl_ticks)?
+    s.caps.push(id)
+    s.revision += 1u64
+    id
+}
+
+/// Explicit trusted Caller-bound capability delegation. Validates the caller binding and
+/// current target generation before delegating the attenuation/lineage/TTL rules to the real
+/// `sessions.Realm`.
+pub fn Service.delegate_for(
+    mut s: Service,
+    caller: Caller,
+    parent: sessions.CapId,
+    target: sessions.SessionId,
+    rights: sessions.Rights,
+    ttl_ticks: u64,
+) -> sessions.CapId fails { QueryError } {
+    validate_caller(s, caller, Scope.Capabilities, Option.Some(target))?
+    match find_registration_index(s, target) {
+        .Some(i) => {
+            let reg = s.sessions[i]
+            if reg.generation != s.generation || reg.generation_epoch != s.generation_epoch {
+                fail mutation_query_error(
+                    s,
+                    Scope.Capabilities,
+                    Option.Some(target),
+                    FailureCode.SessionStale,
+                    reg.generation.raw(),
+                    Option.None,
+                )
+            }
+        }
+        .None => {
+            fail mutation_query_error(
+                s, Scope.Capabilities, Option.Some(target), FailureCode.ScopeDenied, 0u64,
+                Option.None,
+            )
+        }
+    }
+    let id = match (try s.realm.delegate(caller.session, parent, target, rights, ttl_ticks)) {
+        .Ok(v) => v,
+        .Err(reason) => fail mutation_failure_error(s, caller.session, reason),
+    }
     s.caps.push(id)
     s.revision += 1u64
     id
@@ -655,11 +803,18 @@ pub fn Service.set_sensitive_record(mut s: Service, id: sessions.SessionId, dige
     s.revision += 1u64
 }
 
-/// Advances the provider generation. Existing session registrations retain their old binding
-/// generation and become visibly stale; new sessions bind to the new generation. Docs are
-/// pinned to the new generation.
+/// Advances the provider generation monotonically. Existing session registrations retain
+/// their old binding generation + monotonic epoch and become visibly stale; new sessions bind
+/// to the new generation. Any generation id already used by this service is refused as a
+/// no-op so generation-id reuse cannot revive old callers/registrations or re-pin docs to an
+/// older id. Docs are pinned to the new generation.
 pub fn Service.advance_generation(mut s: Service, generation: GenerationId) {
+    if generation_used(s, generation) {
+        return
+    }
+    s.generations_used.push(generation)
     s.generation = generation
+    s.generation_epoch += 1u64
     s.manifest.generation = generation
     s.revision += 1u64
 }
@@ -687,11 +842,34 @@ pub fn Service.capability_record(
     s.realm.capability(id)
 }
 
-/// Copy of the in-memory audit records. Not durable/tamper-evident.
+/// Host-level copy of the in-memory audit records. Not durable/tamper-evident and NOT
+/// caller-scoped: this is the trusted host/auditor view. Caller-facing clients must use
+/// `audit_records_for(caller)`.
 pub fn Service.audit_records(s: Service) -> Vec<AuditRecord> {
     let out: Vec<AuditRecord> = []
     for i in 0..s.audit.len() {
         out.push(s.audit[i])
+    }
+    out
+}
+
+/// Caller-scoped audit read for the bound session. Validates the service-bound caller binding
+/// and current live generation, then returns only that actor's records (per-actor audit ids
+/// and no cross-caller gaps). Does not append an audit record (read-only audit view).
+pub fn Service.audit_records_for(
+    s: Service,
+    caller: Caller,
+) -> Vec<AuditRecord> fails { QueryError } {
+    validate_caller(s, caller, Scope.System, Option.None)?
+    let out: Vec<AuditRecord> = []
+    let local_sequence = 1u64
+    for i in 0..s.audit.len() {
+        if s.audit[i].actor == Option.Some(caller.session) {
+            let projected = s.audit[i]
+            projected.sequence = local_sequence
+            local_sequence += 1u64
+            out.push(projected)
+        }
     }
     out
 }
@@ -701,6 +879,10 @@ pub fn Service.audit_records(s: Service) -> Vec<AuditRecord> {
 /// carries the session's creation generation, so after a generation change queries from it
 /// fail structurally as stale.
 pub fn Service.bind(s: Service, session: sessions.SessionId) -> Caller fails { QueryError } {
+    let service_key = match s.identity {
+        .Some(k) => k,
+        .None => fail bind_error(s, session, FailureCode.Unauthenticated),
+    }
     let ri = match find_registration_index(s, session) {
         .Some(i) => i,
         .None => fail bind_error(s, session, FailureCode.Unauthenticated),
@@ -714,9 +896,12 @@ pub fn Service.bind(s: Service, session: sessions.SessionId) -> Caller fails { Q
         .Closed => fail bind_error(s, session, FailureCode.SessionStopped),
         .Failed { .. } => fail bind_error(s, session, FailureCode.SessionFailed),
     }
+    let reg = s.sessions[ri]
     Caller {
+        service_key,
         session,
-        bound_generation: s.sessions[ri].generation,
+        bound_generation: reg.generation,
+        bound_epoch: reg.generation_epoch,
     }
 }
 
@@ -729,8 +914,9 @@ pub fn Service.query(
 ) -> StateSnapshot fails { QueryError } {
     match (try evaluate(s, caller, q)) {
         .Ok(outcome) => {
-            let id = s.next_audit
-            s.next_audit += 1u64
+            let actor = caller_audit_actor(s, caller)
+            let id = next_actor_audit_id(s, actor)
+            let sequence = s.audit.len() + 1u64
             let observed_at = s.realm.now()
             let audit_cap = match outcome.authorizing_cap {
                 .Some(c) => Option.Some(c),
@@ -738,7 +924,8 @@ pub fn Service.query(
             }
             s.audit.push(AuditRecord {
                 id,
-                actor: Option.Some(caller.session),
+                sequence,
+                actor,
                 action: AuditAction.Query,
                 scope: q.scope,
                 target: selector_target(q.selector),
@@ -754,14 +941,16 @@ pub fn Service.query(
             snapshot
         }
         .Err(err) => {
-            let id = s.next_audit
-            s.next_audit += 1u64
+            let actor = caller_audit_actor(s, caller)
+            let id = next_actor_audit_id(s, actor)
+            let sequence = s.audit.len() + 1u64
             let observed_at = s.realm.now()
             let failure = err
             failure.audit_ref = id
             s.audit.push(AuditRecord {
                 id,
-                actor: Option.Some(caller.session),
+                sequence,
+                actor,
                 action: AuditAction.Query,
                 scope: failure.scope,
                 target: failure.target,
@@ -782,7 +971,7 @@ pub fn Service.query(
 @derive(Eq, Show, Copy)
 priv enum AuthDecision {
     Allowed { relation: VisibilityRelation, capability: Option<sessions.CapId> },
-    Denied { code: FailureCode, capability: Option<sessions.CapId> },
+    Denied,
 }
 
 @derive(Eq, Show, Copy)
@@ -814,9 +1003,29 @@ priv fn registration_of(s: Service, id: sessions.SessionId) -> Registration {
         .None => Registration {
             id,
             generation: GenerationId.from_raw(0u64),
+            generation_epoch: 0u64,
             sensitive_digest: Option.None,
         },
     }
+}
+
+priv fn registration_is_current(s: Service, id: sessions.SessionId) -> bool {
+    match find_registration_index(s, id) {
+        .Some(i) => {
+            let reg = s.sessions[i]
+            reg.generation == s.generation && reg.generation_epoch == s.generation_epoch
+        }
+        .None => false,
+    }
+}
+
+priv fn generation_used(s: Service, generation: GenerationId) -> bool {
+    for i in 0..s.generations_used.len() {
+        if s.generations_used[i] == generation {
+            return true
+        }
+    }
+    false
 }
 
 priv fn selector_target(sel: Selector) -> Option<sessions.SessionId> {
@@ -894,6 +1103,57 @@ priv fn query_error(
     }
 }
 
+/// The uniform non-disclosing denial for unauthorized/absent targets and capability ids.
+/// It deliberately carries the same code/detail/capability/doc metadata regardless of whether
+/// a registered target/display/capability association exists; only the caller-echoed selector
+/// target and audit id vary.
+priv fn denied_error(s: Service, q: StateQuery) -> QueryError {
+    query_error(s, q, FailureCode.ScopeDenied, 0u64, Option.None)
+}
+
+priv fn mutation_query_error(
+    s: Service,
+    scope: Scope,
+    target: Option<sessions.SessionId>,
+    code: FailureCode,
+    detail: u64,
+    capability: Option<sessions.CapId>,
+) -> QueryError {
+    QueryError {
+        code,
+        scope,
+        target,
+        capability,
+        expected_generation: Option.None,
+        current_generation: s.generation,
+        observed_at: s.realm.now(),
+        detail,
+        doc_key: doc_for_failure(code),
+        audit_ref: 0u64,
+    }
+}
+
+priv fn mutation_failure_error(
+    s: Service,
+    actor: sessions.SessionId,
+    reason: sessions.Failure,
+) -> QueryError {
+    let code = match reason {
+        .SessionNotFound => FailureCode.Unauthenticated,
+        .SessionClosed => FailureCode.SessionStopped,
+        .SessionFailed => FailureCode.SessionFailed,
+        .NotAuthorized | .NotDisplayOwner | .WrongHolder | .AccessDenied | .RightMissing
+            | .InvalidTarget | .InvalidRights => FailureCode.ScopeDenied,
+        .Revoked => FailureCode.AuthorityRevoked,
+        .Expired => FailureCode.AuthorityExpired,
+        .StaleDisplay | .DisplayNotFound => FailureCode.AuthorityStale,
+        _ => FailureCode.StateUnavailable,
+    }
+    mutation_query_error(
+        s, Scope.Capabilities, Option.Some(actor), code, 0u64, Option.None,
+    )
+}
+
 priv fn bind_error(s: Service, session: sessions.SessionId, code: FailureCode) -> QueryError {
     QueryError {
         code,
@@ -909,45 +1169,124 @@ priv fn bind_error(s: Service, session: sessions.SessionId, code: FailureCode) -
     }
 }
 
-priv fn map_authority_failure(f: sessions.Failure) -> FailureCode {
-    match f {
-        .Revoked => FailureCode.AuthorityRevoked,
-        .Expired => FailureCode.AuthorityExpired,
-        .StaleDisplay => FailureCode.AuthorityStale,
-        .SessionClosed | .SessionFailed | .SessionNotFound => FailureCode.AuthorityStale,
-        .RightMissing | .WrongHolder | .NotAuthorized | .AccessDenied => FailureCode.ScopeDenied,
-        _ => FailureCode.AuthorityStale,
+priv fn validate_caller(
+    s: Service,
+    caller: Caller,
+    scope: Scope,
+    target: Option<sessions.SessionId>,
+) -> () fails { QueryError } {
+    if !caller_belongs_to_service(s, caller) {
+        fail mutation_query_error(
+            s, scope, target, FailureCode.Unauthenticated, 0u64, Option.None,
+        )
+    }
+    let ri = match find_registration_index(s, caller.session) {
+        .Some(i) => i,
+        .None => {
+            fail mutation_query_error(
+                s, scope, target, FailureCode.Unauthenticated, 0u64, Option.None,
+            )
+        }
+    }
+    let reg = s.sessions[ri]
+    if caller.bound_generation != reg.generation
+        || caller.bound_epoch != reg.generation_epoch
+    {
+        fail mutation_query_error(
+            s,
+            scope,
+            target,
+            FailureCode.SessionStale,
+            reg.generation.raw(),
+            Option.None,
+        )
+    }
+    let actor = match s.realm.session(caller.session) {
+        .Some(x) => x,
+        .None => {
+            fail mutation_query_error(
+                s, scope, target, FailureCode.Unauthenticated, 0u64, Option.None,
+            )
+        }
+    }
+    match actor.state {
+        .Live => {}
+        .Closed => {
+            fail mutation_query_error(
+                s, scope, target, FailureCode.SessionStopped, 0u64, Option.None,
+            )
+        }
+        .Failed { .. } => {
+            fail mutation_query_error(
+                s, scope, target, FailureCode.SessionFailed, 0u64, Option.None,
+            )
+        }
+    }
+    if reg.generation != s.generation || reg.generation_epoch != s.generation_epoch {
+        fail mutation_query_error(
+            s,
+            scope,
+            target,
+            FailureCode.SessionStale,
+            reg.generation.raw(),
+            Option.None,
+        )
+    }
+    ()
+}
+
+priv fn caller_belongs_to_service(s: Service, caller: Caller) -> bool {
+    let service_key = match s.identity {
+        .Some(k) => k,
+        .None => return false,
+    }
+    if caller.service_key != service_key {
+        return false
+    }
+    match find_registration_index(s, caller.session) {
+        .Some(i) => {
+            let reg = s.sessions[i]
+            reg.generation == caller.bound_generation
+                && reg.generation_epoch == caller.bound_epoch
+        }
+        .None => false,
     }
 }
 
-priv fn failure_priority(code: FailureCode) -> u64 {
-    match code {
-        .AuthorityRevoked => 4u64,
-        .AuthorityExpired => 3u64,
-        .AuthorityStale => 2u64,
-        _ => 1u64,
+priv fn caller_audit_actor(s: Service, caller: Caller) -> Option<sessions.SessionId> {
+    if caller_belongs_to_service(s, caller) {
+        Option.Some(caller.session)
+    } else {
+        Option.None
     }
+}
+
+priv fn next_actor_audit_id(s: Service, actor: Option<sessions.SessionId>) -> u64 {
+    let count = 1u64
+    for i in 0..s.audit.len() {
+        if s.audit[i].actor == actor {
+            count += 1u64
+        }
+    }
+    count
 }
 
 priv fn caller_record(s: Service, caller: Caller) -> Option<sessions.Session> {
     s.realm.session(caller.session)
 }
 
+/// Authorization for reading another session's query-visible state. Self and human supervision
+/// of headless agents are allowed; a headless agent needs a live View capability validated by
+/// the real realm against the target's current display generation. Every denial is uniform
+/// (`AuthDecision.Denied`) so stale/revoked/expired/display-mismatched caps cannot reveal a
+/// hidden session's display association or existence.
 priv fn authorize_target(s: Service, caller: Caller, target: sessions.SessionId) -> AuthDecision {
     if find_registration_index(s, target) is .None {
-        return AuthDecision.Denied {
-            code: FailureCode.ScopeDenied,
-            capability: Option.None,
-        }
+        return AuthDecision.Denied
     }
     let target_session = match s.realm.session(target) {
         .Some(x) => x,
-        .None => {
-            return AuthDecision.Denied {
-                code: FailureCode.StateUnavailable,
-                capability: Option.None,
-            }
-        }
+        .None => return AuthDecision.Denied,
     }
     if target == caller.session {
         return AuthDecision.Allowed {
@@ -957,12 +1296,7 @@ priv fn authorize_target(s: Service, caller: Caller, target: sessions.SessionId)
     }
     let actor = match caller_record(s, caller) {
         .Some(x) => x,
-        .None => {
-            return AuthDecision.Denied {
-                code: FailureCode.Unauthenticated,
-                capability: Option.None,
-            }
-        }
+        .None => return AuthDecision.Denied,
     }
     match actor.kind {
         .Human => {
@@ -971,26 +1305,15 @@ priv fn authorize_target(s: Service, caller: Caller, target: sessions.SessionId)
                     relation: VisibilityRelation.SupervisedAgent,
                     capability: Option.None,
                 },
-                .Human => AuthDecision.Denied {
-                    code: FailureCode.ScopeDenied,
-                    capability: Option.None,
-                },
+                .Human => AuthDecision.Denied,
             }
         }
         .HeadlessAgent => {
             let target_display = match target_session.display {
                 .Some(d) => d,
-                .None => {
-                    return AuthDecision.Denied {
-                        code: FailureCode.ScopeDenied,
-                        capability: Option.None,
-                    }
-                }
+                .None => return AuthDecision.Denied,
             }
             let caps = s.realm.capabilities_of(caller.session)
-            let best_code: Option<FailureCode> = Option.None
-            let best_cap: Option<sessions.CapId> = Option.None
-            let best_priority = 0u64
             for i in 0..caps.len() {
                 let cap = caps[i]
                 if cap.display == target_display {
@@ -1008,43 +1331,11 @@ priv fn authorize_target(s: Service, caller: Caller, target: sessions.SessionId)
                                 _ => {}
                             }
                         }
-                        .Err(f) => {
-                            let code = map_authority_failure(f)
-                            let priority = failure_priority(code)
-                            if priority > best_priority {
-                                best_priority = priority
-                                best_code = Option.Some(code)
-                                best_cap = Option.Some(cap.id)
-                            }
-                        }
+                        .Err(_) => {}
                     }
                 }
             }
-            if best_code is .Some(_) {
-                return AuthDecision.Denied {
-                    code: match best_code {
-                        .Some(c) => c,
-                        .None => FailureCode.ScopeDenied,
-                    },
-                    capability: best_cap,
-                }
-            }
-            // A capability for a reused display number with a stale generation is stale authority.
-            for i in 0..caps.len() {
-                let cap = caps[i]
-                if cap.display.number == target_display.number
-                    && cap.display.generation != target_display.generation
-                {
-                    return AuthDecision.Denied {
-                        code: FailureCode.AuthorityStale,
-                        capability: Option.Some(cap.id),
-                    }
-                }
-            }
-            AuthDecision.Denied {
-                code: FailureCode.ScopeDenied,
-                capability: Option.None,
-            }
+            AuthDecision.Denied
         }
     }
 }
@@ -1059,7 +1350,7 @@ priv fn all_visible_sessions(s: Service, caller: Caller) -> Vec<AuthorizedSessio
                 relation,
                 capability,
             }),
-            .Denied { .. } => {}
+            .Denied => {}
         }
     }
     out
@@ -1617,6 +1908,118 @@ priv fn select_target_vis(
     }
 }
 
+priv fn first_authorizing_cap(vis: Vec<AuthorizedSession>) -> Option<sessions.CapId> {
+    for i in 0..vis.len() {
+        match vis[i].capability {
+            .Some(c) => return Option.Some(c),
+            .None => {}
+        }
+    }
+    Option.None
+}
+
+priv fn rotate_mix(h: u64, v: u64) -> u64 {
+    ((h << 7u64) | (h >> 57u64)) ^ v
+}
+
+priv fn kind_code(k: sessions.SessionKind) -> u64 {
+    match k {
+        .HeadlessAgent => 1u64,
+        .Human => 2u64,
+    }
+}
+
+priv fn state_code(st: sessions.SessionState) -> u64 {
+    match st {
+        .Live => 1u64,
+        .Failed { .. } => 2u64,
+        .Closed => 3u64,
+    }
+}
+
+priv fn relation_code(r: VisibilityRelation) -> u64 {
+    match r {
+        .SelfSession => 1u64,
+        .SupervisedAgent => 2u64,
+        .SharedDisplayView => 3u64,
+    }
+}
+
+/// Deterministic epoch derived only from the caller-visible state (generation epoch + visible
+/// session/relation fields). Hidden session creation/audit activity does not change it, so the
+/// snapshot epoch cannot be used as a cross-caller activity counter.
+priv fn scoped_epoch(s: Service, visible: Vec<AuthorizedSession>) -> u64 {
+    let h = 0x9e37_79b9_7f4a_7c15u64
+    h = rotate_mix(h, s.generation_epoch)
+    h = rotate_mix(h, s.generation.raw())
+    h = rotate_mix(h, visible.len())
+    for i in 0..visible.len() {
+        let item = visible[i]
+        h = rotate_mix(h, item.id.raw())
+        h = rotate_mix(h, relation_code(item.relation))
+        match item.capability {
+            .Some(c) => h = rotate_mix(h, c.raw()),
+            .None => h = rotate_mix(h, 0u64),
+        }
+        let reg = registration_of(s, item.id)
+        h = rotate_mix(h, reg.generation.raw())
+        h = rotate_mix(h, reg.generation_epoch)
+        match reg.sensitive_digest {
+            .Some(_) => h = rotate_mix(h, 1u64),
+            .None => h = rotate_mix(h, 0u64),
+        }
+        match s.realm.session(item.id) {
+            .Some(rec) => {
+                h = rotate_mix(h, kind_code(rec.kind))
+                h = rotate_mix(h, state_code(rec.state))
+                match rec.display {
+                    .Some(d) => {
+                        h = rotate_mix(h, d.number)
+                        h = rotate_mix(h, d.generation)
+                    }
+                    .None => {
+                        h = rotate_mix(h, 0u64)
+                        h = rotate_mix(h, 0u64)
+                    }
+                }
+                h = rotate_mix(h, rec.memory_units)
+            }
+            .None => {
+                h = rotate_mix(h, 0xffu64)
+            }
+        }
+    }
+    h
+}
+
+priv fn apply_depth(move snap: StateSnapshot, depth: Depth) -> StateSnapshot {
+    if depth is Depth.Summary {
+        let errors = 0u64
+        let criticals = 0u64
+        for i in 0..snap.diagnostics.len() {
+            match snap.diagnostics[i].severity {
+                .Error => errors += 1u64,
+                .Critical => criticals += 1u64,
+                _ => {}
+            }
+        }
+        if errors > 0u64 || criticals > 0u64 {
+            snap.completeness = Completeness.Degraded {
+                error_diagnostics: errors,
+                critical_diagnostics: criticals,
+            }
+        }
+        snap.running = Vec.new<RunningRecord>()
+        snap.capabilities = Vec.new<CapabilityRecord>()
+        snap.diagnostics = Vec.new<Diagnostic>()
+        snap.redactions = Vec.new<RedactionMarker>()
+        snap.evidence = Vec.new<EvidenceRef>()
+        snap.docs = Vec.new<DocumentationIndexEntry>()
+        snap.next_cursor = Option.None
+    }
+    snap
+}
+
 priv fn evaluate(
     s: Service,
     caller: Caller,
@@ -1652,12 +2055,17 @@ priv fn evaluate(
         fail query_error(s, q, FailureCode.InvalidPage, q.page.limit, Option.None)
     }
 
-    // 4. Caller binding and live session validation against the real model.
+    // 4. Service-bound caller identity and live session validation against the real model.
+    if !caller_belongs_to_service(s, caller) {
+        fail query_error(s, q, FailureCode.Unauthenticated, 0u64, Option.None)
+    }
     if find_registration_index(s, caller.session) is .None {
         fail query_error(s, q, FailureCode.Unauthenticated, 0u64, Option.None)
     }
     let reg = registration_of(s, caller.session)
-    if caller.bound_generation != reg.generation {
+    if caller.bound_generation != reg.generation
+        || caller.bound_epoch != reg.generation_epoch
+    {
         fail query_error(
             s, q, FailureCode.SessionStale, reg.generation.raw(), Option.None,
         )
@@ -1678,7 +2086,7 @@ priv fn evaluate(
         }
     }
 
-    // 5. Expected generation precondition and caller session generation staleness.
+    // 5. Expected generation precondition and caller session generation-epoch staleness.
     match q.expected_generation {
         .Some(expected) => {
             if expected != s.generation {
@@ -1689,7 +2097,7 @@ priv fn evaluate(
         }
         .None => {}
     }
-    if reg.generation != s.generation {
+    if reg.generation != s.generation || reg.generation_epoch != s.generation_epoch {
         fail query_error(
             s, q, FailureCode.SessionStale, reg.generation.raw(), Option.None,
         )
@@ -1726,18 +2134,14 @@ priv fn evaluate(
                 relation,
                 capability,
             }),
-            .Denied { code, capability } => {
-                fail query_error(s, q, code, 0u64, capability)
-            }
+            .Denied => fail denied_error(s, q),
         },
         _ => Option.None,
     }
     let target_vis = select_target_vis(selected_target, all_vis)
     let emit_evidence = evidence_enabled(q)
-    let diagnostics_all = build_diagnostics(s, q, target_vis, emit_evidence)
     build_snapshot(
-        s, caller, q, negotiated, all_vis, target_vis, diagnostics_all, emit_evidence,
-        selected_target,
+        s, caller, q, negotiated, all_vis, target_vis, emit_evidence, selected_target,
     )?
 }
 
@@ -1748,7 +2152,6 @@ priv fn build_snapshot(
     negotiated: SchemaVersion,
     all_vis: Vec<AuthorizedSession>,
     target_vis: Vec<AuthorizedSession>,
-    diagnostics_all: Vec<Diagnostic>,
     emit_evidence: bool,
     selected_target: Option<AuthorizedSession>,
 ) -> EvalOutcome fails { QueryError } {
@@ -1756,6 +2159,7 @@ priv fn build_snapshot(
     let cfg = s.realm.config()
     let visible_count = all_vis.len()
     let visible_mem = visible_memory(s, all_vis)
+    let epoch = scoped_epoch(s, all_vis)
     let declared: Vec<DeclaredRecord> = [DeclaredRecord {
         generation: s.manifest.generation,
         schema: negotiated,
@@ -1777,49 +2181,66 @@ priv fn build_snapshot(
         observed_at: now,
         source: RecordSource.RealmConfig,
     }]
-    let auth_cap: Option<sessions.CapId> = match selected_target {
-        .Some(t) => t.capability,
-        .None => Option.None,
+    let auth_cap: Option<sessions.CapId> = match q.selector {
+        .Session(_) => match selected_target {
+            .Some(t) => t.capability,
+            .None => Option.None,
+        },
+        .AllVisible => first_authorizing_cap(all_vis),
+        .Capability(id) => Option.Some(id),
     }
     match q.scope {
         .Sessions | .System => {
             let snap = fill_session_scope(
-                s, caller, q, negotiated, declared, observed, diagnostics_all,
-                emit_evidence, target_vis,
+                s, caller, q, negotiated, declared, observed, emit_evidence, target_vis, epoch,
             )?
-            return EvalOutcome { snapshot: snap, authorizing_cap: auth_cap }
+            return EvalOutcome {
+                snapshot: apply_depth(move snap, q.depth),
+                authorizing_cap: auth_cap,
+            }
         }
         .Displays => {
             let snap = fill_display_scope(
-                s, caller, q, negotiated, declared, observed, diagnostics_all,
-                emit_evidence, target_vis,
+                s, caller, q, negotiated, declared, observed, emit_evidence, target_vis, epoch,
             )?
-            return EvalOutcome { snapshot: snap, authorizing_cap: auth_cap }
+            return EvalOutcome {
+                snapshot: apply_depth(move snap, q.depth),
+                authorizing_cap: auth_cap,
+            }
         }
         .Capabilities => {
             let snap = fill_capability_scope(
-                s, caller, q, negotiated, declared, observed, diagnostics_all,
-                emit_evidence, selected_target,
+                s, caller, q, negotiated, declared, observed, emit_evidence, selected_target,
+                epoch,
             )?
-            return EvalOutcome { snapshot: snap, authorizing_cap: auth_cap }
+            return EvalOutcome {
+                snapshot: apply_depth(move snap, q.depth),
+                authorizing_cap: auth_cap,
+            }
         }
         .Diagnostics => {
             let snap = fill_diagnostic_scope(
-                s, q, negotiated, declared, observed, diagnostics_all, emit_evidence,
+                s, caller, q, negotiated, declared, observed, emit_evidence, target_vis, epoch,
             )?
-            return EvalOutcome { snapshot: snap, authorizing_cap: auth_cap }
+            return EvalOutcome {
+                snapshot: apply_depth(move snap, q.depth),
+                authorizing_cap: auth_cap,
+            }
         }
         .Docs => {
             let snap = fill_docs_scope(
-                s, q, negotiated, declared, observed, diagnostics_all, emit_evidence,
+                s, q, negotiated, declared, observed, emit_evidence, epoch,
             )?
-            return EvalOutcome { snapshot: snap, authorizing_cap: auth_cap }
+            return EvalOutcome {
+                snapshot: apply_depth(move snap, q.depth),
+                authorizing_cap: auth_cap,
+            }
         }
         _ => {
             let snap = StateSnapshot {
                 schema: negotiated,
                 generation: s.generation,
-                epoch: s.revision,
+                epoch,
                 observed_at: now,
                 clock_source: ClockSource.RealmLogicalClock,
                 scope: q.scope,
@@ -1828,7 +2249,7 @@ priv fn build_snapshot(
                 observed,
                 running: [],
                 capabilities: [],
-                diagnostics: diagnostics_all.clone(),
+                diagnostics: [],
                 redactions: [],
                 evidence: [],
                 docs: [],
@@ -1837,7 +2258,10 @@ priv fn build_snapshot(
                 next_cursor: Option.None,
                 audit_ref: 0u64,
             }
-            return EvalOutcome { snapshot: snap, authorizing_cap: auth_cap }
+            return EvalOutcome {
+                snapshot: apply_depth(move snap, q.depth),
+                authorizing_cap: auth_cap,
+            }
         }
     }
 }
@@ -1849,30 +2273,33 @@ priv fn fill_session_scope(
     negotiated: SchemaVersion,
     declared: Vec<DeclaredRecord>,
     observed: Vec<ObservedRecord>,
-    diagnostics_all: Vec<Diagnostic>,
     emit_evidence: bool,
     target_vis: Vec<AuthorizedSession>,
+    epoch: u64,
 ) -> StateSnapshot fails { QueryError } {
     let total = target_vis.len()
     validate_page(s, q, total)?
     let end = page_end(q.page.cursor, q.page.limit, total)
     let running: Vec<RunningRecord> = []
     let redactions: Vec<RedactionMarker> = []
+    let paged_vis: Vec<AuthorizedSession> = []
     let now = s.realm.now()
     for i in q.page.cursor..end {
         let item = target_vis[i]
+        paged_vis.push(item)
         let record = build_running_record(s, caller, q, item, emit_evidence)
         append_redactions_for(mut redactions, q.scope, item.id, record, now)
         running.push(record)
     }
+    let diagnostics = build_diagnostics(s, q, paged_vis, emit_evidence)
     let next_cursor: Option<u64> = if end < total { Option.Some(end) } else { Option.None }
     let evidence = collect_evidence(
-        s, emit_evidence, diagnostics_all, running, [],
+        s, emit_evidence, diagnostics, running, [],
     )
     StateSnapshot {
         schema: negotiated,
         generation: s.generation,
-        epoch: s.revision,
+        epoch,
         observed_at: now,
         clock_source: ClockSource.RealmLogicalClock,
         scope: q.scope,
@@ -1881,7 +2308,7 @@ priv fn fill_session_scope(
         observed: observed.clone(),
         running,
         capabilities: [],
-        diagnostics: diagnostics_all.clone(),
+        diagnostics: diagnostics.clone(),
         redactions,
         evidence,
         docs: [],
@@ -1899,9 +2326,9 @@ priv fn fill_display_scope(
     negotiated: SchemaVersion,
     declared: Vec<DeclaredRecord>,
     observed: Vec<ObservedRecord>,
-    diagnostics_all: Vec<Diagnostic>,
     emit_evidence: bool,
     target_vis: Vec<AuthorizedSession>,
+    epoch: u64,
 ) -> StateSnapshot fails { QueryError } {
     let display_vis: Vec<AuthorizedSession> = []
     for i in 0..target_vis.len() {
@@ -1919,21 +2346,24 @@ priv fn fill_display_scope(
     let end = page_end(q.page.cursor, q.page.limit, total)
     let running: Vec<RunningRecord> = []
     let redactions: Vec<RedactionMarker> = []
+    let paged_vis: Vec<AuthorizedSession> = []
     let now = s.realm.now()
     for i in q.page.cursor..end {
         let item = display_vis[i]
+        paged_vis.push(item)
         let record = build_running_record(s, caller, q, item, emit_evidence)
         append_redactions_for(mut redactions, q.scope, item.id, record, now)
         running.push(record)
     }
+    let diagnostics = build_diagnostics(s, q, paged_vis, emit_evidence)
     let next_cursor: Option<u64> = if end < total { Option.Some(end) } else { Option.None }
     let evidence = collect_evidence(
-        s, emit_evidence, diagnostics_all, running, [],
+        s, emit_evidence, diagnostics, running, [],
     )
     StateSnapshot {
         schema: negotiated,
         generation: s.generation,
-        epoch: s.revision,
+        epoch,
         observed_at: now,
         clock_source: ClockSource.RealmLogicalClock,
         scope: q.scope,
@@ -1942,7 +2372,7 @@ priv fn fill_display_scope(
         observed: observed.clone(),
         running,
         capabilities: [],
-        diagnostics: diagnostics_all.clone(),
+        diagnostics: diagnostics.clone(),
         redactions,
         evidence,
         docs: [],
@@ -1960,25 +2390,19 @@ priv fn fill_capability_scope(
     negotiated: SchemaVersion,
     declared: Vec<DeclaredRecord>,
     observed: Vec<ObservedRecord>,
-    diagnostics_all: Vec<Diagnostic>,
     emit_evidence: bool,
     selected_target: Option<AuthorizedSession>,
+    epoch: u64,
 ) -> StateSnapshot fails { QueryError } {
     let all_caps = match q.selector {
         .Session(target) => {
             let tvis = match selected_target {
                 .Some(t) => t,
-                .None => {
-                    fail query_error(s, q, FailureCode.ScopeDenied, 0u64, Option.None)
-                }
+                .None => fail denied_error(s, q),
             }
             let target_session = match s.realm.session(tvis.id) {
                 .Some(x) => x,
-                .None => {
-                    fail query_error(
-                        s, q, FailureCode.StateUnavailable, 0u64, Option.None,
-                    )
-                }
+                .None => fail denied_error(s, q),
             }
             let filtered: Vec<CapabilityRecord> = []
             let all = all_authorized_caps(s, caller, emit_evidence)
@@ -1998,11 +2422,7 @@ priv fn fill_capability_scope(
         .Capability(cid) => {
             let cap = match s.realm.capability(cid) {
                 .Some(c) => c,
-                .None => {
-                    fail query_error(
-                        s, q, FailureCode.ScopeDenied, 0u64, Option.Some(cid),
-                    )
-                }
+                .None => fail denied_error(s, q),
             }
             match cap_authorized(s, caller, cap) {
                 .Some(rel) => {
@@ -2011,11 +2431,7 @@ priv fn fill_capability_scope(
                     ]
                     one
                 }
-                .None => {
-                    fail query_error(
-                        s, q, FailureCode.ScopeDenied, 1u64, Option.Some(cid),
-                    )
-                }
+                .None => fail denied_error(s, q),
             }
         }
         .AllVisible => all_authorized_caps(s, caller, emit_evidence),
@@ -2027,15 +2443,17 @@ priv fn fill_capability_scope(
     for i in q.page.cursor..end {
         capabilities.push(all_caps[i])
     }
+    let no_targets: Vec<AuthorizedSession> = []
+    let diagnostics = build_diagnostics(s, q, no_targets, emit_evidence)
     let next_cursor: Option<u64> = if end < total { Option.Some(end) } else { Option.None }
     let evidence = collect_evidence(
-        s, emit_evidence, diagnostics_all, [], capabilities,
+        s, emit_evidence, diagnostics, [], capabilities,
     )
     let now = s.realm.now()
     StateSnapshot {
         schema: negotiated,
         generation: s.generation,
-        epoch: s.revision,
+        epoch,
         observed_at: now,
         clock_source: ClockSource.RealmLogicalClock,
         scope: q.scope,
@@ -2044,7 +2462,7 @@ priv fn fill_capability_scope(
         observed: observed.clone(),
         running: [],
         capabilities,
-        diagnostics: diagnostics_all.clone(),
+        diagnostics: diagnostics.clone(),
         redactions: [],
         evidence,
         docs: [],
@@ -2057,13 +2475,16 @@ priv fn fill_capability_scope(
 
 priv fn fill_diagnostic_scope(
     s: Service,
+    caller: Caller,
     q: StateQuery,
     negotiated: SchemaVersion,
     declared: Vec<DeclaredRecord>,
     observed: Vec<ObservedRecord>,
-    diagnostics_all: Vec<Diagnostic>,
     emit_evidence: bool,
+    target_vis: Vec<AuthorizedSession>,
+    epoch: u64,
 ) -> StateSnapshot fails { QueryError } {
+    let diagnostics_all = build_diagnostics(s, q, target_vis, emit_evidence)
     let total = diagnostics_all.len()
     validate_page(s, q, total)?
     let end = page_end(q.page.cursor, q.page.limit, total)
@@ -2076,10 +2497,11 @@ priv fn fill_diagnostic_scope(
         s, emit_evidence, diagnostics, [], [],
     )
     let now = s.realm.now()
+    let _ = caller
     StateSnapshot {
         schema: negotiated,
         generation: s.generation,
-        epoch: s.revision,
+        epoch,
         observed_at: now,
         clock_source: ClockSource.RealmLogicalClock,
         scope: q.scope,
@@ -2105,8 +2527,8 @@ priv fn fill_docs_scope(
     negotiated: SchemaVersion,
     declared: Vec<DeclaredRecord>,
     observed: Vec<ObservedRecord>,
-    diagnostics_all: Vec<Diagnostic>,
     emit_evidence: bool,
+    epoch: u64,
 ) -> StateSnapshot fails { QueryError } {
     let all_docs = docs_for_generation(s.generation, negotiated)
     let total = all_docs.len()
@@ -2116,15 +2538,17 @@ priv fn fill_docs_scope(
     for i in q.page.cursor..end {
         docs.push(all_docs[i])
     }
+    let no_targets: Vec<AuthorizedSession> = []
+    let diagnostics = build_diagnostics(s, q, no_targets, emit_evidence)
     let next_cursor: Option<u64> = if end < total { Option.Some(end) } else { Option.None }
     let evidence = collect_evidence(
-        s, emit_evidence, [], [], [],
+        s, emit_evidence, diagnostics, [], [],
     )
     let now = s.realm.now()
     StateSnapshot {
         schema: negotiated,
         generation: s.generation,
-        epoch: s.revision,
+        epoch,
         observed_at: now,
         clock_source: ClockSource.RealmLogicalClock,
         scope: q.scope,
@@ -2133,7 +2557,7 @@ priv fn fill_docs_scope(
         observed: observed.clone(),
         running: [],
         capabilities: [],
-        diagnostics: diagnostics_all.clone(),
+        diagnostics: diagnostics.clone(),
         redactions: [],
         evidence,
         docs,

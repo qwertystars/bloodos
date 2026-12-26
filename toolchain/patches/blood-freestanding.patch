@@ -1,0 +1,327 @@
+--- a/compiler/dev_x64/elf.blood
++++ b/compiler/dev_x64/elf.blood
+@@ -20,6 +20,34 @@
+ const PF_R: u32 = 4
+ 
+ const TRAP_PREFIX: str = "__blood_trap_"
++
++/// How the standalone ELF services startup and traps. `Linux` keeps the host-runnable
++/// `_start`/trap syscall stubs. `Freestanding` removes every Linux syscall path: `_start`
++/// returns to `ud2`, and each trap stub encodes its stable trap code in `EDI` then executes
++/// `ud2` for the guest's own exception handler.
++@derive(Copy, Eq)
++pub enum StandaloneKind {
++    Linux,
++    Freestanding,
++}
++
++/// The standalone mode selected by `BLOOD_DEV_STANDALONE` (`1` = Linux, `freestanding` = guest-clean).
++pub fn standalone_kind_requested() -> StandaloneKind needs { std.os.Libc } {
++    if blood.drive_core.standalone_freestanding() { StandaloneKind.Freestanding } else { StandaloneKind.Linux }
++}
++
++/// Stable 1-based trap code for the freestanding trap stub's `mov edi, imm32` before `ud2`.
++/// `compiler.TRAPS` rows map to their index+1; the two extra standalone-only names map to
++/// `0xe0`/`0xe1`. The boot image's IDT handler forwards `EDI` to `isa-debug-exit`, so
++/// `integer_overflow` reports value 1 (exit status 3).
++pub fn standalone_trap_code(name: str) -> u32 {
++    if name == "bounds" { return 0xe0u32 }
++    if name == "overflow_among" { return 0xe1u32 }
++    for i in 0..compiler.TRAPS.len() {
++        if compiler.TRAPS[i].name == name { return i.to_u32() + 1u32 }
++    }
++    0xffffu32
++}
+ 
+ /// Target of an 8-byte little-endian `Abs64` relocation inside a `StandaloneConst`.
+ @derive(bind.Pack)
+@@ -94,8 +122,9 @@
+     dyn_push_shdr(mut out, DynShdrSpec { name: name, sh_type: sh_type, flags: flags, addr: addr, offset: offset, size: size, link: 0u32, info: 0u32, addralign: addralign, entsize: entsize })
+ }
+ 
+-/// `_start`: align stack per SysV AMD64, call `entry`, then `exit_group(al)`.
+-priv fn push_start_stub(mut text: std.bytes.Bytes, start_vaddr: u64, entry_vaddr: u64) fails { blood.dev.Fallback } {
++/// `_start`: align stack per SysV AMD64, call `entry`. Linux mode then exits through
++/// `exit_group(al)`; freestanding mode traps with `ud2` and contains no syscall opcodes.
++priv fn push_start_stub(mut text: std.bytes.Bytes, start_vaddr: u64, entry_vaddr: u64, kind: StandaloneKind) fails { blood.dev.Fallback } {
+     // xor ebp, ebp
+     text.push_byte(0x31u8); text.push_byte(0xedu8)
+     // and rsp, -16
+@@ -103,17 +132,31 @@
+     // call rel32 (next RIP is start_vaddr + 11)
+     text.push_byte(0xe8u8)
+     text.push_u32_le(rel32(entry_vaddr, start_vaddr + 11u64)?)
+-    // movzx edi, al
+-    text.push_byte(0x0fu8); text.push_byte(0xb6u8); text.push_byte(0xf8u8)
+-    // mov eax, 231 (SYS_exit_group)
+-    text.push_byte(0xb8u8); text.push_u32_le(231u32)
+-    // syscall; ud2
+-    text.push_byte(0x0fu8); text.push_byte(0x05u8)
+-    text.push_byte(0x0fu8); text.push_byte(0x0bu8)
+-}
+-
+-/// Noreturn trap stub: `write(2, msg, msg_len); exit_group(101); ud2`.
+-priv fn push_trap_stub(mut text: std.bytes.Bytes, msg_vaddr: u64, msg_len: u32) {
++    if kind is .Freestanding {
++        // ud2; hlt; jmp $; pad to STANDALONE_START_BYTES with int3 (no syscall path).
++        text.push_bytes([0x0fu8, 0x0bu8, 0xf4u8, 0xebu8, 0xfeu8])
++        for _ in 16u64..STANDALONE_START_BYTES { text.push_byte(0xccu8) }
++    } else {
++        // movzx edi, al
++        text.push_byte(0x0fu8); text.push_byte(0xb6u8); text.push_byte(0xf8u8)
++        // mov eax, 231 (SYS_exit_group)
++        text.push_byte(0xb8u8); text.push_u32_le(231u32)
++        // syscall; ud2
++        text.push_byte(0x0fu8); text.push_byte(0x05u8)
++        text.push_byte(0x0fu8); text.push_byte(0x0bu8)
++    }
++}
++
++/// Noreturn trap stub. Linux: `write(2, msg, msg_len); exit_group(101); ud2`.
++/// Freestanding: `mov edi, trap_code; ud2; hlt; jmp $` padded to STANDALONE_TRAP_BYTES.
++priv fn push_trap_stub(mut text: std.bytes.Bytes, msg_vaddr: u64, msg_len: u32, kind: StandaloneKind, trap_code: u32) {
++    if kind is .Freestanding {
++        // mov edi, trap_code; ud2; hlt; jmp $
++        text.push_byte(0xbfu8); text.push_u32_le(trap_code)
++        text.push_bytes([0x0fu8, 0x0bu8, 0xf4u8, 0xebu8, 0xfeu8])
++        for _ in 10u64..STANDALONE_TRAP_BYTES { text.push_byte(0xccu8) }
++        return
++    }
+     // mov eax, 1 (SYS_write)
+     text.push_byte(0xb8u8); text.push_u32_le(1u32)
+     // mov edi, 2 (stderr)
+@@ -709,7 +752,7 @@
+     }
+ }
+ 
+-priv fn standalone_fill_sections(units: Vec<blood.dev.DevUnit>, consts: Vec<StandaloneConst>, plan: StandalonePlan, layout: StandaloneLayout, entry_slot: u32) -> (std.bytes.Bytes, std.bytes.Bytes) fails { blood.dev.Fallback } {
++priv fn standalone_fill_sections(units: Vec<blood.dev.DevUnit>, consts: Vec<StandaloneConst>, plan: StandalonePlan, layout: StandaloneLayout, entry_slot: u32, kind: StandaloneKind) -> (std.bytes.Bytes, std.bytes.Bytes) fails { blood.dev.Fallback } {
+     let n = units.len()
+     // Pass 3: populate section buffers, GOT slots, and apply relocations.
+     let ro_buf = std.bytes.Bytes.with_capacity(layout.ro_buf_len)
+@@ -744,14 +787,14 @@
+     }
+ 
+     let text_buf = std.bytes.Bytes.with_capacity(layout.text_seg_size)
+-    push_start_stub(mut text_buf, layout.text_vaddr, layout.code_vaddrs[entry_slot.to_u64()])?
++    push_start_stub(mut text_buf, layout.text_vaddr, layout.code_vaddrs[entry_slot.to_u64()], kind)?
+     for i in 0..n {
+         pad_bytes(mut text_buf, layout.code_offs[i] - text_buf.len(), 0xccu8)
+         text_buf.push_bytes(units[i].code.view_of())
+     }
+     for t in 0..plan.trap_names.len() {
+         pad_bytes(mut text_buf, layout.trap_code_offs[t] - text_buf.len(), 0xccu8)
+-        push_trap_stub(mut text_buf, layout.trap_msg_vaddrs[t], layout.trap_msgs[t].len.to_u32())
++        push_trap_stub(mut text_buf, layout.trap_msg_vaddrs[t], layout.trap_msgs[t].len.to_u32(), kind, standalone_trap_code(plan.trap_names[t]))
+     }
+ 
+     let occupied = Set.new<u64>()
+@@ -851,9 +894,40 @@
+ /// Encode `units` alongside read-only `consts` (ordered deterministically by `name`)
+ /// as a static W^X Linux x86-64 ELF64 executable entering `units[entry_slot]`.
+ pub fn standalone_elf_with_consts(units: Vec<blood.dev.DevUnit>, consts: Vec<StandaloneConst>, entry_slot: u32) -> Vec<u8> fails { blood.dev.Fallback } {
+-    let plan = standalone_plan(units, consts, entry_slot)?
+-    let layout = standalone_layout(units, consts, plan)?
+-    let (ro_buf, text_buf) = standalone_fill_sections(units, consts, plan, layout, entry_slot)?
++    standalone_elf_with_consts_kind(units, consts, entry_slot, StandaloneKind.Linux)?
++}
++
++/// Like [[standalone_elf_with_consts]] with an explicit startup/trap mode. `Freestanding`
++/// emits no Linux syscall opcodes: startup returns to `ud2`, trap stubs encode their trap
++/// code in `EDI` and execute `ud2` for the guest exception handler.
++pub fn standalone_elf_with_consts_kind(units: Vec<blood.dev.DevUnit>, consts: Vec<StandaloneConst>, entry_slot: u32, kind: StandaloneKind) -> Vec<u8> fails { blood.dev.Fallback } {
++    // Freestanding guests have no runtime prelude: codegen's empty-slice sentinel may reference
++    // the runtime global `__blood_buf_empty`. Supply a read-only, 64-byte-aligned zero sentinel
++    // as an internal const so every direct-x64 standalone image stays self-contained and W^X.
++    let needs_buf_empty = false
++    for u in units {
++        for r in u.relocs {
++            match r.target {
++                .Import { provider, name } => if provider is .Runtime && name == "__blood_buf_empty" {
++                    needs_buf_empty = true
++                },
++                _ => ()
++            }
++        }
++    }
++    let all_consts: Vec<StandaloneConst> = Vec.with_capacity(consts.len() + (if needs_buf_empty { 1u64 } else { 0u64 }))
++    for c in consts {
++        if needs_buf_empty && c.name == "__blood_buf_empty" {
++            fail decline("standalone x64: reserved const name __blood_buf_empty")
++        }
++        all_consts.push(c.clone())
++    }
++    if needs_buf_empty {
++        all_consts.push(StandaloneConst { name: "__blood_buf_empty", align: 64u64, size: 64u64, zeroed: true })
++    }
++    let plan = standalone_plan(units, all_consts, entry_slot)?
++    let layout = standalone_layout(units, all_consts, plan)?
++    let (ro_buf, text_buf) = standalone_fill_sections(units, all_consts, plan, layout, entry_slot, kind)?
+     standalone_emit_image(layout, ro_buf, text_buf)
+ }
+ 
+--- a/compiler/dev_x64/elf_tests.blood
++++ b/compiler/dev_x64/elf_tests.blood
+@@ -82,6 +82,30 @@
+     assert elf_refuses(try standalone_elf_with_consts([blood.dev.DevUnit { entry: elf_test_entry(0u32), code: ok_code.clone(), relocs: [bad_call8] }], [], 0u32), "invalid Call32 addend")
+     let ok_call = blood.dev.Reloc { at: 1u64, kind: .Call32, target: .Function(elf_test_entry(0u32)), addend: -4 }
+     assert (try standalone_elf_with_consts([blood.dev.DevUnit { entry: elf_test_entry(0u32), code: [0xe8u8, 0u8, 0u8, 0u8, 0u8, 0xc3u8], relocs: [ok_call] }], [], 0u32)) is .Ok
++}
++
++test "freestanding standalone emits no syscall opcodes and encodes integer_overflow trap ud2 code" {
++    let trap_rel = blood.dev.Reloc { at: 2u64, kind: .Slot32, target: .Import { provider: .Runtime, name: "__blood_trap_integer_overflow" }, addend: -4 }
++    let u = blood.dev.DevUnit {
++        entry: elf_test_entry(0u32)
++        code: [0xffu8, 0x15u8, 0u8, 0u8, 0u8, 0u8, 0xc3u8]
++        relocs: [trap_rel]
++    }
++    let bytes = standalone_elf_with_consts_kind([u], [], 0u32, StandaloneKind.Freestanding)?
++    let has_syscall = false
++    for i in 0..(bytes.len() - 1u64) {
++        if bytes[i] == 0x0fu8 && bytes[i + 1u64] == 0x05u8 { has_syscall = true }
++    }
++    assert !has_syscall
++    let has_trap_code = false
++    for i in 0..(bytes.len() - 7u64) {
++        if bytes[i] == 0xbfu8 && bytes[i + 1u64] == 1u8 && bytes[i + 2u64] == 0u8
++            && bytes[i + 3u64] == 0u8 && bytes[i + 4u64] == 0u8 && bytes[i + 5u64] == 0x0fu8
++            && bytes[i + 6u64] == 0x0bu8 {
++            has_trap_code = true
++        }
++    }
++    assert has_trap_code
+ }
+ 
+ test "standalone_elf pads .text gaps with 0xcc, keeps .rodata 0x00, aligns consts, and is deterministic" {
+--- a/compiler/dev_x64/image.blood
++++ b/compiler/dev_x64/image.blood
+@@ -470,6 +470,11 @@
+ /// Encode and atomically publish a standalone static ELF64 at `path`, returning `(Ack, digest)`
+ /// under `domain` computed directly from the emitted bytes before rename (no pathname TOCTOU).
+ pub fn publish_standalone_digest(image: Image, entry_slot: u32, const_ids: Vec<blood.Hash>, path: str, domain: str) -> (Ack, blood.Hash) needs { std.os.Libc } fails { blood.dev.Fallback } {
++    publish_standalone_digest_kind(image, entry_slot, const_ids, path, domain, standalone_kind_requested())?
++}
++
++/// Like [[publish_standalone_digest]] with an explicit freestanding/Linux emitter mode.
++pub fn publish_standalone_digest_kind(image: Image, entry_slot: u32, const_ids: Vec<blood.Hash>, path: str, domain: str, kind: StandaloneKind) -> (Ack, blood.Hash) needs { std.os.Libc } fails { blood.dev.Fallback } {
+     if !std.os.linux() { fail decline("standalone x64: requires Linux") }
+     if path == "" { fail decline("standalone x64: empty output path") }
+     let dir: std.os.DirFd = blood.dev.open_private_dir(image.root)?
+@@ -478,7 +483,7 @@
+     for i in 0..image.bodies.len() { units.push(read_unit_from_dir(dir, image.bodies[i], i)?) }
+     let consts: Vec<StandaloneConst> = Vec.with_capacity(const_ids.len())
+     for id in const_ids { consts.push(read_const(dir, id)?) }
+-    let bytes = standalone_elf_with_consts(units, consts, entry_slot)?
++    let bytes = standalone_elf_with_consts_kind(units, consts, entry_slot, kind)?
+     let total = bytes.len()
+     let digest = blood.digest(domain, bytes.view_of())
+     write_executable(path, bytes.view_of())?
+--- a/compiler/drive/build/product/verify.blood
++++ b/compiler/drive/build/product/verify.blood
+@@ -268,14 +268,14 @@
+     let spec = build_product_spec(mut disk, root_key, saved, target, kind, symbols_cache) ?? return .Err("manifest")
+     if saved.dev_standalone {
+         let empty_native = spec.c_sources.len() == 0 && spec.inputs.native_objs.len() == 0 && blood.drive_core.link_plan_args(spec.inputs).len() == 0
+-        if saved.dev_private_dir != "" || saved.dev_dynamic || saved.dev_units_manifest != "" || build_product_has_dev_unit_companion(saved.output.companions.view_of()) || !empty_native || !(kind is .Executable) || !dev || symbols || strip_blame || sanitizer.is_enabled() || opt_enabled || !blood.drive_core.env_is_one("BLOOD_DEV_STANDALONE") {
++        if saved.dev_private_dir != "" || saved.dev_dynamic || saved.dev_units_manifest != "" || build_product_has_dev_unit_companion(saved.output.companions.view_of()) || !empty_native || !(kind is .Executable) || !dev || symbols || strip_blame || sanitizer.is_enabled() || opt_enabled || !blood.drive_core.standalone_requested() {
+             return .Err("standalone")
+         }
+         return .Ok(BuildVerified { how: "standalone", probes: 0, upgraded: .None })
+     }
+     if saved.dev_dynamic {
+         let empty_native = spec.c_sources.len() == 0 && spec.inputs.native_objs.len() == 0 && blood.drive_core.link_plan_args(spec.inputs).len() == 0
+-        if !empty_native || !(kind is .Executable) || !dev || symbols || strip_blame || sanitizer.is_enabled() || opt_enabled || !(compiler.target_from_triple(target) is .Some(.X86_64Linux)) || saved.dev_units_manifest != "" || build_product_has_dev_unit_companion(saved.output.companions.view_of()) || blood.drive_core.env_is_one("BLOOD_DEV_STANDALONE") {
++        if !empty_native || !(kind is .Executable) || !dev || symbols || strip_blame || sanitizer.is_enabled() || opt_enabled || !(compiler.target_from_triple(target) is .Some(.X86_64Linux)) || saved.dev_units_manifest != "" || build_product_has_dev_unit_companion(saved.output.companions.view_of()) || blood.drive_core.standalone_requested() {
+             return .Err("dynamic")
+         }
+         if saved.dev_private_dir != "" {
+--- a/compiler/drive_core/host.blood
++++ b/compiler/drive_core/host.blood
+@@ -100,6 +100,21 @@
+ /// Exact `name==1`, the test `std/rt/buf.blood` makes when it reads the sanitizer flags:
+ /// `0`, `true` and empty are all off.
+ pub fn env_is_one(name: str) -> bool needs { std.os.Libc } { env_text(name) == "1" }
++
++/// Direct-x64 standalone mode selected by `BLOOD_DEV_STANDALONE`: `0` disabled, `1` Linux
++/// standalone (ELF startup/trap uses Linux syscalls), `2` freestanding standalone (no Linux
++/// syscalls in the guest; traps use `ud2` and startup returns to `ud2`).
++pub fn standalone_mode() -> u8 needs { std.os.Libc } {
++    if env_is_one("BLOOD_DEV_STANDALONE") { return 1u8 }
++    if env_text("BLOOD_DEV_STANDALONE") == "freestanding" { return 2u8 }
++    0u8
++}
++
++/// Whether `BLOOD_DEV_STANDALONE` requests either standalone direct-x64 mode.
++pub fn standalone_requested() -> bool needs { std.os.Libc } { standalone_mode() != 0u8 }
++
++/// Whether `BLOOD_DEV_STANDALONE=freestanding` requests guest-clean freestanding direct-x64 mode.
++pub fn standalone_freestanding() -> bool needs { std.os.Libc } { standalone_mode() == 2u8 }
+ 
+ /// One spelling of an on/off environment switch: `1`, `true`, `on` or `yes` (any case) is on.
+ pub fn env_switch_on(raw: str) -> bool {
+--- a/compiler/emit/dev/selection.blood
++++ b/compiler/emit/dev/selection.blood
+@@ -433,7 +433,7 @@
+                 // Any const add/edit/remove misses `selection_provider` above; a function edit
+                 // that pulls in an unstaged const or unsupported symbol declines here and falls
+                 // through to `selection_cold`.
+-                let (a, d) = blood.dev_x64.publish_standalone_digest(image, entry_slot, idx.standalone_consts, output, OUTPUT_FILE_DOMAIN) ?? return .None
++                let (a, d) = blood.dev_x64.publish_standalone_digest_kind(image, entry_slot, idx.standalone_consts, output, OUTPUT_FILE_DOMAIN, blood.dev_x64.standalone_kind_requested()) ?? return .None
+                 primary_digest = .Some(d)
+                 a
+             } else if idx.dynamic is .Some(dyn_elf) {
+@@ -623,7 +623,7 @@
+                 let DevProjection { objects, consts, request, timings, .. } = move projection
+                 let lowered = objects.len()
+                 let (image, entries, entry_slot, const_ids) = x64_install_standalone(move objects, consts, sdir, prep.roots, request.cache)?
+-                let (ack, digest) = blood.dev_x64.publish_standalone_digest(image, entry_slot, const_ids, env.path, OUTPUT_FILE_DOMAIN)?
++                let (ack, digest) = blood.dev_x64.publish_standalone_digest_kind(image, entry_slot, const_ids, env.path, OUTPUT_FILE_DOMAIN, blood.dev_x64.standalone_kind_requested())?
+                 let idx = DevSnapshot { cc: env.scc.to_owned(), directory: sdir, entries, image: .X64(image), standalone_entry: .Some(entry_slot), standalone_consts: const_ids }
+                 .Ok((idx, ack, digest, lowered, timings))
+             } catch {
+--- a/compiler/emit/dev/x64.blood
++++ b/compiler/emit/dev/x64.blood
+@@ -21,7 +21,7 @@
+ 
+ /// Strictly opt-in standalone static ELF64 output for `BLOOD_DEV_BACKEND=x64` executable builds.
+ pub fn x64_standalone_requested() -> bool needs { std.os.Libc } {
+-    blood.drive_core.env_is_one("BLOOD_DEV_STANDALONE")
++    blood.drive_core.standalone_requested()
+ }
+ 
+ priv fn x64_standalone_cc(target: str) -> CcIdentity {
+@@ -138,6 +138,8 @@
+                 continue
+             }
+             if if has_exposures { exposures.contains(sym) } else { blood.dev_x64.standalone_trap_name(sym) is .Some } { continue }
++            // Standalone ELF emission supplies this read-only empty-slice sentinel itself.
++            if !has_exposures && sym == "__blood_buf_empty" { continue }
+             if r.kind is .Plt32 { let _ = called.insert_str_view(sym) }
+             let _ = needed.insert_str_view(sym)
+         }
+--- /dev/null
++++ b/std/guest.blood
+@@ -0,0 +1,23 @@
++/// Guest boot handoff primitives for the pinned direct-x64 standalone backend.
++///
++/// These are intrinsic bindings (not wrapper function bodies) so a standalone user package can
++/// call them: the backend lowers each call directly without linking a precompiled `std` unit.
++/// A caller must hold [[std.Unsafe]] and promise the wrapper's range is mapped, live, aligned,
++/// and not aliased while the returned slice is in use.
++namespace std;
++
++/// A caller-audited raw physical/virtual byte range used as the borrow token for
++/// [[std.phys_bytes_from_parts]].
++@derive(Copy)
++pub struct std.PhysRegion {
++    pub addr: u64,
++    pub bytes: u64,
++}
++
++/// Borrows `len` bytes at `addr` as a `[u8]` slice tied to the caller's `own` token.
++@overflow(trap)
++pub fn std.phys_bytes_from_parts(own: std.PhysRegion, addr: u64, len: u64) -> [u8] needs { std.Unsafe } = @intrinsic("rt_slice_from_parts");
++
++/// Lends a mutable `[T]` slice whose 16-byte `{data, len}` header is stored at `header_addr`.
++@overflow(trap)
++pub fn std.phys_words_mut_at<T>(header_addr: u64) -> [T] needs { std.Unsafe } = @intrinsic("rt_slice_mut_at");

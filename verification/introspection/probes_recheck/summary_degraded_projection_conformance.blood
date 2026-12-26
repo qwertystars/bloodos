@@ -1,0 +1,63 @@
+/// Recheck conformance probe R4: Depth.Summary must not present policy/failed-session error
+/// diagnostics as a Complete healthy snapshot.
+///
+/// Prepared during static review; expected to FAIL against the current component because
+/// `apply_depth` clears diagnostics but leaves `completeness = Complete` even when Full has
+/// DeclaredObservedMismatch and SessionDisplayStartFailed diagnostics.
+namespace verify.probe;
+
+priv fn cfg() -> sessions.Config {
+    sessions.Config {
+        max_displays: 4u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 16u64,
+    }
+}
+
+priv fn manifest_mismatch() -> introspection.Manifest {
+    let cfg0 = cfg()
+    introspection.Manifest {
+        generation: introspection.GenerationId.from_raw(1u64),
+        main_display: cfg0.main_display,
+        first_agent_display: cfg0.first_agent_display,
+        max_sessions: cfg0.max_sessions + 1u64,
+        max_displays: cfg0.max_displays,
+    }
+}
+
+priv fn q_depth(depth: introspection.Depth) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+test "recheck conformance R4: Summary does not hide error diagnostics as Complete" {
+    let s = introspection.Service.new(cfg(), manifest_mismatch())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let failed = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    s.fail_next_display_start(failed)
+    assert (try s.open_display(failed)) is .Err(sessions.Failure.DisplayStartFailed)
+    let hc = s.bind(human)?
+
+    let full = match (try s.query(hc, q_depth(introspection.Depth.Full))) {
+        .Ok(v) => v,
+        .Err(_) => { assert false; return },
+    }
+    assert full.diagnostics.len() >= 2u64
+    let summary = match (try s.query(hc, q_depth(introspection.Depth.Summary))) {
+        .Ok(v) => v,
+        .Err(_) => { assert false; return },
+    }
+    assert summary.diagnostics.len() == 0u64
+    // Intended: degraded Full diagnostics must be reflected in Summary completeness (or an
+    // explicit aggregate degraded marker), not silently reported as Complete.
+    assert summary.completeness != introspection.Completeness.Complete
+}

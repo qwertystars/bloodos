@@ -1,0 +1,76 @@
+/// Recheck conformance probe R3: caller-scoped audit records must not leak other callers'
+/// query activity through cross-caller global sequence gaps.
+///
+/// Prepared during static review; expected to FAIL against the current component because
+/// `AuditRecord.sequence` is a global insertion counter while `audit_records_for(caller)`
+/// returns only the caller's records (so sequences jump when other actors query).
+namespace verify.probe;
+
+priv fn cfg() -> sessions.Config {
+    sessions.Config {
+        max_displays: 4u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 16u64,
+    }
+}
+
+priv fn manifest() -> introspection.Manifest {
+    introspection.Manifest.from_config(
+        introspection.GenerationId.from_raw(1u64), cfg(),
+    )
+}
+
+priv fn q(
+    scope: introspection.Scope,
+    selector: introspection.Selector,
+) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope,
+        selector,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+test "recheck conformance R3: caller-scoped audit has no cross-caller sequence gaps" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let agent = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let hc = s.bind(human)?
+    let ac = s.bind(agent)?
+
+    let _ = match (try s.query(
+        ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    )) {
+        .Ok(v) => v,
+        .Err(_) => { assert false; return },
+    }
+    let _ = match (try s.query(
+        hc, q(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    )) {
+        .Ok(v) => v,
+        .Err(_) => { assert false; return },
+    }
+    let _ = match (try s.query(
+        ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    )) {
+        .Ok(v) => v,
+        .Err(_) => { assert false; return },
+    }
+    let agent_audit = match (try s.audit_records_for(ac)) {
+        .Ok(v) => v,
+        .Err(_) => { assert false; return },
+    }
+    assert agent_audit.len() == 2u64
+    assert agent_audit[0].id == 1u64
+    assert agent_audit[1].id == 2u64
+    // Intended: the caller-scoped view does not disclose other actors' activity through
+    // global sequence numbers; sequence is dense/opaque per caller view.
+    assert agent_audit[0].sequence == 1u64
+    assert agent_audit[1].sequence == 2u64
+}

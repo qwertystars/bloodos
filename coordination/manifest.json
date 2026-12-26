@@ -75,7 +75,7 @@
       "id": "orchestration_config",
       "path": "coordination/orchestration.json",
       "type": "orchestration_config",
-      "role": "Bounded isolated build/test orchestration suites, prerequisites, bounds, and pinned boot artifact expectations"
+      "role": "Bounded isolated build/test orchestration suites, prerequisites (including hydrated inputs), bounds, public/hydrated profiles, pinned boot v2 + separate historical v1 archive expectations, and settled default component subset"
     },
     {
       "id": "orchestrator",
@@ -99,7 +99,7 @@
       "id": "orchestration_stable_summary",
       "path": "coordination/evidence/orchestration/stable-subset.json",
       "type": "orchestration_summary",
-      "role": "Recorded stable component subset orchestration run summary (versioned machine-readable)"
+      "role": "Immutable-snapshot default component subset (6 suites including elf-model and introspection-model) summary with config/orchestrator and per-input source identities; heavy rerun deferred"
     },
     {
       "id": "orchestration_stable_log",
@@ -111,7 +111,7 @@
       "id": "orchestration_fault_summary",
       "path": "coordination/evidence/orchestration/fault-injection.json",
       "type": "orchestration_summary",
-      "role": "Recorded fault-injected status/isolation/timeout/boot-mismatch self-test summary"
+      "role": "Recorded fault-injected status/isolation/timeout/boot-mismatch/source-identity self-test summary"
     },
     {
       "id": "orchestration_fault_log",
@@ -123,13 +123,55 @@
       "id": "orchestration_opt_in_summary",
       "path": "coordination/evidence/orchestration/opt-in-diagnostics.json",
       "type": "orchestration_summary",
-      "role": "Recorded opt-in suite diagnostics snapshot separating passing validation suites from current-source/concurrency residuals (not a success claim)"
+      "role": "Immutable-snapshot opt-in diagnostics (historical relative to current v2/introspection profiles): diagnostics only, not a release claim"
     },
     {
       "id": "orchestration_opt_in_log",
       "path": "coordination/evidence/orchestration/opt-in-diagnostics.log",
       "type": "orchestration_log",
-      "role": "Human-readable rendering of opt-in diagnostics snapshot"
+      "role": "Human-readable rendering of refreshed opt-in diagnostics snapshot"
+    },
+    {
+      "id": "orchestration_historical_opt_in_summary",
+      "path": "coordination/evidence/orchestration/historical-opt-in-diagnostics.json",
+      "type": "orchestration_summary",
+      "role": "Preserved historical opt-in diagnostics (v1.1.0, 09:26:53Z) showing moving-source/concurrent-edit failures distinguished from refreshed settled-snapshot results"
+    },
+    {
+      "id": "orchestration_historical_opt_in_log",
+      "path": "coordination/evidence/orchestration/historical-opt-in-diagnostics.log",
+      "type": "orchestration_log",
+      "role": "Human-readable rendering of preserved historical opt-in diagnostics snapshot"
+    },
+    {
+      "id": "orchestration_snapshot_provenance",
+      "path": "coordination/evidence/orchestration/snapshot-provenance.json",
+      "type": "orchestration_snapshot_provenance",
+      "role": "Immutable source snapshot identity (full non-.git manifest hash/count/bytes), git/config/orchestrator hashes, and per-input source identities for refreshed orchestration evidence"
+    },
+    {
+      "id": "heavy_job_runner",
+      "path": "coordination/scripts/heavy_job.py",
+      "type": "heavy_job_runner",
+      "role": "Opt-in memory-bounded serialized heavy build/test runner (user-wide lock, 5 GiB/cgroup preflight, transient user scope MemoryHigh=3G/MemoryMax=4G/MemorySwapMax=0/TasksMax=256, verified child limits and serial env)"
+    },
+    {
+      "id": "heavy_job_tests",
+      "path": "coordination/tests/test_heavy_job.py",
+      "type": "heavy_job_tests",
+      "role": "Lightweight tests for heavy-job preflight failure, lock conflict, actual harmless child cgroup verification, and fail-closed scope checks"
+    },
+    {
+      "id": "orchestration_freshness_deferred",
+      "path": "coordination/evidence/orchestration/freshness-deferred.json",
+      "type": "orchestration_freshness_deferred",
+      "role": "Explicit deferred heavy-validation marker: immutable snapshot evidence is validated against snapshot provenance while current sources are strictly validated against selected public_checkout/hydrated_inputs profile"
+    },
+    {
+      "id": "orchestration_input_profiles",
+      "path": "coordination/evidence/orchestration/input-profiles.json",
+      "type": "orchestration_input_profiles",
+      "role": "Reproducible public_checkout (no hydrated debs) and hydrated_inputs profile source identity matrices, coordination hashes, and hydration metadata"
     }
   ],
   "authoritative_evidence_roots": [

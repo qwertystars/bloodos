@@ -1,0 +1,78 @@
+== v2 static provenance and preservation audit ==
+2026-12-26T10:46:09Z
+
+-- current v2 artifacts vs pins --
+809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340  boot/out/boot-image.elf
+fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a  boot/out/kernel-payload.elf
+101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6  boot/out/SHA256SUMS
+101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6  boot/expected-sha256sums
+SHA256SUMS == expected-sha256sums
+boot-image.elf: OK
+kernel-payload.elf: OK
+
+-- legacy v1 preservation --
+7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c  boot/out/legacy-v1/boot-image.elf
+56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea  boot/out/legacy-v1/kernel-payload.elf
+256035dab7cb90b61c3c1b737889ca8ea66822187672cee11cfe79fc111474db  boot/out/legacy-v1/SHA256SUMS
+boot-image.elf: OK
+kernel-payload.elf: OK
+boot/evidence/image-and-payload.txt == legacy-v1 copy
+3630cb32a5b31c1090e1b7ecbb8ecfaea5cfffbc3c5d4c81afc36f3cd89f3f27  boot/evidence/legacy-v1/image-and-payload.txt
+boot/evidence/manual-qemu.txt == legacy-v1 copy
+0fdaace39942097aff37ee6380543fc6f058ec7aaf4db19e09fb94dd21f13a16  boot/evidence/legacy-v1/manual-qemu.txt
+boot/evidence/test-run.txt == legacy-v1 copy
+86d5026921a62b5f993a3be11c632abcd35cb76971127244b2f602da21ac522a  boot/evidence/legacy-v1/test-run.txt
+
+-- patch/provision/source/seed/cache provenance --
+c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0  toolchain/patches/blood-freestanding.patch
+3f7fb5fbb6079a96bbb6a8e2e624783fc0bb53185e49b314f4834f206f79556e  toolchain/scripts/provision_patched_toolchain.sh
+22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  /home/srijan/.cache/tmp/opencode/bloodos-toolchain/blood-0.0.23-linux-x86_64.tar.gz
+94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654  /home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood
+18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178  /home/srijan/.cache/tmp/opencode/bloodos-toolchain/source/blood-main-full.tar.gz
+5b1a8e55c8954fa9ff90a10a3bd6ab758d785235d8f31c34a4ea1b9e2cc98749  /home/srijan/.cache/tmp/opencode/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/blood
+d61d7221ffbdcd7d137019899f48aa71cc6eff8559faaeb5b0adb3a71d9216dc  /home/srijan/.cache/tmp/opencode/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/std-store/sysroot.k2
+patch_sha256=c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0
+source_tarball_sha256=18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178
+seed_archive_sha256=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+seed_compiler_sha256=94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654
+compiler_sha256=5b1a8e55c8954fa9ff90a10a3bd6ab758d785235d8f31c34a4ea1b9e2cc98749
+
+-- patch files touched --
+--- a/compiler/dev_x64/elf.blood
++++ b/compiler/dev_x64/elf.blood
+--- a/compiler/dev_x64/elf_tests.blood
++++ b/compiler/dev_x64/elf_tests.blood
+--- a/compiler/dev_x64/image.blood
++++ b/compiler/dev_x64/image.blood
+--- a/compiler/drive/build/product/verify.blood
++++ b/compiler/drive/build/product/verify.blood
+--- a/compiler/drive_core/host.blood
++++ b/compiler/drive_core/host.blood
+--- a/compiler/emit/dev/selection.blood
++++ b/compiler/emit/dev/selection.blood
+--- a/compiler/emit/dev/x64.blood
++++ b/compiler/emit/dev/x64.blood
+--- /dev/null
++++ b/std/guest.blood
+hunks: 16
+
+-- guest memory mirror --
+8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125  boot/kernel/memory.blood
+8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125  components/memory/memory.blood
+memory mirror byte-identical
+
+-- v2 evidence record counts --
+v2-test-run PASS=53 FAIL=0
+PASS artifact hashes match pinned boot/expected-sha256sums
+PASS published boot/out/boot-image.elf, kernel-payload.elf and SHA256SUMS
+boot/test: 53 passed, 0 failed
+== QEMU 10.2.1 manual controls ==
+positive -m 64M exit=85
+positive -m 96M exit=85
+positive -m 128M exit=85
+negative 41 payload exit=83
+overflow trap payload exit=3
+skip-call exit=1
+hang control exit=124
+raw ELF64 exit=1
+qemu-system-x86_64: Error loading uncompressed kernel without PVH ELF Note

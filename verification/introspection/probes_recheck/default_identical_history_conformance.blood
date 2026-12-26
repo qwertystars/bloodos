@@ -1,0 +1,49 @@
+/// Recheck conformance probe R1: default `Service.new` with identical config/manifest and
+/// identical session-catalog history must not accept another service's Caller.
+///
+/// Prepared during static review; expected to FAIL against the current component. The
+/// component documents that strict multi-instance isolation requires explicit
+/// `Service.new_with_key`, so this probe records the residual default-constructor gap.
+namespace verify.probe;
+
+priv fn cfg() -> sessions.Config {
+    sessions.Config {
+        max_displays: 4u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 16u64,
+    }
+}
+
+priv fn manifest() -> introspection.Manifest {
+    introspection.Manifest.from_config(
+        introspection.GenerationId.from_raw(1u64), cfg(),
+    )
+}
+
+priv fn q() -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+test "recheck conformance R1: default identical-history services reject foreign callers" {
+    let a = introspection.Service.new(cfg(), manifest())?
+    let aa = a.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _da = a.open_display(aa)?
+    let caller_a = a.bind(aa)?
+
+    let b = introspection.Service.new(cfg(), manifest())?
+    let _ba = b.create_session(sessions.SessionKind.HeadlessAgent)?
+    match (try b.query(caller_a, q())) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err.code == introspection.FailureCode.Unauthenticated,
+    }
+}

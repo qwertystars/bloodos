@@ -599,8 +599,11 @@ priv fn storage_for_words(base: u64, words: u64) -> BitmapStorage fails { Memory
     }
     let raw_bytes = storage_bytes_for_words(words)?
     let pages = pages_for_bytes(raw_bytes)?
-    if pages == 0u64 || pages > U64_MAX / PAGE_SIZE {
+    if pages == 0u64 {
         fail MemoryError.BadStorage
+    }
+    if pages > U64_MAX / PAGE_SIZE {
+        fail MemoryError.StorageOverflow
     }
     let bytes = pages * PAGE_SIZE
     if base > U64_MAX - bytes {

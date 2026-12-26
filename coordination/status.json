@@ -65,7 +65,7 @@
       "workstream_node": "inventory-baseline",
       "status": "actual",
       "maturity": "rechecked_metadata_baseline_residual_trust_caveat",
-      "summary": "Reproducible pinned Ubuntu 26.04.1 amd64 package-relation metadata baseline. Independent re-verification in verification/inventory/RECHECK.md independently recomputed payloads/counts/IDs and confirms the seven prior semantic/count/doc/test findings closed. Explicit offline external-anchor verification command/provenance/tests exist (host ubuntu-keyring/dpkg provenance); residual trust-anchor caveat G-TRUST-01/RC-INV-08 remains open (host dpkg/database not a cryptographically signed offline root, default fetch/build flow still repo-local keyring/lock with external_trust_source_verified_in_suite=false, removed-key/expiry refresh limited to packaged files, manifest/list side files unsigned/lock-only) along with architectural gaps.",
+      "summary": "Reproducible pinned Ubuntu 26.04.1 amd64 package-relation metadata baseline. Independent RECHECK.md independently recomputed payloads/counts/IDs and confirms seven prior semantic/count/doc/test findings closed. SCOPE_VERDICT.md closes the omitted-suite scope reproducer across default/explicit/build entry points; BOOTSTRAP_VERDICT.md independently closes the residual programmatic bootstrap preflight ordering gap (RC-INV-09): invalid-scope inputs reject before network/writes and valid make_spec() bootstrap succeeds offline equal to pinned lock. Separate host provenance/trust-anchor caveat G-TRUST-01/RC-INV-08 remains open (host ubuntu-keyring/dpkg provenance is not a cryptographically signed offline root, default fetch/build flow still repo-local keyring/lock with external_trust_source_verified_in_suite=false, removed-key/expiry refresh limited to packaged files, unsigned manifest/list side files G-MANIFEST-01 lock-only) along with architectural gaps.",
       "evidence": [
         {
           "path": "inventory/README.md",
@@ -94,6 +94,35 @@
         },
         {
           "path": "inventory/dist/build.lock.json"
+        },
+        {
+          "path": "verification/inventory/SCOPE_VERDICT.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/inventory/SCOPE_VERDICT.md",
+          "heading": "Preflight ordering before downloads/writes (local fixtures only)"
+        },
+        {
+          "path": "verification/inventory/SCOPE_VERDICT.md",
+          "heading": "Separated trust limits (unchanged by scope fix)"
+        },
+        {
+          "path": "verification/inventory/recheck-scope-tests.log"
+        },
+        {
+          "path": "verification/inventory/BOOTSTRAP_VERDICT.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/inventory/BOOTSTRAP_VERDICT.md",
+          "heading": "Tests and downstream"
+        },
+        {
+          "path": "verification/inventory/recheck-bootstrap-tests.log"
+        },
+        {
+          "path": "verification/inventory/recheck-bootstrap-checks.json"
         }
       ],
       "known_root_causes": [
@@ -150,8 +179,8 @@
       "id": "inventory-verification",
       "workstream_node": "inventory-verification",
       "status": "actual",
-      "maturity": "independent_verification_complete_for_snapshot",
-      "summary": "Independent verification preserves historical REPORT.md findings and its RECHECK.md independently re-verifies the regenerated baseline: seven prior findings closed; explicit external-anchor verification command/tests added with residual G-TRUST-01/RC-INV-08 limits preserved open; architectural gaps remain.",
+      "maturity": "independent_verification_scope_and_bootstrap_closed_with_trust_caveat",
+      "summary": "Independent historical verification, RECHECK.md, SCOPE_VERDICT.md and BOOTSTRAP_VERDICT.md preserve prior evidence and verify the regenerated baseline: seven prior findings closed; omitted-suite baseline scope fixed/closed across default, explicit and build entry points; programmatic bootstrap ordering residual closed by independent scratch-fixture recheck (preflight before keyring copy/download/writes; valid seed offline equals pinned lock). Separate trust-anchor caveat G-TRUST-01/RC-INV-08 and unsigned metadata boundary G-MANIFEST-01 remain open with host-provenance limits explicit; architectural gaps remain.",
       "evidence": [
         {
           "path": "verification/inventory/REPORT.md"
@@ -168,6 +197,28 @@
         },
         {
           "path": "verification/inventory/test-run.log"
+        },
+        {
+          "path": "verification/inventory/SCOPE_VERDICT.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/inventory/SCOPE_VERDICT.md",
+          "heading": "Separated trust limits (unchanged by scope fix)"
+        },
+        {
+          "path": "verification/inventory/recheck-scope-tests.log"
+        },
+        {
+          "path": "verification/inventory/BOOTSTRAP_VERDICT.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/inventory/BOOTSTRAP_VERDICT.md",
+          "heading": "Tests and downstream"
+        },
+        {
+          "path": "verification/inventory/recheck-bootstrap-tests.log"
         }
       ],
       "known_root_causes": [
@@ -372,8 +423,8 @@
       "id": "components-memory",
       "workstream_node": "memory-component-prototype",
       "status": "prototype",
-      "maturity": "actual_noheap_physical_frame_allocator_model",
-      "summary": "Actual pure Blood no-heap physical-frame allocator model: multiboot1 memory-map parser, conservative type-1/type-non1 reservation semantics, alignment/duplicate protection, atomic failures, caller-supplied bitmap. Independent verification verification/memory/REPORT.md reproduced baseline/standalone demo and found no functional defect in the tested allocator API against an independent oracle/adversarial suite; it confirmed handoff risks RC-COMP-MEM-01 (two-page bitmap vs one-page fixture, [u64;1024] local stack overflow vs page tables/no guard, full-slice zeroing side effects, absent guest EBX/multiboot-map bridge, fail-closed/reservation cautions). Host Blood VM/native/standalone probes only: not booted-guest, kernel, SMP/interrupt-safe, or OS equivalence evidence.",
+      "maturity": "actual_noheap_allocator_storage_contract_rechecked_model_only",
+      "summary": "Actual pure Blood no-heap physical-frame allocator model with bounded multiboot1 map parsing and dedicated storage contract. Independent verification/memory/RECHECK-UPDATE.md confirms the updated storage/fixture scope: corrected StorageOverflow vs BadStorage rounding boundary, dedicated two-page bitmap backing reservation, host-slice metadata limits, legacy v1 and provisional v2 source-derived fixtures, and orchestration harness fixes (private scratch/caches, dynamic counts, absent-git metadata); RC-COMP-MEM-01 is closed at this host model/storage/fixture scope. Current boot v2 artifact/docs and guest multiboot/memory handoff remain boot-lane source-only/unbuilt gaps (RC-BOOT-02/RC-BOOT-03). Host Blood VM/native/standalone evidence only: not booted-guest, kernel, SMP/interrupt-safe, or OS equivalence evidence.",
       "evidence": [
         {
           "path": "components/memory/README.md",
@@ -400,6 +451,21 @@
         },
         {
           "path": "verification/memory/evidence/stack-probe.log"
+        },
+        {
+          "path": "verification/memory/RECHECK-UPDATE.md",
+          "heading": "Scoped verdict"
+        },
+        {
+          "path": "verification/memory/RECHECK-UPDATE.md",
+          "heading": "2. Independent legacy v1 and provisional v2 fixture verification"
+        },
+        {
+          "path": "verification/memory/RECHECK-UPDATE.md",
+          "heading": "3. Harness fixes for orchestration REPORT finding D3"
+        },
+        {
+          "path": "verification/memory/recheck/evidence-v2/summary.txt"
         }
       ],
       "known_root_causes": [
@@ -494,8 +560,8 @@
       "id": "boot-milestone",
       "workstream_node": "boot-milestone",
       "status": "prototype",
-      "maturity": "historical_verified_narrow_qemu_milestone",
-      "summary": "Historical milestone only: narrow Blood payload/emitter fixture independently rebuilt byte-identically and confirmed to enter QEMU multiboot, switch to long mode, call compiled Blood main, and return a debug-exit code with positive/negative controls. It is not a kernel, userland, installer, next iteration, or OS; it relies on temporary/host toolchain. Next-iteration findings are tracked separately.",
+      "maturity": "historical_v1_verified_v2_static_hardening_complete_runtime_recheck_deferred",
+      "summary": "Historical v1 QEMU milestone preserved separately (boot/out/legacy-v1 + boot/evidence/legacy-v1; 7d0b9297..., 56c97a2e..., manifest 256035da...) and never substituted for v2. Current top-level v2 pins (809ddf3f..., fa6144fd..., manifest/expected 101e3b3b...) and 53/53 recorded lane checks remain unchanged. Independent static review confirms artifact/structure/handoff/page-table/provenance claims and lists hardening/runtime issues; static-hardening pass corrected legacy-v1 syscall wording/guard #PF docs, strengthened provisioning hash checks, self-gated boot/test.sh through heavy_job.py without nesting, required memory mirror byte-match, and staged/verified publication failure handling. Runtime provisioning/boot/QEMU/memory-probe recheck and remaining hardening items remain open (boot/V2-RUNTIME-FOLLOWUP.md); no general OS/kernel/userland/hardware/serial/driver claim.",
       "evidence": [
         {
           "path": "boot/test.sh"
@@ -510,6 +576,67 @@
         {
           "path": "verification/boot/REPORT.md",
           "heading": "What this milestone proves — and what it does not"
+        },
+        {
+          "path": "boot/README.md",
+          "heading": "Build and verification"
+        },
+        {
+          "path": "boot/README.md",
+          "heading": "Known limits"
+        },
+        {
+          "path": "boot/evidence/v2-test-run.txt"
+        },
+        {
+          "path": "boot/evidence/v2-artifacts.txt"
+        },
+        {
+          "path": "boot/evidence/v2-provenance.txt"
+        },
+        {
+          "path": "boot/evidence/v2-qemu-manual.txt"
+        },
+        {
+          "path": "boot/MEMORY-HANDOFF.md"
+        },
+        {
+          "path": "boot/expected-sha256sums"
+        },
+        {
+          "path": "verification/boot/V2-STATIC-REVIEW.md",
+          "heading": "Outcome"
+        },
+        {
+          "path": "verification/boot/V2-STATIC-REVIEW.md",
+          "heading": "Static findings and risks before the next iteration"
+        },
+        {
+          "path": "verification/boot/V2-STATIC-REVIEW.md",
+          "heading": "What this static pass proves and what remains runtime"
+        },
+        {
+          "path": "verification/boot/v2-evidence/v2-static-structure.log"
+        },
+        {
+          "path": "verification/boot/v2-evidence/v2-disassembly.log"
+        },
+        {
+          "path": "verification/boot/v2-evidence/v2-static-provenance.log"
+        },
+        {
+          "path": "verification/boot/v2-evidence/v2-syscall-and-legacy.log"
+        },
+        {
+          "path": "boot/V2-RUNTIME-FOLLOWUP.md",
+          "heading": "Remaining hardening/runtime issues"
+        },
+        {
+          "path": "boot/V2-RUNTIME-FOLLOWUP.md",
+          "heading": "Static-hardening changes in this pass"
+        },
+        {
+          "path": "boot/evidence/v2-static-hardening.txt"
         }
       ],
       "known_root_causes": [
@@ -519,12 +646,18 @@
         "RC-BOOT-01",
         "RC-BOOT-02",
         "RC-BOOT-03",
-        "RC-BOOT-04"
+        "RC-BOOT-04",
+        "RC-BOOT-V2-01"
       ],
       "tests": [
         {
           "path": "boot/test.sh",
           "contains": "boot/test:",
+          "state": "present"
+        },
+        {
+          "path": "boot/evidence/v2-test-run.txt",
+          "contains": "boot/test: 53 passed, 0 failed",
           "state": "present"
         }
       ]
@@ -533,8 +666,8 @@
       "id": "boot-emitter",
       "workstream_node": "boot-emitter",
       "status": "prototype",
-      "maturity": "historical_multiboot_image_wrapper",
-      "summary": "Historical milestone Blood-written emitter wraps a pinned restricted static ELF64 payload into a deterministic multiboot1 ELF32 image; independent verification confirmed narrow fixture and adversarial malformed-input rejection while recording parser/hardening findings for the next iteration.",
+      "maturity": "historical_v1_emitter_and_v2_static_hardening_complete_runtime_recheck_deferred",
+      "summary": "Blood-written multiboot1 ELF32 emitter: v2 hardens payload validation (freestanding ELF64 shape/segments/no syscall opcodes/startup tail), page tables/W^X/NX/guard/IDT trap/handoff metadata and negative controls; pinned v2 artifacts/evidence plus separate historical v1 artifacts. Independent static review confirms structure/hashes but notes emitter hardening items (input size read before cap, duplicate-page nonzero check, handoff table truncation cap, lexical same-path/OSABI checks) and defers runtime recheck; not a general OS loader.",
       "evidence": [
         {
           "path": "toolchain/boot_emit/main.blood"
@@ -545,19 +678,38 @@
         {
           "path": "verification/boot/REPORT.md",
           "heading": "4. Negative and adversarial emitter controls (confirmed)"
+        },
+        {
+          "path": "boot/README.md",
+          "heading": "Boot chain and hardening"
+        },
+        {
+          "path": "boot/evidence/v2-test-run.txt"
+        },
+        {
+          "path": "verification/boot/V2-STATIC-REVIEW.md",
+          "heading": "Static findings and risks before the next iteration"
+        },
+        {
+          "path": "boot/V2-RUNTIME-FOLLOWUP.md",
+          "heading": "Remaining hardening/runtime issues"
+        },
+        {
+          "path": "boot/evidence/v2-static-hardening.txt"
         }
       ],
       "known_root_causes": [
         "RC-BLOOD-04",
-        "RC-BOOT-03"
+        "RC-BOOT-03",
+        "RC-BOOT-V2-01"
       ]
     },
     {
       "id": "boot-next-iteration",
       "workstream_node": "boot-next-iteration",
       "status": "proposed",
-      "maturity": "not_started",
-      "summary": "Next boot iteration is not implemented. It must close independent verification findings on docs/claim precision, guest exception/memory/stack/platform contracts, emitter parser hardening, and hermetic pinned test coverage before extending toward a kernel or OS claims.",
+      "maturity": "v2_freestanding_milestone_complete_full_kernel_os_iteration_not_started",
+      "summary": "The v2 freestanding boot milestone is completed/published in lane evidence, but a full kernel/OS/general userland/hardware iteration beyond it is not implemented; historical v1 reports and pending independent v2 recheck remain tracked separately.",
       "evidence": [
         {
           "path": "verification/boot/REPORT.md",
@@ -566,6 +718,10 @@
         {
           "path": "verification/boot/REPORT.md",
           "heading": "What this milestone proves — and what it does not"
+        },
+        {
+          "path": "boot/README.md",
+          "heading": "Known limits"
         }
       ],
       "known_root_causes": [
@@ -579,8 +735,8 @@
       "id": "compatibility-selection",
       "workstream_node": "compatibility-selection",
       "status": "partial",
-      "maturity": "selection_and_static_reader_scripts",
-      "summary": "Initial package selection plus non-executing .deb/ELF static parser/fetch/extraction scripts and pinned 44-deb slice; independent verification verification/compatibility/REPORT.md confirms reproducibility/hash/static extraction and records six concrete metadata/docs fixes plus static-behavior gap pending fixes/recheck (RC-COMPAT-01..07). No behavior/runtime compatibility proof.",
+      "maturity": "selection_static_slice_rechecked_static_only",
+      "summary": "Pinned 44-package static slice with deterministic non-executing .deb/ELF/header/service/license extraction and static behavior criteria. verification/compatibility/RECHECK.md independently rechecks regenerated compatibility/ outputs: prior metadata/docs findings RC-COMPAT-01..06 are closed at static schema/metadata scope (readelf/raw payload consistency, bundled regression/recheck tests pass, byte-identical rebuild), while RC-COMPAT-07 remains open by design because behavioral criteria are unexecuted static specifications. No runtime/ABI/behavior compatibility proof.",
       "evidence": [
         {
           "path": "compatibility/selection.json"
@@ -601,6 +757,20 @@
         },
         {
           "path": "verification/compatibility/evidence/independent-verify.log"
+        },
+        {
+          "path": "verification/compatibility/RECHECK.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/compatibility/RECHECK.md",
+          "heading": "Historical findings closure"
+        },
+        {
+          "path": "verification/compatibility/recheck-evidence/recheck-independent.log"
+        },
+        {
+          "path": "verification/compatibility/recheck-evidence/recheck-tests.log"
         }
       ],
       "known_root_causes": [
@@ -701,8 +871,8 @@
       "id": "components-elf",
       "workstream_node": "elf-load-plan-prototype",
       "status": "prototype",
-      "maturity": "actual_elf_load_plan_static_validator",
-      "summary": "Actual pure Blood bounded static ELF64/amd64 load-plan validator: header/program-header/PT_LOAD/PT_INTERP checks, ET_EXEC/ET_DYN entry semantics, fixed LoadPlan, hash-pinned real Ubuntu metadata prefixes, malformed controls, VM tests, fixture-extractor tests, and host-run standalone direct-x64 demo. Static validation only: no mapping/execution/relocations/symbol resolution/dynamic linking/syscalls/isolation/loader conformance or booted-guest/Ubuntu-equivalence/security evidence; independent verification report not yet present (RC-COMP-ELF-01).",
+      "maturity": "actual_elf_static_validator_and_placement_rechecked_static_only",
+      "summary": "Actual pure Blood bounded static ELF64/amd64 load-plan validator and separate placement policy consuming validated LoadPlan metadata. Independent verification/elf/REPORT.md, PLACEMENT-REPORT.md and updated-component RECHECK.md verify static validator/placement behavior: all 9 historical forged-plan counterexamples and both metadata observations now reject as InvalidPlan (RC-COMP-ELF-02 closed at static policy/VM/standalone scope), valid placement oracle/adversarial 73/73 blocks and validator oracle 32/32 preserved, component 14/14 VM tests pass, current isolated elf-model passes; historical reports/evidence preserved. Static metadata/policy only: no mapping/loading/execution/relocation/symbol resolution/dynamic linking/interpreter execution/syscalls/isolation or booted-guest/Ubuntu-equivalence/security evidence.",
       "evidence": [
         {
           "path": "components/elf/README.md",
@@ -717,12 +887,60 @@
         },
         {
           "path": "components/elf/evidence/fixture-verification.txt"
+        },
+        {
+          "path": "verification/elf/REPORT.md",
+          "heading": "Outcome"
+        },
+        {
+          "path": "verification/elf/PLACEMENT-REPORT.md",
+          "heading": "Outcome"
+        },
+        {
+          "path": "verification/elf/REPORT.md",
+          "heading": "What this verification does and does not establish"
+        },
+        {
+          "path": "verification/elf/PLACEMENT-REPORT.md",
+          "heading": "What this verification does and does not establish"
+        },
+        {
+          "path": "verification/elf/PLACEMENT-REPORT.md",
+          "heading": "Defects — forged/inconsistent `LoadPlan` rechecks"
+        },
+        {
+          "path": "verification/elf/evidence/independent-check.log"
+        },
+        {
+          "path": "verification/elf/evidence/placement-summary.txt"
+        },
+        {
+          "path": "components/elf/evidence/placement-followup.md"
+        },
+        {
+          "path": "components/elf/evidence/placement-regressions.txt"
+        },
+        {
+          "path": "verification/elf/RECHECK.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/elf/RECHECK.md",
+          "heading": "Historical failures rechecked against updated code"
+        },
+        {
+          "path": "verification/elf/RECHECK.md",
+          "heading": "Limitations"
+        },
+        {
+          "path": "verification/elf/evidence/recheck-summary.txt"
         }
       ],
       "known_root_causes": [
         "RC-COMP-ELF-01",
         "RC-CROSS-COMPAT-01",
-        "RC-GAP-INTERFACE"
+        "RC-GAP-INTERFACE",
+        "RC-COMP-ELF-02"
       ],
       "tests": [
         {
@@ -738,6 +956,155 @@
         {
           "path": "components/elf/elf_tests.blood",
           "contains": "real hash-pinned Ubuntu executable and shared-object headers validate",
+          "state": "present"
+        },
+        {
+          "path": "verification/elf/tests/placement_generated_tests.blood",
+          "contains": "Generated deterministically by verification/elf/tools/placement_oracle.py",
+          "state": "present"
+        },
+        {
+          "path": "verification/elf/tests/placement_counterexamples.blood",
+          "contains": "Generated expected-red counterexamples for forged/inconsistent plans",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "components-introspection",
+      "workstream_node": "introspection-component-prototype",
+      "status": "prototype",
+      "maturity": "actual_structured_query_policy_model_f1_f3_r1_r4_rechecked_model_scope",
+      "summary": "Actual pure Blood structured query policy model over real components/sessions. Independent VERDICT.md confirms R1-R4 fixed and F1-F3 regressions preserved at verified host policy-model scope: unbound Service.new fails closed and positive callers require trusted explicit Service.new_with_key (key reuse is a host trust obligation, not authentication); F2/F3 uniform non-disclosing denials and own authority state hold; caller-scoped audit records project dense id/sequence without cross-caller gaps; Depth.Summary reports Completeness.Degraded with error/critical counts while Full retains detail. Gated VM/native conformance 5/5, key-reuse observation 1/1, private Caller compile probes rejected. Historical REPORT/RECHECK/old probes/evidence remain preserved/superseded and not claimed green. Host policy-model only: no OS enforcement/authentication/secret broker/durable/tamper-evident audit/I5/I2/G3/G6/booted-guest claim.",
+      "evidence": [
+        {
+          "path": "components/introspection/README.md",
+          "heading": "What is implemented"
+        },
+        {
+          "path": "components/introspection/README.md",
+          "heading": "Trust assumptions and explicit boundaries"
+        },
+        {
+          "path": "components/introspection/README.md",
+          "heading": "Tests and reproducible evidence"
+        },
+        {
+          "path": "components/introspection/evidence/test-run.txt"
+        },
+        {
+          "path": "components/introspection/evidence/conformance-probes.txt"
+        },
+        {
+          "path": "verification/introspection/REPORT.md",
+          "heading": "Confirmed findings (expected-fail conformance probes)"
+        },
+        {
+          "path": "verification/introspection/RECHECK.md",
+          "heading": "Static review of the F1–F3 fixes (status updated after gated run)"
+        },
+        {
+          "path": "verification/introspection/RECHECK.md",
+          "heading": "Findings (static review; R1–R4 confirmed by gated run)"
+        },
+        {
+          "path": "verification/introspection/RECHECK.md",
+          "heading": "Executed targeted checks and results"
+        },
+        {
+          "path": "verification/introspection/RECHECK.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "verification/introspection/evidence-recheck/recheck-test-vm.log"
+        },
+        {
+          "path": "verification/introspection/evidence-recheck/observation-recheck-vm.log"
+        },
+        {
+          "path": "verification/introspection/evidence-recheck/historical-preserved-unchanged.log"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/inputs.sha256"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/historical-preserved.sha256"
+        },
+        {
+          "path": "verification/introspection/tests_r2/r2_conformance_tests.blood"
+        },
+        {
+          "path": "verification/introspection/tests_r2/observation_r2_tests.blood"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "Actual results"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "R1 — default constructor fails closed (confirmed)"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "R2 — explicit distinct keys isolate histories (confirmed)"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "R3 — caller-scoped audit projections/validation (confirmed)"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "R4 — degraded projection truthfulness (confirmed)"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "F1–F3 regressions (confirmed)"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/conformance-test-vm.log"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/conformance-test-native.log"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/observation-test-vm.log"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/historical-preserved-unchanged.log"
+        },
+        {
+          "path": "verification/introspection/test_r2.sh"
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-INTRO-01"
+      ],
+      "tests": [
+        {
+          "path": "components/introspection/introspection_tests.blood",
+          "contains": "F1 service-bound caller identity rejects cross-service reuse including explicit keys",
+          "state": "present"
+        },
+        {
+          "path": "components/introspection/conformance-probes.sh",
+          "contains": "independent conformance probes passed native+VM",
+          "state": "present"
+        },
+        {
+          "path": "components/introspection/test.sh",
+          "contains": "introspection/test:",
+          "state": "present"
+        },
+        {
+          "path": "verification/introspection/test_r2.sh",
+          "contains": "Verdict recheck harness for updated",
           "state": "present"
         }
       ]
@@ -773,8 +1140,8 @@
       },
       {
         "id": "compatibility-package-selection",
-        "status": "static_slice_pending_verification_fixes",
-        "summary": "Selected 44-package static slice with deterministic .deb/ELF/header/service/license extraction; independent verification confirms static integrity/reproducibility but records concrete metadata/docs gaps and static-only criteria pending fixes/recheck (RC-COMPAT-01..07). No runtime/ABI/behavior compatibility result.",
+        "status": "static_slice_rechecked_static_only",
+        "summary": "Selected 44-package static slice with deterministic static extraction; independent RECHECK.md re-verifies static integrity/reproducibility and closes metadata/docs findings RC-COMPAT-01..06 at static schema scope. Behavioral criteria RC-COMPAT-07 remain static/unexecuted and runtime/ABI/behavior compatibility is not established.",
         "evidence": [
           {
             "path": "compatibility/selection.json"
@@ -788,6 +1155,17 @@
           },
           {
             "path": "verification/compatibility/evidence/independent-verify.log"
+          },
+          {
+            "path": "verification/compatibility/RECHECK.md",
+            "heading": "Verdict"
+          },
+          {
+            "path": "verification/compatibility/RECHECK.md",
+            "heading": "Historical findings closure"
+          },
+          {
+            "path": "verification/compatibility/recheck-evidence/recheck-independent.log"
           }
         ],
         "known_root_causes": [
@@ -872,10 +1250,11 @@
       "Architecture selection remains owned by a separate lane and is not selected by this status file.",
       "Pure Blood component models (sessions policy, recovery byte records, memory allocator) and their host VM/native/standalone tests are not enforcement, durability, booted-guest, OS-equivalence, all-Blood, or independent security evidence; pending findings remain tracked in the root cause register.",
       "Session RECHECK closes Defect 1 and Limit 2 only at verified policy-model scope; original REPORT.md remains historical and all OS/kernel/compositor/enforcement gaps remain open.",
-      "Compatibility independent verification is static-slice only: concrete metadata/docs findings RC-COMPAT-01..07 and C-GAP-SCOPE-01 remain pending, static criteria are unexecuted, and no runtime/ABI/behavior equivalence is claimed.",
+      "Compatibility independent RECHECK confirms RC-COMPAT-01..06 are closed at static metadata/schema scope; RC-COMPAT-07 behavioral criteria remain unexecuted static specifications, C-GAP-SCOPE-01 and runtime residuals remain open, and no runtime/ABI/behavior compatibility or Ubuntu-equivalence claim is made.",
       "Recovery D1/D2 closures are verified deterministic model-scope only; historical reports/probes are preserved and durability, guest power-cut, service handoff, cryptographic audit, and G4 gaps remain open.",
       "Recovery D2-RECHECK closes D1/D2 at deterministic model scope only; journal sequence ownership/superseded-transaction ordering remains unmodeled and durability, guest power-cut, service handoff, cryptographic audit, and G4 gaps remain open. Historical reports/probes are preserved.",
-      "components/elf is a static ELF64 load-plan metadata validator only: no mapping/loading/execution/relocations/dynamic linking/symbol resolution/interpreter execution/syscalls/isolation or booted-guest/Ubuntu-equivalence/security evidence; no independent verification report yet."
+      "components/elf is a static ELF64 load-plan metadata validator and placement policy only: independent verification/elf/REPORT.md, PLACEMENT-REPORT.md and RECHECK.md cover static validator/valid-plan conformance and close forged-plan invariance findings RC-COMP-ELF-02 at static policy scope; loader/mapping/execution/relocations/dynamic linking/symbol resolution/interpreter execution/syscalls/isolation and booted-guest/Ubuntu-equivalence/security evidence remain unverified/open (RC-COMP-ELF-01).",
+      "Structured introspection model is host user-space policy-query only: independent VERDICT confirms F1-F3 and R1-R4 closed at verified host policy-model scope (gated VM/native conformance/observation and negative compile probes); historical REPORT/RECHECK/old probes/evidence are preserved/superseded and not claimed green. No OS enforcement, authentication, secret broker, durable/tamper-evident audit, I5/I2/G3/G6 conformance, or booted-guest evidence is claimed."
     ]
   },
   "component_models": {
@@ -1082,14 +1461,14 @@
         "Conservative available/reserved/partial-frame rules, alignment/duplicate protection, atomic reservations/allocations/frees, and re-init/failure behavior."
       ],
       "verification_scope": [
-        "Independent verification verification/memory/REPORT.md reproduced component baseline/demo and matched an independently written Python oracle plus 8 adversarial + 19 generated tests (VM and native host).",
-        "Observed QEMU multiboot metadata and boot artifact handoff were independently decoded; host-run stack probe characterized the [u64; 1024] local stack requirement.",
-        "Host Blood VM/native/standalone probe evidence only, not booted-guest, kernel, SMP/interrupt-shared, or OS equivalence evidence."
+        "Independent verification/memory/REPORT.md reproduced component baseline/demo and matched an independently written Python oracle plus adversarial/generated tests (VM and native host).",
+        "verification/memory/RECHECK-UPDATE.md independently rechecks the updated storage contract (corrected StorageOverflow/BadStorage boundary, dedicated two-page bitmap backing, host-slice metadata limits, legacy v1 and provisional v2 source-derived fixtures) and verifies harness D3 fixes (private scratch/cache, dynamic test counts, absent-git metadata).",
+        "Evidence remains host Blood VM/native and standalone direct-x64 probes only, not booted-guest, kernel, SMP/interrupt-shared, or OS equivalence evidence."
       ],
       "remaining_verification_gaps": [
-        "No functional defect found in the tested allocator API; handoff findings remain pending fix/recheck (RC-COMP-MEM-01): 128 MiB window needs 2 bitmap pages vs 1-page fixture, [u64;1024] local stack usage (~0x4070) exceeds available ~0xff0 stack and collides with page tables/no guard, and oversized bitmap slices are fully zeroed.",
-        "Guest bridge still ignores EAX/EBX/multiboot info; real guest map consumption, dynamic reservations, fail-closed on init error/zero free frames, mapping beyond 1 GiB, IDT/stack guard, and boot integration are absent.",
-        "No SMP/interrupt-shared allocator safety, frame zeroing/scrubbing, page-table/cache/TLB management, NUMA/DMA/zones, or kernel/OS evidence."
+        "RC-COMP-MEM-01 is closed at verified host model/storage/fixture scope; no further functional allocator defect was found in the tested API.",
+        "Current boot/out artifacts and docs remain v1-stale relative to provisional v2 emitter sources; boot/kernel guest_memory_probe/memory.blood handoff is source-only and not built/verified/booted. Boot owner must expose dedicated two-page bitmap backing, validate/preserve multiboot EAX/EBX metadata, provide the guest bridge, and resolve stack/guard-map layout under RC-BOOT-02/RC-BOOT-03.",
+        "No SMP/interrupt-shared allocator safety, frame zeroing/scrubbing beyond dedicated storage contract, page-table/cache/TLB management, NUMA/DMA/zones, or kernel/OS evidence."
       ],
       "evidence": [
         {
@@ -1120,6 +1499,31 @@
         },
         {
           "path": "verification/memory/evidence/summary.txt"
+        },
+        {
+          "path": "verification/memory/RECHECK-UPDATE.md",
+          "heading": "Scoped verdict"
+        },
+        {
+          "path": "verification/memory/RECHECK-UPDATE.md",
+          "heading": "2. Independent legacy v1 and provisional v2 fixture verification"
+        },
+        {
+          "path": "verification/memory/RECHECK-UPDATE.md",
+          "heading": "3. Harness fixes for orchestration REPORT finding D3"
+        },
+        {
+          "path": "verification/memory/RECHECK-UPDATE.md",
+          "heading": "4. Current layout discrepancies (snapshot, no guest assumption)"
+        },
+        {
+          "path": "verification/memory/recheck/evidence-v2/summary.txt"
+        },
+        {
+          "path": "verification/memory/recheck/evidence-v2/recheck-vm.log"
+        },
+        {
+          "path": "verification/memory/recheck/evidence-v2/fixture-layout-summary.log"
         }
       ],
       "tests": [
@@ -1137,6 +1541,11 @@
           "path": "verification/memory/tests/oracle_generated_tests.blood",
           "contains": "generated overlapping partial-frame multikind map",
           "state": "present"
+        },
+        {
+          "path": "verification/memory/recheck/tests/layout_fixture_oracle_tests.blood",
+          "contains": "independent provisional v2 layout fixture reservations",
+          "state": "present"
         }
       ],
       "root_causes": [
@@ -1144,7 +1553,8 @@
         "RC-BOOT-02",
         "RC-BOOT-03",
         "RC-BLOOD-03"
-      ]
+      ],
+      "maturity": "actual_allocator_storage_contract_rechecked_host_model_only"
     },
     "elf": {
       "status": "actual_model_prototype",
@@ -1153,14 +1563,16 @@
       "implemented_scope": [
         "Pure Blood bounded ELF64 little-endian x86-64 header/program-header validation with fixed limits.",
         "PT_LOAD permission/range/alignment/order/overlap checks and ET_EXEC/ET_DYN entry semantics returning fixed LoadPlan.",
-        "PT_INTERP presence/bounds/canonical-path checks; bounded metadata-prefix fixtures pinned to real Ubuntu ELF/deb hashes plus malformed controls."
+        "PT_INTERP presence/bounds/canonical-path checks; bounded metadata-prefix fixtures pinned to real Ubuntu ELF/deb hashes plus malformed controls.",
+        "Separate pure Blood placement policy consuming validated LoadPlan metadata: fixed ET_EXEC placement, aligned ET_DYN bias window, reservations, inclusive budgets, executable/BSS policy and static refusal results."
       ],
       "verification_scope": [
-        "Lane test.sh verifies hash-pinned fixture extraction, Python stdlib extractor tests, Blood check/lint/VM tests, and stripped-PATH direct-x64 standalone demo binary properties/run.",
-        "Evidence is static-metadata / host VM / host standalone direct-x64 validation only; Ubuntu payloads are never executed."
+        "Lane test.sh verifies hash-pinned fixture extraction, Python stdlib extractor tests, Blood check/lint/VM tests, standalone direct-x64 demo, and placement-policy VM tests.",
+        "Independent verification/elf/REPORT.md reproduces baseline static metadata validation and records static-only handoff limits; verification/elf/PLACEMENT-REPORT.md matches valid/consistent-plan placement decisions against an independent bounded exhaustive oracle and records forged/inconsistent-plan recheck defects RC-COMP-ELF-02.",
+        "Evidence is static metadata/policy, host VM and host standalone direct-x64 validation only; Ubuntu payloads are never executed."
       ],
       "remaining_verification_gaps": [
-        "No independent verification report/recheck yet (RC-COMP-ELF-01).",
+        "Static placement forged/inconsistent-plan recheck findings RC-COMP-ELF-02 are independently closed by verification/elf/RECHECK.md (9 counterexamples + 2 metadata observations now InvalidPlan; valid oracle/validator preserved); loader/mapping/execution/relocation/interpreter/syscall/isolation verification remains RC-COMP-ELF-01 open.",
         "No loading, mapping, relocation processing, dynamic linking/symbol resolution, interpreter execution, syscalls, isolation, or loader conformance on booted targets; no runtime Ubuntu-equivalence/ABI/security evidence.",
         "No section/DT/GNU-property/RELRO/stack/symbol/ABI-version inspection; caller must authenticate input and enforce bounds/W^X/base/interpreter policy again at map time."
       ],
@@ -1182,6 +1594,56 @@
         },
         {
           "path": "components/elf/evidence/fixture-verification.txt"
+        },
+        {
+          "path": "verification/elf/REPORT.md",
+          "heading": "Outcome"
+        },
+        {
+          "path": "verification/elf/PLACEMENT-REPORT.md",
+          "heading": "Outcome"
+        },
+        {
+          "path": "verification/elf/REPORT.md",
+          "heading": "What this verification does and does not establish"
+        },
+        {
+          "path": "verification/elf/PLACEMENT-REPORT.md",
+          "heading": "What this verification does and does not establish"
+        },
+        {
+          "path": "verification/elf/PLACEMENT-REPORT.md",
+          "heading": "Defects — forged/inconsistent `LoadPlan` rechecks"
+        },
+        {
+          "path": "verification/elf/evidence/independent-check.log"
+        },
+        {
+          "path": "verification/elf/evidence/placement-summary.txt"
+        },
+        {
+          "path": "verification/elf/evidence/placement-counterexample-vm.log"
+        },
+        {
+          "path": "components/elf/evidence/placement-followup.md"
+        },
+        {
+          "path": "components/elf/evidence/placement-regressions.txt"
+        },
+        {
+          "path": "verification/elf/RECHECK.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/elf/RECHECK.md",
+          "heading": "Historical failures rechecked against updated code"
+        },
+        {
+          "path": "verification/elf/RECHECK.md",
+          "heading": "Limitations"
+        },
+        {
+          "path": "verification/elf/evidence/recheck-summary.txt"
         }
       ],
       "tests": [
@@ -1204,13 +1666,192 @@
           "path": "components/elf/elf_tests.blood",
           "contains": "header, table bounds, and file-length controls fail structured",
           "state": "present"
+        },
+        {
+          "path": "components/elf/placement_tests.blood",
+          "contains": "ET_EXEC uses fixed placement and rejects conflicts without relocation",
+          "state": "present"
+        },
+        {
+          "path": "verification/elf/tests/placement_recheck_metadata_tests.blood",
+          "contains": "historical forged metadata observations are refused as InvalidPlan",
+          "state": "present"
         }
       ],
       "root_causes": [
         "RC-COMP-ELF-01",
         "RC-CROSS-COMPAT-01",
-        "RC-GAP-INTERFACE"
-      ]
+        "RC-GAP-INTERFACE",
+        "RC-COMP-ELF-02"
+      ],
+      "maturity": "actual_elf_static_validator_and_placement_rechecked_static_only"
+    },
+    "introspection": {
+      "status": "actual_model_prototype",
+      "workstream_node": "introspection-component-prototype",
+      "source_path": "components/introspection",
+      "implemented_scope": [
+        "Pure Blood structured state/introspection query policy over real sessions; scoped discovery, typed failures, generation/epoch guards, declared/observed/running separation, redaction, docs/evidence, pagination and in-memory audit.",
+        "R1-R4 component implementation: unbound Service.new fail-closed with trusted explicit Service.new_with_key identity; dense caller-scoped audit sequence projection; Depth.Summary Completeness.Degraded with error/critical counts; F1-F3 non-disclosure/caller-identity fixes."
+      ],
+      "verification_scope": [
+        "Component harness/test.sh and conformance-probes.sh VM/native under adapted trusted issuance; historical F1-F3 probes scratch-adapted.",
+        "Independent VERDICT.md gated VM/native run confirms R1-R4 fixed (5/5 conformance, 1/1 observation, negative Caller compile probes, F1-F3 regressions) while historical REPORT/RECHECK/probes/evidence remain byte-preserved and superseded expectations distinguished.",
+        "Host Blood VM/native policy-model evidence only; no booted guest, OS enforcement, real auth, secret broker, durable audit or I5/I6 conformance."
+      ],
+      "remaining_verification_gaps": [
+        "No OS enforcement/authentication/real transport identity, secret broker, durable/tamper-evident audit, watch/events/actions/explain/partial-scope provider, kernel/syscall/IPC/isolation or booted-guest evidence.",
+        "Explicit same-key reuse intentionally shares identity across services for colliding raw session ids/generations/epochs; key uniqueness remains a host trust obligation and keys are ordinary model u64s, not authentication secrets.",
+        "I5/I2/G3/G6 full conformance and multi-agent concurrency/restart/trust-boundary behavior remain unclaimed."
+      ],
+      "evidence": [
+        {
+          "path": "components/introspection/README.md",
+          "heading": "What is implemented"
+        },
+        {
+          "path": "components/introspection/README.md",
+          "heading": "Trust assumptions and explicit boundaries"
+        },
+        {
+          "path": "components/introspection/README.md",
+          "heading": "Tests and reproducible evidence"
+        },
+        {
+          "path": "components/introspection/evidence/test-run.txt"
+        },
+        {
+          "path": "components/introspection/evidence/conformance-probes.txt"
+        },
+        {
+          "path": "verification/introspection/REPORT.md",
+          "heading": "Confirmed findings (expected-fail conformance probes)"
+        },
+        {
+          "path": "verification/introspection/REPORT.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "verification/introspection/RECHECK.md",
+          "heading": "Findings (static review; R1–R4 confirmed by gated run)"
+        },
+        {
+          "path": "verification/introspection/RECHECK.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "verification/introspection/evidence-recheck/heavy-run.txt"
+        },
+        {
+          "path": "verification/introspection/evidence-recheck/recheck-test-vm.log"
+        },
+        {
+          "path": "verification/introspection/evidence-recheck/observation-recheck-vm.log"
+        },
+        {
+          "path": "verification/introspection/evidence-recheck/historical-preserved-unchanged.log"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/inputs.sha256"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/historical-preserved.sha256"
+        },
+        {
+          "path": "verification/introspection/tests_r2/r2_conformance_tests.blood"
+        },
+        {
+          "path": "verification/introspection/tests_r2/observation_r2_tests.blood"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "Actual results"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "R1 — default constructor fails closed (confirmed)"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "R2 — explicit distinct keys isolate histories (confirmed)"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "R3 — caller-scoped audit projections/validation (confirmed)"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "R4 — degraded projection truthfulness (confirmed)"
+        },
+        {
+          "path": "verification/introspection/VERDICT.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/conformance-test-vm.log"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/observation-test-vm.log"
+        },
+        {
+          "path": "verification/introspection/evidence-r2/historical-preserved-unchanged.log"
+        },
+        {
+          "path": "verification/introspection/test_r2.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/introspection/introspection_tests.blood",
+          "contains": "F1 service-bound caller identity rejects cross-service reuse including explicit keys",
+          "state": "present"
+        },
+        {
+          "path": "components/introspection/introspection_tests.blood",
+          "contains": "denied targets and capabilities are non-disclosing and metadata-uniform",
+          "state": "present"
+        },
+        {
+          "path": "components/introspection/conformance-probes.sh",
+          "contains": "independent conformance probes passed native+VM",
+          "state": "present"
+        },
+        {
+          "path": "components/introspection/test.sh",
+          "contains": "introspection/test:",
+          "state": "present"
+        },
+        {
+          "path": "verification/introspection/test_recheck.sh",
+          "contains": "Prepared recheck harness",
+          "state": "present"
+        },
+        {
+          "path": "verification/introspection/tests_recheck/recheck_conformance_tests.blood",
+          "contains": "verify.introspection.recheck",
+          "state": "present"
+        },
+        {
+          "path": "verification/introspection/probes_recheck/summary_degraded_projection_conformance.blood",
+          "contains": "Recheck conformance probe R4",
+          "state": "present"
+        },
+        {
+          "path": "verification/introspection/test_r2.sh",
+          "contains": "Verdict recheck harness for updated",
+          "state": "present"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-INTRO-01",
+        "RC-COMP-SESS-01",
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-VERIFY-01"
+      ],
+      "maturity": "actual_structured_query_policy_model_f1_f3_r1_r4_verified_host_scope"
     }
   }
 }

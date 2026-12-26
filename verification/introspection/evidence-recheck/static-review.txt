@@ -1,0 +1,19 @@
+# static review findings for updated components/introspection/
+# generated without invoking Blood compiler/tests (memory gate pending)
+
+Component hash: 65e8268fe132474413b61f2ceb8686e8e4dae01af83c2b90601e130db0604ffe
+1. default_service_key omits Config fields display_memory_units, memory_budget_units, max_delegation_depth and all Manifest policy fields except generation (introspection.blood:986-996).
+2. catalog_prefix_hash mixes service_key, len, reg id/generation/epoch/kind only; not state/display/memory/config/manifest (introspection.blood:998-1022).
+3. caller_belongs_to_service checks service_key + catalog prefix + session id/gen/epoch (introspection.blood:1273-1292); default Service.new derives deterministic key (547-565), explicit new_with_key accepts host key (567-584).
+4. apply_depth clears running/capabilities/diagnostics/redactions/evidence/docs and next_cursor but leaves completeness=Complete and aggregates (introspection.blood:2032-2044).
+5. audit_records_for validates caller and filters actor (introspection.blood:860-873), but returned AuditRecord.sequence is global insertion order s.audit.len()+1 (Service.query lines 915/942, field 465); per-actor id only (next_actor_audit_id 1301-1309).
+6. F2/F3 denials use denied_error ScopeDenied detail0 capability None (introspection.blood:1145-1147; fill_capability_scope and authorize_target use AuthDecision.Denied).
+7. generation advance ignores already-used ids and increments generation_epoch (introspection.blood:811-821); stale open_display/grant/delegate/grant_for/delegate_for guards present (605-745).
+
+Prepared recheck files:
+verification/introspection/probes_recheck/audit_sequence_leak_conformance.blood
+verification/introspection/probes_recheck/default_identical_history_conformance.blood
+verification/introspection/probes_recheck/default_omitted_config_key_conformance.blood
+verification/introspection/probes_recheck/summary_degraded_projection_conformance.blood
+verification/introspection/tests_recheck/observation_recheck_tests.blood
+verification/introspection/tests_recheck/recheck_conformance_tests.blood

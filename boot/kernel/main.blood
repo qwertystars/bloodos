@@ -1,10 +1,5 @@
 namespace boot.kernel;
 
-/// Compute `a + b` through a helper so checked arithmetic stays a real runtime branch.
-fn add_small(a: u64, b: u64) -> u64 {
-    a + b
-}
-
 /// Sum 0..n with an explicit loop so the compiled payload contains a real branch.
 fn sum_to(n: u64) -> u64 {
     loop (i: u64 = 0u64, acc: u64 = 0u64) {
@@ -81,6 +76,27 @@ priv fn reserve_cstring(mut alloc: memory.Allocator, mut bitmap: [u64], addr: u6
         .Ok(_) => 0u8,
         .Err(_) => code,
     }
+}
+
+/// Whether every frame page touched by `[start, end)` is currently Unavailable.
+priv fn range_unavailable(alloc: memory.Allocator, bitmap: [u64], start: u64, end: u64) -> bool {
+    if end <= start {
+        return true
+    }
+    let page_start: u64 = (start / memory.PAGE_SIZE) * memory.PAGE_SIZE
+    let page_last: u64 = ((end - 1u64) / memory.PAGE_SIZE) * memory.PAGE_SIZE
+    let at: u64 = page_start
+    loop {
+        match (try alloc.frame_state(bitmap, at)) {
+            .Ok(s) => if !(s is .Unavailable) { return false },
+            .Err(_) => return false,
+        }
+        if at >= page_last {
+            break
+        }
+        at = at + memory.PAGE_SIZE
+    }
+    true
 }
 
 /// Validate and exercise the real multiboot memory map through `components/memory` using the
@@ -219,16 +235,39 @@ priv fn guest_memory_probe() -> u8 needs { std.Unsafe } {
             }
         }
 
-        // 5. Reserve dynamic multiboot metadata from the actual boot.
+        // 5. Reserve dynamic multiboot metadata from the actual boot: info, raw map,
+        // command line, bootloader name, and module descriptors/segments/strings.
+        match (try alloc.reserve_range(mut bitmap, mbi_addr, mbi_addr + MULTIBOOT_INFO_SIZE)) {
+            .Ok(_) => {}
+            .Err(_) => return 61u8,
+        }
+        match (try alloc.reserve_range(mut bitmap, mmap_addr, mmap_addr + mmap_length)) {
+            .Ok(_) => {}
+            .Err(_) => return 62u8,
+        }
+        if !range_unavailable(alloc, bitmap, mbi_addr, mbi_addr + MULTIBOOT_INFO_SIZE) {
+            return 63u8
+        }
+        if !range_unavailable(alloc, bitmap, mmap_addr, mmap_addr + mmap_length) {
+            return 64u8
+        }
         if (flags & MULTIBOOT_INFO_CMDLINE_FLAG) != 0u32 {
             let cmdline: u64 = load_u32(info, 16u64).to_u64()
             let rc = reserve_cstring(mut alloc, mut bitmap, cmdline, 35u8)
             if rc != 0u8 { return rc }
+            let page: u64 = (cmdline / memory.PAGE_SIZE) * memory.PAGE_SIZE
+            if !range_unavailable(alloc, bitmap, page, page + memory.PAGE_SIZE) {
+                return 65u8
+            }
         }
         if (flags & MULTIBOOT_INFO_BOOTLOADER_FLAG) != 0u32 {
             let bootloader: u64 = load_u32(info, 64u64).to_u64()
             let rc = reserve_cstring(mut alloc, mut bitmap, bootloader, 36u8)
             if rc != 0u8 { return rc }
+            let page: u64 = (bootloader / memory.PAGE_SIZE) * memory.PAGE_SIZE
+            if !range_unavailable(alloc, bitmap, page, page + memory.PAGE_SIZE) {
+                return 66u8
+            }
         }
         if (flags & MULTIBOOT_INFO_MODS_FLAG) != 0u32 {
             let mods_count: u64 = load_u32(info, 20u64).to_u64()
@@ -245,6 +284,9 @@ priv fn guest_memory_probe() -> u8 needs { std.Unsafe } {
                     .Ok(_) => {}
                     .Err(_) => return 38u8,
                 }
+                if !range_unavailable(alloc, bitmap, mods_addr, mods_addr + table_bytes) {
+                    return 67u8
+                }
                 let mods_region = std.PhysRegion { addr: mods_addr, bytes: table_bytes }
                 let mods: [u8] = std.phys_bytes_from_parts(mods_region, mods_addr, table_bytes)
                 for m in 0..mods_count {
@@ -259,6 +301,9 @@ priv fn guest_memory_probe() -> u8 needs { std.Unsafe } {
                         match (try alloc.reserve_range(mut bitmap, mod_start, mod_end)) {
                             .Ok(_) => {}
                             .Err(_) => return 41u8,
+                        }
+                        if !range_unavailable(alloc, bitmap, mod_start, mod_end) {
+                            return 68u8
                         }
                     }
                     let rc = reserve_cstring(mut alloc, mut bitmap, cmd, 42u8)
@@ -385,8 +430,6 @@ pub fn main() -> u8 {
         return 100u8 + mem_rc
     }
     let total = sum_to(5u64)
-    let result = mix(add_small(1u64, 2u64) + total - 5u64, 3u64)
-    // sum_to(5) = 15, mix(12, 3) = 39? Keep the original 42 expression for smoke continuity.
-    let original = mix(total - 2u64, 3u64)
-    original.to_u8()
+    let result = mix(total - 2u64, 3u64)
+    result.to_u8()
 }

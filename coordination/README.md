@@ -188,7 +188,7 @@ python3 -B coordination/scripts/orchestrate.py verify-boot --json
 ```
 
 [`orchestration.json`](orchestration.json) is the versioned suite/prerequisite/
-bounds config (current `config_version=2`, `orchestrator_version=1.1.0`). Every
+bounds config (current `config_version=3`, `orchestrator_version=1.2.0`). Every
 suite runs on private scratch copies under
 `~/.cache/tmp/opencode/bloodos-coordination-orch` with isolated cache/db/tmp/HOME,
 a single cumulative run/suite deadline, live bounded output capture, bounded
@@ -196,12 +196,19 @@ diagnostic excerpts, source/input hash checks, and verified scratch cleanup.
 Preexisting scratch roots are preserved unchanged (never chmodded/deleted).
 Statuses distinguish `pass`, `failure`, `blocked` (required prerequisite
 missing), and `skipped` (optional prerequisite missing). History is precise:
-`boot-artifacts` verifies only pinned historical `boot/out` + `legacy-v1`
-artifacts and rejects extra/unlisted entries; opt-in `boot-milestone-current`
-tests current mutable boot/toolchain sources separately and is never counted as
-historical artifact proof. Evidence, opt-in residuals, and temporary host
-tooling removal are documented in
-[`evidence/orchestration/README.md`](evidence/orchestration/README.md) and
+`boot-artifacts` verifies exact pinned artifacts separately: top-level v2 pins
+(`boot-image.elf` 809ddf3f..., `kernel-payload.elf` fa6144fd..., `SHA256SUMS`
+101e3b3b...) and the historical v1 `legacy-v1` archive (7d0b9297..., 56c97a2e...,
+manifest 256035da...), rejecting substitution either way and extra/unlisted
+entries recursively. Opt-in `boot-milestone-current` copies the v2
+boot/toolchain source rebuild plus the self-gating `heavy_job.py` and required
+`components/memory` mirror; static-hardening/runtime-followup evidence and
+pending independent v2 recheck are tracked under `RC-BOOT-V2-01` and do not
+turn lane evidence into an OS claim. Structured introspection F1-F3/R1-R4
+component implementation, preserved historical probes, and pending independent
+R2 verdict are tracked under `RC-COMP-INTRO-01`. Evidence, public/hydrated
+profiles, opt-in residuals, and temporary host tooling removal are documented
+in [`evidence/orchestration/README.md`](evidence/orchestration/README.md) and
 [`temporary-dependencies.json`](temporary-dependencies.json) (`TD-11`).
 
 ## Maintenance rules

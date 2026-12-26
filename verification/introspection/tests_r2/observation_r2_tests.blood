@@ -1,0 +1,93 @@
+/// Observation tests for the explicit-key reuse trust scope in updated
+/// `components/introspection/`.
+///
+/// Reusing one explicit key across two services intentionally shares identity; Caller
+/// membership depends on matching service key + raw session id + generation + epoch, not
+/// config, manifest policy, history, or session kind. This is documented as a host trust
+/// obligation and is characterized here rather than asserted as strict isolation.
+namespace verify.introspection.observation_r2;
+
+priv fn gen(raw: u64) -> introspection.GenerationId {
+    introspection.GenerationId.from_raw(raw)
+}
+
+priv fn cfg() -> sessions.Config {
+    sessions.Config {
+        max_displays: 8u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 32u64,
+    }
+}
+
+priv fn cfg_diff() -> sessions.Config {
+    sessions.Config {
+        max_displays: 8u64,
+        max_delegation_depth: 4u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 32u64,
+        display_memory_units: 7u64,
+        memory_budget_units: 300u64,
+    }
+}
+
+priv fn manifest() -> introspection.Manifest {
+    introspection.Manifest.from_config(gen(1u64), cfg())
+}
+
+priv fn manifest_diff() -> introspection.Manifest {
+    introspection.Manifest {
+        generation: gen(1u64),
+        main_display: cfg().main_display,
+        first_agent_display: cfg().first_agent_display,
+        max_sessions: cfg().max_sessions + 7u64,
+        max_displays: cfg().max_displays,
+    }
+}
+
+priv fn q(selector: introspection.Selector) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+test "observation key reuse: same explicit key shares identity for matching raw session id" {
+    let a = introspection.Service.new_with_key(cfg(), manifest(), 7001u64)?
+    let ah = a.create_session(sessions.SessionKind.Human)?
+    let aa = a.create_session(sessions.SessionKind.HeadlessAgent)?
+    let ac_human = a.bind(ah)?
+    let ac_second = a.bind(aa)?
+
+    // B intentionally reuses the same explicit key despite different config/manifest/kind.
+    let b = introspection.Service.new_with_key(cfg_diff(), manifest_diff(), 7001u64)?
+    let ba = b.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _bc = b.bind(ba)?
+
+    // A's id 1 human-bound Caller is accepted on B as B's id 1 headless self session.
+    let borrowed = match (try b.query(ac_human, q(introspection.Selector.AllVisible))) {
+        .Ok(v) => v,
+        .Err(_) => { assert false; return },
+    }
+    assert borrowed.running.len() == 1u64
+    assert borrowed.running[0].session == ba
+    assert borrowed.running[0].kind is sessions.SessionKind.HeadlessAgent
+    assert borrowed.running[0].relation is introspection.VisibilityRelation.SelfSession
+    assert borrowed.declared[0].max_sessions == cfg().max_sessions + 7u64
+    assert borrowed.observed[0].config_max_sessions == cfg().max_sessions
+
+    // Reuse only matches raw session id/generation/epoch; B has no id 2 registration.
+    let absent_id = match (try b.query(ac_second, q(introspection.Selector.AllVisible))) {
+        .Ok(_) => { assert false; return },
+        .Err(err) => err,
+    }
+    assert absent_id.code == introspection.FailureCode.Unauthenticated
+    assert absent_id.detail == 0u64
+    assert absent_id.capability is .None
+}

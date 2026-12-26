@@ -279,16 +279,17 @@ priv fn boot_blob(main_addr: u64, skip_call: bool, hang: bool) -> std.bytes.Byte
 
     let code = std.bytes.Bytes.with_capacity(160u64);
     code.push_byte(0xfau8);                                      // cli
+    // Preserve multiboot EAX/EBX before any instruction clobbers EAX (`mov ax` below).
+    code.push_byte(0xa3u8);                                      // mov [HANDOFF_VADDR], eax (magic)
+    code.push_u32_le(HANDOFF_VADDR.to_u32());
+    code.push_bytes([0x89u8, 0x1du8]);                          // mov [HANDOFF_VADDR+8], ebx (mbi)
+    code.push_u32_le((HANDOFF_VADDR + 8u64).to_u32());
     code.push_bytes([0x0fu8, 0x01u8, 0x15u8]);                  // lgdt [GDT_DESC_VADDR]
     code.push_u32_le(GDT_DESC_VADDR.to_u32());
     code.push_bytes([0x66u8, 0xb8u8, 0x10u8, 0x00u8,          // mov ax, 0x10
         0x8eu8, 0xd8u8, 0x8eu8, 0xc0u8, 0x8eu8, 0xd0u8]);        // ds, es, ss = ax
     code.push_bytes([0x0fu8, 0x01u8, 0x1du8]);                  // lidt [IDTR_VADDR]
     code.push_u32_le(IDTR_VADDR.to_u32());
-    code.push_byte(0xa3u8);                                      // mov [HANDOFF_VADDR], eax (magic)
-    code.push_u32_le(HANDOFF_VADDR.to_u32());
-    code.push_bytes([0x89u8, 0x1du8]);                          // mov [HANDOFF_VADDR+8], ebx (mbi)
-    code.push_u32_le((HANDOFF_VADDR + 8u64).to_u32());
     code.push_bytes([0x0fu8, 0x20u8, 0xe0u8, 0x0du8, 0x20u8, 0x02u8, 0x00u8, 0x00u8, 0x0fu8, 0x22u8, 0xe0u8]); // cr4 |= PAE|OSFXSR
     code.push_byte(0xb8u8);                                      // mov eax, PT_VADDR
     code.push_u32_le(PT_VADDR.to_u32());
@@ -373,8 +374,9 @@ priv fn page_tables(segs: Vec<Segment>) -> std.bytes.Bytes fails { EmitError } {
     pt.put_u64_le(2u64 * PAGE_SIZE + 2u64 * 8u64, PT_PAYLOAD_VADDR | 3u64);
     pt.put_u64_le(2u64 * PAGE_SIZE + 8u64 * 8u64, (8u64 * 0x200000u64) | 0x83u64 | NX_BIT);
     pt.put_u64_le(2u64 * PAGE_SIZE + 16u64 * 8u64, PT_STACK_VADDR | 3u64);
-    // PT_STACK: [0] guard absent; [1..4] stack RW+NX; [5] handoff RW+NX; [6..7] bitmap RW+NX.
-    for i in 1u64..(STACK_PAGES + 1u64 + BITMAP_PAGES + 1u64) {
+    // PT_STACK: keep the whole 2 MiB identity window RW+NX except entry [0], the absent stack
+    // guard page. This also maps dynamic multiboot metadata QEMU placed just after the bitmap.
+    for i in 1u64..512u64 {
         let paddr = STACK_GUARD_VADDR + i * PAGE_SIZE;
         pt.put_u64_le(3u64 * PAGE_SIZE + i * 8u64, paddr | 3u64 | NX_BIT);
     }

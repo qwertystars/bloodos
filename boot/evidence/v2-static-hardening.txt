@@ -1,0 +1,53 @@
+== Static-only hardening record (no builds, QEMU, heavy gate, or Git writes) ==
+review: verification/boot/V2-STATIC-REVIEW.md
+
+== preserved v2 binaries (unchanged, match pinned expected hashes) ==
+809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340  boot/out/boot-image.elf
+fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a  boot/out/kernel-payload.elf
+809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340  boot-image.elf
+fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a  kernel-payload.elf
+
+== modified/static script and doc hashes ==
+e030b13972bdc3a989ba9eda973750328836f67136cad56db10258030a409264  boot/test.sh
+a586aeeb3b28970156639e7b68751e7d13ccf4eeba0aa0aa17a37ddc7fadf1a8  toolchain/scripts/provision_patched_toolchain.sh
+c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0  toolchain/patches/blood-freestanding.patch
+34cb546575979e874789fcdb4cb5315b65f19c41ee9ceab116ea7b6669701929  boot/README.md
+690fa18bde040932a41e8760bacf43f8f1167baad7202d88b4d07ede81fdb422  boot/AGENTS.md
+e6100603e9dbb23902e4122be9c409a0ae3809e3d12fbb3e34fe35d4b6b682e3  boot/MEMORY-HANDOFF.md
+845bcaefc891fd947ba86f5e4960f4a9c035bc1548a76a72c67b9c08890e7372  boot/V2-RUNTIME-FOLLOWUP.md
+eb6c85d551ff9b467cb7816070b330e784e0003ded5c4b90e34e0870deadcd7b  toolchain/README.md
+1defabc9c6546a50ba09c7dd8ae8b4db719074b667fb84dd77dcb7117c5561df  toolchain/AGENTS.md
+c38b535ae51f739893e713b86687917cdd727c3029c0a377350b2ecc566959ef  toolchain/PROVENANCE.md
+
+== provisioning fixed pins verified (cache reuse positive) ==
+BLOOD=/home/srijan/.cache/tmp/opencode/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/blood
+BLOOD_STD_STORE=/home/srijan/.cache/tmp/opencode/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/std-store
+cache_reuse_rc=0
+patch_expected=c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0
+source_tarball_expected=18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178
+seed_archive_expected=22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+seed_compiler_expected=94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654
+compiler_expected=5b1a8e55c8954fa9ff90a10a3bd6ab758d785235d8f31c34a4ea1b9e2cc98749
+std_store_sysroot_expected=d61d7221ffbdcd7d137019899f48aa71cc6eff8559faaeb5b0adb3a71d9216dc
+clang_expected=412bbe8c60571a1eb06f48fde89635033621caeb01a9b4ee76d46711bae8e932
+lld_expected=6a65863a9eba1af6b6e8969f8e96a5ad4df0e8b705f98491a28b1790ce35718c
+clang_deb_expected=792701d9c82e5f237879cc0bda552d8a127ea24b0c7d520e815aff14bd314b03
+lld_deb_expected=eb4f4208329364938c91d958fcdc3226db032c88ae3529adce13c4f3983c0603
+
+== provisioning tamper refusals (lightweight static checks) ==
+tampered seed archive: exit 2 with 'seed archive hash mismatch'
+tampered seed compiler: exit 2 with 'seed compiler hash mismatch'
+tampered temporary Clang dependency: exit 2 with 'temporary Clang hash mismatch'
+
+== mirror and syntax checks ==
+8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125  boot/kernel/memory.blood
+8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125  components/memory/memory.blood
+mirror_byte_identical=yes
+shell_syntax=ok
+gate_contract_static=ok (BLOODOS_HEAVY_SERIAL/BLOODOS_BUILD_JOBS and scope limits match heavy_job.py)
+boot-image.elf: OK
+kernel-payload.elf: OK
+
+== deferred runtime ==
+No provisioning rebuild, boot/test.sh run, QEMU boot, or memory-probe run was performed in this static pass.
+Historical v2 runtime evidence remains preserved under boot/evidence/v2-*; see boot/V2-RUNTIME-FOLLOWUP.md.

@@ -6,10 +6,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,7 +26,64 @@ def _scratch_dir():
     return tempfile.TemporaryDirectory(prefix="coord-orch-test-", dir=str(base))
 
 
-class OrchestrationConfigTests(unittest.TestCase):
+class SourceIdentityAssertions:
+    @staticmethod
+    def _preserve_paths(config: dict) -> list[str]:
+        return sorted({rel for suite in config["suites"] for rel in suite.get("preserve_paths", [])})
+
+    def assertSourceIdentitiesRecordedAgainstSnapshot(self, doc: dict) -> None:
+        provenance = json.loads(
+            (ROOT / "coordination/evidence/orchestration/snapshot-provenance.json").read_text(encoding="utf-8")
+        )
+        ident = doc["source_identities"]
+        self.assertTrue(ident["unchanged"])
+        self.assertTrue(ident["paths"])
+        self.assertEqual(sorted(ident["per_path"]), ident["paths"])
+        self.assertEqual(ident["combined_before_sha256"], ident["combined_after_sha256"])
+        for rel, entry in ident["per_path"].items():
+            self.assertEqual(entry["before_sha256"], entry["after_sha256"], rel)
+            self.assertTrue(entry["unchanged"], rel)
+            self.assertIn(rel, provenance["inputs"], rel)
+            self.assertEqual(entry["before_sha256"], provenance["inputs"][rel]["sha256"], rel)
+
+    def assertProfileFreshness(self) -> None:
+        config = orch.load_config(ROOT)
+        profile_name = orch.detect_input_profile(ROOT, config)
+        self.assertIn(profile_name, {"public_checkout", "hydrated_inputs"})
+        profiles_doc = json.loads(
+            (ROOT / "coordination/evidence/orchestration/input-profiles.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(profiles_doc["type"], "orchestration_input_profiles")
+        profile = profiles_doc["profiles"][profile_name]
+        expected_paths = self._preserve_paths(config)
+        self.assertEqual(sorted(profile["inputs"]), expected_paths)
+        for rel in expected_paths:
+            current = orch.tree_hash(ROOT, [rel])["sha256"]
+            self.assertEqual(current, profile["inputs"][rel], f"unexpected source drift in {rel}")
+        self.assertEqual(profile["combined_input_sha256"], orch.tree_hash(ROOT, expected_paths)["sha256"])
+        coord = profiles_doc["coordination"]
+        config_hash = hashlib.sha256((ROOT / "coordination/orchestration.json").read_bytes()).hexdigest()
+        script_hash = hashlib.sha256((ROOT / "coordination/scripts/orchestrate.py").read_bytes()).hexdigest()
+        self.assertEqual(coord["config_sha256"], config_hash)
+        self.assertEqual(coord["orchestrator_sha256"], script_hash)
+        if profile_name == "public_checkout":
+            self.assertEqual(profile["hydration"], "absent")
+            self.assertFalse(profile["hydrated_inputs_present"])
+        else:
+            self.assertEqual(profile["hydration"], "complete")
+            self.assertTrue(profile["hydrated_inputs_present"])
+        deferred = json.loads(
+            (ROOT / "coordination/evidence/orchestration/freshness-deferred.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(deferred["type"], "orchestration_freshness_deferred")
+        self.assertEqual(deferred["status"], "deferred")
+        self.assertEqual(deferred["profiles_source"], "input-profiles.json")
+        self.assertIn("immutable", deferred["reason"].lower())
+        self.assertIn("memory-safe", deferred["reason"].lower())
+        self.assertTrue(deferred["deferred_heavy_validations"])
+
+
+class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.config = orch.load_config(ROOT)
@@ -36,30 +95,73 @@ class OrchestrationConfigTests(unittest.TestCase):
             "recovery-model",
             "memory-model",
             "boot-artifacts",
+            "elf-model",
+            "introspection-model",
             "compatibility-tests",
             "evaluation-tests",
             "inventory-tests",
             "boot-milestone-current",
         ):
             self.assertIn(required, suites)
+        self.assertEqual(self.config["config_version"], 3)
+        self.assertEqual(self.config["orchestrator_version"], "1.2.0")
         default_ids = [s["id"] for s in self.config["suites"] if s["default_enabled"]]
-        self.assertIn("sessions-model", default_ids)
-        self.assertIn("recovery-model", default_ids)
-        self.assertIn("memory-model", default_ids)
-        self.assertIn("boot-artifacts", default_ids)
-        self.assertIn("elf-model", suites)
-        self.assertNotIn("elf-model", default_ids)
+        self.assertEqual(
+            default_ids,
+            [
+                "sessions-model",
+                "recovery-model",
+                "memory-model",
+                "boot-artifacts",
+                "elf-model",
+                "introspection-model",
+            ],
+        )
         self.assertNotIn("compatibility-tests", default_ids)
         self.assertNotIn("inventory-tests", default_ids)
         self.assertNotIn("boot-milestone-current", default_ids)
-        self.assertIn("elf-model", suites)
-        self.assertIn("legacy-v1", self.config["boot_artifacts"]["archives"])
-        self.assertIn("tool:qemu-system-x86_64", suites["boot-milestone-current"]["optional_prerequisites"])
+        boot = self.config["boot_artifacts"]
+        self.assertEqual(boot["manifest_sha256"], "101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6")
+        self.assertEqual(boot["files"], {
+            "boot-image.elf": "809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340",
+            "kernel-payload.elf": "fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a",
+        })
+        legacy = boot["archives"]["legacy-v1"]
+        self.assertEqual(legacy["manifest_sha256"], "256035dab7cb90b61c3c1b737889ca8ea66822187672cee11cfe79fc111474db")
+        self.assertEqual(legacy["files"], {
+            "boot-image.elf": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+            "kernel-payload.elf": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea",
+        })
+        self.assertEqual(boot["scope"], "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild")
+        self.assertIn("no current-source rebuild claim", boot["fail_closed"].lower())
+        self.assertIn("never", boot["fail_closed"].lower())
+        self.assertEqual(self.config["input_profiles"]["public_checkout"]["hydration"], "absent")
+        self.assertEqual(self.config["input_profiles"]["hydrated_inputs"]["hydration"], "complete")
+        for sid in ("elf-model", "compatibility-tests", "verification-compatibility"):
+            self.assertIn("hydrated:compatibility/debs.lock.json", suites[sid]["required_prerequisites"])
+        self.assertIn("tool:qemu-system-x86_64", suites["boot-milestone-current"]["required_prerequisites"])
+        self.assertNotIn("tool:qemu-system-x86_64", suites["boot-milestone-current"]["optional_prerequisites"])
+        self.assertEqual(suites["boot-milestone-current"]["scope"], "current_v2_source_rebuild_not_historical_v1_artifact_proof")
+        for required_copy in ("boot", "toolchain", "coordination/scripts/heavy_job.py", "components/memory"):
+            self.assertIn(required_copy, suites["boot-milestone-current"]["copies"])
+            self.assertIn(required_copy, suites["boot-milestone-current"]["preserve_paths"])
         self.assertIn("boot", suites["evaluation-tests"]["copies"])
         self.assertIn("toolchain", suites["evaluation-tests"]["preserve_paths"])
         self.assertEqual(suites["verification-memory"]["setup_dirs"], ["{home}/.cache/tmp/opencode"])
-        self.assertEqual(suites["boot-artifacts"]["scope"], "historical_pinned_artifacts_only_not_current_source_rebuild")
-        self.assertEqual(suites["boot-milestone-current"]["scope"], "current_source_rebuild_not_historical_artifact_proof")
+        self.assertIn("tool:strings", suites["verification-memory"]["required_prerequisites"])
+        self.assertIn("components/introspection", suites["introspection-model"]["copies"])
+        self.assertIn("components/sessions", suites["introspection-model"]["copies"])
+        self.assertIn("verification/introspection/probes", suites["introspection-model"]["copies"])
+        self.assertIn("verification/introspection/probes", suites["introspection-model"]["preserve_paths"])
+        self.assertEqual(
+            [st["name"] for st in suites["introspection-model"]["steps"]],
+            ["component-test-sh", "conformance-probes"],
+        )
+        self.assertEqual(
+            suites["introspection-model"]["scope"],
+            "structured_query_policy_model_only_not_enforcement_auth_or_os_evidence",
+        )
+        self.assertEqual(suites["boot-artifacts"]["scope"], "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild")
         self.assertIn("llvm-bin", suites["recovery-model"]["optional_prerequisites"])
         bounds = self.config["bounds"]
         self.assertLessEqual(bounds["default_timeout_s"], bounds["max_timeout_s"])
@@ -146,7 +248,7 @@ class BootArtifactValidationTests(unittest.TestCase):
             self.assertIn("unexpected_manifest_entries", res["reason"])
 
 
-class FaultInjectionSelfTestTests(unittest.TestCase):
+class FaultInjectionSelfTestTests(SourceIdentityAssertions, unittest.TestCase):
     def test_self_test_exercises_all_statuses_timeout_isolation_and_boot_faults(self) -> None:
         config = orch.load_config(ROOT)
         with _scratch_dir() as td:
@@ -185,8 +287,158 @@ class FaultInjectionSelfTestTests(unittest.TestCase):
             self.assertTrue(log.is_file())
             persisted = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(persisted["schema"], 1)
-            self.assertEqual(persisted["orchestrator_version"], "1.1.0")
+            self.assertEqual(persisted["orchestrator_version"], "1.2.0")
             self.assertEqual(persisted["overall_status"], "pass")
+            self.assertTrue(persisted["source_identities"]["unchanged"])
+
+    def test_v2_and_legacy_v1_pins_stay_separate_no_substitution(self) -> None:
+        config = orch.load_config(ROOT)
+        with _scratch_dir() as td:
+            root = Path(td)
+            (root / "boot").mkdir(parents=True)
+            shutil.copytree(ROOT / "boot/out", root / "boot/out")
+            result = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(result["status"], "pass", result["reason"])
+            # Legacy v1 artifact substituted into the v2 top-level fails closed.
+            shutil.copy2(root / "boot/out/legacy-v1/boot-image.elf", root / "boot/out/boot-image.elf")
+            substituted = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(substituted["status"], "failure")
+            self.assertIn("boot/out:artifact_pin_mismatch:boot-image.elf", substituted["reason"])
+            shutil.copy2(ROOT / "boot/out/boot-image.elf", root / "boot/out/boot-image.elf")
+            # Top-level v2 artifact substituted into historical legacy-v1 fails closed.
+            shutil.copy2(root / "boot/out/kernel-payload.elf", root / "boot/out/legacy-v1/kernel-payload.elf")
+            reverse = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(reverse["status"], "failure")
+            self.assertIn("legacy-v1:artifact_pin_mismatch:kernel-payload.elf", reverse["reason"])
+
+    def test_hydrated_prerequisite_blocks_missing_packages_and_profile_detects_hydration(self) -> None:
+        import hashlib
+        import time
+
+        with _scratch_dir() as td:
+            root = Path(td)
+            (root / "compatibility/primary/debs").mkdir(parents=True)
+            (root / "components/dummy").mkdir(parents=True)
+            (root / "components/dummy/source.txt").write_text("fixture\n", encoding="utf-8")
+            lock = {
+                "schema": 1,
+                "type": "compatibility_debs_lock",
+                "packages": [
+                    {
+                        "deb_path": "primary/debs/a.deb",
+                        "inventory_size_bytes": 4,
+                        "selected_origin": {"sha256": hashlib.sha256(b"aaaa").hexdigest()},
+                    },
+                    {
+                        "deb_path": "primary/debs/b.deb",
+                        "inventory_size_bytes": 4,
+                        "selected_origin": {"sha256": hashlib.sha256(b"bbbb").hexdigest()},
+                    },
+                ],
+            }
+            (root / "compatibility/debs.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+            prereq = "hydrated:compatibility/debs.lock.json"
+            resolved = orch.resolve_prerequisite(prereq, root, "unused", "unused", "unused")
+            self.assertFalse(resolved["available"])
+            self.assertIn("missing=", resolved["detail"])
+            suite = {
+                "id": "hydrated-fixture",
+                "title": "hydrated prerequisite fixture",
+                "kind": "isolated_copy_commands",
+                "default_enabled": True,
+                "scope": "synthetic_test_only",
+                "copies": ["components/dummy"],
+                "preserve_paths": ["components/dummy"],
+                "workdir": "{repo}/components/dummy",
+                "required_prerequisites": [prereq],
+                "optional_prerequisites": [],
+                "timeout_s": 5,
+                "env": {},
+                "steps": [{"name": "marker", "argv": ["{python}", "-c", f"open({str(root / 'RAN')!r}, 'w').write('ran')"]}],
+            }
+            cfg = {
+                "bounds": {"default_timeout_s": 5, "max_timeout_s": 10, "max_total_duration_s": 30, "max_output_bytes": 10000},
+                "suites": [suite],
+            }
+            self.assertEqual(orch.detect_input_profile(root, cfg), "public_checkout")
+            run_dir = root / "run"
+            run_dir.mkdir()
+            blocked = orch._execute_suite(
+                suite,
+                root=root,
+                config=cfg,
+                run_dir=run_dir,
+                blood="unused",
+                llvm_bin="unused",
+                toolchain="unused",
+                timeout_override=None,
+                max_tail_chars=1000,
+                deadline=time.monotonic() + 10,
+                config_sha256="0" * 64,
+                orchestrator_sha256="0" * 64,
+                git_head=None,
+            )
+            self.assertEqual(blocked["status"], "blocked")
+            self.assertEqual(blocked["reason"], f"required_prerequisite_missing:{prereq}")
+            self.assertFalse((root / "RAN").exists())
+            (root / "compatibility/primary/debs/a.deb").write_bytes(b"aaaa")
+            self.assertEqual(orch.detect_input_profile(root, cfg), "partial_hydration")
+            (root / "compatibility/primary/debs/b.deb").write_bytes(b"bbbb")
+            self.assertEqual(orch.detect_input_profile(root, cfg), "hydrated_inputs")
+            self.assertTrue(orch.resolve_prerequisite(prereq, root, "unused", "unused", "unused")["available"])
+
+    def test_heavy_scope_env_is_preserved_for_child_suites(self) -> None:
+        import sys
+        import time
+
+        with _scratch_dir() as td:
+            root = Path(td)
+            (root / "components/dummy").mkdir(parents=True)
+            (root / "components/dummy/source.txt").write_text("fixture\n", encoding="utf-8")
+            run_dir = root / "run"
+            run_dir.mkdir()
+            suite = {
+                "id": "heavy-env-fixture",
+                "title": "heavy scope env propagation fixture",
+                "kind": "isolated_copy_commands",
+                "default_enabled": True,
+                "scope": "synthetic_test_only",
+                "copies": ["components/dummy"],
+                "preserve_paths": ["components/dummy"],
+                "workdir": "{repo}/components/dummy",
+                "required_prerequisites": ["tool:python3"],
+                "optional_prerequisites": [],
+                "timeout_s": 5,
+                "env": {},
+                "steps": [{
+                    "name": "check-heavy-env",
+                    "argv": [
+                        "{python}", "-B", "-c",
+                        "import os,sys; sys.exit(0 if os.environ.get('BLOODOS_HEAVY_SERIAL')=='1' and os.environ.get('BLOODOS_BUILD_JOBS')=='1' else 9)",
+                    ],
+                }],
+            }
+            cfg = {
+                "bounds": {"default_timeout_s": 5, "max_timeout_s": 10, "max_total_duration_s": 30, "max_output_bytes": 10000},
+                "suites": [suite],
+            }
+            with mock.patch.dict(os.environ, {"BLOODOS_HEAVY_SERIAL": "1", "BLOODOS_BUILD_JOBS": "1"}, clear=False):
+                result = orch._execute_suite(
+                    suite,
+                    root=root,
+                    config=cfg,
+                    run_dir=run_dir,
+                    blood="unused",
+                    llvm_bin="unused",
+                    toolchain="unused",
+                    timeout_override=None,
+                    max_tail_chars=1000,
+                    deadline=time.monotonic() + 10,
+                    config_sha256="0" * 64,
+                    orchestrator_sha256="0" * 64,
+                    git_head=None,
+                )
+            self.assertEqual(result["status"], "pass", result)
 
     def test_recorded_orchestration_evidence_is_versioned_and_bounded(self) -> None:
         stable = json.loads((ROOT / "coordination/evidence/orchestration/stable-subset.json").read_text(encoding="utf-8"))
@@ -194,15 +446,24 @@ class FaultInjectionSelfTestTests(unittest.TestCase):
         for doc in (stable, fault):
             self.assertEqual(doc["schema"], 1)
             self.assertEqual(doc["type"], "orchestration_summary")
-            self.assertEqual(doc["orchestrator_version"], "1.1.0")
+            self.assertEqual(doc["orchestrator_version"], "1.2.0")
+            self.assertEqual(doc["config_version"], 3)
             self.assertEqual(doc["overall_status"], "pass")
             self.assertTrue(doc["scratch"]["run_dir_removed"])
             self.assertIsNone(doc["scratch"]["error"])
+            self.assertSourceIdentitiesRecordedAgainstSnapshot(doc)
         self.assertTrue(stable["source_tree_preserved"])
-        self.assertEqual(stable["summary"], {"pass": 4, "failure": 0, "blocked": 0, "skipped": 0, "total": 4})
+        self.assertEqual(stable["summary"], {"pass": 6, "failure": 0, "blocked": 0, "skipped": 0, "total": 6})
         self.assertEqual(
             [r["suite_id"] for r in stable["results"]],
-            ["sessions-model", "recovery-model", "memory-model", "boot-artifacts"],
+            [
+                "sessions-model",
+                "recovery-model",
+                "memory-model",
+                "boot-artifacts",
+                "elf-model",
+                "introspection-model",
+            ],
         )
         self.assertTrue(all(r["status"] == "pass" for r in stable["results"]))
         self.assertTrue(stable["scratch"]["scratch_root_created_by_run"])
@@ -216,6 +477,7 @@ class FaultInjectionSelfTestTests(unittest.TestCase):
             "boot-unlisted-entry-fail-closed",
             "boot-legacy-archive-tamper-fail-closed",
             "boot-historical-scope-separated-from-current-rebuild",
+            "source-identities-unchanged",
         ):
             self.assertIn(required_check, check_names)
         statuses = {r["suite_id"]: r["status"] for r in fault["results"]}
@@ -307,36 +569,76 @@ class FaultInjectionSelfTestTests(unittest.TestCase):
             self.assertEqual(res3["status"], "failure")
 
     def test_recorded_evidence_freshness_matches_current_config_and_orchestrator(self) -> None:
-        config_hash = hashlib.sha256((ROOT / "coordination/orchestration.json").read_bytes()).hexdigest()
-        script_hash = hashlib.sha256((ROOT / "coordination/scripts/orchestrate.py").read_bytes()).hexdigest()
-        for name in ("stable-subset.json", "fault-injection.json"):
+        provenance = json.loads(
+            (ROOT / "coordination/evidence/orchestration/snapshot-provenance.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(provenance["type"], "orchestration_snapshot_provenance")
+        self.assertIn("immutable", provenance["kind"])
+        self.assertRegex(provenance["snapshot_tree_sha256"], r"^[0-9a-f]{64}$")
+        self.assertRegex(provenance["snapshot_manifest_sha256"], r"^[0-9a-f]{64}$")
+        self.assertGreater(provenance["snapshot_file_count"], 0)
+        self.assertGreater(provenance["snapshot_bytes"], 0)
+        for name in ("stable-subset.json", "fault-injection.json", "opt-in-diagnostics.json"):
             doc = json.loads((ROOT / "coordination/evidence/orchestration" / name).read_text(encoding="utf-8"))
-            self.assertEqual(doc["input_freshness"]["config_sha256"], config_hash)
-            self.assertEqual(doc["input_freshness"]["orchestrator_sha256"], script_hash)
-            self.assertEqual(doc["config_version"], 2)
+            self.assertEqual(doc["config_version"], 3, name)
+            self.assertEqual(doc["input_freshness"]["config_sha256"], provenance["config_sha256"], name)
+            self.assertEqual(doc["input_freshness"]["orchestrator_sha256"], provenance["orchestrator_sha256"], name)
+            self.assertEqual(doc["input_freshness"]["git_head"], provenance["git_head"], name)
+            self.assertSourceIdentitiesRecordedAgainstSnapshot(doc)
+        self.assertProfileFreshness()
 
     def test_recorded_opt_in_diagnostics_snapshot_and_residuals(self) -> None:
-        config_hash = hashlib.sha256((ROOT / "coordination/orchestration.json").read_bytes()).hexdigest()
-        script_hash = hashlib.sha256((ROOT / "coordination/scripts/orchestrate.py").read_bytes()).hexdigest()
+        provenance = json.loads(
+            (ROOT / "coordination/evidence/orchestration/snapshot-provenance.json").read_text(encoding="utf-8")
+        )
         doc = json.loads((ROOT / "coordination/evidence/orchestration/opt-in-diagnostics.json").read_text(encoding="utf-8"))
         self.assertEqual(doc["schema"], 1)
         self.assertEqual(doc["type"], "orchestration_summary")
-        self.assertEqual(doc["orchestrator_version"], "1.1.0")
-        self.assertEqual(doc["config_version"], 2)
-        self.assertEqual(doc["input_freshness"]["config_sha256"], config_hash)
-        self.assertEqual(doc["input_freshness"]["orchestrator_sha256"], script_hash)
+        self.assertEqual(doc["orchestrator_version"], "1.2.0")
+        self.assertEqual(doc["config_version"], 3)
+        self.assertEqual(doc["input_freshness"]["config_sha256"], provenance["config_sha256"])
+        self.assertEqual(doc["input_freshness"]["orchestrator_sha256"], provenance["orchestrator_sha256"])
         self.assertTrue(doc["scratch"]["run_dir_removed"])
-        self.assertIn(doc["overall_status"], {"failure", "pass"})  # snapshot of opt-in diagnostics; not release claim
+        self.assertEqual(doc["overall_status"], "failure")
+        self.assertSourceIdentitiesRecordedAgainstSnapshot(doc)
         results = {r["suite_id"]: r for r in doc["results"]}
-        self.assertEqual(results["compatibility-tests"]["status"], "pass")
-        self.assertEqual(results["verification-memory"]["status"], "pass")
-        self.assertEqual(results["verification-sessions-recheck"]["status"], "pass")
-        self.assertEqual(results["verification-recovery"]["status"], "pass")
-        self.assertEqual(results["boot-milestone-current"]["status"], "failure")
-        self.assertIn("historical", results["boot-artifacts"].get("scope", "historical")) if "boot-artifacts" in results else None
-        if "boot-milestone-current" in results:
-            self.assertIn("current_source_rebuild", results["boot-milestone-current"]["scope"])
+        expected = {
+            "compatibility-tests": "pass",
+            "evaluation-tests": "pass",
+            "inventory-tests": "pass",
+            "boot-milestone-current": "failure",
+            "verification-compatibility": "failure",
+            "verification-memory": "pass",
+            "verification-sessions-recheck": "pass",
+            "verification-recovery": "pass",
+        }
+        self.assertEqual({sid: r["status"] for sid, r in results.items()}, expected)
+        self.assertTrue(results["boot-milestone-current"]["source_integrity"]["unchanged"])
+        self.assertEqual(results["boot-milestone-current"]["scope"], "current_source_rebuild_not_historical_artifact_proof")
+        self.assertEqual(results["boot-milestone-current"]["reason"], "step_failed:boot-test-sh:exit=1")
+        self.assertTrue(any("std.PhysRegion" in s.get("diagnostic_excerpt", "") or "unbound_name" in s.get("diagnostic_excerpt", "") for s in results["boot-milestone-current"]["steps"]))
+        self.assertTrue(results["verification-compatibility"]["source_integrity"]["unchanged"])
+        self.assertEqual(
+            results["verification-compatibility"]["reason"],
+            "step_failed:compatibility-verification-run:exit=1",
+        )
+        self.assertEqual(doc["summary"], {"blocked": 0, "failure": 2, "pass": 6, "skipped": 0, "total": 8})
         self.assertTrue((ROOT / "coordination/evidence/orchestration/opt-in-diagnostics.log").is_file())
+
+        # Preserve and clearly distinguish the earlier moving-source/historical snapshot.
+        historical = json.loads((ROOT / "coordination/evidence/orchestration/historical-opt-in-diagnostics.json").read_text(encoding="utf-8"))
+        self.assertEqual(historical["orchestrator_version"], "1.1.0")
+        self.assertEqual(historical["config_version"], 2)
+        self.assertEqual(historical["timestamp_utc"], "2026-12-26T09:26:53Z")
+        self.assertEqual(historical["overall_status"], "failure")
+        hist_results = {r["suite_id"]: r for r in historical["results"]}
+        self.assertEqual(hist_results["elf-model"]["status"], "failure")
+        self.assertEqual(hist_results["inventory-tests"]["status"], "failure")
+        self.assertEqual(hist_results["verification-compatibility"]["status"], "failure")
+        self.assertFalse(hist_results["inventory-tests"]["source_integrity"]["unchanged"])
+        self.assertFalse(hist_results["verification-compatibility"]["source_integrity"]["unchanged"])
+        self.assertTrue((ROOT / "coordination/evidence/orchestration/historical-opt-in-diagnostics.log").is_file())
+        self.assertTrue((ROOT / "coordination/evidence/orchestration/snapshot-provenance.json").is_file())
 
     def test_cli_list_and_verify_boot(self) -> None:
         import contextlib

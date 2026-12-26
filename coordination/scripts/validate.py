@@ -734,6 +734,10 @@ def validate_orchestration_config(root: Path) -> None:
                 _require(len(prereq) > 5, f"{where}: invalid tool prerequisite {prereq!r}")
             elif prereq.startswith("path:"):
                 _safe_relative_path(root, prereq.split(":", 1)[1], f"{where} prerequisite")
+            elif prereq.startswith("hydrated:"):
+                rel = prereq.split(":", 1)[1]
+                _require(bool(rel.strip()), f"{where}: invalid hydrated prerequisite {prereq!r}")
+                _safe_relative_path(root, rel, f"{where} hydrated prerequisite")
             else:
                 _require(prereq in {"blood", "llvm-bin"}, f"{where}: unsupported prerequisite {prereq!r}")
         env = suite.get("env", {})
@@ -762,6 +766,14 @@ def validate_orchestration_config(root: Path) -> None:
                 _require_nonempty_str(step.get("name"), f"{where}.steps[{j}].name")
                 argv = step.get("argv")
                 _require(isinstance(argv, list) and bool(argv) and all(isinstance(x, str) for x in argv), f"{where}.steps[{j}].argv invalid")
+    profiles = data.get("input_profiles")
+    if profiles is not None:
+        _require(isinstance(profiles, dict), "orchestration.input_profiles must be object")
+        for pname, hydration in (("public_checkout", "absent"), ("hydrated_inputs", "complete")):
+            spec = profiles.get(pname)
+            _require(isinstance(spec, dict), f"orchestration.input_profiles.{pname} missing")
+            _require_nonempty_str(spec.get("description"), f"orchestration.input_profiles.{pname}.description")
+            _require(spec.get("hydration") == hydration, f"orchestration.input_profiles.{pname}.hydration must be {hydration!r}")
     # Boot artifact pins are validated structurally here; runtime suite fails closed on mismatch.
 
 

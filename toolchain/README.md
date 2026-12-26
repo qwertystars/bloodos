@@ -1,90 +1,88 @@
-# toolchain/ — Blood boot image emitter
+# toolchain/ — Blood boot image emitter and freestanding compiler patch
 
-`toolchain/boot_emit/` is a Blood-written host program (`boot.emit.main`) that turns the static
-x64 ELF64 payload compiled by Blood's direct x64 backend into a multiboot1 ELF32 boot image.
-The guest setup/trampoline bytes are encoded directly by Blood code in `main.blood`; there is no
-`.s`, `.S`, `.c`, linker script, `nasm`, GNU `ld`, or foreign bootloader source in this path.
+`toolchain/` owns the Blood-written host emitter and the reproducible compiler/std patch
+needed for guest-clean direct x64 payloads and boot memory slices.
 
-## Exact source paths
+## Exact paths
 
-- `toolchain/boot_emit/main.blood` — parser, Blood-emitted 32-bit long-mode setup, GDT, page
-  tables, 64-bit trampoline, ELF32 writer.
+- `toolchain/boot_emit/main.blood` — Blood v2 emitter: hardened ELF64 parser, freestanding
+  stub/trap validation, W^X/NX page tables, IDT `#UD` handler, stack guard page, dedicated
+  bitmap backing pages, reserved-range handoff page, ELF32 writer.
 - `toolchain/boot_emit/package.blood` — standalone Blood package `boot.emit`.
+- `toolchain/patches/blood-freestanding.patch` — single patch against the pinned Blood
+  source snapshot (`blood-main-full.tar.gz` SHA-256
+  `18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178`).
+- `toolchain/scripts/provision_patched_toolchain.sh` — verifies the pinned tarball/seed,
+  extracts into private scratch, applies the patch, builds `blood.drive.main`, seals the
+  matching `std-store`, and stamps the cache with patch/source/seed/compiler hashes.
+- `toolchain/PROVENANCE.md` — patch summary, fixed pins/cache validation, invocation,
+  removal and dependency boundaries (full diff lives in `toolchain/patches/blood-freestanding.patch`).
 - `toolchain/LICENSE.blood` — upstream Blood MIT license.
-- `boot/README.md`, `boot/test.sh`, `boot/out/` — verification, negative controls and generated
-  milestone artifacts.
-- Cache and temporary host tools: `~/.cache/tmp/opencode/bloodos-toolchain/`
 
-## Emitter contract (pinned to Blood v0.0.23 direct x64)
+## Guest-clean emission
 
-Input must be an ELF64 little-endian `ET_EXEC` x86-64 file from
-`BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1` with up to four non-overlapping `PT_LOAD`
-segments, `memsz == filesz`, and the pinned Blood start stub at `e_entry`:
+`BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=freestanding` builds a static ELF64 whose
+startup and trap stubs use no Linux syscall path (`0f 05` absent from executable segments):
+startup tail `ud2; hlt; jmp $`, trap stub `mov edi, <stable trap code>; ud2; hlt; jmp $`.
+`integer_overflow` encodes code 1; the boot IDT handler forwards `EDI` to `isa-debug-exit`,
+so overflow is observable as exit 3. Older `BLOOD_DEV_STANDALONE=1` Linux standalone mode
+is retained for host-only controls and existing tests.
 
-```
-31 ed 48 83 e4 f0 e8 <rel32>    # xor ebp,ebp; and rsp,-16; call main
-```
+The patch also adds `std/guest.blood`: `std.PhysRegion` plus intrinsic bindings
+`std.phys_bytes_from_parts` and `std.phys_words_mut_at<T>`, gated by `std.Unsafe`. They are
+direct intrinsic bindings because the direct standalone backend does not link precompiled
+`std` wrapper function bodies into a user program. The standalone ELF emitter also supplies
+the internal read-only 64-byte-aligned `__blood_buf_empty` sentinel, so no runtime prelude
+import is needed.
 
-The emitter validates magic/class/type/machine, program-header bounds, segment bounds/overlap,
-the stub bytes, and the forward call target to recover the compiled Blood `main` address. It
-rejects malformed inputs before writing an output file. No payload bytes of compiled Blood
-functions are rewritten.
+## Emitter contract (v2)
 
-Output is an ELF32 multiboot1 `ET_EXEC` with four `PT_LOAD` segments:
+Input is an ELF64 little-endian `ET_EXEC` x86-64 payload from the patched freestanding
+backend: 1–4 non-overlapping `PT_LOAD` segments, `R` or `RX` flags only, `memsz == filesz`,
+`paddr == vaddr`, 4 KiB alignment, within the `0x400000..0x600000` window, exact pinned
+freestanding start stub and tail, executable aligned `main` at the call target after the
+stub, and no `0f 05` in executable segments. Input cap is 16 MiB enforced after reading the input into memory (a pre-allocation read
+bound remains a tracked hardening item); malformed or oversized inputs are rejected before
+any output write; input == output is refused; output is written atomically; existing
+outputs are preserved on rejected input.
 
-| Virt/phys | Contents |
-|---|---|
-| `0x100000` | multiboot header, 32-bit setup code, GDT, 64-bit 33-byte trampoline |
-| `0x1000000` | PML4/PDPT/PD (1 GiB identity map with 2 MiB pages) + stack page; stack top `0x1003ff0` |
-| payload segment 0 | compiled Blood `.rodata`/`.got` at the compiler's original address (`0x400000` here) |
-| payload segment 1 | compiled Blood `.text` at the compiler's original address (`0x401000` here) |
-
-The 32-bit entry at `0x100010` disables interrupts, loads a GDT with a 64-bit code descriptor,
-sets `CR4.PAE`, `CR3 = 0x1000000`, `EFER.LME`, and `CR0.PG|PE`, then far-jumps to selector
-`0x08:0x100300`. The 64-bit trampoline sets `RSP = 0x1003ff0`, moves the recovered compiled
-`main` address into `RAX`, calls it, zero-extends `AL`, writes it to port `0x501`
-(`isa-debug-exit`), then halts. QEMU reports `(value << 1) | 1`; the milestone payload returns
-42, so the positive exit is 85.
+Output is a deterministic ELF32 multiboot1 `ET_EXEC` with multiboot flags 2 (memory info),
+boot segment `0x100000..0x102000` (IDT at `0x101000`), page tables
+`0x1000000..0x1005000`, stack/handoff/bitmap segment `0x2001000..0x2008000`, guard page
+`0x2000000` absent, handoff page `0x2005000`, bitmap pages `0x2006000..0x2008000`, and
+payload segments copied verbatim. Full layout and handoff ABI are in
+`boot/MEMORY-HANDOFF.md`.
 
 ## Host build dependencies and removal
 
-- Building/checking `boot.emit` currently uses the preserved Blood v0.0.23 compiler and its
-  normal host link path: `libLLVM.so.22.1` (in-process object generation), the temporary
-  extracted Ubuntu `clang-21`/`lld-21` under
-  `~/.cache/tmp/opencode/bloodos-toolchain/temp-deps/root/`, and host glibc/libm. The extracted
-  `.deb` files were never installed system-wide.
-- The **guest** payload is generated by Blood's direct x64 backend without Clang/LLVM/libc; the
-  boot image itself is emitted by Blood code and has no dynamic section or libc strings.
-- Removal once the host emitter can be built through a Blood-native path:
-  `rm -rf ~/.cache/tmp/opencode/bloodos-toolchain/temp-deps` and (after self-hosting is
-  independent) `rm -rf ~/.cache/tmp/opencode/bloodos-toolchain/v0.0.23`. Keep or rebuild
-  `boot/out/` at will; regenerate with `./boot/test.sh`.
+- Host builds need the pinned v0.0.23 seed compiler (`$TOOL/v0.0.23/blood`, archive SHA-256
+  `22bc7b48…ec9a`), temporary extracted Ubuntu Clang/LLD under
+  `~/.cache/tmp/opencode/bloodos-toolchain/temp-deps/root/`, and host glibc/libLLVM.
+  Nothing is installed system-wide.
+- Provisioning verifies fixed hashes for the patch, source tarball, seed archive/extracted
+  compiler, temporary Clang/LLD binaries and debs, built compiler, and sealed
+  `std-store/sysroot.k2` before cache reuse or build output commitment. Provisioning output
+  lives under `$TOOL/freestanding-toolchain/<key>/`; the pinned source tarball is cached at
+  `$TOOL/source/blood-main-full.tar.gz` (or overridden by `BLOOD_SOURCE_TARBALL`).
+- The guest payload/image are self-contained static ELF files with no libc/dynamic section,
+  no Clang/LLVM code, and no foreign boot code. Removal of host dependencies becomes
+  possible once a self-hosted Blood compiler/emitter does not need the seed/temporary Clang.
 
 ## Commands
 
 ```sh
-source ~/.cache/tmp/opencode/bloodos-toolchain/env.sh
+# Reprovision (reuses a fully hash-verified stamped cache; ~10.5 min serial when cold)
+toolchain/scripts/provision_patched_toolchain.sh
+eval "$(toolchain/scripts/provision_patched_toolchain.sh)"
+
+# Supported acceptance entry point (self-gates through heavy_job.py without nesting)
 cd /home/srijan/development/bloodos
 ./boot/test.sh
-
-# standalone emitter invocation:
-~/.cache/tmp/opencode/bloodos-toolchain/boot-test/boot-emit \
-  ~/.cache/tmp/opencode/bloodos-toolchain/boot-test/kernel-payload.elf \
-  /tmp/bloodos-boot.elf
 ```
 
-`boot/test.sh` is the reproducible acceptance gate: it checks both Blood sources, builds the
-payload and host emitter, verifies deterministic emission, runs the positive QEMU boot (exit 85)
-and four negative controls (alternate payload 41 -> 83, `--skip-call` -> 1, non-ELF refused with
-no output, raw ELF64 rejected by QEMU), checks ELF32/no-dynamic/no-libc strings, and publishes
-`boot/out/boot-image.elf`, `kernel-payload.elf`, and `SHA256SUMS`.
-
-## Licenses
-
-- Upstream Blood compiler/std are MIT, `Copyright (c) 2026 Anomaly`; text in
-  `toolchain/LICENSE.blood`.
-- `boot/kernel`, `boot/tests/negative`, and `toolchain/boot_emit` are milestone source for this
-  repository; the emitted guest image contains only bytes generated from those Blood sources by
-  the Blood compiler/emitter.
-- QEMU (`qemu-system-x86_64` 10.2.1) is an external test emulator under GPLv2; it is not linked
-  into or redistributed with the image. See also `toolchain/AGENTS.md` and `boot/AGENTS.md`.
+`boot/test.sh` pins QEMU 10.2.1, requires the byte-identical pinned
+`components/memory/memory.blood` mirror, and checks the artifact hashes in
+`boot/expected-sha256sums` before staged checked publication. Legacy `boot/out/legacy-v1/`
+and `boot/evidence/legacy-v1/` artifacts intentionally contain v1 syscall tails and are
+historical evidence only. See `boot/README.md`, `boot/V2-RUNTIME-FOLLOWUP.md`,
+`toolchain/PROVENANCE.md`, and `toolchain/AGENTS.md` for remaining issues and ownership rules.

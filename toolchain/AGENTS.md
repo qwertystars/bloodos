@@ -1,23 +1,40 @@
 # toolchain/ agent rules
 
-- **Ownership:** this milestone owns `toolchain/` and the shared cache at
-  `~/.cache/tmp/opencode/bloodos-toolchain/`; do not edit other checkouts/directories,
-  install system packages, or commit without explicit instruction.
-- **Guest purity:** no C, assembly source, linker script, foreign OS/library, or wrapper may be
-  added to the guest boot image. A new backend aid must itself be written in Blood or be an
-  explicitly documented temporary host-only test/build dependency.
-- **Current host dependency:** `toolchain/boot_emit` is Blood source, but building it on the
-  host still uses Blood's normal LLVM/Clang/glibc path from the scratch cache. Keep that
-  distinction explicit in README changes and document removal criteria when the host path
-  becomes Blood-native.
-- **Pinned compatibility:** `boot_emit` parses the exact standalone x64 start stub emitted by
-  Blood v0.0.23's direct backend (`31 ed 48 83 e4 f0 e8 <rel32>`). If the Blood pin or backend
-  changes, update the checks and negative controls in `boot/test.sh`; never silently loosen the
-  parser without a test.
-- **Verification order (§0 rule 6):** run `blood check` on the Blood package first, then
-  `./boot/test.sh` (build, deterministic emit, positive QEMU exit 85, all negative controls),
-  then inspect `boot/out/SHA256SUMS`; stop at the first failure.
-- **Process disposal:** QEMU runs with `timeout 8 ... -no-reboot`; any future test harness must
-  keep a bounded timeout and clean its scratch outputs.
-- **Licenses:** Blood compiler/std are MIT (see `toolchain/LICENSE.blood`); QEMU is an external
+- **Ownership:** own `toolchain/` and private cache under
+  `~/.cache/tmp/opencode/bloodos-toolchain/`; do not edit other lanes, install packages,
+  commit, or delegate without explicit instruction.
+- **Guest purity:** no C, assembly source, linker script, foreign OS/library, or wrapper in
+  the guest boot image. Guest slice/trap support is Blood code/intrinsic bindings supplied
+  by the pinned compiler/std patch; boot bridge bytes are hand-encoded in Blood emitter
+  source and documented as such, not claimed compiler-generated Blood logic.
+- **Pinned patch/provisioning:** all compiler/std changes belong in
+  `toolchain/patches/blood-freestanding.patch` against the pinned source tarball; keep
+  `toolchain/scripts/provision_patched_toolchain.sh` deterministic, hash-checked, serial
+  (`BLOOD_JOBS=1`) and private-scratch only. Verify fixed hashes for patch, source tarball,
+  seed archive/extracted compiler, temporary Clang/LLD binaries and debs, built compiler, and
+  sealed `std-store/sysroot.k2`; include the verified hashes in the cache stamp/key. Do not
+  rely on an untracked `blood-patched` or modified shared source checkout in the supported
+  `boot/test.sh` path. Document exact invocation in `toolchain/PROVENANCE.md`.
+- **Emitter compatibility:** `boot_emit` pins the freestanding direct-x64 stub/tail and
+  validates ELF64 shape, W^X input flags, paddr/memsz/alignment/window/overlap, executable
+  syscall opcode exclusion, input != output, atomic output and a post-read 16 MiB input cap;
+  pre-allocation read bounds and remaining parser details are tracked in
+  `boot/V2-RUNTIME-FOLLOWUP.md`. Update negative controls in `boot/test.sh` whenever the pin
+  changes; never loosen parser checks silently.
+- **Boot handoff compatibility:** emitter and `boot/kernel` constants/offsets must stay in
+  sync with `boot/MEMORY-HANDOFF.md` (handoff header, bitmap header at `+0x180`, guard page
+  absent, full RW+NX `PD[16]` identity table except guard, reserved-range table, handoff
+  page magic `0x444f4c42`). Keep multiboot `EAX/EBX` preserved before `EAX` clobbers.
+- **Verification order (§0 rule 6):** direct `./boot/test.sh` self-gates through
+  `coordination/scripts/heavy_job.py run --` and skips nesting when already inside the
+  verified scope; wrapped `heavy_job.py run -- ./boot/test.sh` is also supported. It requires
+  the memory mirror and publishes only after staged hash verification; inspect
+  `boot/out/SHA256SUMS`, `boot/expected-sha256sums`, and `boot/evidence/v2-*`. Do not claim
+  success if hash/control checks fail.
+- **Process disposal:** QEMU runs bounded with `-no-reboot`, RAM capped at 128M in the suite;
+  provisioning and builds serial (`BLOOD_JOBS=1`, `BLOOD_THREADS=1`); clean scratch outputs.
+- **Docs honesty:** state the boot/IDT page remains RWX under 2 MiB `PD[0]`, the stack guard
+  is an unhandled `#PF`, and legacy-v1 artifacts intentionally contain v1 syscall tails;
+  current v2 purity claims apply only to current v2 artifacts.
+- **Licenses:** Blood compiler/std are MIT (`toolchain/LICENSE.blood`); QEMU is external
   test emulator only. Do not add third-party code without a license notice.
