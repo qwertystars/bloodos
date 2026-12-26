@@ -73,6 +73,43 @@ performance without the evidence required by
 6. Check cheapest first and stop at the first failure: syntax/types and links,
    targeted tests, related suites, full suite, then real-surface validation.
 
+## Memory-safe heavy builds and tests
+
+- Run **at most one memory-heavy job across all agents at a time**. Use the
+  opt-in runner in [`coordination/scripts/heavy_job.py`](coordination/scripts/heavy_job.py)
+  before any heavy build/test suite; do not start a second heavy job when the
+  user-wide nonblocking lock is held.
+- The runner holds a user-wide exclusive lock (default
+  `$XDG_RUNTIME_DIR/bloodos-coordination-heavy-job.lock`, otherwise
+  `~/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock`), preflights host
+  `MemAvailable` and finite cgroup-v2 ancestor memory headroom with a minimum
+  **5 GiB** reserve, and refuses to proceed on insufficient memory/headroom.
+- Only the child build/test command runs under transient
+  `systemd-run --user --scope --collect` with `MemoryHigh=3G`, `MemoryMax=4G`,
+  `MemorySwapMax=0`, and `TasksMax=256`. Never wrap the agent session, shell,
+  editor, or supervisor in the scope. Never change host sysctl/cgroup/systemd
+  configuration or leave persistent units.
+- Before executing the command, the runner verifies the actual child cgroup
+  limits and serial build environment inside that scope (`MAKEFLAGS=-j1`,
+  `CMAKE_BUILD_PARALLEL_LEVEL=1`, `CARGO_BUILD_JOBS=1`, `BLOODOS_BUILD_JOBS=1`,
+  etc.). If the lock, memory preflight, user systemd scope, or child limits
+  cannot be verified, fail closed with the reported error and defer the heavy
+  work; do not bypass the gate.
+- Practical usage:
+
+  ```sh
+  python3 -B coordination/scripts/heavy_job.py preflight
+  python3 -B coordination/scripts/heavy_job.py run -- <heavy command> [args...]
+  ```
+
+  For example, wrap a heavy orchestration or inventory suite command after
+  checking with other agents that no heavy job is running. Keep checks
+  lightweight and serial, bound/truncate logs, avoid loading whole inventory or
+  metadata corpora into memory, stream/compress large outputs, and checkpoint
+  progress/evidence to durable files before starting long or heavy work.
+  Record any deferred heavy validations explicitly in the handoff/report
+  instead of claiming they ran or weakening freshness checks.
+
 ## Required local checks
 
 Before reporting completion, run the checks relevant to your lane, and for any
