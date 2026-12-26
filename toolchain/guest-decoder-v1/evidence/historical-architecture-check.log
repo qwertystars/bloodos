@@ -1,0 +1,76 @@
+Architecture reference check (read-only) root=<source-root>
+MODE payload_mode=public-metadata-only requested=public-metadata-only lightweight=True
+PAYLOAD_STATE compatibility baseline: pinned=44 present=44 missing=0
+PAYLOAD_STATE compatibility service-providers: pinned=7 present=7 missing=0
+PUBLIC_METADATA_ONLY ignored payload bytes are not required; blocked checks are reported at the end
+PASS privacy redaction manifest pinned 200 exact public evidence hashes (200 expected; historical old claims preserved separately; tamper rejected)
+PASS authorized script/doc transitions pinned separately (10 explicit paths, 35 redacted evidence paths cross-checked; no directory bypass; tamper rejected)
+PASS relative Markdown links resolved (525 links in 14 docs)
+PASS preserved v2 archival artifacts match pinned boot/out/SHA256SUMS and expected-sha256sums
+PASS legacy v1 artifacts preserved separately and hash-verified
+PASS preserved v2 boot-image.elf is ELF32 ET_EXEC i386
+PASS preserved v2 kernel-payload.elf is ELF64 ET_EXEC x86-64
+PASS preserved v2 boot artifacts contain zero literal 0f 05 syscall opcode bytes
+PASS preserved v2 boot-image.elf has no PT_DYNAMIC segment
+PASS legacy-v1 artifacts retain historical Linux syscall opcode tails (distinct from v2)
+PASS v2 static review, independent warm rerun (cold provisioning pending), runtime-followup, handoff, and preserved historical v1/prior-heavy evidence present
+PASS preserved v2 archival source snapshot hashes verified (21 files)
+PASS v3 candidate artifacts match expected-sha256sums.v3, separate from preserved v2 archive
+PASS v3 candidate boot-image.elf is ELF32 ET_EXEC i386
+PASS v3 candidate kernel-payload.elf is ELF64 ET_EXEC x86-64
+PASS v3 candidate artifacts contain zero literal 0f 05 syscall opcode bytes
+PASS v3 candidate boot-image.elf has no PT_DYNAMIC segment
+PASS v3 independent static/warm report and evidence logs verified; warm toolchain only, no cold provisioning, offline 15/15 early-map model distinct from booted guest harness
+PASS v3 handoff, W^X spec, self-run own-check labels, static-review corrections, and v2/v3 separation verified
+PASS boot memory mirror is byte-identical to pinned components/memory source
+PASS inventory sources.lock.json hash matches summary.input_lock and build.lock
+PASS inventory build.lock output files present (13 outputs; hashes deferred in lightweight mode)
+PASS historical inventory REPORT preserved; current RECHECK present
+PASS inventory recheck evidence artifacts present
+PASS inventory coverage gaps present inclusive of required baseline/trust/build/data IDs
+PASS G-TRUST-01 residual default-flow trust-anchor caveat remains explicit
+PASS explicit offline external-anchor verifier/manifest present with host-provenance limits
+PASS baseline compatibility debs.lock package IDs match selection.json (44 packages)
+PASS service-provider debs.lock package IDs match selection.json (7 packages, disjoint)
+PASS compatibility/service-provider lock input metadata hashes verified (lightweight defers inventory-index hash)
+PASS compatibility baseline build.lock output files present (52 outputs; hashes deferred in lightweight mode)
+PASS compatibility service-providers build.lock output files present (12 outputs; hashes deferred in lightweight mode)
+PASS baseline compatibility coverage keeps static-only/no-code-execution/no-ABI-verdict/no-behavioral-run limits explicit
+PASS service-provider coverage keeps static-only/no-code-execution/no-behavior limits explicit
+PASS compatibility historical evidence preserved hashes verified (10 files; 2 redaction-pinned, 2 authorized-transition-pinned, 4 historical claims preserved)
+PASS compatibility service-provider prior evidence preserved hashes verified (25 files; 4 redaction-pinned, 5 authorized-transition-pinned, 9 historical claims preserved)
+PASS memory verification REPORT/RECHECK/RECHECK-UPDATE + v2 fixture/storage evidence present
+PASS recovery historical artifacts preserved/public-redaction hashes pinned; D2-RECHECK present
+PASS sessions historical REPORT/evidence preserved; RECHECK present
+PASS introspection historical evidence preserved hashes verified (57 files; 31 redaction-pinned, 2 authorized-transition-pinned, 33 historical claims preserved)
+PASS introspection current r2 inputs preserved hashes verified (8 files; 0 redaction-pinned, 3 authorized-transition-pinned, 3 historical claims preserved)
+PASS introspection REPORT/RECHECK/VERDICT chain and preserved/current evidence hashes present
+PASS recent IPC/journal/scheduler/VFS/VM independent host-model reports, scope limits, and evidence verified
+PASS coordination status/root-cause registers exist and parse
+PASS architecture docs link stable coordination status/root-cause registers
+PASS architecture docs retain explicit offline trust verifier + host-provenance limits
+PASS architecture docs reference v2 archive/warm-rerun vs v3 candidate/self-run labels, privacy redaction manifest, recent host-model evidence, memory/introspection evidence, and public/hydrated checker modes
+PASS architecture docs avoid legacy wording, stale v2-as-current/deferred-runtime claims, unsupported v3 runtime claims, and superseded open-defect verdicts
+PASS evaluation baseline report carries host-baseline-only labels
+PASS comparison smoke report carries non-OS-claim verdict
+PASS evaluation adapter contract documents deferred targets and boot measurement
+
+BLOCKED CHECKS (public metadata-only mode; not counted as failures):
+- compatibility baseline: 44 pinned .deb byte-size/SHA-256 checks skipped in public metadata-only mode (0 missing locally)
+- compatibility service-providers: 7 pinned .deb byte-size/SHA-256 checks skipped in public metadata-only mode (0 missing locally)
+RETRIEVAL instructions (see RETRIEVAL.md; network required, pinned hashes verified):
+  python3 -B compatibility/scripts/fetch_debs.py --download
+  python3 -B compatibility/service-providers/scripts/fetch_providers.py --download
+  python3 -B architecture/check_references.py --mode hydrated
+
+DEFERRED lightweight checks:
+- inventory full graph/relation/edition corpus scans
+- baseline debs.lock inventory-index hash check
+- service-provider debs.lock inventory-index hash check
+- baseline compatibility build.lock inventory-index hash check
+- service-provider build.lock inventory-index hash check
+- compatibility baseline build-lock output hash sweep
+- compatibility service-providers build-lock output hash sweep
+- compatibility/service-provider selection ID resolution against inventory.jsonl.gz
+
+51/51 checks passed

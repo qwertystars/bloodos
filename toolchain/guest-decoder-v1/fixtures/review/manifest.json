@@ -1,0 +1,145 @@
+{
+  "cases": [
+    {
+      "candidate_model": "accept",
+      "diagnostic_any": [
+        "indirect branch",
+        "target",
+        "syscall"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_indirect_embedded_syscall.elf",
+      "reason": "jmp rax jumps to offset 20, inside the immediate of the second movabs; linear decode sees no syscall and no direct branch target.",
+      "sha256": "689cf2dfc69bfad1cd09cb65f6f6be2d4f4529f0bd1c2cd1889db036a3de6812"
+    },
+    {
+      "candidate_model": "accept",
+      "diagnostic_any": [
+        "unsupported instruction",
+        "ambiguous",
+        "66"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_ambiguous_66_call.elf",
+      "reason": "Intel ignores 66 and reads rel32 (length 6); AMD/binutils read rel16 (length 4). Candidate assumes Intel and accepts the ambiguous form.",
+      "sha256": "51419a7cddf52055be76be3c254cede5338d24577e5c7bce30609799e3756973"
+    },
+    {
+      "candidate_model": "accept",
+      "diagnostic_any": [
+        "unsupported instruction",
+        "ambiguous",
+        "66"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_ambiguous_66_jcc.elf",
+      "reason": "Same vendor split for 66 0F 8x: candidate reads rel32 (length 7); AMD/binutils read rel16 (length 5).",
+      "sha256": "d50b58fd41ceb919fc7ef71f9d4409573509e214d18fa856299b9f950e420aed"
+    },
+    {
+      "candidate_model": "reject: not an instruction boundary",
+      "diagnostic_any": [
+        "unsupported instruction",
+        "ambiguous",
+        "Linux syscall opcode"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_66_jcc_syscall_at_amd_boundary.elf",
+      "reason": "Candidate reads rel32 0x050F0000 and rejects only because that target is outside the segment; AMD's rel16 form continues at 0F 05 (syscall).",
+      "sha256": "3d1eb9c128bc72dcba69532eb014b759eef23b65d5ba6653c1f9579689142f53"
+    },
+    {
+      "candidate_model": "accept",
+      "diagnostic_any": [
+        "unsupported instruction",
+        "invalid"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_invalid_lea_register.elf",
+      "reason": "8D C0 is an invalid LEA with a register source (GNU objdump: (bad)); OP1 tag 9 accepts any ModRM without validating the group/operand form.",
+      "sha256": "a2663dcaaa8334c6480f6e81ef475d2b0d2ab469edd596418e61174cce519aa9"
+    },
+    {
+      "candidate_model": "reject: unsupported instruction",
+      "diagnostic_any": [],
+      "expect": "accept",
+      "file": "cases/positive_pop_rm64.elf",
+      "reason": "8F /0 is valid POP r/m64 (POP RAX); OP1_LUT forces opcode 8F to unsupported rather than distinguishing /0 from XOP.",
+      "sha256": "2fd9586c1c87972f377568a445af2d05a68ef9f2a53d0b9cd2bbb25495a1eeb0"
+    },
+    {
+      "candidate_model": "reject: overlong instruction",
+      "diagnostic_any": [
+        "truncated instruction"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_truncated_prefix.elf",
+      "reason": "A lone legacy prefix at EOF is an incomplete instruction, but prefix_limit returns TooLong when rem < 15.",
+      "sha256": "5b519e23aff0d49458de67f093c87571744a85b8d7554ad80edf06e1fdbe6121"
+    },
+    {
+      "candidate_model": "accept",
+      "diagnostic_any": [],
+      "expect": "accept",
+      "file": "cases/positive_max_length_15.elf",
+      "reason": "14 prefixes + 1-byte opcode = 15-byte maximum accepted instruction; checks the length boundary.",
+      "sha256": "d32a2886c052363a28b91e72fa71d0592f03152e6e92dc222940604ee79f2161"
+    },
+    {
+      "candidate_model": "reject: overlong instruction",
+      "diagnostic_any": [
+        "overlong instruction"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_overlong_16.elf",
+      "reason": "15 prefixes + opcode is 16 bytes and must fail before executing the opcode.",
+      "sha256": "f1f56148070ff412fa8423b8348f64534760f60c6600b8b73cd932106c80cf1d"
+    },
+    {
+      "candidate_model": "reject: Linux syscall opcode",
+      "diagnostic_any": [
+        "Linux syscall opcode"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_rex_prefixed_syscall.elf",
+      "reason": "REX.W-prefixed syscall must still be rejected; covers a prefix class absent from candidate tests.",
+      "sha256": "94d8e67b668dbd3a855cde6c8b135fc286b75563dfd125963912eadb88333a53"
+    },
+    {
+      "candidate_model": "reject: Linux syscall opcode",
+      "diagnostic_any": [
+        "Linux syscall opcode"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_66_prefixed_syscall.elf",
+      "reason": "66-prefixed syscall must still be rejected.",
+      "sha256": "4323171d97ef19c767fe47b1e867d1d5afa2fd8e1b1a19bd8f036d56e56cc7e5"
+    },
+    {
+      "candidate_model": "reject: not an instruction boundary",
+      "diagnostic_any": [
+        "not an instruction boundary"
+      ],
+      "expect": "reject",
+      "file": "cases/negative_branch_into_prefix_sequence.elf",
+      "reason": "Branch target 7 lands inside 66 66 C3 (starts 5 and 8), covering prefix-boundary rejection.",
+      "sha256": "1b61e11d6042fb93b023b65ee9f33f2e38641a38db3cebdf1eba088505e748dd"
+    },
+    {
+      "candidate_model": "accept",
+      "diagnostic_any": [],
+      "expect": "accept",
+      "file": "cases/positive_negative_rel32_branch.elf",
+      "reason": "Negative rel32 target main-16 lands on an int3 boundary in the stub padding; checks sign-extension arithmetic.",
+      "sha256": "cb754ab926e0d7304e9888bacee557f8fb42bbfab7c3ddcb0808a327d40a50a2"
+    },
+    {
+      "candidate_model": "reject: not an instruction boundary",
+      "diagnostic_any": [],
+      "expect": "accept",
+      "file": "cases/positive_cross_rx_call.elf",
+      "reason": "Emitter contract allows multiple RX PT_LOADs; a direct call from RX segment A into boundary 0 at RX segment B is valid but scan_executable requires same-segment targets.",
+      "sha256": "becbec016da19e1dce3cf2f956b2f72e0001c5600ec25908e1ca4e6caf290740"
+    }
+  ]
+}

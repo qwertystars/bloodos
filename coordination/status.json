@@ -752,8 +752,8 @@
       "id": "boot-emitter",
       "workstream_node": "boot-emitter",
       "status": "prototype",
-      "maturity": "historical_v1_v2_emitters_preserved_v3_warm_independent_review_verified_cold_pending",
-      "summary": "Blood-written multiboot1 ELF32 emitter: current tracked v3 candidate source adds hardened freestanding parser, 1 GiB supervisor W^X page tables, TSS/IDT safe-fault handlers, handoff metadata v2, fixture modes and checks, with tracked artifacts at boot/out/v3 and pins at boot/expected-sha256sums.v3. Independent verification/boot/v3/REPORT.md records static 95/0 and gated warm runtime boot/test.sh 88/0 plus 81/81 independent checks/GDB stack/trap behavior (warm toolchain only, synthetic probes/offline early-map reference, no boot code/artifact defect); earlier self-run 87/0 evidence remains preserved but is superseded by the independent warm verdict. Remaining owner spec-04 doc correction, guest early-map rejection fixture, cold provisioning/reproducibility and hardware/OS claims stay open under RC-BOOT-V3-01/RC-BOOT-V2-01; preserved v1/v2 source/artifacts stay unchanged and this is not a general OS loader.",
+      "maturity": "historical_v1_v2_emitters_preserved_v3_warm_independent_review_verified_cold_pending_plus_static_guest_decoder_v1_overlay_pending_gated_review",
+      "summary": "Blood-written multiboot1 ELF32 emitter: current tracked v3 candidate source adds hardened freestanding parser, 1 GiB supervisor W^X page tables, TSS/IDT safe-fault handlers, handoff metadata v2, fixture modes and checks, with tracked artifacts at boot/out/v3 and pins at boot/expected-sha256sums.v3. Independent verification/boot/v3/REPORT.md records static 95/0 and gated warm runtime boot/test.sh 88/0 plus 81/81 independent checks/GDB stack/trap behavior (warm toolchain only, synthetic probes/offline early-map reference, no boot code/artifact defect); earlier self-run 87/0 evidence remains preserved but is superseded by the independent warm verdict. Remaining owner spec-04 doc correction, guest early-map rejection fixture, cold provisioning/reproducibility and hardware/OS claims stay open under RC-BOOT-V3-01/RC-BOOT-V2-01; preserved v1/v2 source/artifacts stay unchanged and this is not a general OS loader. Additive opt-in `toolchain/guest-decoder-v1/` static overlay package (not applied; tracked v3/v2/legacy pins/artifacts/docs unchanged) pins six target changes, patches 00-03 plus combined patch, 82 fixtures, and exact source parity with passing isolated runtime attempt4 staged sources (main 2107671f..., x86 1e481f0a..., x86_decode_tests 7542b2cd..., package.blood c1a1b4ac...). Its tracked evidence is static/host-side lightweight package verification only; attempt4 was prior scratch heavy-gated compiler/emitter runtime evidence (13/13 Blood VM tests, 27/27 candidate+review, 23/23 GOT, 32/32 oracle, 4/4 real payloads, v3 image byte-identical), not independent review and not re-run or published here. Deferred gated_repro.sh heavy run, independent review, integration into tracked targets, dynamic C3/CFG return targets, unsupported ISA surface, fixed boot-bridge decoder boundary, and pinned compiler-patch raw-loop test remain open under RC-BOOT-DECODER-01; no build/QEMU/boot/release claim.",
       "evidence": [
         {
           "path": "toolchain/boot_emit/main.blood"
@@ -805,13 +805,33 @@
         {
           "path": "verification/boot/V2-STATIC-REVIEW.md",
           "heading": "Outcome"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/README.md",
+          "heading": "Evidence and limits"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/STATUS.md",
+          "heading": "Verified lightweight evidence"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/evidence/release-verify.log",
+          "contains": "TOTAL FAILURES=0"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/evidence/lightweight-verify.log",
+          "contains": "lightweight_verify pass=True"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/scripts/gated_repro.sh"
         }
       ],
       "known_root_causes": [
         "RC-BLOOD-04",
         "RC-BOOT-03",
         "RC-BOOT-V2-01",
-        "RC-BOOT-V3-01"
+        "RC-BOOT-V3-01",
+        "RC-BOOT-DECODER-01"
       ]
     },
     {

@@ -151,7 +151,17 @@ The validator is stdlib-only, offline, and read-only. It checks:
   self-run warm-QEMU guest serial acceptance with preserved v3/v2 pins, not
   independent review/hardware/cold; no model port I/O, IRQ/DMA, UART/baud, or
   hardware qualification; slow-UART timeout and guest invalid-port fatal are
-  static-only), and
+  static-only), the additive opt-in
+  [`toolchain/guest-decoder-v1/`](../toolchain/guest-decoder-v1/README.md)
+  package (not applied; tracked v3/v2/legacy pins/artifacts unchanged) provides
+  static/host-only package verification of the instruction-aware decoder, boot
+  purity check, evaluation scanner, legacy-prefix GOT guard, 82 frozen fixtures
+  and deterministic patch/fixture regeneration with exact source parity to
+  prior scratch attempt4 gated runtime sources; its deferred `gated_repro.sh`
+  runner, independent review, tracked integration and decoder scope gaps
+  (dynamic C3/CFG return targets, unsupported ISA surface, fixed boot-bridge
+  boundary, pinned compiler-patch raw-loop test) remain open under
+  `RC-BOOT-DECODER-01`, and
   [`components/vm/`](../components/vm/README.md) is a pure Blood no-heap user
   mapping-plan model consuming real `components/elf` validator/placement
   fixtures and `components/memory` allocator interfaces without mirrored sources
@@ -240,7 +250,14 @@ The validator is stdlib-only, offline, and read-only. It checks:
   self-run warm-toolchain QEMU-emulator guest serial readiness (strict 91/0
   namespace run, 21/21 controls, exact 146-byte COM1 capture, preserved v3/v2
   pins; not independent review, hardware, cold-rebuild, or booted-OS evidence;
-  slow-UART timeout and guest invalid-port fatal static-only). Temporary Blood
+  slow-UART timeout and guest invalid-port fatal static-only). The additive
+  opt-in [`toolchain/guest-decoder-v1/`](../toolchain/guest-decoder-v1/README.md)
+  overlay (not applied; tracked v3/v2/legacy pins/artifacts/docs unchanged)
+  records lightweight static/host-only package checks and exact source parity
+  with prior scratch runtime attempt4 staged sources, not a rerun,
+  independent review, compiler build, boot, or release claim; its deferred
+  gated runner and open decoder scope limits remain under `RC-BOOT-DECODER-01`.
+  Temporary Blood
   seed/host toolchain remains tracked in
   [`temporary-dependencies.json`](temporary-dependencies.json).
 - [`evaluation/`](../evaluation/README.md) is a validated host-process
@@ -333,7 +350,10 @@ shim; opt-in `evaluation-v3-current-source` uses the distinct
 `verification-vfs` suites preserve their scoped inputs and are not
 default-enabled; published `verification/serial` model evidence at `8ab3163` is
 outside orchestration preserve profiles and cold work is excluded. The
-standalone `boot/serial-guest-v1/` overlay adds no orchestration suite. Structured introspection F1-F3/R1-R4
+standalone `boot/serial-guest-v1/` overlay adds no orchestration suite. The
+additive `toolchain/guest-decoder-v1/` static overlay also adds no orchestration
+suite; its deferred `gated_repro.sh` runner remains outside orchestration and
+heavy execution stays deferred. Structured introspection F1-F3/R1-R4
 implementation and scope rechecks are independently verified closed at host
 policy-model scope under `RC-COMP-INTRO-01`, while historical probes/reports
 remain preserved and superseded expectations are not claimed green. Evidence,
@@ -360,7 +380,8 @@ the mandatory gate (none were run for this update).
    verification is part of this frozen publication.
 2. Stage `coordination/` plus the root router docs (`README.md`, `AGENTS.md`)
    and the referenced frozen evidence (boot v2/v3 pins+review, serial component
-   lane, standalone `boot/serial-guest-v1/` overlay, frozen evaluation
+   lane, standalone `boot/serial-guest-v1/` overlay, additive
+   `toolchain/guest-decoder-v1/` static overlay, frozen evaluation
    results/V2+V3 handoffs/schema, and manifests). Do not stage `.bloodos/`,
    unrelated concurrent untracked overlays, ongoing cold-provisioning work, or
    superseded failed evaluation attempt directories; published `verification/serial`

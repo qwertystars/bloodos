@@ -1,0 +1,300 @@
+{
+  "cases": [
+    {
+      "category": "got",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_got_canonical.elf",
+      "note": "canonical ff15 RIP-relative call resolved from non-exec RO slot to next C3 boundary",
+      "objdump_comparable": true,
+      "sha256": "28e0a4242672d466b5549d3579e76dd97ae5cc871541ed50e7c4146aaa8374aa"
+    },
+    {
+      "category": "got",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_got_slot_exact_end.elf",
+      "note": "GOT slot has exactly 8 file-backed bytes before RO segment end",
+      "objdump_comparable": true,
+      "sha256": "837a004a1c0db81ededb340e761bdd3fe6f5b296c4b8ae0747c2a9980b8e1877"
+    },
+    {
+      "category": "got_prefix",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_got_rex_prefix.elf",
+      "note": "REX-only prefix does not change RIP-relative FF15 semantics; slot resolves to C3 boundary",
+      "objdump_comparable": true,
+      "sha256": "6c1e0f1b535b6727b713f5cfec461151f72621c45b46d419c7d3d69c57105d98"
+    },
+    {
+      "category": "got_cross_segment",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_got_cross_rx.elf",
+      "note": "GOT slot in RO points to boundary 0 in a second RX segment",
+      "objdump_comparable": true,
+      "sha256": "981f276aebd86092ff9ac14baa5805129a65b484eb07d6a1c4ab157fb35e58e4"
+    },
+    {
+      "category": "got",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_got_multiple.elf",
+      "note": "two canonical GOT call slots both resolve to the same C3 boundary",
+      "objdump_comparable": true,
+      "sha256": "813a34771f3cf7ba7910ff60c78cc5bc971e74e3f9d16275b05daf68ddc99654"
+    },
+    {
+      "category": "got",
+      "expect": "reject",
+      "expect_error": "unresolved_indirect",
+      "file": "cases/negative_got_slot_in_exec.elf",
+      "note": "GOT slot address falls inside RX segment; only non-exec file-backed slots resolve",
+      "objdump_comparable": true,
+      "sha256": "9b73281f670035ccc16ca97a38c27424e71a67c7cea7e43b876a235efb020dc3"
+    },
+    {
+      "category": "got",
+      "expect": "reject",
+      "expect_error": "unresolved_indirect",
+      "file": "cases/negative_got_slot_not_filebacked.elf",
+      "note": "slot starts 4 bytes before RO segment end; fewer than 8 file-backed bytes remain",
+      "objdump_comparable": true,
+      "sha256": "3b80c41f7e3006e34e592891d8f30b1129ad16b334ce7ac9d0be387c0668819f"
+    },
+    {
+      "category": "got",
+      "expect": "reject",
+      "expect_error": "branch_target",
+      "file": "cases/negative_got_pointer_nonexec.elf",
+      "note": "slot resolves but pointer targets RO data address outside executable boundary set",
+      "objdump_comparable": true,
+      "sha256": "5aba16cbe3b8784f29e78a31c1f66b84523bbf84305cb1b739c646d13a31b809"
+    },
+    {
+      "category": "got",
+      "expect": "reject",
+      "expect_error": "branch_target",
+      "file": "cases/negative_got_pointer_inside_immediate.elf",
+      "note": "GOT pointer targets VA inside movabs immediate containing 0f05 bytes (not a boundary)",
+      "objdump_comparable": true,
+      "sha256": "739199e2eb5e53ea0d92bfeb22ad3f833e9400b4ddef4907e2a7405afc1ec4b5"
+    },
+    {
+      "category": "got",
+      "expect": "reject",
+      "expect_error": "unresolved_indirect",
+      "file": "cases/negative_got_second_slot_unresolved.elf",
+      "note": "first GOT slot resolves; second slot is inside RX segment and must reject",
+      "objdump_comparable": true,
+      "sha256": "f2d8d22d174624b72c272ffb2f126fa0ecc014740013e7010887f2af1dda05d0"
+    },
+    {
+      "category": "got_prefix",
+      "expect": "reject",
+      "expect_error": "indirect_branch",
+      "file": "cases/negative_got_prefix_67.elf",
+      "known_prefix_gap_before_fix": true,
+      "note": "legacy prefix 67 on ff15 changes addressing/operand/branch semantics; must reject instead of treating as canonical RIP-relative GOT call",
+      "objdump_comparable": true,
+      "sha256": "d17ab89301cbb165c73aa29b4fdf3387d7e2ca82e3e2212f0e99e3e6dd286831"
+    },
+    {
+      "category": "got_prefix",
+      "expect": "reject",
+      "expect_error": "indirect_branch",
+      "file": "cases/negative_got_prefix_fs64.elf",
+      "known_prefix_gap_before_fix": true,
+      "note": "legacy prefix 64 on ff15 changes addressing/operand/branch semantics; must reject instead of treating as canonical RIP-relative GOT call",
+      "objdump_comparable": true,
+      "sha256": "4b3163adb4348fb5f01f6d0ad72762b91c65e68a9a89cf7d59e2156669e0d9c3"
+    },
+    {
+      "category": "got_prefix",
+      "expect": "reject",
+      "expect_error": "indirect_branch",
+      "file": "cases/negative_got_prefix_cs2e.elf",
+      "known_prefix_gap_before_fix": true,
+      "note": "legacy prefix 2e on ff15 changes addressing/operand/branch semantics; must reject instead of treating as canonical RIP-relative GOT call",
+      "objdump_comparable": true,
+      "sha256": "ef41890624241cab11047ce14547abbb7904fa19e105da8bd6e86cad9b615ff6"
+    },
+    {
+      "category": "got_prefix",
+      "expect": "reject",
+      "expect_error": "indirect_branch",
+      "file": "cases/negative_got_prefix_66.elf",
+      "known_prefix_gap_before_fix": true,
+      "note": "legacy prefix 66 on ff15 changes addressing/operand/branch semantics; must reject instead of treating as canonical RIP-relative GOT call",
+      "objdump_comparable": true,
+      "sha256": "2232b5e6f41d07912ad103d959fef5d4d7f3c45393a4bf82de008eeba1adc63b"
+    },
+    {
+      "category": "got_prefix",
+      "expect": "reject",
+      "expect_error": "indirect_branch",
+      "file": "cases/negative_got_prefix_lock_f0.elf",
+      "known_prefix_gap_before_fix": true,
+      "note": "legacy prefix f0 on ff15 changes addressing/operand/branch semantics; must reject instead of treating as canonical RIP-relative GOT call",
+      "objdump_comparable": true,
+      "sha256": "a4760c7bea2502f2dfcffa99bb80f4ae958f4eb6145622b600a2e1a8481752d9"
+    },
+    {
+      "category": "got_prefix",
+      "expect": "reject",
+      "expect_error": "indirect_branch",
+      "file": "cases/negative_got_prefix_bnd_f2.elf",
+      "known_prefix_gap_before_fix": true,
+      "note": "legacy prefix f2 on ff15 changes addressing/operand/branch semantics; must reject instead of treating as canonical RIP-relative GOT call",
+      "objdump_comparable": true,
+      "sha256": "0e3f1be66d8d813b3e2d9ef74cb7bbe8da1d8aa2d3d9f80c0db46c4a432642a1"
+    },
+    {
+      "category": "prefix",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_prefix_66_mov_ax.elf",
+      "note": "66-prefixed B8 consumes imm16 (length 4) before C3",
+      "objdump_comparable": true,
+      "sha256": "0718a63e2c7ab651ee9933e74e3e50f8e3c655ccd13e94b8d53713466a67fef2"
+    },
+    {
+      "category": "prefix",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_prefix_rex_legacy_order.elf",
+      "note": "legacy 66 after REX clears REX.W; B8 consumes imm16 (length 5); GNU objdump splits the ignored REX as a pseudo-line so this fixture is decode-oracle only",
+      "objdump_comparable": false,
+      "sha256": "0f49a423687e3215e5764d62f6fa0fb6c48d66f5105a89a520bb62123d84a036"
+    },
+    {
+      "category": "prefix",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_prefix_legacy_rex_order.elf",
+      "note": "REX.W after 66 makes B8 consume imm64 (length 11); 0f05 bytes are immediate data",
+      "objdump_comparable": true,
+      "sha256": "21035622db24f052fea255d450951ed653e661d034f42c40e0dfb5a06e5b5877"
+    },
+    {
+      "category": "prefix",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_prefix_rex_no_w_b8.elf",
+      "note": "REX.B without REX.W keeps B8 at imm32 width (length 6)",
+      "objdump_comparable": true,
+      "sha256": "d0c2b1e3882a09c7aa252f831a5f8087bb4d6d65d167fed391c7bc9a549f9520"
+    },
+    {
+      "category": "prefix",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_prefix_67_moffs.elf",
+      "note": "67-prefixed A1 moffs consumes disp32 (length 6), not disp64",
+      "objdump_comparable": true,
+      "sha256": "4312a0b22076db96a2b7c9c3f9724c65e8f14ccbe66d9e2df53c53d73f09b08e"
+    },
+    {
+      "category": "prefix",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_prefix_exact_15.elf",
+      "note": "10 legacy prefixes + B8 + imm32 totals exactly 15 bytes before C3 boundary",
+      "objdump_comparable": true,
+      "sha256": "f1d510a574ba425011be49f690304703b64e9e370b45050068bd8c459266313f"
+    },
+    {
+      "category": "prefix",
+      "expect": "reject",
+      "expect_error": "truncated",
+      "file": "cases/negative_prefix_truncated_67.elf",
+      "note": "lone 67 address-size prefix at exact segment EOF is truncated",
+      "objdump_comparable": true,
+      "sha256": "1c39ccdda5b4a3175eb237e21910ecda93350ae2c80bacc2da0c2a1bdc22591e"
+    },
+    {
+      "category": "prefix",
+      "expect": "reject",
+      "expect_error": "syscall",
+      "file": "cases/negative_prefix_f2_syscall.elf",
+      "note": "F2-prefixed syscall is still an actual syscall instruction",
+      "objdump_comparable": true,
+      "sha256": "9d26a1c78201bf458fbfeb6d70233a47df0f75b79dedcbda9ba2748fe1aecc58"
+    },
+    {
+      "category": "prefix",
+      "expect": "reject",
+      "expect_error": "syscall",
+      "file": "cases/negative_prefix_67_syscall.elf",
+      "note": "67-prefixed syscall is still an actual syscall instruction",
+      "objdump_comparable": true,
+      "sha256": "6931f057b6b838b3789373d4a6b1b04af1d2e9bd4699f8ba08699b26c85d6de5"
+    },
+    {
+      "category": "prefix",
+      "expect": "reject",
+      "expect_error": "overlong",
+      "file": "cases/negative_prefix_overlong_0f05.elf",
+      "note": "14 prefixes + two-byte 0f05 escape exceeds 15-byte maximum and rejects as overlong",
+      "objdump_comparable": true,
+      "sha256": "9bf0436012b139094357653c4737cedbd4664815ef1cc2d15d1d6e331fbaf1ea"
+    },
+    {
+      "category": "prefix",
+      "expect": "reject",
+      "expect_error": "ambiguous66",
+      "file": "cases/negative_prefix_66_e9_ambiguous.elf",
+      "note": "66-prefixed E9 near branch has vendor-dependent rel16/rel32 boundary",
+      "objdump_comparable": true,
+      "sha256": "fc369eaff44d22d096aa344f2e387d251f62b7bedf83d6fc6be0df6148848c86"
+    },
+    {
+      "category": "cross_segment",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_cross_rx_branch_roundtrip.elf",
+      "note": "direct branch from RX A into RX B and back into A's C3/int3 boundary padding",
+      "objdump_comparable": true,
+      "sha256": "1def8638ff6db1bfbdab8c503020d8824a9446ea2c80f0f92bd47725af323678"
+    },
+    {
+      "category": "cross_segment",
+      "expect": "reject",
+      "expect_error": "branch_target",
+      "file": "cases/negative_cross_rx_branch_into_immediate.elf",
+      "note": "branch from RX A targets VA inside movabs immediate in RX B (embedded 0f05 bytes)",
+      "objdump_comparable": true,
+      "sha256": "ae8174e06ac38e284fb1eb28fd7cd1bcdc62d7790b73f853a6a5c390cda7e4d5"
+    },
+    {
+      "category": "cross_segment",
+      "expect": "reject",
+      "expect_error": "syscall",
+      "file": "cases/negative_cross_rx_second_syscall.elf",
+      "note": "second RX segment contains actual 0f05 even though first RX segment is clean",
+      "objdump_comparable": true,
+      "sha256": "cf8623d6f2abba820d5bba6f788ec2dec68ff6d5023a5895f9fbcb36d4b0e058"
+    },
+    {
+      "category": "cross_segment",
+      "expect": "accept",
+      "expect_error": "ok",
+      "file": "cases/positive_cross_rx_unordered_phdrs.elf",
+      "note": "PT_LOAD phdrs listed in non-ascending VA order still scan by sorted VA with global boundaries",
+      "objdump_comparable": true,
+      "sha256": "388e5d3dd45f2c06450c977b75579df7a2ddea23478a814461b41e726f0bef5b"
+    },
+    {
+      "category": "cross_segment",
+      "expect": "reject",
+      "expect_error": "branch_target",
+      "file": "cases/negative_cross_rx_branch_to_ro.elf",
+      "note": "branch from RX A targets non-executable RO data address, not an instruction boundary",
+      "objdump_comparable": true,
+      "sha256": "80db0b0771b25ef2781b354dc21c879f80567e1a3fb5230c804025e77a734c4c"
+    }
+  ],
+  "generator": "make_oracle_fixtures.py",
+  "note": "Deterministic oracle fixtures; expectations target corrected behavior. known_prefix_gap_before_fix cases currently fail in the candidate decoder/eval scanner."
+}

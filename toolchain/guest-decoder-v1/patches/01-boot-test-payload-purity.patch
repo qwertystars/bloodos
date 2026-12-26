@@ -1,0 +1,40 @@
+--- a/boot/test.sh
++++ b/boot/test.sh
+@@ -281,9 +281,11 @@
+     "$PATCHED_BLOOD" build --dev boot.emit.main -o "$S/boot-emit" >"$S/build-emit.log" 2>&1
+ ); then ok "build Blood image emitter"; else bad "build Blood image emitter"; fi
+ 
+-# 6. Guest payload purity: ELF64 static, no Linux syscall opcodes, expected trap stub bytes.
+-if python3 - "$S/kernel-payload.elf" "$S/negative-payload.elf" "$S/overflow-payload.elf" <<'PY'
+-import struct, sys
++# 6. Guest payload purity: ELF64 static, instruction-aware syscall exclusion,
++# expected trap stub bytes. The Blood emitter owns the instruction-boundary check.
++if python3 - "$S/boot-emit" "$S" "$S/kernel-payload.elf" "$S/negative-payload.elf" "$S/overflow-payload.elf" <<'PY'
++import os, struct, subprocess, sys
++emitter, scratch = sys.argv[1], sys.argv[2]
+ def check(path, want_trap):
+     b = open(path, 'rb').read()
+     assert b[:4] == b'\x7fELF' and b[4] == 2 and b[5] == 1
+@@ -293,12 +295,18 @@
+     for i in range(phnum):
+         off = phoff + i * phent
+         p_type, p_flags, p_off, _, _, p_filesz = struct.unpack_from('<IIQQQQ', b, off)
+-        if p_type == 1 and (p_flags & 1):
+-            seg = b[p_off:p_off + p_filesz]
+-            assert b'\x0f\x05' not in seg, f'Linux syscall opcode in executable segment of {path}'
++        if p_type == 1:
++            assert p_off + p_filesz <= len(b)
+     if want_trap:
+         assert b'\xbf\x01\x00\x00\x00\x0f\x0b' in b, 'missing freestanding integer_overflow trap stub'
+-for arg in sys.argv[1:]:
++    out = os.path.join(scratch, 'purity-' + os.path.basename(path) + '-image.elf')
++    if os.path.exists(out):
++        os.unlink(out)
++    proc = subprocess.run([emitter, path, out], stdout=subprocess.PIPE,
++                          stderr=subprocess.STDOUT, text=True, timeout=8)
++    assert proc.returncode == 0 and os.path.isfile(out), \
++        f'instruction-aware emitter rejected {path}: {proc.stdout.strip()}'
++for arg in sys.argv[3:]:
+     check(arg, 'overflow' in arg)
+ PY
+ then ok "guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present"; else bad "guest payload purity/trap-stub check"; fi

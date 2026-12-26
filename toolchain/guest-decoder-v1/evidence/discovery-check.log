@@ -1,0 +1,62 @@
+discovery_rc=0
+{
+  "pass": true,
+  "plan": {
+    "batches": [
+      {
+        "exclude": [
+          "x86_decode_tests.blood"
+        ],
+        "include": [
+          "*"
+        ],
+        "marks": [],
+        "name": "boot.emit"
+      },
+      {
+        "exclude": [],
+        "include": [
+          "x86_decode_tests.blood"
+        ],
+        "marks": [
+          "Test",
+          "Leaf"
+        ],
+        "name": "tests"
+      }
+    ],
+    "files": [
+      "main.blood",
+      "x86.blood",
+      "x86_decode_tests.blood"
+    ],
+    "ordinary": [
+      "main.blood",
+      "x86.blood"
+    ],
+    "package": {
+      "entry": "boot.emit.main",
+      "name": "boot.emit",
+      "src": null
+    },
+    "test": [
+      "x86_decode_tests.blood"
+    ]
+  },
+  "problems": [],
+  "test_names": [
+    "real jump displacement containing 0f05 decodes as data",
+    "valid executable with 0f05 bytes in branch displacement is accepted",
+    "0f05 and unsupported bytes inside immediates or displacements are data",
+    "actual syscall instructions are rejected at instruction boundaries",
+    "direct branch targets into embedded bytes or outside the segment are rejected",
+    "unsupported and truncated instructions fail closed",
+    "canonical startup tail and freestanding trap stubs are accepted",
+    "legacy-prefixed FF15 indirect calls reject as noncanonical",
+    "indirect jumps reject while canonical GOT calls record a resolution slot",
+    "66-prefixed near branches fail closed as vendor-ambiguous",
+    "invalid ModRM forms reject while 8F /0 POP r/m64 is accepted",
+    "prefix truncation, maximum length, overlong and prefixed syscalls are exact",
+    "cross-RX direct calls validate globally and prefix-sequence targets reject"
+  ]
+}

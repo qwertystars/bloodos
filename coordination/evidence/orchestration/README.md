@@ -76,7 +76,10 @@ only and have a 180 s bound; neither cold-provisions. The lightweight
 `verification-vfs` suites preserve their scoped inputs and remain disabled by
 default; published `verification/serial` model evidence at `8ab3163` is outside
 orchestration preserve profiles and cold-provisioning work is excluded. The
-standalone `boot/serial-guest-v1/` overlay adds no orchestration suite.
+standalone `boot/serial-guest-v1/` overlay adds no orchestration suite; the
+additive `toolchain/guest-decoder-v1/` static overlay adds no orchestration
+suite either and its deferred gated runner remains outside profiles and heavy
+runs stay deferred.
 Suites requiring downloaded `.deb` payloads (`elf-model`, `compatibility-tests`,
 `verification-compatibility`) require `hydrated:compatibility/debs.lock.json`;
 on a public checkout without hydrated payloads they are `blocked`, never passed
@@ -146,7 +149,9 @@ or silently skipped.
   evaluation evidence; orchestration heavy-suite reruns remain deferred under
   memory-safe policy. Published `verification/serial` model evidence at `8ab3163`
   remains outside orchestration profile coverage and cold work is excluded; the
-  standalone `boot/serial-guest-v1/` overlay adds no orchestration suite.
+  standalone `boot/serial-guest-v1/` overlay adds no orchestration suite, and
+  the additive `toolchain/guest-decoder-v1/` static package is covered only via
+  the existing `toolchain` preserve-path hash with no added suite or gated run.
 - `historical-opt-in-diagnostics.json` / `.log` — preserved earlier v1.1.0
   snapshot (`2026-12-26T09:26:53Z`, 5 failures), kept only as historical
   evidence. Updated ELF `RECHECK.md` attributes the old `elf-model` failure to

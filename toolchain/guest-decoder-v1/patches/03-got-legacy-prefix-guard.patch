@@ -1,0 +1,71 @@
+--- a/toolchain/boot_emit/x86.blood
++++ b/toolchain/boot_emit/x86.blood
+@@ -278,7 +278,13 @@
+             if op == 0xffu8 {
+                 if modrm_reg == 4u8 || modrm_reg == 5u8 { return decode_fail(.IndirectBranch, opcode) }
+                 if modrm_reg == 2u8 {
+-                    if modrm_val != 0x15u8 { return decode_fail(.IndirectBranch, opcode) }
++                    // Canonical compiler GOT form is plain RIP-relative `ff 15 disp32`.
++                    // Any legacy prefix changes addressing/operand/branch semantics
++                    // (67 -> EIP-relative, segment overrides -> base, 66 -> callw, F0/F2/F3),
++                    // so reject it fail-closed. REX-only prefixes preserve RIP-relative here.
++                    if modrm_val != 0x15u8 || (pflags & 0x1fu8) != 0u8 {
++                        return decode_fail(.IndirectBranch, opcode)
++                    }
+                 } else if modrm_reg != 0u8 && modrm_reg != 1u8 && modrm_reg != 6u8 {
+                     return decode_fail(.Unsupported, opcode)
+                 }
+--- a/toolchain/boot_emit/x86_decode_tests.blood
++++ b/toolchain/boot_emit/x86_decode_tests.blood
+@@ -165,6 +165,37 @@
+     assert scan_stub.instructions == 35u64
+ }
+ 
++test "legacy-prefixed FF15 indirect calls reject as noncanonical" {
++    let plain = [0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_plain = x86.scan_segment(plain, 0x1000u64)
++    assert s_plain.error is .Ok
++    assert s_plain.indirect_slots.len() == 1u64
++    assert s_plain.indirect_slots[0] == 0x1006u64
++
++    // REX-only prefix does not alter RIP-relative slot semantics.
++    let rex = [0x48u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_rex = x86.scan_segment(rex, 0x1000u64)
++    assert s_rex.error is .Ok
++    assert s_rex.indirect_slots[0] == 0x1007u64
++
++    // Address-size, segment, operand-size, lock/rep prefixes are noncanonical here.
++    let p67 = [0x67u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_67 = x86.scan_segment(p67, 0x1000u64)
++    assert s_67.error is .IndirectBranch
++    let fs = [0x64u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_fs = x86.scan_segment(fs, 0x1000u64)
++    assert s_fs.error is .IndirectBranch
++    let p66 = [0x66u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_66 = x86.scan_segment(p66, 0x1000u64)
++    assert s_66.error is .IndirectBranch
++    let lock = [0xF0u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_lock = x86.scan_segment(lock, 0x1000u64)
++    assert s_lock.error is .IndirectBranch
++    let bnd = [0xF2u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_bnd = x86.scan_segment(bnd, 0x1000u64)
++    assert s_bnd.error is .IndirectBranch
++}
++
+ test "indirect jumps reject while canonical GOT calls record a resolution slot" {
+     let jmp_rax = [0xFFu8, 0xE0u8, 0xC3u8]
+     let scan_jmp = x86.scan_executable(jmp_rax, 0x1000u64)
+--- a/evaluation/bloodos_eval/x86_code_purity.py
++++ b/evaluation/bloodos_eval/x86_code_purity.py
+@@ -198,7 +198,10 @@
+                 if modrm_reg in (4, 5):
+                     return 0, "indirect_branch", opcode, None
+                 if modrm_reg == 2:
+-                    if modrm_val != 0x15:
++                    # Canonical compiler GOT form is plain RIP-relative ff 15 disp32.
++                    # Legacy prefixes alter addressing/operand/branch semantics; REX-only
++                    # prefixes preserve RIP-relative semantics and remain accepted.
++                    if modrm_val != 0x15 or (pf & 0x1F):
+                         return 0, "indirect_branch", opcode, None
+                 elif modrm_reg not in (0, 1, 6):
+                     return 0, "unsupported", opcode, None

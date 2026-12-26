@@ -1,0 +1,169 @@
+{
+  "clean_source": {
+    "export": "git archive HEAD (all tracked v3 sources)",
+    "exported_paths": [
+      "<all tracked files>"
+    ],
+    "has_bloodos": false,
+    "has_git": false,
+    "verify_rc": 0,
+    "verify_tail": "TOTAL FAILURES=0"
+  },
+  "pass": true,
+  "problems": [],
+  "sections": {
+    "clean_overlay_staging": {
+      "detail": {
+        "apply_output": "{\"applied\": [\"toolchain/boot_emit/main.blood\", \"toolchain/boot_emit/x86.blood\", \"toolchain/boot_emit/x86_decode_tests.blood\", \"boot/test.sh\", \"evaluation/bloodos_eval/blood_smoke.py\", \"evaluation/bloodos_eval/x86_code_purity.py\"], \"mode\": \"apply\", \"root\": \".bloodos/tmp/guest-decoder-v1/lightweight/staged-source\", \"unchanged\": [], \"valid\": true}",
+        "apply_rc": 0,
+        "check_rc": 0,
+        "discovery_rc": 0,
+        "idempotent_output": "{\"applied\": [], \"mode\": \"apply\", \"root\": \".bloodos/tmp/guest-decoder-v1/lightweight/staged-source\", \"unchanged\": [\"toolchain/boot_emit/main.blood\", \"toolchain/boot_emit/x86.blood\", \"toolchain/boot_emit/x86_decode_tests.blood\", \"boot/test.sh\", \"evaluation/bloodos_eval/blood_smoke.py\", \"evaluation/bloodos_eval/x86_code_purity.py\"], \"valid\": true}",
+        "idempotent_rc": 0,
+        "strict_rc": 0
+      },
+      "pass": true
+    },
+    "clean_source_verify": {
+      "detail": {
+        "export": "git archive HEAD (all tracked v3 sources)",
+        "exported_paths": [
+          "<all tracked files>"
+        ],
+        "has_bloodos": false,
+        "has_git": false,
+        "verify_rc": 0,
+        "verify_tail": "TOTAL FAILURES=0"
+      },
+      "pass": true
+    },
+    "deterministic_regeneration": {
+      "detail": {
+        "byte_identical_after_two_runs": true,
+        "diffs": [],
+        "file_count": 120,
+        "rc_run1": 0,
+        "rc_run2": 0
+      },
+      "pass": true
+    },
+    "gated_fail_closed": {
+      "detail": {
+        "output": "gated_repro: must run through coordination/scripts/heavy_job.py",
+        "rc": 2
+      },
+      "pass": true
+    },
+    "gated_script_syntax": {
+      "detail": {
+        "bash_n": true
+      },
+      "pass": true
+    },
+    "package_pins": {
+      "detail": [],
+      "pass": true
+    },
+    "public_safe_scan": {
+      "detail": [],
+      "pass": true
+    },
+    "tamper_refusal": {
+      "detail": [
+        {
+          "name": "baseline_mismatch_apply_refusal",
+          "output": "apply_overlay: FAIL: destination baseline mismatch (refusing overwrite): boot/test.sh: got d83019106a12ed579632218df12a1499e1b4d44c7da8a189fc75553fd479dedb, expected 70dcd9f53b467179e51875d44bc136769932f2a6c51dd41d316bbdec67bf6f6e or adc6b21f0b26abc92e14e4ad955f9424614239ce9d9f803a1505ab92054f6dec",
+          "pass": true,
+          "rc": 2
+        },
+        {
+          "name": "fixture_byte_tamper_pin_refusal",
+          "output": "fixture hash mismatch: fixtures/got_prefix/cases/positive_got_canonical.elf",
+          "pass": true,
+          "rc": 1
+        },
+        {
+          "name": "relaxed_got_guard",
+          "output": [
+            "FAIL relaxed/missing Blood legacy-prefix GOT guard",
+            "FAIL attempt4 source parity mismatch: toolchain/boot_emit/x86.blood",
+            "strict_check: pass=False checks=4 problems=2"
+          ],
+          "pass": true,
+          "rc": 1,
+          "repin_rc": 0
+        },
+        {
+          "name": "relaxed_blood_assertion",
+          "output": [
+            "FAIL Blood test assertion count changed/relaxed",
+            "FAIL attempt4 source parity mismatch: toolchain/boot_emit/x86_decode_tests.blood",
+            "FAIL Blood GOT-prefix test assertion relaxed/missing: assert s_rex.error is .Ok",
+            "strict_check: pass=False checks=4 problems=3"
+          ],
+          "pass": true,
+          "rc": 1,
+          "repin_rc": 0
+        },
+        {
+          "name": "relaxed_emitter_scan",
+          "output": [
+            "FAIL main.blood does not scan segments with x86.scan_segment",
+            "FAIL attempt4 source parity mismatch: toolchain/boot_emit/main.blood",
+            "strict_check: pass=False checks=4 problems=2"
+          ],
+          "pass": true,
+          "rc": 1,
+          "repin_rc": 0
+        },
+        {
+          "name": "stale_startup_tail_count",
+          "output": [
+            "FAIL startup-tail instruction count correction missing (expected 3u64)",
+            "FAIL stale pre-fix startup-tail instruction count 4u64 present",
+            "FAIL attempt4 source parity mismatch: toolchain/boot_emit/x86_decode_tests.blood",
+            "strict_check: pass=False checks=4 problems=3"
+          ],
+          "pass": true,
+          "rc": 1,
+          "repin_rc": 0
+        },
+        {
+          "got_prefix_negative_failures": 15,
+          "name": "stale_or_relaxed_emitter_rejected",
+          "output_tail": [
+            "FAIL got_prefix:cases/negative_got_66_67.elf: rc=0 output_exists=True output=''",
+            "FAIL got_prefix:cases/negative_got_f0_f3.elf: rc=0 output_exists=True output=''",
+            "released_decoder_regressions: 31/85"
+          ],
+          "pass": true,
+          "rc": 1
+        },
+        {
+          "name": "stale_output_dir_rejected",
+          "output": "run_regressions: output dir must be fresh/empty (refusing stale outputs)",
+          "pass": true,
+          "rc": 2
+        },
+        {
+          "name": "discovery_renamed_test_rejected",
+          "output": [
+            "FAIL ordinary batch does not exclude canonical test file",
+            "discovery_check: pass=False tests=0 ordinary=0 problems=4"
+          ],
+          "pass": true,
+          "rc": 1
+        },
+        {
+          "name": "discovery_hidden_batches_rejected",
+          "output": [
+            "discovery_check: pass=False tests=0 ordinary=0 problems=0"
+          ],
+          "pass": true,
+          "rc": 1
+        }
+      ],
+      "pass": true
+    }
+  }
+}

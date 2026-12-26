@@ -4813,6 +4813,100 @@
         "RC-CROSS-VERIFY-01",
         "RC-BOOT-V3-01"
       ]
+    },
+    {
+      "id": "RC-BOOT-DECODER-01",
+      "title": "Guest decoder v1 is a static opt-in overlay with prior scratch attempt4 parity; gated runner, independent review, integration, and decoder scope limits remain open",
+      "category": "boot_verification_scope_finding",
+      "layers": [
+        "L1",
+        "L2",
+        "L3",
+        "L5",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "Additive opt-in toolchain/guest-decoder-v1/ package (not auto-applied; tracked v3/v2/legacy pins, artifacts, docs, and profile targets unchanged) pins six overlay target files (toolchain/boot_emit main/x86/x86_decode_tests.blood, boot/test.sh, evaluation blood_smoke.py and x86_code_purity.py), patch series 00-03 plus deterministic combined patch, and 82 frozen fixtures in four sets (candidate 13 incl. frozen real payload, review 14, oracle 32, got_prefix 23) plus frozen real guard payload and deterministic generators. Exact source parity with the passing isolated runtime attempt4 staged sources is pinned: main.blood 2107671f6c812759c9732350b4ce1addd911e2577b9c05b953485c4712724f99, x86.blood 1e481f0aa5b49783d0bc6a1d9d3166cdb50f9e82a3f0a3d23a81cd85703ffec5, x86_decode_tests.blood 7542b2cdd24cdd6a133b9bb34688ac00eb09a4c639cc29f88bfcf5ba424c3253, and support package.blood c1a1b4ac90d29437afdc8306886c7ed1c9e2cf4ac32ad4430e9f6a45ce319ec1. The tracked package's own evidence is static/host-side lightweight verification only (release-verify 13/13 candidate, 14/14 review, 32/32 oracle, 23/23 got_prefix, 38/38 assumptions, 4/4 actual payloads, 2/2 boot images, 5/5 historical controls and deterministic patch/fixture regeneration; clean tracked-source export same; lightweight 8/8 sections; 10/10 tamper refusals; static compiler discovery 13 tests and strict pass). Prior isolated runtime attempt4 was scratch-only heavy-gated compiler/emitter evidence (13/13 Blood VM tests, 27/27 candidate+review, 23/23 GOT, 32/32 oracle, 4/4 real payloads, v3 image byte-identical; not independent review and not re-run or published here). Open gaps: deferred gated_repro.sh compiler/emitter/85-fixture run has no tracked passing evidence; independent review is absent; overlay is not applied to tracked targets; dynamic C3/CFG return targets, unsupported ISA surface, fixed boot-bridge decoder boundary, and pinned compiler-patch raw-loop test remain open. No compiler build, Blood execution, QEMU/boot, cold, release, security, or Ubuntu compatibility claim is made.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "toolchain/guest-decoder-v1/README.md",
+          "heading": "Evidence and limits"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/STATUS.md",
+          "heading": "Publication dependencies (all open before release claim)"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/STATUS.md",
+          "heading": "Exact deferred gated runner command (not run here)"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/manifest.json"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/evidence/release-verify.log",
+          "contains": "TOTAL FAILURES=0"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/evidence/clean-source-verify.log",
+          "contains": "source_mode=clean-source-export"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/evidence/lightweight-verify.log",
+          "contains": "lightweight_verify pass=True"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/evidence/tamper-refusal.log",
+          "contains": "PASS stale_startup_tail_count"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/scripts/strict_check.py",
+          "contains": "ATTEMPT4_OVERLAY_SOURCES"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/scripts/gated_repro.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "toolchain/guest-decoder-v1/evidence/release-verify.log",
+          "contains": "TOTAL FAILURES=0",
+          "state": "present"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/evidence/lightweight-verify.log",
+          "contains": "lightweight_verify pass=True",
+          "state": "present"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/evidence/tamper-refusal.log",
+          "contains": "PASS stale_startup_tail_count",
+          "state": "present"
+        },
+        {
+          "path": "toolchain/guest-decoder-v1/scripts/strict_check.py",
+          "contains": "startup-tail instruction count correction missing (expected 3u64)",
+          "state": "present"
+        },
+        {
+          "path": "toolchain/tests/test_guest_decoder_v1.py",
+          "symbol": "test_guest_decoder_v1_gated_repro_and_independent_review",
+          "state": "required",
+          "purpose": "Authorized serial heavy run of toolchain/guest-decoder-v1/scripts/gated_repro.sh must capture tracked passing compiler check/test (13/13), fresh emitter and 85/85 regressions; independent review and integration into tracked boot_emit/boot test/evaluation targets remain required without weakening pins, guards, assertions, or fixtures."
+        }
+      ],
+      "closure_criteria": [
+        "Authorized serial heavy slot runs toolchain/guest-decoder-v1/scripts/gated_repro.sh with pinned patched compiler/std-store and captures tracked evidence under evidence/gated-runs/<run-id>/ with Blood check, real test --list and VM 13/13, fresh emitter and exact 85/85 regressions; failures stop at the owning source lane without weakening checks.",
+        "Independent review covers the overlay, patches, fixtures, and gated evidence; this package's lightweight self-checks are not independent review.",
+        "Tracked-target integration is separately authorized and verified, preserving historical v3/v2/legacy-v1 pins/artifacts; static boot-bridge and decoder boundaries plus dynamic C3/CFG return targets, unsupported ISA surface, and pinned compiler-patch raw-loop test are resolved or explicitly bounded before any release claim."
+      ],
+      "related": [
+        "RC-BOOT-V3-01",
+        "RC-BLOOD-04",
+        "RC-CROSS-VERIFY-01"
+      ]
     }
   ]
 }

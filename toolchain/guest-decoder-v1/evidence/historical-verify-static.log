@@ -1,0 +1,97 @@
+PASS v3 artifact hashes match expected-sha256sums.v3
+PASS expected-sha256sums.v3 file pin
+PASS ELF32 header/entry shape
+PASS PT_LOAD[0] aligned identity file-backed
+PASS PT_LOAD[1] aligned identity file-backed
+PASS PT_LOAD[2] aligned identity file-backed
+PASS PT_LOAD[3] aligned identity file-backed
+PASS PT_LOAD[4] aligned identity file-backed
+PASS PT_LOAD[5] aligned identity file-backed
+PASS PT_LOAD non-overlap 0x100000..0x103000
+PASS PT_LOAD non-overlap 0x400000..0x4012f0
+PASS PT_LOAD non-overlap 0x402000..0x415d09
+PASS PT_LOAD non-overlap 0x1000000..0x1007000
+PASS PT_LOAD non-overlap 0x2001000..0x2008000
+PASS v3 six PT_LOADs with 3-page RX boot segment
+PASS multiboot1 header flags/checksum
+PASS 32-bit setup starts with cli
+PASS PML4[0] non-leaf supervisor RW NX=0 PS=0
+PASS PDPT[0] non-leaf supervisor RW NX=0 PS=0
+PASS all paging-structure entries supervisor U/S=0
+PASS all present leaves/tables exactly expected non-leaf/leaf shapes
+PASS no effective writable+executable mapping in 1 GiB identity map
+PASS low 1 MiB all present supervisor R+NX
+PASS boot code page RX non-writable
+PASS mapping policy GDT/TSS @0x101000
+PASS mapping policy IDT @0x102000
+PASS mapping policy boot low RAM @0x103000
+PASS mapping policy bitmap @0x2006000
+PASS mapping policy normal stack @0x2001000
+PASS mapping policy handoff @0x2005000
+PASS mapping policy exc stack @0x2010000
+PASS mapping policy page tables @0x1000000
+PASS mapping policy page table window end @0x11ff000
+PASS mapping policy 2MiB data @0x300000
+PASS guard page 0x2000000 absent
+PASS guard page 0x200f000 absent
+PASS kernel payload ELF64 little endian
+PASS kernel payload ET_EXEC x86-64 entry 0x402000
+PASS payload PT_LOAD[0] W^X static ELF flags/alignment
+PASS payload bytes copied verbatim @0x400000
+PASS payload PT_LOAD[1] W^X static ELF flags/alignment
+PASS no Linux syscall opcode in payload exec segment 0x402000
+PASS payload bytes copied verbatim @0x402000
+PASS kernel payload has two PT_LOAD segments (R, RX)
+PASS payload entry has pinned freestanding start stub/tail
+PASS payload aligned executable main target 0x40ad70
+PASS PT_PAYLOAD entire window exact R/NX or RX pages and absent holes
+PASS only boot RX and exact payload RX pages executable
+PASS GDTR limit 0x27 base 0x101000
+PASS IDTR limit 4095 base 0x102000
+PASS 64-bit code descriptor L=1,D=0
+PASS flat data descriptor
+PASS 16-byte TSS64 available descriptor at 0x101100 limit 0x67
+PASS TSS64 RSP0=0x2004ff0
+PASS TSS64 IST1=0x2013ff0
+PASS TSS64 I/O map base 0x68 > limit disables bitmap
+PASS other IST fields zero
+PASS handoff v2 fixed fields
+PASS handoff reserved ranges exact (boot, tables, stack, exc, payload)
+PASS handoff mutable bitmap header
+PASS all 251 other IDT gates valid not-present interrupt gates
+PASS IDT[6] present 64-bit interrupt gate selector8 IST1 -> 0x100360
+PASS IDT[8] present 64-bit interrupt gate selector8 IST1 -> 0x100480
+PASS IDT[11] present 64-bit interrupt gate selector8 IST1 -> 0x100450
+PASS IDT[13] present 64-bit interrupt gate selector8 IST1 -> 0x100420
+PASS IDT[14] present 64-bit interrupt gate selector8 IST1 -> 0x100380
+PASS #UD handler mov eax,edi; out 0x501; hlt
+PASS #GP handler exit value 0x48 on 0x501
+PASS #NP handler exit value 0x46 on 0x501
+PASS #DF handler exit value 0x49 on 0x501
+PASS PF handler decodes completely as leaf machine code
+PASS PF handler uses only leaf classification/output instructions
+PASS PF oracle P=0 not-present: ecode=0x0 cr2=0x500000 -> 0x40
+PASS PF oracle P=0 normal guard: ecode=0x0 cr2=0x2000fe8 -> 0x43
+PASS PF oracle P=0 exception guard: ecode=0x0 cr2=0x200f000 -> 0x43
+PASS PF oracle 64-bit CR2 high bits not guard: ecode=0x0 cr2=0x10002000000 -> 0x40
+PASS PF oracle P=0 precedes I/D: ecode=0x10 cr2=0x500000 -> 0x40
+PASS PF oracle P=0 RSVD: ecode=0x8 cr2=0x500000 -> 0x44
+PASS PF oracle P=0 RSVD precedes I/D: ecode=0x18 cr2=0x500000 -> 0x44
+PASS PF oracle P=1 I/D exec: ecode=0x11 cr2=0x400000 -> 0x42
+PASS PF oracle P=1 I/D precedes W: ecode=0x13 cr2=0x402000 -> 0x42
+PASS PF oracle P=1 W/R write: ecode=0x3 cr2=0x402000 -> 0x41
+PASS PF oracle P=1 RSVD precedes W: ecode=0xb cr2=0x402000 -> 0x44
+PASS PF oracle P=1 RSVD: ecode=0x9 cr2=0x500000 -> 0x44
+PASS PF oracle P=1 other protection: ecode=0x5 cr2=0x500000 -> 0x45
+PASS PF handler checks P=0 before I/D and uses 64-bit guard compare subset
+PASS boot setup key instructions/order exact (LTR before paging; NXE before PG)
+PASS trampoline initializes stack/calls main/out 0x501
+PASS probe generator covers all fixed QEMU controls exactly
+PASS FAULT-GP is out-of-limit DS selector 0x28 (not null SS)
+PASS stack-overflow probe steps 4KiB and writes [rsp]
+PASS stack-overflow expected CR2 = 0x2000fe8 matches trampoline call/stack geometry
+PASS NP/DF probes use int 0x81; DF fixture mode clears IDT[11] only
+PASS reserved-PTE fixture pins reserved bit 40
+PASS all fixed probe ELFs have pinned start stub/tail and no 0f05
+INFO boot/test.sh QEMU wrappers still use shell timeout status (no WIFEXITED check): absent
+independent_v3_static: 0 failure(s)
