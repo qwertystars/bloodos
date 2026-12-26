@@ -1,0 +1,31 @@
+namespace boot.kernel;
+
+/// Sum 0..n with an explicit loop so the compiled payload contains a real branch.
+fn sum_to(n: u64) -> u64 {
+    loop (i: u64 = 0u64, acc: u64 = 0u64) {
+        if i > n {
+            break acc
+        } else {
+            continue(i + 1u64, acc + i)
+        }
+    }
+}
+
+/// A helper with arguments and arithmetic; the standalone payload lowers it as a GOT call.
+fn mix(a: u64, b: u64) -> u64 {
+    a * 3u64 + b
+}
+
+/// First boot payload: validate the memory handoff through the shared early-map validator,
+/// allocate real frames from QEMU's map, then return the computed smoke result 42. The boot
+/// bridge passes AL to isa-debug-exit, so a clean pass reports `(42 << 1) | 1 = 85`; memory
+/// probe failures return `100 + legacy probe code` and remain distinct.
+pub fn main() -> u8 {
+    let mem_rc: u8 = provide { std.Unsafe } { early.live_probe() }
+    if mem_rc != 0u8 {
+        return 100u8 + mem_rc
+    }
+    let total = sum_to(5u64)
+    let result = mix(total - 2u64, 3u64)
+    result.to_u8()
+}

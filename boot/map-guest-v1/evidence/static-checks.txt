@@ -1,0 +1,44 @@
+== manifests-check rc=0 ==
+generate_manifests_ok: 70 entries, 21 cases/20 QEMU fixtures, preserved v3=11 v2=4
+== generator-check rc=0 ==
+early_guest_artifacts_ok: 21 sources, 21 blobs, 20 QEMU fixtures
+== static-fixtures rc=0 ==
+early_guest_fixture_tests_ok: 21 generated cases, 20 QEMU fixtures (valid_minimal exit 97; 15 rejection classes 161..191 except unreachable 181)
+== independent-oracle rc=0 ==
+early_map_oracle_ok: cases=21 qemu=20 excluded=['info_above_window_but_mapped'] reject_classes=15 missing_reachable=[]
+== bash-syntax rc=0 ==
+
+== verify-overlay rc=0 ==
+PASS public-safety/preserved-v3-v2 pins/static manifests
+PASS generator --check, 21 cases/20 QEMU fixtures/1 offline-only, oracle
+PASS clean staging 57 files exact tree/byte-identical/clean removal
+PASS staging refuses traversal/private/absolute/symlink destinations
+PASS portable unrelated-cwd staged checks and signal-safe status regression
+PASS provenance closure status=static-only runtime=pending artifacts=false
+verify_overlay=PASS
+scope=lightweight host-side checks only; no Blood compiler/build/QEMU/scope/Git
+== unittests rc=0 ==
+test_contract_bijection_unique_exits_and_live_control (test_oracle.OracleMutationTests.test_contract_bijection_unique_exits_and_live_control) ... ok
+test_deterministic_blob_mutations_change_or_detect_outcome (test_oracle.OracleMutationTests.test_deterministic_blob_mutations_change_or_detect_outcome) ... ok
+test_full_reconciliation_present_guards_and_live_control (test_oracle.OracleMutationTests.test_full_reconciliation_present_guards_and_live_control) ... ok
+test_json_marker_and_manifest_mutations_detected (test_oracle.OracleMutationTests.test_json_marker_and_manifest_mutations_detected) ... ok
+test_live_multiboot_control_and_offline_case_source_checks (test_oracle.OracleMutationTests.test_live_multiboot_control_and_offline_case_source_checks) ... ok
+test_source_validator_and_runner_mutations_detected (test_oracle.OracleMutationTests.test_source_validator_and_runner_mutations_detected) ... ok
+test_clean_file_only_checkout_parity_and_empty_dir_tolerance (test_staging.CleanStagingTests.test_clean_file_only_checkout_parity_and_empty_dir_tolerance) ... ok
+test_clean_isolated_root_staging_and_pin_tamper_refusal (test_staging.CleanStagingTests.test_clean_isolated_root_staging_and_pin_tamper_refusal) ... ok
+test_clean_staging_exact_tree_staged_checks_and_cleanup (test_staging.CleanStagingTests.test_clean_staging_exact_tree_staged_checks_and_cleanup) ... ok
+test_staging_containment_private_symlink_and_unmarked_refusal (test_staging.CleanStagingTests.test_staging_containment_private_symlink_and_unmarked_refusal) ... ok
+test_workspace_root_containment_missing_project_and_nested_scratch_refusal (test_staging.CleanStagingTests.test_workspace_root_containment_missing_project_and_nested_scratch_refusal) ... ok
+test_generated_artifacts_and_manifests_current (test_staging.ManifestAndStaticTests.test_generated_artifacts_and_manifests_current) ... ok
+test_public_safety_no_private_sibling_or_python_artifacts (test_staging.ManifestAndStaticTests.test_public_safety_no_private_sibling_or_python_artifacts) ... ok
+test_runner_signal_safe_tokens_and_status_regression (test_staging.ManifestAndStaticTests.test_runner_signal_safe_tokens_and_status_regression) ... ok
+test_version_separated_manifests_and_preserved_pins (test_staging.ManifestAndStaticTests.test_version_separated_manifests_and_preserved_pins) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 5.206s
+
+OK
+run_all_rc=0
+stopped_at=none
+scope=lightweight static/host-side checks only; no Blood compiler/build/QEMU/scope/Git
+runtime=gated compile/build/emit/QEMU acceptance pending; preserved v3/v2 pins untouched

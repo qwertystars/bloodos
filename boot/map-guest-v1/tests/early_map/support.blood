@@ -1,0 +1,44 @@
+namespace boot.tests.early_map.support;
+
+/// Fixed synthetic allocator/bitmap configuration for all 15 guest early-map controls.
+/// The bitmap slice itself is a local stack array; the storage base mirrors the v3 layout
+/// so reservation coverage checks the same fixed boot frames without touching live boot state.
+pub const FIXTURE_BITMAP_BASE: u64 = 0x2006000u64;
+pub const FIXTURE_BITMAP_BYTES: u64 = 0x2000u64;
+pub const FIXTURE_WINDOW_BASE: u64 = 0u64;
+pub const FIXTURE_WINDOW_FRAMES: u64 = 32768u64;
+pub const FIXTURE_RESERVED_COUNT: u64 = 6u64;
+
+pub fn fixture_reserved_starts() -> [u64; 16] {
+    [
+        0x100000u64, 0x1000000u64, 0x2000000u64,
+        0x2005000u64, 0x2006000u64, 0x200f000u64,
+        0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64,
+    ]
+}
+
+pub fn fixture_reserved_ends() -> [u64; 16] {
+    [
+        0x103000u64, 0x1007000u64, 0x2005000u64,
+        0x2006000u64, 0x2008000u64, 0x2014000u64,
+        0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64,
+    ]
+}
+
+pub fn fixture_frame_is_free(alloc: memory.Allocator, bitmap: [u64], addr: u64) -> bool {
+    match (try alloc.frame_state(bitmap, addr)) {
+        .Ok(s) => s is .Free,
+        .Err(_) => false,
+    }
+}
+
+pub fn fixture_frame_is_unavailable(alloc: memory.Allocator, bitmap: [u64], addr: u64) -> bool {
+    match (try alloc.frame_state(bitmap, addr)) {
+        .Ok(s) => s is .Unavailable,
+        .Err(_) => false,
+    }
+}
+
+pub fn fixture_present(map: early.PresentMap, addr: u64, len: u64) -> bool needs { std.Unsafe } {
+    early.present_read(map, addr, len)
+}

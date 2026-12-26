@@ -481,13 +481,13 @@ class JournalGuestConfigTests(unittest.TestCase):
         # plus intentionally published overlays; concurrent untracked overlays,
         # generated pycache, and runner-owned logs must never enter profile inputs.
         for forbidden in (
-            "boot/map-guest-v1/",
             "verification/boot/stack-analysis/",
             "boot/task-guest-v1/tools/__pycache__/",
             "boot/journal-guest-v1/evidence/logs/",
         ):
             self.assertFalse(any(rel.startswith(forbidden) for rel in candidate_files), forbidden)
         self.assertIn("boot/journal-guest-v1/README.md", candidate_files)
+        self.assertIn("boot/map-guest-v1/README.md", candidate_files)
         self.assertIn("toolchain/guest-decoder-v1/README.md", candidate_files)
         self.assertIn("toolchain/contract-provider-candidate/README.md", candidate_files)
         self.assertIn("boot/vm-guest-v1/README.md", candidate_files)

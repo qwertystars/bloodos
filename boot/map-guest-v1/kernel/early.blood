@@ -1,0 +1,707 @@
+/// Shared v3 early-map validation core for the live kernel and guest fixture controls.
+///
+/// `PresentMap` is either the live hardware page-table walk (`hardware = true`) or fixed
+/// synthetic ranges (`hardware = false`). Every metadata raw read is preceded by a
+/// `present_read`/`present_write`/`present_range` check. `EarlyOutcome.legacy_code` preserves
+/// all live kernel probe failure codes; fixture guest tests consume `EarlyOutcome.status`
+/// through `fixture_marker`.
+namespace early;
+
+pub const PAGE_SIZE: u64 = 4096u64;
+pub const MAPPED_LIMIT: u64 = 0x40000000u64;
+pub const LOW_POLICY_END: u64 = 0x100000u64;
+pub const HANDOFF_VADDR: u64 = 0x2005000u64;
+pub const HANDOFF_BYTES: u64 = 0x1000u64;
+pub const HANDOFF_VERSION: u32 = 2u32;
+pub const HANDOFF_MAGIC: u32 = 0x444f4c42u32;
+pub const HANDOFF_TABLE_OFF: u64 = 0x40u64;
+pub const HANDOFF_MAX_RANGES: u64 = 16u64;
+pub const HANDOFF_WORDS_HEADER_OFF: u64 = 0x180u64;
+pub const MULTIBOOT_MAGIC: u32 = 0x2badb002u32;
+pub const MULTIBOOT_INFO_SIZE: u64 = 116u64;
+pub const MULTIBOOT_INFO_MMAP_FLAG: u32 = 0x40u32;
+pub const MULTIBOOT_INFO_CMDLINE_FLAG: u32 = 0x04u32;
+pub const MULTIBOOT_INFO_MODS_FLAG: u32 = 0x08u32;
+pub const MULTIBOOT_INFO_BOOTLOADER_FLAG: u32 = 0x200u32;
+pub const PROBE_FREE_FRAME: u64 = 0x200000u64;
+pub const PROBE_MAP_GAP: u64 = 0xa0000u64;
+pub const PT_VADDR: u64 = 0x1000000u64;
+pub const PTE_NX: u64 = 0x8000000000000000u64;
+pub const PT_STACK_VADDR: u64 = 0x1003000u64;
+pub const PT_PAYLOAD_VADDR: u64 = 0x1004000u64;
+pub const PT_BOOT_VADDR: u64 = 0x1005000u64;
+pub const PT_TABLES_VADDR: u64 = 0x1006000u64;
+pub const EXC_GUARD_VADDR: u64 = 0x200f000u64;
+pub const EXC_STACK_VADDR: u64 = 0x2010000u64;
+pub const EXC_STACK_BYTES: u64 = 0x4000u64;
+pub const MAX_PRESENT_RANGES: u64 = 16u64;
+
+/// Extra guest fixture failure markers, disjoint from status markers, live/fault exits,
+/// signal tokens, and timeout tokens.
+pub const FIXTURE_POSTCHECK_FAILED: u8 = 0x60u8;
+pub const FIXTURE_STATUS_MISMATCH: u8 = 0x61u8;
+
+/// Present-page source: live v3 hardware page-table walk or fixed synthetic ranges.
+@derive(Copy)
+pub struct PresentMap {
+    pub hardware: bool,
+    pub range_count: u64,
+    pub starts: [u64; 16],
+    pub ends: [u64; 16],
+}
+
+pub fn PresentMap.hardware_map() -> PresentMap {
+    PresentMap {
+        hardware: true,
+        range_count: 0u64,
+        starts: [0u64; 16],
+        ends: [0u64; 16],
+    }
+}
+
+pub fn PresentMap.synthetic(range_count: u64, starts: [u64; 16], ends: [u64; 16]) -> PresentMap {
+    PresentMap { hardware: false, range_count, starts, ends }
+}
+
+pub fn present_map_valid(map: PresentMap) -> bool {
+    if map.hardware {
+        return true
+    }
+    if map.range_count == 0u64 || map.range_count > MAX_PRESENT_RANGES {
+        return false
+    }
+    for i in 0..map.range_count {
+        let start = map.starts[i]
+        let end = map.ends[i]
+        if start >= end || start % PAGE_SIZE != 0u64 || end % PAGE_SIZE != 0u64
+            || end > MAPPED_LIMIT {
+            return false
+        }
+        for j in 0..map.range_count {
+            if i != j {
+                let other_start = map.starts[j]
+                let other_end = map.ends[j]
+                if start < other_end && other_start < end {
+                    return false
+                }
+            }
+        }
+    }
+    true
+}
+
+pub fn checked_range(base: u64, length: u64) -> bool {
+    base < MAPPED_LIMIT && length <= MAPPED_LIMIT - base
+}
+
+pub fn load_u32(bytes: [u8], at: u64) -> u32 {
+    std.bytes.load_u32_le(bytes, at)
+}
+
+pub fn load_u64(bytes: [u8], at: u64) -> u64 {
+    std.bytes.load_u64_le(bytes, at)
+}
+
+/// Trusted raw read of boot-owned page-table storage, never guest metadata.
+priv fn read_pt_u64(addr: u64) -> u64 needs { std.Unsafe } {
+    // Trusted raw read: boot-owned page table storage (not guest metadata).
+    let phys = std.PhysRegion { addr, bytes: 8u64 }
+    let bytes: [u8] = std.phys_bytes_from_parts(phys, addr, 8u64)
+    load_u64(bytes, 0u64)
+}
+
+/// Whether one 4 KiB identity page is present with effective supervisor permissions.
+priv fn hardware_page_present(addr: u64, write: bool) -> bool needs { std.Unsafe } {
+    let pml4e: u64 = read_pt_u64(PT_VADDR)
+    if (pml4e & 1u64) == 0u64 || (pml4e & 4u64) != 0u64 { return false }
+    if (pml4e & 0x80u64) != 0u64 { return false }
+    if (pml4e & 0x000ffffffffff000u64) != PT_VADDR + PAGE_SIZE { return false }
+    let pdpte: u64 = read_pt_u64(PT_VADDR + PAGE_SIZE)
+    if (pdpte & 1u64) == 0u64 || (pdpte & 4u64) != 0u64 { return false }
+    if (pdpte & 0x80u64) != 0u64 { return false }
+    if (pdpte & 0x000ffffffffff000u64) != PT_VADDR + 2u64 * PAGE_SIZE { return false }
+    let effective_rw: bool = (pml4e & 2u64) != 0u64 && (pdpte & 2u64) != 0u64
+    let effective_nx: bool = (pml4e & PTE_NX) != 0u64 || (pdpte & PTE_NX) != 0u64
+    let pdi: u64 = (addr >> 21u64) & 0x1ffu64
+    let pde: u64 = read_pt_u64(PT_VADDR + 2u64 * PAGE_SIZE + pdi * 8u64)
+    if (pde & 1u64) == 0u64 || (pde & 4u64) != 0u64 { return false }
+    effective_rw = effective_rw && (pde & 2u64) != 0u64
+    effective_nx = effective_nx || (pde & PTE_NX) != 0u64
+    if (pde & 0x80u64) != 0u64 {
+        if write && (!effective_rw || !effective_nx) { return false }
+        return true
+    }
+    let table: u64 = 0u64
+    if pdi == 0u64 {
+        table = PT_BOOT_VADDR
+    } else if pdi == 2u64 {
+        table = PT_PAYLOAD_VADDR
+    } else if pdi == 8u64 {
+        table = PT_TABLES_VADDR
+    } else if pdi == 16u64 {
+        table = PT_STACK_VADDR
+    } else {
+        return false
+    }
+    if (pde & 0x000ffffffffff000u64) != table { return false }
+    let pti: u64 = (addr >> 12u64) & 0x1ffu64
+    let leaf: u64 = read_pt_u64(table + pti * 8u64)
+    if (leaf & 1u64) == 0u64 || (leaf & 4u64) != 0u64 { return false }
+    effective_rw = effective_rw && (leaf & 2u64) != 0u64
+    effective_nx = effective_nx || (leaf & PTE_NX) != 0u64
+    if write && (!effective_rw || !effective_nx) { return false }
+    true
+}
+
+priv fn synthetic_page_present(map: PresentMap, page: u64) -> bool {
+    for i in 0..map.range_count {
+        let start = map.starts[i]
+        let end = map.ends[i]
+        if page >= start && page < end {
+            return true
+        }
+    }
+    false
+}
+
+/// Verify every 4 KiB page touched by `[addr, addr+len)` is present according to `map`.
+pub fn present_range(map: PresentMap, addr: u64, len: u64, write: bool) -> bool needs { std.Unsafe } {
+    if len == 0u64 { return true }
+    if !checked_range(addr, len) { return false }
+    if !present_map_valid(map) { return false }
+    let first: u64 = addr / PAGE_SIZE
+    let last: u64 = (addr + len - 1u64) / PAGE_SIZE
+    let i: u64 = first
+    while i <= last {
+        if map.hardware {
+            if !hardware_page_present(i * PAGE_SIZE, write) { return false }
+        } else if !synthetic_page_present(map, i * PAGE_SIZE) {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn present_read(map: PresentMap, addr: u64, len: u64) -> bool needs { std.Unsafe } {
+    present_range(map, addr, len, false)
+}
+
+pub fn present_write(map: PresentMap, addr: u64, len: u64) -> bool needs { std.Unsafe } {
+    present_range(map, addr, len, true)
+}
+
+/// Semantic early-map status classes shared by live validation and fixture markers.
+@derive(Copy, Eq, Show)
+pub enum EarlyStatus {
+    Success,
+    HandoffInvalid,
+    InfoInvalid,
+    InfoUnmapped,
+    NoMmap,
+    MmapLimit,
+    MmapUnmapped,
+    MapMalformed,
+    MapOverflow,
+    NoFreeFrames,
+    StringUnmapped,
+    StringTooLong,
+    ModuleRange,
+    ModuleUnmapped,
+    ReservationFailed,
+    ReservationCoverage,
+    PresentMapInvalid,
+}
+
+@derive(Copy)
+pub struct EarlyOutcome {
+    pub status: EarlyStatus,
+    pub legacy_code: u8,
+}
+
+priv fn fail(status: EarlyStatus, legacy_code: u8) -> EarlyOutcome {
+    EarlyOutcome { status, legacy_code }
+}
+
+priv fn ok() -> EarlyOutcome {
+    EarlyOutcome { status: EarlyStatus.Success, legacy_code: 0u8 }
+}
+
+/// Fixture debug-exit marker values: success 0x30; rejection classes 0x50..0x5f exactly as
+/// pinned by `early_map_cases.json`.
+pub fn fixture_marker(status: EarlyStatus) -> u8 {
+    match status {
+        .Success => 0x30u8,
+        .InfoUnmapped => 0x50u8,
+        .MmapUnmapped => 0x51u8,
+        .MmapLimit => 0x52u8,
+        .NoMmap => 0x53u8,
+        .MapMalformed => 0x54u8,
+        .MapOverflow => 0x55u8,
+        .NoFreeFrames => 0x56u8,
+        .StringUnmapped => 0x57u8,
+        .ModuleRange => 0x58u8,
+        .ModuleUnmapped => 0x59u8,
+        .InfoInvalid => 0x5au8,
+        .HandoffInvalid => 0x5bu8,
+        .ReservationFailed => 0x5cu8,
+        .ReservationCoverage => 0x5du8,
+        .PresentMapInvalid => 0x5eu8,
+        .StringTooLong => 0x5fu8,
+    }
+}
+
+/// Whether every in-window frame page touched by `[start, end)` is currently Unavailable.
+pub fn range_unavailable(alloc: memory.Allocator, bitmap: [u64], start: u64, end: u64) -> bool {
+    if end <= start {
+        return true
+    }
+    let win_lo: u64 = alloc.base()
+    let win_hi: u64 = alloc.limit()
+    let lo: u64 = if start > win_lo { start } else { win_lo }
+    let hi: u64 = if end < win_hi { end } else { win_hi }
+    if lo >= hi {
+        return true
+    }
+    let page_start: u64 = (lo / memory.PAGE_SIZE) * memory.PAGE_SIZE
+    let page_last: u64 = ((hi - 1u64) / memory.PAGE_SIZE) * memory.PAGE_SIZE
+    let at: u64 = page_start
+    loop {
+        match (try alloc.frame_state(bitmap, at)) {
+            .Ok(s) => if !(s is .Unavailable) { return false },
+            .Err(_) => return false,
+        }
+        if at >= page_last {
+            break
+        }
+        at = at + memory.PAGE_SIZE
+    }
+    true
+}
+
+/// Reserve a NUL-terminated multiboot string; every raw chunk is present-checked first.
+priv fn reserve_cstring(
+    map: PresentMap,
+    mut alloc: memory.Allocator,
+    mut bitmap: [u64],
+    addr: u64,
+    legacy_code: u8,
+) -> EarlyOutcome needs { std.Unsafe } {
+    if addr == 0u64 || addr >= MAPPED_LIMIT {
+        return fail(EarlyStatus.StringUnmapped, legacy_code)
+    }
+    let max_scan: u64 = 4096u64
+    let avail: u64 = MAPPED_LIMIT - addr
+    let scan_len: u64 = if max_scan < avail { max_scan } else { avail }
+    let n: u64 = 0u64
+    let found: bool = false
+    while n < scan_len {
+        let cur: u64 = addr + n
+        let rem_in_page: u64 = PAGE_SIZE - (cur % PAGE_SIZE)
+        let want: u64 = if rem_in_page < scan_len - n { rem_in_page } else { scan_len - n }
+        if !present_read(map, cur, want) {
+            return fail(EarlyStatus.StringUnmapped, legacy_code)
+        }
+        // Guarded raw read: present_read(map, cur, want) above.
+        let chunk_region = std.PhysRegion { addr: cur, bytes: want }
+        let chunk: [u8] = std.phys_bytes_from_parts(chunk_region, cur, want)
+        let j: u64 = 0u64
+        while j < want {
+            if chunk[j] == 0u8 {
+                n = n + j + 1u64
+                found = true
+                break
+            }
+            j = j + 1u64
+        }
+        if found {
+            break
+        }
+        n = n + want
+    }
+    if !found {
+        return fail(EarlyStatus.StringTooLong, legacy_code)
+    }
+    let end: u64 = addr + n
+    if !checked_range(addr, n) {
+        return fail(EarlyStatus.StringUnmapped, legacy_code)
+    }
+    match (try alloc.reserve_range(mut bitmap, addr, end)) {
+        .Ok(_) => if range_unavailable(alloc, bitmap, addr, end) {
+            ok()
+        } else {
+            fail(EarlyStatus.ReservationCoverage, legacy_code)
+        },
+        .Err(_) => fail(EarlyStatus.ReservationFailed, legacy_code),
+    }
+}
+
+/// Shared early-map validator from guarded multiboot info through metadata reservations.
+/// `storage` identifies the caller-owned bitmap backing; `reserved_*` contains the fixed
+/// boot/handoff ranges (live) or fixed synthetic boot ranges (fixture).
+pub fn validate_early_core(
+    map: PresentMap,
+    mbi_addr: u64,
+    mut alloc: memory.Allocator,
+    mut bitmap: [u64],
+    storage: memory.BitmapStorage,
+    window_base: u64,
+    window_count: u64,
+    reserved_count: u64,
+    reserved_starts: [u64; 16],
+    reserved_ends: [u64; 16],
+    live_map_probes: bool,
+) -> EarlyOutcome needs { std.Unsafe } {
+    if !present_map_valid(map) {
+        return fail(EarlyStatus.PresentMapInvalid, 74u8)
+    }
+    if reserved_count > HANDOFF_MAX_RANGES {
+        return fail(EarlyStatus.ReservationFailed, 33u8)
+    }
+    if bitmap.len != memory.bitmap_words(window_count) {
+        return fail(EarlyStatus.HandoffInvalid, 20u8)
+    }
+
+    // 1. Multiboot info block: validate the whole range before forming the raw slice.
+    if !present_read(map, mbi_addr, MULTIBOOT_INFO_SIZE) {
+        return fail(EarlyStatus.InfoUnmapped, 69u8)
+    }
+    // Guarded raw read: present_read(map, mbi_addr, MULTIBOOT_INFO_SIZE) above.
+    let info_region = std.PhysRegion { addr: mbi_addr, bytes: MULTIBOOT_INFO_SIZE }
+    let info: [u8] = std.phys_bytes_from_parts(info_region, mbi_addr, MULTIBOOT_INFO_SIZE)
+    let flags: u32 = load_u32(info, 0u64)
+    if (flags & MULTIBOOT_INFO_MMAP_FLAG) == 0u32 {
+        return fail(EarlyStatus.NoMmap, 22u8)
+    }
+    let mmap_length: u64 = load_u32(info, 44u64).to_u64()
+    let mmap_addr: u64 = load_u32(info, 48u64).to_u64()
+    if mmap_length == 0u64 || !checked_range(mmap_addr, mmap_length) {
+        return fail(EarlyStatus.MmapLimit, 23u8)
+    }
+    if !present_read(map, mmap_addr, mmap_length) {
+        return fail(EarlyStatus.MmapUnmapped, 70u8)
+    }
+    // Guarded raw read: present_read(map, mmap_addr, mmap_length) above.
+    let mmap_region = std.PhysRegion { addr: mmap_addr, bytes: mmap_length }
+    let mmap: [u8] = std.phys_bytes_from_parts(mmap_region, mmap_addr, mmap_length)
+
+    // 2. Initialize allocator over the validated map and page-backed bitmap storage.
+    match (try alloc.init_from_mmap_with_storage(
+        mut bitmap, window_base, window_count, mmap, mmap_length, storage
+    )) {
+        .Ok(_) => {}
+        .Err(err) => {
+            if err is memory.MemoryError.MalformedMap {
+                return fail(EarlyStatus.MapMalformed, 25u8)
+            }
+            if err is memory.MemoryError.MapRangeOverflow {
+                return fail(EarlyStatus.MapOverflow, 25u8)
+            }
+            return fail(EarlyStatus.ReservationFailed, 25u8)
+        },
+    }
+    if !alloc.is_initialized() || alloc.base() != window_base || alloc.frame_count() != window_count {
+        return fail(EarlyStatus.ReservationFailed, 26u8)
+    }
+    if alloc.free_count() == 0u64 {
+        return fail(EarlyStatus.NoFreeFrames, 27u8)
+    }
+
+    // 2a. Live map probes preserve the original live ABI codes; fixtures skip them.
+    if live_map_probes {
+        match (try alloc.frame_state(bitmap, PROBE_FREE_FRAME)) {
+            .Ok(s) => if !(s is .Free) { return fail(EarlyStatus.ReservationCoverage, 28u8) },
+            .Err(_) => return fail(EarlyStatus.ReservationCoverage, 28u8),
+        }
+        match (try alloc.frame_state(bitmap, PROBE_MAP_GAP)) {
+            .Ok(s) => if !(s is .Unavailable) { return fail(EarlyStatus.ReservationCoverage, 29u8) },
+            .Err(_) => return fail(EarlyStatus.ReservationCoverage, 29u8),
+        }
+    }
+
+    let mark = memory.MmapCursor.start(mmap_length)
+    let mark_done = false
+    while !mark_done {
+        match mark.next(mmap) {
+            .End => mark_done = true,
+            .Malformed => return fail(EarlyStatus.MapMalformed, 30u8),
+            .Entry(e) => {
+                if e.kind != memory.MMAP_TYPE_AVAILABLE && e.length != 0u64 {
+                    let end = e.base + e.length
+                    let win_end = window_base + window_count * memory.PAGE_SIZE
+                    if e.base < win_end && end > window_base {
+                        let lo = if e.base > window_base { e.base } else { window_base }
+                        let hi = if end < win_end { end } else { win_end }
+                        if lo < hi && !range_unavailable(alloc, bitmap, lo, hi) {
+                            return fail(EarlyStatus.ReservationCoverage, 31u8)
+                        }
+                    }
+                }
+            },
+        }
+    }
+
+    // 3. Reserve low 1 MiB policy and every fixed/reserved range.
+    match (try alloc.reserve_range(mut bitmap, 0u64, LOW_POLICY_END)) {
+        .Ok(_) => {}
+        .Err(_) => return fail(EarlyStatus.ReservationFailed, 32u8),
+    }
+    for i in 0..reserved_count {
+        let start: u64 = reserved_starts[i]
+        let end: u64 = reserved_ends[i]
+        if start > end || end > MAPPED_LIMIT {
+            return fail(EarlyStatus.ReservationFailed, 33u8)
+        }
+        match (try alloc.reserve_range(mut bitmap, start, end)) {
+            .Ok(_) => {}
+            .Err(_) => return fail(EarlyStatus.ReservationFailed, 34u8),
+        }
+    }
+
+    // 4. Dynamic metadata reservations: info, map, strings, modules.
+    match (try alloc.reserve_range(mut bitmap, mbi_addr, mbi_addr + MULTIBOOT_INFO_SIZE)) {
+        .Ok(_) => {}
+        .Err(_) => return fail(EarlyStatus.ReservationFailed, 61u8),
+    }
+    match (try alloc.reserve_range(mut bitmap, mmap_addr, mmap_addr + mmap_length)) {
+        .Ok(_) => {}
+        .Err(_) => return fail(EarlyStatus.ReservationFailed, 62u8),
+    }
+    if !range_unavailable(alloc, bitmap, mbi_addr, mbi_addr + MULTIBOOT_INFO_SIZE) {
+        return fail(EarlyStatus.ReservationCoverage, 63u8)
+    }
+    if !range_unavailable(alloc, bitmap, mmap_addr, mmap_addr + mmap_length) {
+        return fail(EarlyStatus.ReservationCoverage, 64u8)
+    }
+    if (flags & MULTIBOOT_INFO_CMDLINE_FLAG) != 0u32 {
+        let cmdline: u64 = load_u32(info, 16u64).to_u64()
+        let rc = reserve_cstring(map, mut alloc, mut bitmap, cmdline, 35u8)
+        if !(rc.status is .Success) { return rc }
+        if rc.legacy_code != 0u8 { return rc }
+    }
+    if (flags & MULTIBOOT_INFO_BOOTLOADER_FLAG) != 0u32 {
+        let bootloader: u64 = load_u32(info, 64u64).to_u64()
+        let rc = reserve_cstring(map, mut alloc, mut bitmap, bootloader, 36u8)
+        if !(rc.status is .Success) { return rc }
+        if rc.legacy_code != 0u8 { return rc }
+    }
+    if (flags & MULTIBOOT_INFO_MODS_FLAG) != 0u32 {
+        let mods_count: u64 = load_u32(info, 20u64).to_u64()
+        let mods_addr: u64 = load_u32(info, 24u64).to_u64()
+        if mods_count > 0u64 {
+            let table_bytes: u64 = mods_count * 16u64
+            if !checked_range(mods_addr, table_bytes) {
+                return fail(EarlyStatus.ModuleUnmapped, 37u8)
+            }
+            if !present_read(map, mods_addr, table_bytes) {
+                return fail(EarlyStatus.ModuleUnmapped, 72u8)
+            }
+            match (try alloc.reserve_range(mut bitmap, mods_addr, mods_addr + table_bytes)) {
+                .Ok(_) => {}
+                .Err(_) => return fail(EarlyStatus.ReservationFailed, 38u8),
+            }
+            if !range_unavailable(alloc, bitmap, mods_addr, mods_addr + table_bytes) {
+                return fail(EarlyStatus.ReservationCoverage, 67u8)
+            }
+            // Guarded raw read: present_read(map, mods_addr, table_bytes) above.
+            let mods_region = std.PhysRegion { addr: mods_addr, bytes: table_bytes }
+            let mods: [u8] = std.phys_bytes_from_parts(mods_region, mods_addr, table_bytes)
+            for m in 0..mods_count {
+                let at: u64 = m * 16u64
+                let mod_start: u64 = load_u32(mods, at).to_u64()
+                let mod_end: u64 = load_u32(mods, at + 4u64).to_u64()
+                let cmd: u64 = load_u32(mods, at + 8u64).to_u64()
+                if mod_end < mod_start || mod_end > MAPPED_LIMIT {
+                    return fail(EarlyStatus.ModuleRange, 40u8)
+                }
+                if mod_end > mod_start {
+                    if !present_read(map, mod_start, mod_end - mod_start) {
+                        return fail(EarlyStatus.ModuleUnmapped, 73u8)
+                    }
+                    match (try alloc.reserve_range(mut bitmap, mod_start, mod_end)) {
+                        .Ok(_) => {}
+                        .Err(_) => return fail(EarlyStatus.ReservationFailed, 41u8),
+                    }
+                    if !range_unavailable(alloc, bitmap, mod_start, mod_end) {
+                        return fail(EarlyStatus.ReservationCoverage, 68u8)
+                    }
+                }
+                let rc = reserve_cstring(map, mut alloc, mut bitmap, cmd, 42u8)
+                if !(rc.status is .Success) { return rc }
+                if rc.legacy_code != 0u8 { return rc }
+            }
+        }
+    }
+
+    // 5. Boot-owned ranges and dedicated bitmap backing must be unavailable.
+    let expected = [
+        (0x0u64, 0x100000u64), (0x100000u64, 0x103000u64),
+        (0x1000000u64, 0x1007000u64), (0x2000000u64, 0x2005000u64),
+        (0x2005000u64, 0x2006000u64), (EXC_GUARD_VADDR, EXC_STACK_VADDR + EXC_STACK_BYTES),
+        (storage.base, storage.base + memory.PAGE_SIZE),
+        (storage.base + memory.PAGE_SIZE, storage.base + storage.bytes),
+    ]
+    for i in 0..expected.len() {
+        let (lo, hi) = expected[i]
+        let a = lo
+        while a < hi {
+            match (try alloc.frame_state(bitmap, a)) {
+                .Ok(s) => if !(s is .Unavailable) { return fail(EarlyStatus.ReservationCoverage, 43u8) },
+                .Err(_) => return fail(EarlyStatus.ReservationCoverage, 43u8),
+            }
+            a = a + memory.PAGE_SIZE
+        }
+    }
+    for i in 0..reserved_count {
+        let start: u64 = reserved_starts[i]
+        let end: u64 = reserved_ends[i]
+        if end > start {
+            if !range_unavailable(alloc, bitmap, start, end) {
+                return fail(EarlyStatus.ReservationCoverage, 44u8)
+            }
+        }
+    }
+    ok()
+}
+
+/// Live v3 kernel probe using hardware present-map validation and the preserved legacy codes.
+/// Returns 0 on success or the original v3 probe failure code (10..73).
+pub fn live_probe() -> u8 needs { std.Unsafe } {
+    let map = PresentMap.hardware_map()
+
+    // 1. Handoff page: present-check the whole page before forming the raw slice.
+    if !present_read(map, HANDOFF_VADDR, HANDOFF_BYTES) {
+        return 10u8
+    }
+    // Guarded raw read: present_read(map, HANDOFF_VADDR, HANDOFF_BYTES) above.
+    let handoff_region = std.PhysRegion { addr: HANDOFF_VADDR, bytes: HANDOFF_BYTES }
+    let ho: [u8] = std.phys_bytes_from_parts(handoff_region, HANDOFF_VADDR, HANDOFF_BYTES)
+    if load_u32(ho, 0u64) != MULTIBOOT_MAGIC {
+        return 12u8
+    }
+    if load_u32(ho, 4u64) != HANDOFF_VERSION || load_u32(ho, 16u64) != HANDOFF_MAGIC {
+        return 13u8
+    }
+    let mbi_addr: u64 = load_u64(ho, 8u64)
+    if !checked_range(mbi_addr, MULTIBOOT_INFO_SIZE) {
+        return 14u8
+    }
+    let bitmap_base: u64 = load_u64(ho, 24u64)
+    let bitmap_bytes: u64 = load_u64(ho, 32u64)
+    let bitmap_words: u64 = load_u64(ho, 40u64)
+    let window_base: u64 = load_u64(ho, 48u64)
+    let window_count: u64 = load_u64(ho, 56u64)
+    let reserved_count: u64 = load_u32(ho, 20u64).to_u64()
+    if reserved_count == 0u64 || reserved_count > HANDOFF_MAX_RANGES {
+        return 15u8
+    }
+    if !checked_range(bitmap_base, bitmap_bytes) || bitmap_bytes == 0u64 {
+        return 16u8
+    }
+    let storage = match (try memory.BitmapStorage.for_window(bitmap_base, window_count)) {
+        .Ok(s) => s,
+        .Err(_) => return 17u8,
+    }
+    if storage.base != bitmap_base || storage.bytes != bitmap_bytes
+        || bitmap_words != memory.bitmap_words(window_count) {
+        return 18u8
+    }
+    if load_u64(ho, HANDOFF_WORDS_HEADER_OFF) != bitmap_base
+        || load_u64(ho, HANDOFF_WORDS_HEADER_OFF + 8u64) != bitmap_words {
+        return 20u8
+    }
+    if !present_write(map, bitmap_base, bitmap_bytes) {
+        return 71u8
+    }
+    // Guarded raw mutable slice: present_write(map, bitmap_base, bitmap_bytes) above.
+    let bitmap: [u64] = std.phys_words_mut_at<u64>(HANDOFF_VADDR + HANDOFF_WORDS_HEADER_OFF)
+    if bitmap.len != bitmap_words {
+        return 20u8
+    }
+
+    let reserved_starts = [0u64; 16]
+    let reserved_ends = [0u64; 16]
+    for i in 0..reserved_count {
+        let at: u64 = HANDOFF_TABLE_OFF + i * 16u64
+        reserved_starts[i] = load_u64(ho, at)
+        reserved_ends[i] = load_u64(ho, at + 8u64)
+    }
+
+    let alloc = memory.Allocator.empty()
+    let outcome = validate_early_core(
+        map, mbi_addr, mut alloc, mut bitmap, storage,
+        window_base, window_count, reserved_count,
+        reserved_starts, reserved_ends, true,
+    )
+    if !(outcome.status is .Success) {
+        return outcome.legacy_code
+    }
+
+    // 6. Actual allocations exclude all reserved frames and mutate the bitmap pages.
+    let f1 = match (try alloc.allocate_frame(mut bitmap)) {
+        .Ok(v) => v,
+        .Err(_) => return 46u8,
+    }
+    if f1 != 0x103000u64 {
+        return 47u8
+    }
+    let f2 = match (try alloc.allocate_frame(mut bitmap)) {
+        .Ok(v) => v,
+        .Err(_) => return 48u8,
+    }
+    if f2 != f1 + memory.PAGE_SIZE {
+        return 49u8
+    }
+    match (try alloc.frame_state(bitmap, f1)) {
+        .Ok(s) => if !(s is .Allocated) { return 50u8 },
+        .Err(_) => return 50u8,
+    }
+    let reserved_allocated: bool = false
+    match (try alloc.reserve_range(mut bitmap, f1, f1 + memory.PAGE_SIZE)) {
+        .Ok(_) => reserved_allocated = true,
+        .Err(_) => {}
+    }
+    if reserved_allocated {
+        return 51u8
+    }
+    match (try alloc.frame_state(bitmap, f1)) {
+        .Ok(s) => if !(s is .Allocated) { return 52u8 },
+        .Err(_) => return 52u8,
+    }
+    match (try alloc.free_frame(mut bitmap, f1)) {
+        .Ok(_) => {}
+        .Err(_) => return 53u8,
+    }
+    match (try alloc.free_frame(mut bitmap, f2)) {
+        .Ok(_) => {}
+        .Err(_) => return 54u8,
+    }
+    match (try alloc.frame_state(bitmap, f1)) {
+        .Ok(s) => if !(s is .Free) { return 55u8 },
+        .Err(_) => return 55u8,
+    }
+    let aligned = match (try alloc.allocate_frames(mut bitmap, 2u64, 0x200000u64)) {
+        .Ok(v) => v,
+        .Err(_) => return 56u8,
+    }
+    if aligned != 0x200000u64 || aligned % 0x200000u64 != 0u64 {
+        return 57u8
+    }
+    match (try alloc.free_frames(mut bitmap, aligned, 2u64)) {
+        .Ok(_) => {}
+        .Err(_) => return 58u8,
+    }
+
+    // 7. Physical bitmap pages themselves must be nonzero after allocator writes.
+    // Guarded raw read: present_write(map, bitmap_base, bitmap_bytes) above.
+    let raw_region = std.PhysRegion { addr: bitmap_base, bytes: bitmap_bytes }
+    let raw: [u8] = std.phys_bytes_from_parts(raw_region, bitmap_base, bitmap_bytes)
+    let nonzero: bool = false
+    for i in 0..raw.len {
+        if raw[i] != 0u8 { nonzero = true }
+    }
+    if !nonzero {
+        return 60u8
+    }
+    0u8
+}

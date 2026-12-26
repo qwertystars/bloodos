@@ -171,9 +171,10 @@ or silently skipped.
   preserve paths, published Git head/subject, immutable snapshot tree identity,
   and current config/orchestrator hashes. The latest refresh was generated from
   an isolated clean hydrated tree at the intended snapshot containing tracked
-  decoder/vm/task/serial/journal lanes plus the contract-provider-candidate
-  package, excluding concurrent untracked map-guest-v1/stack-analysis overlays,
-  generated `__pycache__/`, and runner logs. Staged/committed clean-export parity
+  decoder/vm/task/serial/journal lanes, the published static/stage-only
+  map-guest-v1 overlay, and the contract-provider-candidate package, excluding
+  concurrent untracked stack-analysis overlays, generated `__pycache__/`, and
+  runner logs. Staged/committed clean-export parity
   is intentionally left for the Git owner after staging; do not edit historical
   orchestration outputs to force parity. Sanitization changed only historical
   coordination evidence private home-path text (`/home/<actual-user>` ->
@@ -451,14 +452,14 @@ after any later serial/VM integration):
    concurrent untracked overlays. Materialize a clean isolated tree from
    tracked files (`git ls-files`/`git archive` at the published commit, or
    read-only `GIT_DIR`/`GIT_WORK_TREE`) plus only intentionally unpublished
-   overlay directories (`boot/journal-guest-v1` or
+   overlay directories (`boot/journal-guest-v1`, `boot/map-guest-v1`, or
    `toolchain/contract-provider-candidate` before their own publication;
    tracked published decoder/vm/task/serial/journal lanes are already included
    by the published commit). Hardlink or copy only the pinned hydrated compatibility
    and service-provider `.deb` payloads into the same isolated paths; they
    remain Git-ignored so the public candidate excludes them. Exclude
-   `.bloodos`, `.git`, concurrent untracked trees such as `boot/map-guest-v1/`
-   and `verification/boot/stack-analysis/`, generated `__pycache__/`, and
+   `.bloodos`, `.git`, concurrent untracked trees such as
+   `verification/boot/stack-analysis/`, generated `__pycache__/`, and
    runner-owned scratch/logs such as `boot/journal-guest-v1/evidence/logs/`.
 2. Generate `coordination/evidence/orchestration/input-profiles.json` from
    that isolated hydrated root using the published generator (`--root
@@ -488,7 +489,7 @@ after any later serial/VM integration):
    regeneration commands (`tools/stage.py`, `tools/check_bounds.py`,
    `tools/self_check.sh`) and recapture static evidence; never hand-edit pins,
    generated evidence, or runner/staging hashes.
-4. If serial/VM/map overlays are integrated later, add each only as its own
+4. If serial/VM overlays are integrated later, add each only as its own
    opt-in disabled suite with exact minimal copies/preserve paths and its own
    evidence/limits, regenerate profiles after the tracked tree is clean, and
    rerun validation/tests. Do not copy broad `boot` into a guest-only suite and
@@ -498,3 +499,52 @@ after any later serial/VM integration):
    `TMPDIR=$PWD/.bloodos/tmp python3 -B -m unittest discover -s coordination/tests -v`.
    Heavy gated suites remain deferred until explicitly authorized under
    `coordination/scripts/heavy_job.py`.
+
+## Map-guest opt-in suite, static/stage-only limits, and future runtime refresh
+
+`map-guest-v1` is an explicit opt-in (`default_enabled: false`) isolated suite
+for the additive early-map overlay at `boot/map-guest-v1/` over the frozen boot
+v3/v2 inputs. Its exact `copies`/`preserve_paths` closure includes `PROJECT.md`
+plus only that overlay, preserved v3/v2 pins/artifacts, `boot/test.sh`,
+`boot/kernel` sources, `boot/hardening-fixtures`/`boot/hardening-specs`,
+published QEMU/W^X helpers (including `qemu_status_regression.py`),
+`components/memory/memory.blood`, pinned toolchain patch/provision/boot-emit
+inputs, and `coordination/scripts/heavy_job.py`; broad `boot`/`toolchain` and
+unrelated guest profiles (`boot/journal-guest-v1`, `boot/serial-guest-v1`,
+`boot/vm-guest-v1`, `boot/task-guest-v1`, `verification/serial`,
+`toolchain/guest-decoder-v1`, `toolchain/contract-provider-candidate`) are not
+copied or hashed by it. The suite refuses a nested heavy gate before
+preflight/run, then invokes the single heavy-gated runner
+(`./boot/map-guest-v1/scripts/gated_acceptance.sh`) with
+`BLOODOS_MAP_GUEST_WORK={workspace_root}/.bloodos/work/map-guest-work`. The
+runner requires pinned provision inputs and an already-verified warm
+freestanding cache read-only before scratch/log/work creation, fails closed
+(exit 2) without parent-toolchain writes when absent/stale, confines the warm
+cache view to runner scratch, sanitizes logs/provision stderr, and refuses
+nested heavy markers (exit 77) before the warm probe. The suite was not run in
+this lightweight pass.
+
+**Stage-only limitation and future runtime refresh.** Published
+`boot/map-guest-v1/` evidence is lightweight static/oracle/stage-only
+(`status=lightweight-static-only-runtime-pending`, `runtime.state=pending`,
+20 QEMU fixtures unexecuted, one offline-only case,
+`artifacts_published=false`, no `boot/out/map-guest-v1/` namespace or
+`boot/expected-sha256sums.map-guest-v1` pin file). A future authorized gated
+run may produce own-check QEMU fixture evidence under runner scratch
+(`evidence/results.json`, logs, candidate artifact hashes) only through
+`coordination/scripts/heavy_job.py`; do not claim runtime, artifact publication,
+independent review, booted-OS, hardware, security, performance, or release
+results from static/stage checks. After an actual runtime pass, sanitize and
+publish evidence only from runner-owned outputs, regenerate overlay manifests
+with `boot/map-guest-v1/scripts/generate_manifests.py --write` if the overlay
+changes, and publish the separate artifact namespace/pins only through the
+boot owner after independent review. Then regenerate
+`input-profiles.json` from a fresh isolated clean hydrated tree containing the
+final published commit and intended overlay (pinned `.deb` payloads copied only
+for the hydrated matrix; public candidate deb-free), using
+`coordination/scripts/generate_profiles.py --root <isolated>` with read-only
+`GIT_DIR`/`GIT_WORK_TREE` and `GIT_OPTIONAL_LOCKS=0`; never hand-edit hashes.
+Verify `generate_profiles.py --check`, `--validate-public-snapshot --git-tree
+<published_head>`, `validate.py`, and coordination tests on that isolated tree,
+and keep public/hydrated profile parity and existing slot/guest profiles
+unsubstituted.
