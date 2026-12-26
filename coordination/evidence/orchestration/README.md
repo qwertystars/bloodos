@@ -87,7 +87,13 @@ outside profiles. The additive `toolchain/contract-provider-candidate/` static
 package likewise adds no orchestration suite; it is covered only via the
 existing `toolchain` preserve-path hash with no added heavy or gated run, while
 owner activation, cold measurement, gated validation, and independent review
-remain outside orchestration under `RC-TOOLCHAIN-CONTRACT-01`. The additive
+remain outside orchestration under `RC-TOOLCHAIN-CONTRACT-01`. The standalone
+static `verification/toolchain/contract-provider-candidate/` harness package
+likewise adds no orchestration suite and remains outside preserve profiles;
+its 22 synthetic tests, 22 independent controls, fixture identity,
+clean-snapshot portability, privacy checks, and real rc=1 refusal are static
+Python/unittest evidence only, with no activation, build, QEMU, runtime, or
+release claim. The additive
 `boot/task-guest-v1/` lightweight scheduler/IPC
 overlay also adds no orchestration suite; its host-static runner stays
 lightweight/outside heavy orchestration and only the existing `boot` preserve
@@ -195,7 +201,10 @@ or silently skipped.
   adds no suite and remains outside preserve profiles; the additive
   `toolchain/contract-provider-candidate/` static package is likewise covered
   only via the existing `toolchain` preserve-path hash with no added suite or
-  heavy run; the additive
+  heavy run; its standalone static verification package
+  `verification/toolchain/contract-provider-candidate/` adds no suite and
+  remains outside preserve profiles (static Python/unittest only; no
+  activation, build, QEMU, runtime, or release claim); the additive
   `boot/task-guest-v1/` static package is likewise covered only via
   the existing `boot` preserve-path hash with no added suite or heavy run; its
   independent static/public-package recheck at

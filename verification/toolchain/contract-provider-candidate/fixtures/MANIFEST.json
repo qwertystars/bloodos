@@ -1,0 +1,89 @@
+{
+  "schema": "bloodos.journal-contract-acceptance.fixtures.v1",
+  "pins": {
+    "components/recovery/recovery.blood": "82e8b1563df991658c912a1641da99f57bc7522b5f1c2affb051ba91d3338fce",
+    "components/recovery/recovery_tests.blood": "ce60ae90f42a40a809ff2e83e715afe53d254fb0cff4f7e7acdc9f08c0006a6e",
+    "golden_record_sha256": "24d14ec34bab0662d56297fcf2e199dc94a5a90fecb8f870e63a02c21e55e216",
+    "golden_body_sha256": "db599bf5f8477bf23cebb82dbd4b58be6469515deb583a92d083076308b8ec83",
+    "golden_stored_checksum": "0x1b06d1e812de40b9",
+    "golden_computed_checksum": "0x1b06d1e812de40b9",
+    "fnv1a64_verified": true
+  },
+  "abi": {
+    "pass_status": 90,
+    "requires_violation_trap_code": 5,
+    "isa_debug_exit_formula": "(value << 1) | 1",
+    "valid_qemu_exit": 181,
+    "requires_violation_qemu_exit": 11,
+    "blame_symbol": "__blood_blame",
+    "blame_stub_bytes": "c3 (ret) followed by 0xcc padding to 16-byte slot"
+  },
+  "fixtures": {
+    "valid": {
+      "body_bytes": 96,
+      "body_sha256": "db599bf5f8477bf23cebb82dbd4b58be6469515deb583a92d083076308b8ec83",
+      "expected_checksum": "0x1b06d1e812de40b9",
+      "expected_qemu_exit": 181,
+      "expected_outcome": "returns PASS_STATUS 90 only when the golden checksum matches; isa-debug-exit (90 << 1) | 1 = 181",
+      "namespace": "fixture.valid",
+      "files": {
+        "main.blood": {
+          "sha256": "b7028c55fe82a845fd61fb21741edab50d228358586acc5ae05be9291f989d99",
+          "bytes": 1158
+        },
+        "package.blood": {
+          "sha256": "7cec41007caa7fe8e685149a3600c8bba4cca93b65c78d12584a1bb90d0c4802",
+          "bytes": 203
+        },
+        "recovery.blood": {
+          "sha256": "82e8b1563df991658c912a1641da99f57bc7522b5f1c2affb051ba91d3338fce",
+          "bytes": 30011
+        }
+      }
+    },
+    "invalid_short": {
+      "body_bytes": 95,
+      "body_sha256": "73a14393753a76d47a54d49cd65bc8e4590a03946b2ff2dd11ec59c75d1d8207",
+      "expected_checksum": null,
+      "expected_qemu_exit": 11,
+      "expected_outcome": "short slice violates requires data.len == BODY_BYTES; requires_violation trap code 5 -> isa-debug-exit (5 << 1) | 1 = 11",
+      "namespace": "fixture.invalid_short",
+      "files": {
+        "main.blood": {
+          "sha256": "d9277e536c40cb3e06b677822681de7305c52320b7fd707c9cb38dec6386dd85",
+          "bytes": 1184
+        },
+        "package.blood": {
+          "sha256": "c6f1888ce05d225434e0803236f1664806b213b4b41a25aadfaa2ab11a4a7bb3",
+          "bytes": 219
+        },
+        "recovery.blood": {
+          "sha256": "82e8b1563df991658c912a1641da99f57bc7522b5f1c2affb051ba91d3338fce",
+          "bytes": 30011
+        }
+      }
+    },
+    "invalid_long": {
+      "body_bytes": 97,
+      "body_sha256": "07f0f8686cb27cae071d45dbcae8c216fc6bb64c4ebec9f54d5e231a1116e0ed",
+      "expected_checksum": null,
+      "expected_qemu_exit": 11,
+      "expected_outcome": "long slice violates requires data.len == BODY_BYTES; requires_violation trap code 5 -> isa-debug-exit (5 << 1) | 1 = 11",
+      "namespace": "fixture.invalid_long",
+      "files": {
+        "main.blood": {
+          "sha256": "33f1311cc27b368ca9d31cf5a492f1e386583715b0378be4475b898d7448c9b1",
+          "bytes": 1203
+        },
+        "package.blood": {
+          "sha256": "d842b2463687dc07479169613bf3a3309628e10a93ac039519e8cf53cebd29fa",
+          "bytes": 217
+        },
+        "recovery.blood": {
+          "sha256": "82e8b1563df991658c912a1641da99f57bc7522b5f1c2affb051ba91d3338fce",
+          "bytes": 30011
+        }
+      }
+    }
+  }
+}

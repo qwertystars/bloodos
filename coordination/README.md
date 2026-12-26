@@ -289,7 +289,17 @@ The validator is stdlib-only, offline, and read-only. It checks:
   and synthetic receipt mechanics stay confined to disposable copies. Owner
   activation, cold measurement, gated contract/journal/compiler validation,
   independent review, and any build/QEMU/boot/runtime/release claim remain
-  open under `RC-TOOLCHAIN-CONTRACT-01`.
+  open under `RC-TOOLCHAIN-CONTRACT-01`. Its standalone static verification
+  package
+  [`verification/toolchain/contract-provider-candidate/`](../verification/toolchain/contract-provider-candidate/README.md)
+  records a fail-closed acceptance harness, owning fixture generator/checker,
+  22/22 synthetic failure tests, 22/22 independent controls, deterministic
+  fixture identity, clean-snapshot portability, privacy checks, and real
+  current-candidate refusal (rc=1, null measured hashes,
+  `gated_validation=not_run`, no scratch/PASS token). This is static
+  Python/unittest and synthetic fixture/result work only; the candidate remains
+  uncompiled, inactive, and blocked with no compiler activation, cold build,
+  QEMU, runtime, or release claim.
   The additive opt-in [`boot/task-guest-v1/`](../boot/task-guest-v1/README.md)
   overlay (not auto-applied; preserved v3/v2/legacy pins/artifacts unchanged)
   records lightweight host-static scheduler/IPC staging/parity/tamper checks,
@@ -514,7 +524,9 @@ the mandatory gate (none were run for this update).
    `verification/boot/vm-guest-v1/`, detached blocked RAM experiment
    `boot/journal-guest-v1/` plus its sanitized `evidence/failed-attempt.txt`
    and static/self-check evidence, additive `toolchain/contract-provider-candidate/`
-   static candidate package and evidence, frozen evaluation
+   static candidate package and evidence, standalone static
+   `verification/toolchain/contract-provider-candidate/` verification package
+   and evidence, frozen evaluation
    results/V2+V3 handoffs/schema, and manifests). Do not stage `.bloodos/`,
    unrelated concurrent untracked overlays (including `boot/map-guest-v1/`,
    `verification/boot/stack-analysis/`, and generated `__pycache__/`),

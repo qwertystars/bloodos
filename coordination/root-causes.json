@@ -5235,7 +5235,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "Additive opt-in toolchain/contract-provider-candidate/ package (not applied; active compiler patch c2db3cd7..., production provisioner 899e4695..., warm compiler 5b1a8e55..., and std-store d61d7221... unchanged) ships only the portable three-file candidate delta (compiler/dev_x64/elf.blood, compiler/dev_x64/elf_tests.blood, compiler/emit/dev/x64.blood), deterministic owner generator/verifier, manifest and 52 deterministic tamper/provenance/refusal/privacy regressions. Independent static audit reproduces deterministic regeneration, exact baseline/candidate hashes, 52/52 regressions, blocked acceptance refusal (rc=1), clean privacy scan (13 files, no host/private/sibling-lane leaks), and unchanged active provisioner/baseline pins. The team-contract-privacy generalized sibling-lane detection fix is integrated and verified. Manifest remains build_status=uncompiled, acceptance=blocked_pending_cold_build_and_gated_validation with null measured hashes, gated_validation=not_run, owner_activation_performed=false; synthetic receipt mechanics are confined to disposable copies and never package evidence. Open gaps: no cold rebuild or newly measured compiler/std-store hashes, no gated contract-fixture/journal-recovery/compiler-test evidence, no independent review of activated candidate, no owner activation of tracked patch/provisioner pins or provider stale WANT_PIN_PATCH correction, and no booted-OS/runtime/release claim.",
+      "summary": "Additive opt-in toolchain/contract-provider-candidate/ package (not applied; active compiler patch c2db3cd7..., production provisioner 899e4695..., warm compiler 5b1a8e55..., and std-store d61d7221... unchanged) ships only the portable three-file candidate delta (compiler/dev_x64/elf.blood, compiler/dev_x64/elf_tests.blood, compiler/emit/dev/x64.blood), deterministic owner generator/verifier, manifest and 52 deterministic tamper/provenance/refusal/privacy regressions. Independent static audit reproduces deterministic regeneration, exact baseline/candidate hashes, 52/52 regressions, blocked acceptance refusal (rc=1), clean privacy scan (13 files, no host/private/sibling-lane leaks), and unchanged active provisioner/baseline pins. The team-contract-privacy generalized sibling-lane detection fix is integrated and verified. Manifest remains build_status=uncompiled, acceptance=blocked_pending_cold_build_and_gated_validation with null measured hashes, gated_validation=not_run, owner_activation_performed=false; synthetic receipt mechanics are confined to disposable copies and never package evidence. Open gaps: no cold rebuild or newly measured compiler/std-store hashes, no gated contract-fixture/journal-recovery/compiler-test evidence, no independent review of activated candidate, no owner activation of tracked patch/provisioner pins or provider stale WANT_PIN_PATCH correction, and no booted-OS/runtime/release claim. Standalone static verification package verification/toolchain/contract-provider-candidate/ provides a fail-closed acceptance harness, owning fixture generator/checker, and 22 synthetic tests plus 22 independent controls; publisher audit reproduces 22/22 tests, 22/22 controls, fixture identity (manifest 3810f7d6..., full-set fb366ed4...), clean published-snapshot copy, privacy scan with no symlinks/__pycache__/host paths, and current-candidate real refusal (rc=1, blocked status, null measured hashes, not_run, no scratch/PASS token). This verification package is static Python/unittest and synthetic fixtures/results only; no compiler activation, cold build, QEMU, runtime, or release claim follows.",
       "source_ids": [],
       "evidence": [
         {
@@ -5280,6 +5280,34 @@
         {
           "path": "toolchain/contract-provider-candidate/tools/verify_candidate.py",
           "contains": "candidate acceptance requires newly measured"
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/README.md",
+          "heading": "Evidence and boundaries"
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/STATUS.md",
+          "heading": "Verification evidence"
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/STATUS.md",
+          "heading": "Measured-evidence and activation boundaries"
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/evidence/self-check-hardening.txt",
+          "contains": "Ran 22 tests"
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/evidence/current-candidate-hardening-refusal.stderr",
+          "contains": "blocked_pending_cold_build_and_gated_validation"
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/evidence/current-candidate-hardening-refusal.rc",
+          "contains": "rc=1"
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/evidence/fixture-check.txt",
+          "contains": "scope=static-fixtures-no-build"
         }
       ],
       "tests": [
@@ -5302,6 +5330,24 @@
           "path": "toolchain/contract-provider-candidate/tools/verify_candidate.py",
           "contains": "candidate acceptance requires newly measured",
           "state": "present"
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/tests/test_acceptance.py",
+          "symbol": "test_current_candidate_is_refused_by_identity_gate",
+          "state": "present",
+          "purpose": "Current inactive candidate is refused by identity gate with null measured hashes and gated_validation not_run."
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/tests/test_acceptance.py",
+          "symbol": "test_mixed_qemu_wrapper_log_rejected",
+          "state": "present",
+          "purpose": "Rejects mixed-signal/canonical-wrapper evidence and preserves fail-closed result validation."
+        },
+        {
+          "path": "verification/toolchain/contract-provider-candidate/tests/test_acceptance.py",
+          "symbol": "test_fixture_generator_pins_golden_checksum_and_failure_paths",
+          "state": "present",
+          "purpose": "Pins generated fixture identity and failure paths without compiler/build/QEMU work."
         },
         {
           "path": "toolchain/tests/test_contract_provider_candidate.py",

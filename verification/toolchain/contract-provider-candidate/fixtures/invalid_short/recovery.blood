@@ -1,0 +1,887 @@
+/// Transactional recovery records for immutable generations paired with mutable state.
+///
+/// The experiment fixes one versioned, fixed-size (104-byte) record frame (`FORMAT_VERSION = 1`,
+/// little-endian) with a non-cryptographic corruption checksum. A record atomically carries both
+/// the immutable generation identity and the mutable state reference (schema version, epoch,
+/// content digest), plus the generation's declared compatible state-schema range. Decoding
+/// rejects wrong lengths, unknown versions/statuses, reserved bits/fields, unverified
+/// ready/committed records, out-of-range schema pairings, zero identities, and bad checksums.
+///
+/// Recovery selection reads two slot images as raw bytes. It selects the newest valid
+/// terminal (`Committed` or `RolledBack`) record; an interrupted higher-sequence non-terminal
+/// record falls back to the older terminal record; an uncommitted first update or a corrupt /
+/// conflicting pair of slots yields `RecoveryRequired` rather than a guessed state. Equal
+/// sequence numbers in both slots are treated as ambiguous even if identical. The returned
+/// generation and mutable-state pair always come from one validated record, never mixed
+/// across slots.
+///
+/// Scope honesty: this is a deterministic byte/model component. `simulate_torn_write` models
+/// a prefix-overwrite or truncated write into a fixed slot; it is not durable storage. The
+/// component does not claim atomic sectors, fsync/flush ordering, write-cache behavior,
+/// filesystem/journal semantics, or real power-cut survival.
+namespace recovery;
+
+/// Record frame magic ("BTRC": Blood transactional recovery record).
+pub const MAGIC: [u8; 4] = b"BTRC";
+
+/// Supported persistent frame version. Unknown versions are rejected.
+pub const FORMAT_VERSION: u16 = 1u16;
+
+/// Fixed record size in bytes (bounded: all inputs are either exactly this size or rejected).
+pub const RECORD_BYTES: u64 = 104u64;
+
+/// Checksum trailer size in bytes; the checksum covers bytes `0..BODY_BYTES`.
+pub const CHECKSUM_BYTES: u64 = 8u64;
+
+/// Number of bytes covered by the frame checksum.
+pub const BODY_BYTES: u64 = RECORD_BYTES - CHECKSUM_BYTES;
+
+/// Flag bit set once the activation/readiness verification succeeded.
+pub const VERIFIED_FLAG: u8 = 0x01u8;
+
+/// Opaque immutable generation identifier (two 64-bit halves of a manifest/content hash).
+@derive(Eq, Show, Copy)
+pub struct GenerationId {
+    pub lo: u64,
+    pub hi: u64,
+}
+
+/// Builds a generation identifier from its two hash halves.
+pub fn GenerationId.from_parts(lo: u64, hi: u64) -> GenerationId {
+    GenerationId { lo, hi }
+}
+
+/// True when the identifier is the forbidden zero placeholder.
+pub fn GenerationId.is_zero(g: GenerationId) -> bool {
+    g.lo == 0u64 && g.hi == 0u64
+}
+
+/// A schema `major.minor` version. Major differs are incompatible; minor additions are
+/// backward-compatible within the same major (contract common rule 1).
+@derive(Eq, Show, Copy)
+pub struct SchemaVersion {
+    pub major: u16,
+    pub minor: u16,
+}
+
+/// Builds a schema version.
+pub fn SchemaVersion.new(major: u16, minor: u16) -> SchemaVersion {
+    SchemaVersion { major, minor }
+}
+
+/// True when `a` is at least `b` in major-then-minor order.
+pub fn SchemaVersion.at_least(a: SchemaVersion, b: SchemaVersion) -> bool {
+    if a.major != b.major {
+        a.major > b.major
+    } else {
+        a.minor >= b.minor
+    }
+}
+
+/// True when `a` is at most `b` in major-then-minor order.
+pub fn SchemaVersion.at_most(a: SchemaVersion, b: SchemaVersion) -> bool {
+    if a.major != b.major {
+        a.major < b.major
+    } else {
+        a.minor <= b.minor
+    }
+}
+
+/// Versioned mutable-state reference. `digest_lo`/`digest_hi` identify the captured mutable
+/// state content; `epoch` is the owner's monotonic state epoch.
+@derive(Eq, Show, Copy)
+pub struct StateRef {
+    pub schema: SchemaVersion,
+    pub epoch: u64,
+    pub digest_lo: u64,
+    pub digest_hi: u64,
+}
+
+/// Builds a mutable-state reference.
+pub fn StateRef.new(
+    schema: SchemaVersion,
+    epoch: u64,
+    digest_lo: u64,
+    digest_hi: u64,
+) -> StateRef {
+    StateRef { schema, epoch, digest_lo, digest_hi }
+}
+
+/// True when the mutable-state digest is the forbidden zero placeholder.
+pub fn StateRef.is_zero(state: StateRef) -> bool {
+    state.digest_lo == 0u64 && state.digest_hi == 0u64
+}
+
+/// An immutable generation paired atomically with the mutable state selected for it.
+@derive(Eq, Show, Copy)
+pub struct Pair {
+    pub generation: GenerationId,
+    pub state: StateRef,
+}
+
+/// Builds a generation + mutable-state pair.
+pub fn Pair.new(generation: GenerationId, state: StateRef) -> Pair {
+    Pair { generation, state }
+}
+
+/// I3 transaction status carried in a journal/slot record.
+@derive(Eq, Show, Copy)
+pub enum TxStatus {
+    Prepared,
+    Staged,
+    Activating,
+    Ready,
+    Committed,
+    RolledBack,
+    Failed,
+    Recovery,
+}
+
+/// True for terminal states whose recorded pair is a valid recovery outcome.
+pub fn TxStatus.is_terminal(s: TxStatus) -> bool {
+    match s {
+        .Committed | .RolledBack => true,
+        _ => false,
+    }
+}
+
+/// True when activation reached verified readiness (must be set on Ready/Committed).
+pub fn TxStatus.requires_verified(s: TxStatus) -> bool {
+    match s {
+        .Ready | .Committed => true,
+        _ => false,
+    }
+}
+
+/// Why a raw record frame was rejected.
+@derive(Eq, Show, Copy)
+pub enum RecordError {
+    Truncated,
+    Oversized,
+    BadMagic,
+    UnsupportedVersion,
+    InvalidStatus,
+    InvalidFlags,
+    ReservedNonZero,
+    BadChecksum,
+    InvalidSequence,
+    InvalidTransaction,
+    InvalidIdempotency,
+    InvalidGeneration,
+    InvalidSchemaVersion,
+    InvalidStateDigest,
+    InvalidSchemaRange,
+    UnverifiedCommit,
+}
+
+/// One versioned persistent record. Layout (little-endian, 104 bytes):
+/// `0..4` magic, `4..6` format version, `6` status, `7` flags (bit 0 verified),
+/// `8..16` sequence/journal cursor, `16..24` transaction ID, `24..32` idempotency key,
+/// `32..40` generation lo, `40..48` generation hi, `48..50` state schema major,
+/// `50..52` state schema minor, `52..54` generation min-schema major,
+/// `54..56` min-schema minor, `56..58` max-schema major, `58..60` max-schema minor,
+/// `60..68` state epoch, `68..76` state digest lo, `76..84` state digest hi,
+/// `84..92` logical observation tick, `92..96` reserved (must be 0), `96..104` checksum.
+@derive(Eq, Show, Copy)
+pub struct Record {
+    pub sequence: u64,
+    pub status: TxStatus,
+    pub verified: bool,
+    pub transaction: u64,
+    pub idempotency: u64,
+    pub generation: GenerationId,
+    pub state: StateRef,
+    pub min_schema: SchemaVersion,
+    pub max_schema: SchemaVersion,
+    pub tick: u64,
+}
+
+/// Returns the record's atomic immutable-generation + mutable-state pair.
+pub fn Record.pair(r: Record) -> Pair {
+    Pair { generation: r.generation, state: r.state }
+}
+
+priv fn encode_status(s: TxStatus) -> u8 {
+    match s {
+        .Prepared => 1u8,
+        .Staged => 2u8,
+        .Activating => 3u8,
+        .Ready => 4u8,
+        .Committed => 5u8,
+        .RolledBack => 6u8,
+        .Failed => 7u8,
+        .Recovery => 8u8,
+    }
+}
+
+priv fn decode_status(code: u8) -> TxStatus fails { RecordError } {
+    match code {
+        1u8 => TxStatus.Prepared,
+        2u8 => TxStatus.Staged,
+        3u8 => TxStatus.Activating,
+        4u8 => TxStatus.Ready,
+        5u8 => TxStatus.Committed,
+        6u8 => TxStatus.RolledBack,
+        7u8 => TxStatus.Failed,
+        8u8 => TxStatus.Recovery,
+        _ => fail RecordError.InvalidStatus,
+    }
+}
+
+/// Non-cryptographic FNV-1a 64-bit corruption checksum over the 96-byte frame body. It detects
+/// accidental/torn corruption and single-bit flips; it is not a MAC and does not defend
+/// against an adversary who can rewrite both bytes and checksum.
+pub fn frame_checksum(data: [u8]) -> u64 requires data.len == BODY_BYTES {
+    loop (i: u64 = 0u64, h: u64 = 14695981039346656037u64) {
+        if i >= data.len {
+            break h
+        } else {
+            continue(
+                i + 1u64,
+                (h ^ data[i].to_u64()).wrapping_mul(1099511628211u64),
+            )
+        }
+    }
+}
+
+/// Checks semantic invariants of a record before it can be encoded or accepted.
+pub fn Record.validate(r: Record) -> () fails { RecordError } {
+    if r.sequence == 0u64 {
+        fail RecordError.InvalidSequence
+    }
+    if r.transaction == 0u64 {
+        fail RecordError.InvalidTransaction
+    }
+    if r.idempotency == 0u64 {
+        fail RecordError.InvalidIdempotency
+    }
+    if r.generation.is_zero() {
+        fail RecordError.InvalidGeneration
+    }
+    if r.state.schema.major == 0u16
+        || r.min_schema.major == 0u16
+        || r.max_schema.major == 0u16
+    {
+        fail RecordError.InvalidSchemaVersion
+    }
+    if r.state.is_zero() {
+        fail RecordError.InvalidStateDigest
+    }
+    if !SchemaVersion.at_least(r.max_schema, r.min_schema) {
+        fail RecordError.InvalidSchemaRange
+    }
+    if !SchemaVersion.at_least(r.state.schema, r.min_schema)
+        || !SchemaVersion.at_least(r.max_schema, r.state.schema)
+    {
+        fail RecordError.InvalidSchemaRange
+    }
+    if TxStatus.requires_verified(r.status) && !r.verified {
+        fail RecordError.UnverifiedCommit
+    }
+}
+
+/// Encodes `r` into exactly `RECORD_BYTES` bytes after validating its invariants. The returned
+/// bytes are bounded and deterministic.
+pub fn encode(r: Record) -> Vec<u8> fails { RecordError } {
+    r.validate()?
+    let w = std.bytes.Writer.with_capacity(RECORD_BYTES)
+    w.push_bytes(MAGIC)
+    w.push_u16_le(FORMAT_VERSION)
+    w.push_u8(encode_status(r.status))
+    w.push_u8(if r.verified { VERIFIED_FLAG } else { 0u8 })
+    w.push_u64_le(r.sequence)
+    w.push_u64_le(r.transaction)
+    w.push_u64_le(r.idempotency)
+    w.push_u64_le(r.generation.lo)
+    w.push_u64_le(r.generation.hi)
+    w.push_u16_le(r.state.schema.major)
+    w.push_u16_le(r.state.schema.minor)
+    w.push_u16_le(r.min_schema.major)
+    w.push_u16_le(r.min_schema.minor)
+    w.push_u16_le(r.max_schema.major)
+    w.push_u16_le(r.max_schema.minor)
+    w.push_u64_le(r.state.epoch)
+    w.push_u64_le(r.state.digest_lo)
+    w.push_u64_le(r.state.digest_hi)
+    w.push_u64_le(r.tick)
+    w.push_u32_le(0u32)
+    let checksum = frame_checksum(w.view_of())
+    w.push_u64_le(checksum)
+    w.into_vec()
+}
+
+/// Decodes and validates exactly one 104-byte record frame. Any other length, unknown
+/// version/status, reserved bit/field, unverified Ready/Committed record, out-of-range
+/// generation/state pairing, zero identity, or checksum mismatch fails closed.
+pub fn decode(raw: [u8]) -> Record fails { RecordError } {
+    if raw.len < RECORD_BYTES {
+        fail RecordError.Truncated
+    }
+    if raw.len > RECORD_BYTES {
+        fail RecordError.Oversized
+    }
+    if !std.bytes.eq(raw[0..4u64], MAGIC) {
+        fail RecordError.BadMagic
+    }
+    if std.bytes.load_u16_le(raw, 4u64) != FORMAT_VERSION {
+        fail RecordError.UnsupportedVersion
+    }
+    let status = decode_status(raw[6u64])?
+    let flags = raw[7u64]
+    if (flags & 0xFEu8) != 0u8 {
+        fail RecordError.InvalidFlags
+    }
+    if std.bytes.load_u32_le(raw, 92u64) != 0u32 {
+        fail RecordError.ReservedNonZero
+    }
+    let stored_checksum = std.bytes.load_u64_le(raw, 96u64)
+    let computed_checksum = frame_checksum(raw[0..BODY_BYTES])
+    if stored_checksum != computed_checksum {
+        fail RecordError.BadChecksum
+    }
+    let record = Record {
+        sequence: std.bytes.load_u64_le(raw, 8u64),
+        status,
+        verified: (flags & VERIFIED_FLAG) != 0u8,
+        transaction: std.bytes.load_u64_le(raw, 16u64),
+        idempotency: std.bytes.load_u64_le(raw, 24u64),
+        generation: GenerationId {
+            lo: std.bytes.load_u64_le(raw, 32u64),
+            hi: std.bytes.load_u64_le(raw, 40u64),
+        },
+        state: StateRef {
+            schema: SchemaVersion {
+                major: std.bytes.load_u16_le(raw, 48u64),
+                minor: std.bytes.load_u16_le(raw, 50u64),
+            },
+            epoch: std.bytes.load_u64_le(raw, 60u64),
+            digest_lo: std.bytes.load_u64_le(raw, 68u64),
+            digest_hi: std.bytes.load_u64_le(raw, 76u64),
+        },
+        min_schema: SchemaVersion {
+            major: std.bytes.load_u16_le(raw, 52u64),
+            minor: std.bytes.load_u16_le(raw, 54u64),
+        },
+        max_schema: SchemaVersion {
+            major: std.bytes.load_u16_le(raw, 56u64),
+            minor: std.bytes.load_u16_le(raw, 58u64),
+        },
+        tick: std.bytes.load_u64_le(raw, 84u64),
+    }
+    record.validate()?
+    record
+}
+
+/// Physical slot identifier (normal A/B pairing).
+@derive(Eq, Show, Copy)
+pub enum Slot {
+    A,
+    B,
+}
+
+/// Per-slot parse health reported to recovery callers (and humans/agents).
+@derive(Eq, Show, Copy)
+pub enum SlotHealth {
+    Empty,
+    Valid { status: TxStatus, sequence: u64 },
+    Malformed { error: RecordError },
+}
+
+/// Why recovery refused to select a state and requires the recovery path.
+@derive(Eq, Show, Copy)
+pub enum RecoveryReason {
+    EmptyStore,
+    NoCommittedRecord,
+    CorruptStore,
+    AmbiguousSequence,
+    ExplicitRecovery,
+}
+
+/// Non-terminal higher-sequence record ignored in favor of the older terminal record.
+@derive(Eq, Show, Copy)
+pub struct IgnoredRecord {
+    pub slot: Slot,
+    pub status: TxStatus,
+    pub sequence: u64,
+    pub transaction: u64,
+}
+
+/// Diagnosis explaining the selected outcome.
+@derive(Eq, Show, Copy)
+pub enum RecoveryDiagnosis {
+    Clean,
+    FallbackAfterInterruptedUpdate { ignored: IgnoredRecord },
+    DamagedSlotIgnored { slot: Slot },
+}
+
+/// Recovery selection outcome. `BootSelected` carries the pair extracted atomically from the
+/// selected terminal record and its source slot.
+@derive(Eq, Show, Copy)
+pub enum RecoveryDecision {
+    BootSelected {
+        slot: Slot,
+        pair: Pair,
+        status: TxStatus,
+        sequence: u64,
+        transaction: u64,
+        idempotency: u64,
+        tick: u64,
+        diagnosis: RecoveryDiagnosis,
+    },
+    RecoveryRequired { reason: RecoveryReason },
+}
+
+/// Structured recovery report (I3 RecoveryReport subset): decision, slot diagnoses, and the
+/// selected generation/state versions when safe to boot.
+@derive(Eq, Show, Copy)
+pub struct RecoveryReport {
+    pub decision: RecoveryDecision,
+    pub slot_a: SlotHealth,
+    pub slot_b: SlotHealth,
+}
+
+/// Returns the selected pair, if recovery found a safe terminal record.
+pub fn RecoveryReport.selected_pair(report: RecoveryReport) -> Option<Pair> {
+    match report.decision {
+        .BootSelected { pair, .. } => Option.Some(pair),
+        .RecoveryRequired { .. } => Option.None,
+    }
+}
+
+/// One parsed slot: the public health view plus the decoded record when valid.
+@derive(Eq, Show, Copy)
+priv struct ParsedSlot {
+    health: SlotHealth,
+    record: Option<Record>,
+}
+
+/// Shared two-slot store classification used by both recovery selection and replay gating.
+///
+/// - `Empty`: both slots are empty. This is a valid pristine/first-install store for replay
+///   (`Fresh` for a valid candidate) but has no bootable record for recovery (returns
+///   `RecoveryRequired { EmptyStore }`).
+/// - `Corrupt`: neither slot holds a valid record and at least one non-empty slot is malformed.
+/// - `AmbiguousSequence`: both slots hold valid records with equal sequence numbers, whether
+///   byte-identical duplicates or divergent records. Both recovery and replay treat this as a
+///   blocked store; replay never returns `Fresh` or `Replay` from it.
+/// - `SingleValid` / `TwoValid`: one valid record or two valid records with distinct sequences.
+///   A malformed companion slot is still visible in `StoreView.slot_a/slot_b` so recovery can
+///   ignore damage beside a terminal record while replay blocks any malformed store.
+@derive(Eq, Show, Copy)
+priv enum StoreClass {
+    Empty,
+    Corrupt,
+    AmbiguousSequence,
+    SingleValid { slot: Slot, record: Record },
+    TwoValid {
+        low_slot: Slot,
+        low: Record,
+        high_slot: Slot,
+        high: Record,
+    },
+}
+
+/// The shared classification result: typed slot healths plus the structural store class.
+@derive(Eq, Show, Copy)
+priv struct StoreView {
+    slot_a: SlotHealth,
+    slot_b: SlotHealth,
+    class: StoreClass,
+}
+
+priv fn health_is_malformed(health: SlotHealth) -> bool {
+    match health {
+        .Malformed { .. } => true,
+        _ => false,
+    }
+}
+
+priv fn parse_slot(raw: [u8]) -> ParsedSlot {
+    if raw.len == 0u64 {
+        return ParsedSlot {
+            health: SlotHealth.Empty,
+            record: Option<Record>.None,
+        }
+    }
+    match (try decode(raw)) {
+        .Ok(record) => ParsedSlot {
+            health: SlotHealth.Valid {
+                status: record.status,
+                sequence: record.sequence,
+            },
+            record: Option.Some(record),
+        },
+        .Err(error) => ParsedSlot {
+            health: SlotHealth.Malformed { error },
+            record: Option<Record>.None,
+        },
+    }
+}
+
+/// Classifies one slot without trusting its bytes, preserving the typed `RecordError`.
+pub fn classify_slot(raw: [u8]) -> SlotHealth {
+    parse_slot(raw).health
+}
+
+priv fn classify_store(slot_a: [u8], slot_b: [u8]) -> StoreView {
+    let a = parse_slot(slot_a)
+    let b = parse_slot(slot_b)
+    let class: StoreClass = match (a.record, b.record) {
+        (Option.Some(ra), Option.Some(rb)) => {
+            if ra.sequence == rb.sequence {
+                StoreClass.AmbiguousSequence
+            } else if ra.sequence > rb.sequence {
+                StoreClass.TwoValid {
+                    low_slot: Slot.B,
+                    low: rb,
+                    high_slot: Slot.A,
+                    high: ra,
+                }
+            } else {
+                StoreClass.TwoValid {
+                    low_slot: Slot.A,
+                    low: ra,
+                    high_slot: Slot.B,
+                    high: rb,
+                }
+            }
+        }
+        (Option.Some(ra), Option.None) => StoreClass.SingleValid {
+            slot: Slot.A,
+            record: ra,
+        },
+        (Option.None, Option.Some(rb)) => StoreClass.SingleValid {
+            slot: Slot.B,
+            record: rb,
+        },
+        (Option.None, Option.None) => {
+            if health_is_malformed(a.health) || health_is_malformed(b.health) {
+                StoreClass.Corrupt
+            } else {
+                StoreClass.Empty
+            }
+        }
+    }
+    StoreView {
+        slot_a: a.health,
+        slot_b: b.health,
+        class,
+    }
+}
+
+priv fn boot_selected_decision(
+    slot: Slot,
+    record: Record,
+    diagnosis: RecoveryDiagnosis,
+) -> RecoveryDecision {
+    RecoveryDecision.BootSelected {
+        slot,
+        pair: record.pair(),
+        status: record.status,
+        sequence: record.sequence,
+        transaction: record.transaction,
+        idempotency: record.idempotency,
+        tick: record.tick,
+        diagnosis,
+    }
+}
+
+priv fn single_record_decision(
+    record: Record,
+    slot: Slot,
+    other_slot: Slot,
+    slot_a: SlotHealth,
+    slot_b: SlotHealth,
+) -> RecoveryDecision {
+    if record.status is TxStatus.Recovery {
+        return RecoveryDecision.RecoveryRequired {
+            reason: RecoveryReason.ExplicitRecovery,
+        }
+    }
+    let other_health = if other_slot is Slot.A { slot_a } else { slot_b }
+    if record.status.is_terminal() {
+        let diagnosis = if health_is_malformed(other_health) {
+            RecoveryDiagnosis.DamagedSlotIgnored { slot: other_slot }
+        } else {
+            RecoveryDiagnosis.Clean
+        }
+        return boot_selected_decision(slot, record, diagnosis)
+    }
+    if health_is_malformed(other_health) {
+        RecoveryDecision.RecoveryRequired {
+            reason: RecoveryReason.CorruptStore,
+        }
+    } else {
+        RecoveryDecision.RecoveryRequired {
+            reason: RecoveryReason.NoCommittedRecord,
+        }
+    }
+}
+
+priv fn two_record_decision(
+    low_slot: Slot,
+    low: Record,
+    high_slot: Slot,
+    high: Record,
+) -> RecoveryDecision {
+    if high.status is TxStatus.Recovery {
+        return RecoveryDecision.RecoveryRequired {
+            reason: RecoveryReason.ExplicitRecovery,
+        }
+    }
+    if high.status.is_terminal() {
+        return boot_selected_decision(high_slot, high, RecoveryDiagnosis.Clean)
+    }
+    if low.status.is_terminal() {
+        return boot_selected_decision(
+            low_slot,
+            low,
+            RecoveryDiagnosis.FallbackAfterInterruptedUpdate {
+                ignored: IgnoredRecord {
+                    slot: high_slot,
+                    status: high.status,
+                    sequence: high.sequence,
+                    transaction: high.transaction,
+                },
+            },
+        )
+    }
+    RecoveryDecision.RecoveryRequired {
+        reason: RecoveryReason.NoCommittedRecord,
+    }
+}
+
+/// The shared effective recovery decision. Both `recover` and `check_replay` derive their
+/// behavior from this one decision so store gating cannot drift between them.
+priv fn effective_decision(view: StoreView) -> RecoveryDecision {
+    match view.class {
+        StoreClass.Empty => RecoveryDecision.RecoveryRequired {
+            reason: RecoveryReason.EmptyStore,
+        },
+        StoreClass.Corrupt => RecoveryDecision.RecoveryRequired {
+            reason: RecoveryReason.CorruptStore,
+        },
+        StoreClass.AmbiguousSequence => RecoveryDecision.RecoveryRequired {
+            reason: RecoveryReason.AmbiguousSequence,
+        },
+        StoreClass.SingleValid { slot, record } => {
+            let other_slot = if slot is Slot.A { Slot.B } else { Slot.A }
+            single_record_decision(
+                record,
+                slot,
+                other_slot,
+                view.slot_a,
+                view.slot_b,
+            )
+        }
+        StoreClass.TwoValid { low_slot, low, high_slot, high } => {
+            two_record_decision(low_slot, low, high_slot, high)
+        }
+    }
+}
+
+/// Selects a recovery outcome from two serialized slot images (actual bytes). Never returns a
+/// malformed record, never mixes generation/state across slots, and never promotes an
+/// uncommitted/torn update. Equal-sequence duplicate or divergent slots are blocked as
+/// `RecoveryRequired { AmbiguousSequence }`; the slot healths keep their typed parse errors.
+pub fn recover(slot_a: [u8], slot_b: [u8]) -> RecoveryReport {
+    let view = classify_store(slot_a, slot_b)
+    RecoveryReport {
+        decision: effective_decision(view),
+        slot_a: view.slot_a,
+        slot_b: view.slot_b,
+    }
+}
+
+/// Deterministic test/model simulation of a write into one fixed-size slot:
+/// `written` leading bytes of `new` replace the slot; any remaining suffix up to `old.len`
+/// stays from `old` (prefix-overwrite torn write). For an empty old slot this truncates `new`
+/// at `written`. The result length is `max(old.len, written)`, bounded by `RECORD_BYTES` for
+/// valid slot images. This is a byte model only, not a durable storage flush guarantee.
+pub fn simulate_torn_write(old: [u8], new: [u8], written: u64) -> Vec<u8>
+    requires old.len <= RECORD_BYTES && new.len <= RECORD_BYTES && written <= new.len
+{
+    let out_len = if old.len > written { old.len } else { written }
+    let out: Vec<u8> = Vec.with_capacity(out_len)
+    for i in 0..out_len {
+        let byte: u8 = if i < written && i < new.len {
+            new[i]
+        } else if i < old.len {
+            old[i]
+        } else {
+            0u8
+        }
+        out.push(byte)
+    }
+    out
+}
+
+/// Replay/idempotency conflicts detected against persisted valid records.
+@derive(Eq, Show, Copy)
+pub enum ReplayConflict {
+    CorruptStore,
+    ExplicitRecovery,
+    TransactionIdentityMismatch,
+    IdempotencyReused,
+    TransactionAlreadyFinalized,
+}
+
+/// Outcome of checking a candidate transaction record against persisted slots.
+@derive(Eq, Show, Copy)
+pub enum ReplayCheck {
+    Fresh,
+    Replay { record: Record },
+    Conflict { reason: ReplayConflict },
+}
+
+priv fn replay_against(existing: Record, candidate: Record) -> Option<ReplayCheck> {
+    if existing.transaction != candidate.transaction {
+        if existing.idempotency == candidate.idempotency {
+            return Option.Some(ReplayCheck.Conflict {
+                reason: ReplayConflict.IdempotencyReused,
+            })
+        }
+        return Option.None
+    }
+    if existing.idempotency != candidate.idempotency
+        || existing.pair() != candidate.pair()
+        || existing.min_schema != candidate.min_schema
+        || existing.max_schema != candidate.max_schema
+    {
+        return Option.Some(ReplayCheck.Conflict {
+            reason: ReplayConflict.TransactionIdentityMismatch,
+        })
+    }
+    if existing.status.is_terminal() {
+        if candidate.status.is_terminal() && existing.status == candidate.status {
+            return Option.Some(ReplayCheck.Replay { record: existing })
+        }
+        return Option.Some(ReplayCheck.Conflict {
+            reason: ReplayConflict.TransactionAlreadyFinalized,
+        })
+    }
+    Option.Some(ReplayCheck.Fresh)
+}
+
+priv fn replay_is_conflict(check: Option<ReplayCheck>) -> bool {
+    match check {
+        .Some(value) => match value {
+            .Conflict { .. } => true,
+            _ => false,
+        },
+        .None => false,
+    }
+}
+
+priv fn replay_is_fresh(check: Option<ReplayCheck>) -> bool {
+    match check {
+        .Some(value) => match value {
+            .Fresh => true,
+            _ => false,
+        },
+        .None => false,
+    }
+}
+
+priv fn check_replay_pair(first: Record, second: Record, candidate: Record) -> ReplayCheck {
+    let check_first = replay_against(first, candidate)
+    let check_second = replay_against(second, candidate)
+    if replay_is_conflict(check_first) {
+        return match check_first {
+            .Some(value) => value,
+            .None => ReplayCheck.Conflict { reason: ReplayConflict.CorruptStore },
+        }
+    }
+    if replay_is_conflict(check_second) {
+        return match check_second {
+            .Some(value) => value,
+            .None => ReplayCheck.Conflict { reason: ReplayConflict.CorruptStore },
+        }
+    }
+    match check_first {
+        .Some(value) => match value {
+            .Replay { .. } => return value,
+            _ => {}
+        },
+        .None => {}
+    }
+    match check_second {
+        .Some(value) => match value {
+            .Replay { .. } => return value,
+            _ => {}
+        },
+        .None => {}
+    }
+    if replay_is_fresh(check_first) || replay_is_fresh(check_second) {
+        return ReplayCheck.Fresh
+    }
+    ReplayCheck.Fresh
+}
+
+priv fn replay_store_records(view: StoreView, candidate: Record) -> ReplayCheck {
+    match view.class {
+        StoreClass.Empty => ReplayCheck.Fresh,
+        StoreClass.Corrupt => ReplayCheck.Conflict {
+            reason: ReplayConflict.CorruptStore,
+        },
+        StoreClass.AmbiguousSequence => ReplayCheck.Conflict {
+            reason: ReplayConflict.CorruptStore,
+        },
+        StoreClass.SingleValid { record, .. } => match replay_against(record, candidate) {
+            .Some(value) => value,
+            .None => ReplayCheck.Fresh,
+        },
+        StoreClass.TwoValid { low_slot, low, high_slot, high } => {
+            let first = if low_slot is Slot.A { low } else { high }
+            let second = if low_slot is Slot.A { high } else { low }
+            check_replay_pair(first, second, candidate)
+        }
+    }
+}
+
+/// Checks whether `candidate` is a fresh transaction step, an idempotent replay of an existing
+/// terminal record (returning the original record/outcome), or a typed conflict.
+///
+/// Candidate validation returns its typed `RecordError` before any store inspection. Replay
+/// eligibility is derived from the shared `effective_decision` used by `recover`: active
+/// explicit recovery (`RecoveryRequired { ExplicitRecovery }`) blocks fresh and older-replay
+/// attempts with `Conflict { ExplicitRecovery }`; ambiguous equal-sequence stores (D1) and
+/// malformed/corrupt stores block with `Conflict { CorruptStore }`. A valid empty store is a
+/// fresh first-install store and returns `Fresh`; a store with in-progress non-terminal
+/// records (`NoCommittedRecord`) may continue the matching transaction (`Fresh`) or report
+/// typed identity conflicts; a newer terminal record cleanly supersedes an older explicit
+/// recovery marker and remains replayable. Global transitions that boot with a damaged slot
+/// (`DamagedSlotIgnored`) remain blocked for replay.
+pub fn check_replay(
+    slot_a: [u8],
+    slot_b: [u8],
+    candidate: Record,
+) -> ReplayCheck fails { RecordError } {
+    candidate.validate()?
+    let view = classify_store(slot_a, slot_b)
+    match effective_decision(view) {
+        RecoveryDecision.BootSelected { diagnosis, .. } => match diagnosis {
+            RecoveryDiagnosis.DamagedSlotIgnored { .. } => ReplayCheck.Conflict {
+                reason: ReplayConflict.CorruptStore,
+            },
+            RecoveryDiagnosis.Clean => replay_store_records(view, candidate),
+            RecoveryDiagnosis.FallbackAfterInterruptedUpdate { .. } => replay_store_records(
+                view,
+                candidate,
+            ),
+        },
+        RecoveryDecision.RecoveryRequired { reason } => match reason {
+            RecoveryReason.EmptyStore => ReplayCheck.Fresh,
+            RecoveryReason.NoCommittedRecord => replay_store_records(view, candidate),
+            RecoveryReason.CorruptStore => ReplayCheck.Conflict {
+                reason: ReplayConflict.CorruptStore,
+            },
+            RecoveryReason.AmbiguousSequence => ReplayCheck.Conflict {
+                reason: ReplayConflict.CorruptStore,
+            },
+            RecoveryReason.ExplicitRecovery => ReplayCheck.Conflict {
+                reason: ReplayConflict.ExplicitRecovery,
+            },
+        },
+    }
+}
