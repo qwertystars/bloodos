@@ -92,7 +92,7 @@ def main() -> int:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=2.0,
-            env={"PATH": "/usr/bin:/bin", "HOME": str(wd), "TMPDIR": "/tmp", "LANG": "C.UTF-8"},
+            env={"PATH": "/usr/bin:/bin", "HOME": str(wd), "TMPDIR": os.environ.get("TMPDIR", str(wd)), "LANG": "C.UTF-8"},
             text=True,
         )
         ok = proc.returncode == 0 and (wd / "summary.json").exists()

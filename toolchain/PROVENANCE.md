@@ -49,14 +49,16 @@ The stamp records the compiler and sysroot hashes. It extracts into a private te
 directory, applies the patch with `patch -p1`, builds `blood.drive.main` with the pinned
 seed compiler and temporary extracted Clang/LLD, seals the matching `std-store` with the
 newly built compiler, and stores `blood`, `std-store`, and the stamp under
-`$HOME/.cache/tmp/opencode/bloodos-toolchain/freestanding-toolchain/<key>/`. It sets
+`<checkout>/.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/<key>/`
+(or validated repo-local `BLOODOS_TOOLCHAIN`/`BLOODOS_PATCHED_TOOLCHAIN`; external,
+private, symlink, and traversal paths are rejected before writes). It sets
 `BLOOD_JOBS=1`/`BLOOD_THREADS=1` for serial, memory-bounded builds and refuses
 stale/corrupted/tampered cache entries.
 
 The supported acceptance entry point is:
 
 ```sh
-cd /home/srijan/development/bloodos
+cd <checkout>
 ./boot/test.sh
 ```
 
@@ -70,7 +72,7 @@ verifies the staged artifacts against `boot/expected-sha256sums`, and moves them
 only when every copy/chmod/hash/move step succeeds. It does not rely on the legacy v0.0.23
 compiler or on any prebuilt untracked `blood-patched` file. The pinned source tarball is
 read from `$TOOL/source/blood-main-full.tar.gz` if present, otherwise from
-`$BLOOD_SOURCE_TARBALL` or `$HOME/.cache/tmp/opencode/bloodos-research/blood-main-full.tar.gz`.
+`$BLOOD_SOURCE_TARBALL` or `<checkout>/.bloodos/work/bloodos-research/blood-main-full.tar.gz`.
 The temporary host Clang/LLD extraction under `$TOOL/temp-deps/` is still needed to link
 the host `boot-emit` program and build the source compiler; the guest payload and image
 contain no Clang, LLVM, libc, or foreign bootloader code.

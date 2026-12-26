@@ -683,6 +683,13 @@ def validate_orchestration_config(root: Path) -> None:
     scratch = data.get("scratch")
     _require(isinstance(scratch, dict), "orchestration scratch missing")
     _require_nonempty_str(scratch.get("default_root"), "orchestration scratch.default_root")
+    default_root = Path(scratch["default_root"])
+    _require(not default_root.is_absolute(), "orchestration scratch.default_root must be checkout-relative")
+    _require(".." not in default_root.parts, "orchestration scratch.default_root must not escape checkout")
+    _require(
+        default_root.parts[:2] == (".bloodos", "work"),
+        "orchestration scratch.default_root must be under checkout .bloodos/work",
+    )
     boot = data.get("boot_artifacts")
     _require(isinstance(boot, dict), "orchestration boot_artifacts missing")
     _require_nonempty_str(boot.get("out_dir"), "orchestration boot_artifacts.out_dir")
@@ -743,11 +750,21 @@ def validate_orchestration_config(root: Path) -> None:
         env = suite.get("env", {})
         _require(isinstance(env, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()), f"{where}.env must be strings")
         preserve_paths = suite.get("preserve_paths", [])
+        private_names = {".bloodos", ".work", ".git"}
         for rel in preserve_paths:
+            _require(
+                not any(part in private_names for part in Path(rel).parts),
+                f"{where}.preserve_paths private path rejected: {rel!r}",
+            )
             _safe_relative_path(root, rel, f"{where}.preserve_paths")
         copies = suite.get("copies", [])
         for rel in copies:
             _require(isinstance(rel, str), f"{where}.copies invalid")
+            _require(rel.strip() not in {"", ".", "./"}, f"{where}.copies recursive root copy rejected: {rel!r}")
+            _require(
+                not any(part in private_names for part in Path(rel).parts),
+                f"{where}.copies private/recursive copy rejected: {rel!r}",
+            )
             _require(_safe_relative_path(root, rel, f"{where}.copies").exists(), f"{where}.copies source missing: {rel!r}")
             if suite.get("kind") == "isolated_copy_commands":
                 _require(

@@ -120,16 +120,25 @@ their active-session slot.
 ## Verification
 
 Run from `components/sessions/` with the cached compiler read-only and a **separate**
-scratch cache/db (also set `chmod 700` on the scratch cache/db because Blood ignores
+scratch cache/db. Direct `blood` commands must source
+`.bloodos/toolchains/bloodos-toolchain/env.sh` or set `BLOODOS_TOOLCHAIN`,
+`BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`; keep `BLOODOS_WORKSPACE_ROOT` limited
+to this checkout or an isolated checkout under `.bloodos/` (never private/symlink/
+traversal/external overrides) (also set `chmod 700` on the scratch cache/db because Blood ignores
 group/world-writable cache directories):
 
 ```sh
-SCR="$HOME/.cache/tmp/opencode/bloodos-sessions-work"
-mkdir -p "$SCR/cache" "$SCR/db" "$SCR/pkgcache"
-chmod 700 "$SCR" "$SCR/cache" "$SCR/db" "$SCR/pkgcache"
-export PATH="$HOME/.cache/tmp/opencode/bloodos-toolchain/temp-deps/root/usr/lib/llvm-21/bin:$PATH"
-export BLOOD="$HOME/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood"
-export BLOOD_CACHE_DIR="$SCR/cache" BLOOD_PKG_CACHE="$SCR/pkgcache"
+REPO="${BLOODOS_WORKSPACE_ROOT:-$(git rev-parse --show-toplevel)}"
+TOOL="${BLOODOS_TOOLCHAIN:-$REPO/.bloodos/toolchains/bloodos-toolchain}"
+SCR="$REPO/.bloodos/tmp/bloodos-sessions-work"
+CACHE="$REPO/.bloodos/cache/bloodos-sessions-work"
+mkdir -p "$SCR/cache" "$SCR/db" "$SCR/pkgcache" "$CACHE"
+chmod 700 "$SCR" "$SCR/cache" "$SCR/db" "$SCR/pkgcache" "$CACHE"
+export TMPDIR="$SCR" TMP="$SCR" TEMP="$SCR"
+export PATH="$TOOL/temp-deps/root/usr/lib/llvm-21/bin:$PATH"
+export BLOOD="$TOOL/v0.0.23/blood"
+export BLOODOS_TOOLCHAIN="$TOOL"
+export BLOOD_CACHE_DIR="$CACHE" BLOOD_PKG_CACHE="$SCR/pkgcache"
 
 "$BLOOD" --db "$SCR/db" check .
 "$BLOOD" --db "$SCR/db" lint .

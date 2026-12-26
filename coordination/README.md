@@ -16,17 +16,33 @@ not copy live inventory counts.
 
 Heavy builds/tests must run one at a time across agents through the opt-in
 [`scripts/heavy_job.py`](scripts/heavy_job.py) gate. It uses a stable UID-based
-user-wide nonblocking exclusive lock independent of `HOME`/`XDG_RUNTIME_DIR`,
-requires at least **5 GiB remaining after the 4 GiB job budget** (`>= 9 GiB`
+user-wide nonblocking exclusive lock (OS abstract UID Unix socket by default, no
+external lock-file writes; explicit test lock files only under checkout
+`.bloodos/tmp`) independent of `HOME`/`XDG_RUNTIME_DIR`/`TMPDIR`, requires at
+least **5 GiB remaining after the 4 GiB job budget** (`>= 9 GiB`
 host `MemAvailable` and finite cgroup-v2 ancestor headroom at admission), fails
 closed on invalid `memory.current`/missing non-root cgroup controls, and runs
 only the child command in a fixed per-user transient
 `systemd-run --user --scope --collect` unit (`bloodos-heavy-<uid>.scope`) with
 `MemoryHigh=3G`, `MemoryMax=4G`, `MemorySwapMax=0`, and `TasksMax=256`. The
 verified scope child holds the lock across exec/descendants so parent death
-cannot release exclusion while the child/scope lives. See root
-[`AGENTS.md`](../AGENTS.md) for invocation and deferred-validation guidance; no
-host configuration is changed.
+cannot release exclusion while the child/scope lives. During jobs it continuously
+monitors the original caller scope, `user@<uid>.service`, user slice, and owned
+job cgroup `memory.pressure`, plus host `/proc/pressure/memory`, `MemAvailable`,
+swap, growth, and cgroup headroom. Admission refuses unsafe initial pressure or
+missing PSI/cgroup/host observability; conservative PSI limits (well below
+systemd-oomd 50%/20s) include fast stall deltas. Stop uses the pinned owned
+cgroup directory fd and validated pidfds (never name-only kill, `killpg`, or
+session targeting), refuses changed/reused identity, and emits bounded stderr
+diagnostics (`EXIT_MONITOR_STOPPED=79`). Heavy child `HOME`/`TMPDIR`/`TMP`/
+`TEMP`/`XDG_CACHE_HOME` defaults are pinned to checkout
+`.bloodos/{work,tmp,cache}/heavy-job` while preserving the caller's
+`XDG_RUNTIME_DIR`/DBus systemd connection variables. Independent lightweight
+PSI/pidfd/abstract-lock verification is recorded in
+[`verification/orchestration/HEAVY-JOB-PSI-PIDFD-CHECK.md`](../verification/orchestration/HEAVY-JOB-PSI-PIDFD-CHECK.md).
+See root [`AGENTS.md`](../AGENTS.md) for thresholds, invocation, and
+deferred-validation guidance; monitoring only reads host/cgroup state, and no
+host configuration or session state is changed.
 
 ## Start here
 
@@ -187,32 +203,40 @@ The validator is stdlib-only, offline, and read-only. It checks:
 ## Bound build/test orchestration
 
 ```sh
-# List configured suites/bounds/prerequisites
+# List configured suites/bounds/prerequisites (lightweight/read-only)
 python3 -B coordination/scripts/orchestrate.py list --json
 
-# Stable component/validation subset in isolated private scratch copies/caches
-python3 -B coordination/scripts/orchestrate.py run \
-  --out coordination/evidence/orchestration/stable-subset.json \
-  --log coordination/evidence/orchestration/stable-subset.log
+# Stable component/validation subset in isolated private scratch copies/caches.
+# Run heavy suites through the single heavy-job gate (one scope; never nest).
+python3 -B coordination/scripts/heavy_job.py run -- \
+  python3 -B coordination/scripts/orchestrate.py run \
+    --scratch-root .bloodos/work/coordination-orch \
+    --out coordination/evidence/orchestration/stable-subset.json \
+    --log coordination/evidence/orchestration/stable-subset.log
 
-# Optional suites (all configured):
-python3 -B coordination/scripts/orchestrate.py run --all --timeout 180
+# Opt-in self-gating suites (boot-milestone-current / evaluation-v2-current-source)
+# already enter the gate/verified scope; invoke those directly, never inside an
+# outer heavy_job.py run scope.
 
 # Fault-injected status/isolation/timeout/boot-mismatch self-test
 python3 -B coordination/scripts/orchestrate.py self-test \
   --out coordination/evidence/orchestration/fault-injection.json \
   --log coordination/evidence/orchestration/fault-injection.log
 
-# Fail-closed pinned boot artifact verification
+# Fail-closed pinned boot artifact verification (lightweight/read-only)
 python3 -B coordination/scripts/orchestrate.py verify-boot --json
 ```
 
 [`orchestration.json`](orchestration.json) is the versioned suite/prerequisite/
 bounds config (current `config_version=3`, `orchestrator_version=1.2.0`). Every
-suite runs on private scratch copies under
-`~/.cache/tmp/opencode/bloodos-coordination-orch` with isolated cache/db/tmp/HOME,
-a single cumulative run/suite deadline, live bounded output capture, bounded
-diagnostic excerpts, source/input hash checks, and verified scratch cleanup.
+suite runs on checkout-relative private copies under `.bloodos/work` with
+isolated cache/db/pkgcache/tmp/HOME, propagated `BLOODOS_WORKSPACE_ROOT`
+(isolated copy root with fresh `.bloodos` subdirs) and `BLOODOS_TOOLCHAIN`,
+realpath containment with symlink-escape/recursive-private-copy rejection, a
+single cumulative run/suite deadline, live bounded output
+capture, bounded diagnostic excerpts, source/input hash checks, and verified
+scratch cleanup. The shared default toolchain is
+`.bloodos/toolchains/bloodos-toolchain`; test scratch is `.bloodos/tmp`.
 Preexisting scratch roots are preserved unchanged (never chmodded/deleted).
 Statuses distinguish `pass`, `failure`, `blocked` (required prerequisite
 missing), and `skipped` (optional prerequisite missing). History is precise:
@@ -236,11 +260,15 @@ public/hydrated profiles, opt-in residuals, and temporary host tooling removal
 are documented in
 [`evidence/orchestration/README.md`](evidence/orchestration/README.md) and
 [`temporary-dependencies.json`](temporary-dependencies.json) (`TD-11`).
-Public/hydrated profiles hash the current sanitized `evaluation/` and final
-`verification/` preserved trees, including the compatibility/introspection
-privacy checkers and transition manifests; verification suites are still not
-claimed newly rerun here. Out-of-lane architecture consumer pins remain their
-owner's responsibility.
+Public/hydrated profiles are generated by
+[`scripts/generate_profiles.py`](scripts/generate_profiles.py) for the live
+hydrated checkout and clean public candidate excluding ignored `.bloodos` and
+debs, and hash the current sanitized `evaluation/` and final `verification/`
+preserved trees, including the compatibility/introspection privacy checkers and
+updated transition manifests; verification suites are still not claimed newly
+rerun here. Staged Git parity remains with the Git owner, and evaluation-lane
+follow-up changes are noted for a final minor profile refresh once settled.
+Out-of-lane architecture consumer pins remain their owner's responsibility.
 
 ## Maintenance rules
 

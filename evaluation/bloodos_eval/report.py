@@ -457,7 +457,7 @@ def build_summary_and_report(
         "external_tooling_created": removal_ledger.get("external_tooling_created"),
         "work_root_cleanup": removal_ledger.get("work_root_cleanup"),
         "ledger_path": "removal_ledger.json",
-        "note": "Temporary scratch is registered under the approved ~/.cache/tmp/opencode tree or evaluation-owned temp and verified removed; no packages/system changes were installed; no scratch or __pycache__ remains in the lane.",
+        "note": "Temporary scratch is registered under repo-local .bloodos/{work,tmp,cache}/evaluation or evaluation-owned temp and verified removed; .bloodos/private is excluded; no scratch or __pycache__ remains in the lane.",
     }
 
     # Evidence files (hashes of stable run inputs/outputs; run.json/summary/report are updated as the run completes).
@@ -714,7 +714,7 @@ def _render_markdown(summary: Dict[str, Any], plan: Dict[str, Any]) -> str:
     lines.append("")
     tt = summary["temporary_tooling"]
     lines.append(f"- Registered temporary paths created: **{tt['tracked_paths_created']}**; all removed: **{tt['all_removed']}**; removal verified: **{tt['removal_verified']}**.")
-    lines.append(f"- Outside-repo scratch under approved `{tt.get('approved_scratch_parent')}`: count **{tt.get('outside_repo_scratch_count')}**, removed verified **{tt.get('outside_repo_scratch_removed')}**.")
+    lines.append(f"- Repo-local workspace scratch under `{tt.get('approved_scratch_parent')}`: count **{tt.get('outside_repo_scratch_count')}**, removed verified **{tt.get('outside_repo_scratch_removed')}**.")
     lines.append(f"- Leftovers: {tt['leftovers'] or 'none'}; forbidden external tooling created outside evaluation/ and approved temp: **{tt['external_tooling_created_count']}** {tt['external_tooling_created'] or ''}.")
     lines.append(f"- Ledger: `{tt['ledger_path']}` — {tt['note']}")
     lines.append("")

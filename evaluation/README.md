@@ -42,15 +42,22 @@ PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli qemu-boot \
 PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli validate evaluation/results/my-run
 ```
 
-Temporary scratch (workdirs, QEMU staging, verifier stages, test scratch) is created
-outside the repository under the approved `~/.cache/tmp/opencode/bloodos-eval` tree
-and removed after every instance/run; `removal_ledger.json` registers every temporary
-path and verifies removal. Persistent evidence artifacts live under `evaluation/results/`
-or `evaluation/human-packets/`; no scratch or `__pycache__` is left in the lane.
-Public evidence is minimized via `bloodos_eval/publicize.py` (no hostnames,
-usernames/home paths, raw scope/cgroup IDs, numeric UIDs, boot IDs, or git
-working-tree path listings); existing evidence is sanitized and frozen per
-`results/PUBLICATION_SANITIZATION.md` and `results/FROZEN_MANIFEST.json`.
+Temporary scratch (workdirs, QEMU/build staging, verifier stages, test scratch) is
+created repo-locally under ignored `.bloodos/{work,tmp,cache}/evaluation` and removed
+after every instance/run; `removal_ledger.json` registers every temporary path and
+verifies removal. `BLOODOS_WORKSPACE_ROOT` must be the checkout root or an isolated
+copied checkout under its `.bloodos` tree (never `.bloodos` itself or an
+outside/private/unrelated root), and `BLOODOS_TOOLCHAIN` must resolve to
+`toolchains/bloodos-toolchain` inside the resolved checkout anchor's `.bloodos` tree
+(the parent checkout's local toolchain is valid for an isolated copy; outside/private/
+symlink paths are rejected). Validated values propagate to child tools; the isolated
+copied `boot/test.sh` receives its copied checkout root and `.bloodos/tmp/boot-work`.
+Host home/tmp are not written; guest `/tmp` is ephemeral bwrap tmpfs only. Persistent evidence artifacts
+live under `evaluation/results/` or `evaluation/human-packets/`; no scratch or
+`__pycache__` is left in the lane. Historical evidence under `evaluation/results/` is
+frozen and preserved unchanged; public evidence is sanitized before publication via
+`bloodos_eval/publicize.py` per `results/PUBLICATION_SANITIZATION.md` and
+`results/FROZEN_MANIFEST.json`.
 
 ## What is included
 
@@ -82,10 +89,11 @@ working-tree path listings); existing evidence is sanitized and frozen per
   (`os-release`, `alternatives`, `passwd`, `group`, `nsswitch.conf`, `ld.so.cache`),
   `/var/lib/dpkg` metadata, `/sys/block`, fresh `/proc` and minimal `/dev`,
   ephemeral `/tmp`, empty `/home`, `--remount-ro /`, and the disposable workdir at
-  `/tmp/work`. Host `/`, `/home`, `/root`, `/etc/shadow`, `/etc/hostname`, `/var/log`,
+  `/tmp/work` backed by repo-local `.bloodos/work/evaluation` (never `.bloodos/private`).
+  Host `/`, `/home`, `/root`, `/etc/shadow`, `/etc/hostname`, `/var/log`,
   `/usr/local`, `/opt`, `/srv`, `/mnt`, `/media`, `/run`, host `/tmp`, host devices,
-  and host proc entries are not mounted. The mount policy manifest and hash are
-  recorded per result.
+  `.bloodos/private`, and host proc entries are not mounted. The mount policy manifest
+  and hash are recorded per result.
 - Workload families are allowlisted with safe risk classes; agent workflows never
   mount the evaluation package or hidden verifier. Agent mounts bind only the harness
   stage; verifier stage `/tmp/verify` is bound read-only only after the agent process
@@ -171,9 +179,11 @@ copied `boot/test.sh` (no repo `boot/out` writes, no cold provisioning, no legac
 fallback/substitution), then independently runs sandboxed QEMU outcomes: positive
 `-m 64M/96M/128M` → **85**, negative 41 → **83**, overflow trap → **3**, skip-call
 → **1**, hang bounded timeout, raw ELF64 rejection → **1** + PVH diagnostic.
-It records exact dependencies, provenance drift, source/external hashes before/after,
-and all artifacts. See `V2_HANDOFF.md` for the required owner profile refresh and
-copy list. The old v1 current-source failure evidence under
+It records exact dependencies, source/external hashes before/after, and all
+artifacts. Output directories must stay inside `evaluation/` or approved repo-local
+evaluation scratch (for the orchestrated suite:
+`{repo}/.bloodos/tmp/evaluation/evaluation-v2-current-source`). See `V2_HANDOFF.md`
+for the required owner profile refresh and copy list. The old v1 current-source failure evidence under
 `evaluation/results/blood-current-source-check/` is preserved as historical; new
 v2 evidence is under `evaluation/results/blood-current-source-v2-check/`.
 
@@ -240,6 +250,23 @@ PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli human-ingest \
 `human-ingest` runs the hidden verifier in the sandbox and records verified
 completion, `human_minutes`, notes/permission failures, and labels the result
 `human-protocol-single-participant-trial`. It does not fabricate tokens/calls.
+
+## Source pin refresh dependencies
+
+Workspace migration to repo-local `.bloodos` changes scratch/toolchain resolution,
+env propagation, and the script anchors (`boot/test.sh` and
+`provision_patched_toolchain.sh` pins refreshed to the completed localized/path-
+controlled scripts), not published artifact hashes. When boot/toolchain sources or
+provisioned toolchain content change, refresh these explicitly and create new dated
+evidence (never rewrite frozen `evaluation/results/`): `V2_BOOT_IMAGE_SHA256`,
+`V2_KERNEL_PAYLOAD_SHA256`, `V2_EXPECTED_SHA256SUMS_SHA256`, `V2_BOOT_TEST_SH_SHA256`,
+`V2_MEMORY_SOURCE_SHA256`, `V2_PATCH_SHA256`, `V2_SOURCE_TARBALL_SHA256`,
+`V2_SEED_ARCHIVE_SHA256`, `V2_SEED_COMPILER_SHA256`, `V2_COMPILER_SHA256`,
+`V2_STD_STORE_SHA256`, `V2_PROVISIONED_KEY`, `V2_PROVISION_SCRIPT_EVIDENCE_SHA256`,
+and legacy-v1 manifest/tool pins only via a new migration. Update `V2_HANDOFF.md`
+copy/environment lists and refresh/sanitize/freeze new evidence. See
+`RECONCILIATION-20261226.md` for the dated workspace-root/pin/output
+reconciliation and exact orchestration config change.
 
 ## Known gaps (see each run's report for current set)
 

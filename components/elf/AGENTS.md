@@ -48,7 +48,10 @@
 - **Verification order (§0 rule 6):** cheapest first, stop at first failure:
   1. `python3 -B scripts/extract_fixtures.py --check`;
   2. `python3 -B -m unittest discover -s tests -v`;
-  3. `blood check .` and `blood lint .` with a private `BLOOD_CACHE_DIR`/`--db`;
+  3. `blood check .` and `blood lint .` after sourcing
+     `<checkout>/.bloodos/toolchains/bloodos-toolchain/env.sh` (or exporting
+     `BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`) with a
+     private `--db`;
   4. `blood test --engine vm .`;
   5. `./test.sh` (includes standalone direct-x64 build/run exercising validator and
      placement plus binary inspection) and inspect evidence logs. Keep placement edge
@@ -64,8 +67,12 @@
   `README.md`, `REFERENCES.md`, `evidence/`, and this file when APIs/tests/dependencies
   change.
 - **Scratch and cleanup:** use a private work/cache under
-  `~/.cache/tmp/opencode/bloodos-elf-lane/` (or `$BLOODOS_ELF_WORK`); clean temporary
-  scratch and leave no `__pycache__`, generated binaries, or build outputs in the lane.
+  `<checkout>/.bloodos/tmp/bloodos-elf-lane-<pid>/` and cache under
+  `<checkout>/.bloodos/cache/bloodos-elf-lane-<pid>/` (validate
+  `BLOODOS_WORKSPACE_ROOT` as this checkout or isolated checkout under `.bloodos/`, and
+  reject private/symlink/traversal/external `BLOODOS_TOOLCHAIN`, `BLOODOS_ELF_WORK`,
+  `BLOODOS_ELF_CACHE`); clean temporary scratch and leave no `__pycache__`, generated
+  binaries, or build outputs in the lane.
 - **Dependencies/licenses:** no new third-party source code. Pinned Blood v0.0.23
   compiler/std are host build/test tools (MIT, see `toolchain/LICENSE.blood`); Python
   3.14 stdlib is host fixture tooling; preinstalled binutils are inspection-only. Ubuntu

@@ -57,7 +57,14 @@ payload segments copied verbatim. Full layout and handoff ABI are in
 
 - Host builds need the pinned v0.0.23 seed compiler (`$TOOL/v0.0.23/blood`, archive SHA-256
   `22bc7b48…ec9a`), temporary extracted Ubuntu Clang/LLD under
-  `~/.cache/tmp/opencode/bloodos-toolchain/temp-deps/root/`, and host glibc/libLLVM.
+  `<checkout>/.bloodos/toolchains/bloodos-toolchain/temp-deps/root/`, and host glibc/libLLVM.
+  Scripts resolve the checkout root dynamically; explicit `BLOODOS_WORKSPACE_ROOT` must
+  be this checkout or an isolated checkout under `.bloodos/` (never private), and
+  `BLOODOS_TOOLCHAIN`/`BLOODOS_PATCHED_TOOLCHAIN`/input overrides must resolve inside
+  checkout `.bloodos/` without symlink, traversal, or external paths. They use
+  `.bloodos/tmp`/`.bloodos/cache` per job with `TMPDIR`/`TMP`/`TEMP` set before work;
+  direct `blood` commands must source `.bloodos/toolchains/bloodos-toolchain/env.sh` or
+  set `BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`.
   Nothing is installed system-wide.
 - Provisioning verifies fixed hashes for the patch, source tarball, seed archive/extracted
   compiler, temporary Clang/LLD binaries and debs, built compiler, and sealed
@@ -76,7 +83,7 @@ toolchain/scripts/provision_patched_toolchain.sh
 eval "$(toolchain/scripts/provision_patched_toolchain.sh)"
 
 # Supported acceptance entry point (self-gates through heavy_job.py without nesting)
-cd /home/srijan/development/bloodos
+cd <checkout>
 ./boot/test.sh
 ```
 

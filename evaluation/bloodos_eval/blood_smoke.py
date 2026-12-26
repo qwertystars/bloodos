@@ -45,6 +45,8 @@ from .util import (
     TempToolingRegistry,
     approved_scratch_base,
     canonical_json,
+    resolve_workspace_paths,
+    workspace_env,
     is_inside,
     is_under_approved_temp,
     remove_tree,
@@ -79,7 +81,7 @@ ISA_DEBUG_EXIT_PORT = "0x501"
 V2_BOOT_IMAGE_SHA256 = "809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340"
 V2_KERNEL_PAYLOAD_SHA256 = "fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a"
 V2_EXPECTED_SHA256SUMS_SHA256 = "101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6"
-V2_BOOT_TEST_SH_SHA256 = "e030b13972bdc3a989ba9eda973750328836f67136cad56db10258030a409264"
+V2_BOOT_TEST_SH_SHA256 = "d927192713d1bf6e3f256141415802a8bce38f25ced438003eafed782c296dbd"
 V2_MEMORY_SOURCE_SHA256 = "8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125"
 V2_PATCH_SHA256 = "c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0"
 V2_SOURCE_TARBALL_SHA256 = "18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178"
@@ -88,7 +90,7 @@ V2_SEED_COMPILER_SHA256 = "94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c4304
 V2_COMPILER_SHA256 = "5b1a8e55c8954fa9ff90a10a3bd6ab758d785235d8f31c34a4ea1b9e2cc98749"
 V2_STD_STORE_SHA256 = "d61d7221ffbdcd7d137019899f48aa71cc6eff8559faaeb5b0adb3a71d9216dc"
 V2_PROVISIONED_KEY = "c2db3cd77746466d-18d244b5a0ae0c4c"
-V2_PROVISION_SCRIPT_EVIDENCE_SHA256 = "3f7fb5fbb6079a96bbb6a8e2e624783fc0bb53185e49b314f4834f206f79556e"
+V2_PROVISION_SCRIPT_EVIDENCE_SHA256 = "899e469592d2f2765794480f9f37fe8f06829635b87a8375a21447ec0c61b3d1"
 V2_EXPECTED_POSITIVE_EXIT = 85
 V2_EXPECTED_NEGATIVE_41_EXIT = 83
 V2_EXPECTED_OVERFLOW_EXIT = 3
@@ -112,7 +114,52 @@ LAYOUT_CANDIDATES = [
     ("primary", "boot/out/boot-image.elf"),
     ("legacy-v1", "boot/out/legacy-v1/boot-image.elf"),
 ]
-DEFAULT_TOOLCHAIN_ROOT = Path.home() / ".cache" / "tmp" / "opencode" / "bloodos-toolchain"
+DEFAULT_TOOLCHAIN_ROOT = Path(__file__).resolve().parents[2] / ".bloodos" / "toolchains" / "bloodos-toolchain"
+
+
+def _resolve_toolchain_root_for(eval_dir: Path, explicit: Optional[Path] = None) -> Path:
+    if explicit is not None:
+        env = os.environ.copy()
+        env["BLOODOS_TOOLCHAIN"] = str(Path(explicit).resolve())
+        return resolve_workspace_paths(evaluation_dir=eval_dir, env=env, create=False)["toolchain_root"]
+    return resolve_workspace_paths(evaluation_dir=eval_dir, create=False)["toolchain_root"]
+
+
+def _v2_copied_boot_test_paths(scratch_root: Path | str) -> Dict[str, Path]:
+    """Path contract for the isolated copied checkout run by copied boot/test.sh."""
+    root = Path(scratch_root).resolve()
+    if root.name == ".bloodos":
+        raise SafetyViolation("copied boot/test.sh root must be its checkout root, not .bloodos")
+    return {
+        "workspace_checkout_root": root,
+        "boot_work": root / ".bloodos" / "tmp" / "boot-work",
+    }
+
+
+def _v2_copied_boot_test_env(
+    *,
+    scratch_root: Path | str,
+    toolchain: Path | str,
+    patched_toolchain_base: Path | str,
+    stage_home: Path | str,
+    stage_tmp: Path | str,
+) -> Dict[str, str]:
+    paths = _v2_copied_boot_test_paths(scratch_root)
+    return {
+        "PATH": os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+        "HOME": str(stage_home),
+        "TMPDIR": str(stage_tmp),
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "BLOODOS_WORKSPACE_ROOT": str(paths["workspace_checkout_root"]),
+        "BLOODOS_TOOLCHAIN": str(toolchain),
+        "BLOODOS_PATCHED_TOOLCHAIN": str(patched_toolchain_base),
+        "BLOODOS_BOOT_WORK": str(paths["boot_work"]),
+        "BLOODOS_BOOT_KEEP_WORK": "1",
+        "BLOOD_JOBS": "1",
+        "BLOOD_THREADS": "1",
+    }
 
 BOUNDS = {
     "min_timeout_s": 0.2,
@@ -686,6 +733,7 @@ def _build_isolated_controls(
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
         "BLOODOS_TOOLCHAIN": str(toolchain_root),
+        "BLOODOS_WORKSPACE_ROOT": workspace_env(evaluation_dir=repo_root / "evaluation")["BLOODOS_WORKSPACE_ROOT"],
         "BLOOD": str(blood),
         "BLOOD_CACHE_DIR": str(cache_dir),
     }
@@ -1071,7 +1119,7 @@ def run_blood_smoke(
         controls_executed = False
         if controls:
             controls_executed = True
-            toolchain = toolchain_root or Path(os.environ.get("BLOODOS_TOOLCHAIN") or DEFAULT_TOOLCHAIN_ROOT)
+            toolchain = _resolve_toolchain_root_for(eval_dir, toolchain_root)
             rebuild = _build_isolated_controls(
                 repo_root=repo_root,
                 work_root=work_root,
@@ -1496,7 +1544,12 @@ def _render_blood_smoke_report(result: Dict[str, Any]) -> str:
 
 def blood_smoke_capability_probe(repo_root: Path) -> Dict[str, Any]:
     layout = _resolve_blood_image_layout(repo_root)
-    toolchain = Path(os.environ.get("BLOODOS_TOOLCHAIN") or DEFAULT_TOOLCHAIN_ROOT)
+    try:
+        toolchain = resolve_workspace_paths(evaluation_dir=repo_root / "evaluation", create=False)["toolchain_root"]
+        workspace_error = None
+    except Exception as exc:
+        toolchain = Path(DEFAULT_TOOLCHAIN_ROOT)
+        workspace_error = f"{type(exc).__name__}: {exc}"
     blood = Path(os.environ.get("BLOOD") or (toolchain / "v0.0.23" / "blood"))
     return {
         "mode": "blood_payload_smoke",
@@ -1512,7 +1565,13 @@ def blood_smoke_capability_probe(repo_root: Path) -> Dict[str, Any]:
         "layout": layout,
         "qemu_available": bool(_qemu_version()),
         "blood_compiler_available": blood.is_file() and os.access(blood, os.X_OK),
-        "blood_compiler_path": str(blood),
+        "blood_compiler_path": "<repo>/.bloodos/toolchains/bloodos-toolchain/v0.0.23/blood",
+        "workspace_error": workspace_error,
+        "workspace_root": "<repo>",
+        "workspace_bloodos": "<repo>/.bloodos",
+        "workspace_toolchain": "<repo>/.bloodos/toolchains/bloodos-toolchain",
+        "workspace_env_contract": "BLOODOS_WORKSPACE_ROOT=<checkout root>; BLOODOS_TOOLCHAIN=<resolved checkout anchor>/.bloodos/toolchains/bloodos-toolchain",
+        "scratch_policy": "repo-local .bloodos/{tmp,cache,work,toolchains/bloodos-toolchain}; private excluded",
         "bounds": dict(BOUNDS),
         "labels": {
             "separate_from_boot_fixture": True,
@@ -2328,7 +2387,7 @@ def run_blood_current_source_check(
     captures_dir = work_root / "captures"
     captures_dir.mkdir()
     try:
-        toolchain = (toolchain_root or Path(os.environ.get("BLOODOS_TOOLCHAIN") or DEFAULT_TOOLCHAIN_ROOT)).resolve()
+        toolchain = _resolve_toolchain_root_for(eval_dir, toolchain_root)
         blood = Path(os.environ.get("BLOOD") or (toolchain / "v0.0.23" / "blood"))
         qemu_version = _qemu_version()
         sandbox_info = sandbox_availability()
@@ -2538,6 +2597,7 @@ def run_blood_current_source_check(
             "TMPDIR": str(tmp_dir),
             "LANG": "C.UTF-8",
             "LC_ALL": "C.UTF-8",
+            "BLOODOS_WORKSPACE_ROOT": workspace_env(evaluation_dir=repo_root / "evaluation")["BLOODOS_WORKSPACE_ROOT"],
             "BLOODOS_TOOLCHAIN": str(toolchain),
             "BLOOD": str(blood),
             "BLOOD_CACHE_DIR": str(cache_dir),
@@ -3214,7 +3274,7 @@ def run_blood_current_source_v2_check(
         write_json(out_dir / "removal_ledger.json", ledger)
         deps = {
             "heavy_gate": gate,
-            "toolchain_root": str(toolchain_root or Path(os.environ.get("BLOODOS_TOOLCHAIN") or DEFAULT_TOOLCHAIN_ROOT)),
+            "toolchain_root": "<repo>/.bloodos/toolchains/bloodos-toolchain",
             "warm_toolchain_required": True,
             "cold_provisioning_allowed": False,
             "cold_provisioning_invoked": False,
@@ -3308,7 +3368,7 @@ def run_blood_current_source_v2_check(
     registry = TempToolingRegistry(evaluation_dir=eval_dir, work_root=work_root)
     registry.register(work_root, kind="blood_v2_current_source_work_root", note=run_id)
 
-    toolchain = (toolchain_root or Path(os.environ.get("BLOODOS_TOOLCHAIN") or DEFAULT_TOOLCHAIN_ROOT)).resolve()
+    toolchain = _resolve_toolchain_root_for(eval_dir, toolchain_root)
     warnings: List[str] = []
     failures: List[str] = []
 
@@ -3573,7 +3633,7 @@ def run_blood_current_source_v2_check(
             return finish(base_result)
 
         # 3) Copy validated warm provisioned toolchain into scratch (warm only; no provisioning build).
-        scratch_patched_base = scratch_root / "toolchain" / "freestanding-toolchain"
+        scratch_patched_base = scratch_root / ".bloodos" / "toolchains" / "bloodos-toolchain" / "freestanding-toolchain"
         warm_source = Path(warm["path"])
         warm_dest = scratch_patched_base / V2_PROVISIONED_KEY
         warm_dest.parent.mkdir(parents=True, exist_ok=True)
@@ -3588,7 +3648,7 @@ def run_blood_current_source_v2_check(
             and _sha(warm_dest / "stamp") == warm["stamp_sha256"]
         )
         base_result["dependencies"]["warm_toolchain"]["copied_into_scratch"] = True
-        base_result["dependencies"]["warm_toolchain"]["copied_path_relative"] = "repo/toolchain/freestanding-toolchain/" + V2_PROVISIONED_KEY
+        base_result["dependencies"]["warm_toolchain"]["copied_path_relative"] = "repo/.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/" + V2_PROVISIONED_KEY
         base_result["dependencies"]["warm_toolchain"]["copied_hashes_verified"] = copied_warm_ok
         if not copied_warm_ok:
             base_result["status"] = "current_source_v2_failure"
@@ -3624,20 +3684,14 @@ def run_blood_current_source_v2_check(
         stage_home.mkdir()
         stage_tmp.mkdir()
         boot_test_log = work_root / "isolated-boot-test.run.log"
-        env = {
-            "PATH": os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
-            "HOME": str(stage_home),
-            "TMPDIR": str(stage_tmp),
-            "LANG": "C.UTF-8",
-            "LC_ALL": "C.UTF-8",
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "BLOODOS_TOOLCHAIN": str(toolchain),
-            "BLOODOS_PATCHED_TOOLCHAIN": str(scratch_patched_base),
-            "BLOODOS_BOOT_WORK": str(scratch_root / "boot-work"),
-            "BLOODOS_BOOT_KEEP_WORK": "1",
-            "BLOOD_JOBS": "1",
-            "BLOOD_THREADS": "1",
-        }
+        child_paths = _v2_copied_boot_test_paths(scratch_root)
+        env = _v2_copied_boot_test_env(
+            scratch_root=scratch_root,
+            toolchain=toolchain,
+            patched_toolchain_base=scratch_patched_base,
+            stage_home=stage_home,
+            stage_tmp=stage_tmp,
+        )
         env.update({k: os.environ.get(k, v) for k, v in V2_HEAVY_SERIAL_ENV.items()})
         env.update(V2_HEAVY_SERIAL_ENV)
         cmd_argv = ["bash", "boot/test.sh"]
@@ -3649,6 +3703,9 @@ def run_blood_current_source_v2_check(
             "label": "isolated_copied_boot_test_sh",
             "argv": cmd_argv,
             "cwd_relative": "repo",
+            "child_workspace_root": str(child_paths["workspace_checkout_root"]),
+            "child_workspace_root_form": "isolated_copied_checkout_root",
+            "child_boot_work": str(child_paths["boot_work"]),
             "returncode": run_res["returncode"],
             "timed_out": run_res["timed_out"],
             "wall_s": run_res["wall_s"],
@@ -3720,7 +3777,8 @@ def run_blood_current_source_v2_check(
             failures.append("v2_kernel_payload_structure_invalid:" + ",".join(v2_payload_structure.get("issues", [])[:5]))
 
         # 6) Independent sandboxed QEMU outcomes on real copied v2 artifacts.
-        work_dirs = sorted((scratch_root / "boot-work").glob("run-*")) if (scratch_root / "boot-work").is_dir() else []
+        boot_work_dir = child_paths["boot_work"]
+        work_dirs = sorted(boot_work_dir.glob("run-*")) if boot_work_dir.is_dir() else []
         work_dir = next((d for d in work_dirs if (d / "negative-image.elf").is_file() and (d / "overflow-image.elf").is_file()), None)
         qemu_cases: List[Dict[str, Any]] = []
         captures_dir = work_root / "captures"

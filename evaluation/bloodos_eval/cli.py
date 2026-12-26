@@ -48,7 +48,7 @@ def _inside_eval(path: Path | str, what: str) -> Path:
     else:
         p = p.resolve()
     if not (p == EVAL_DIR or EVAL_DIR in p.parents or is_under_approved_temp(p)):
-        raise SystemExit(f"{what} must stay inside {EVAL_DIR} or approved scratch {Path.home() / '.cache/tmp/opencode'}: {p}")
+        raise SystemExit(f"{what} must stay inside {EVAL_DIR} or repo-local .bloodos work/tmp/cache scratch: {p}")
     return p
 
 

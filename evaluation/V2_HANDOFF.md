@@ -23,25 +23,27 @@ gate, and pins required for v2 current-source evaluation.
   - `boot-image.elf`: `809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340`
   - `kernel-payload.elf`: `fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a`
 - Current source/pin anchors observed during handoff:
-  - `boot/test.sh`: `e030b13972bdc3a989ba9eda973750328836f67136cad56db10258030a409264`
+  - `boot/test.sh`: `d927192713d1bf6e3f256141415802a8bce38f25ced438003eafed782c296dbd`
   - `boot/kernel/memory.blood` == `components/memory/memory.blood`:
     `8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125`
   - `toolchain/patches/blood-freestanding.patch`:
     `c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0`
 - Warm provisioned toolchain (already exists; **no cold provisioning by evaluation**):
-  `~/.cache/tmp/opencode/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/`
+  `<repo>/.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/`
   - `blood` sha256 `5b1a8e55c8954fa9ff90a10a3bd6ab758d785235d8f31c34a4ea1b9e2cc98749`
   - `std-store/sysroot.k2` sha256 `d61d7221ffbdcd7d137019899f48aa71cc6eff8559faaeb5b0adb3a71d9216dc`
   - stamp pins patch/source tarball (`18d244b5…`)/seed archive (`22bc7b48…`)/
     seed compiler (`94a976ef…`)/compiler (`5b1a8e55…`).
   - External read-only inputs validated from `BLOODOS_TOOLCHAIN`: source tarball,
     seed archive/compiler, temp-deps clang/lld/ld.lld and pinned .debs.
-- Provenance drift observed at handoff: live
-  `toolchain/scripts/provision_patched_toolchain.sh` sha256
-  `a586aeeb3b28970156639e7b68751e7d13ccf4eeba0aa0aa17a37ddc7fadf1a8` differs from
-  `boot/evidence/v2-provenance.txt` value `3f7fb5fb…`; evaluation records this drift
-  and validates the live script via warm cache/stamp and fixed pins. Owner should
-  refresh the v2 provenance/evidence hash if the script change is intentional.
+- Reconciled provisioner pin: the localized path-only
+  `toolchain/scripts/provision_patched_toolchain.sh` revision was
+  `1390cca37dc153917307ff4600591386bd0be3ec9a7a142c3023d71139418144`, and the
+  completed toolchain-owner path-control tightening revision is
+  `899e469592d2f2765794480f9f37fe8f06829635b87a8375a21447ec0c61b3d1`.
+  `V2_PROVISION_SCRIPT_EVIDENCE_SHA256` is now refreshed to `899e4695…` (matching
+  the live script; historical old evidence anchor `3f7fb5fb…` and prior frozen
+  evidence stay unchanged).
 
 ## Worker input copy closure (implemented)
 
@@ -53,11 +55,17 @@ isolated scratch root and builds/runs the copied `boot/test.sh` there:
   `components/memory`
 - files: `boot/test.sh`, `boot/expected-sha256sums`, `boot/MEMORY-HANDOFF.md`,
   `boot/README.md`, `toolchain/README.md`, `toolchain/PROVENANCE.md`
-- warm provisioned toolchain copied into scratch
-  `toolchain/freestanding-toolchain/<key>/`
+- warm provisioned toolchain copied into isolated scratch
+  `.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/<key>/`
+  under the copied checkout root
+  (`BLOODOS_PATCHED_TOOLCHAIN` points at its parent directory)
 - external read-only pins validated by hash before/after; isolated `HOME`,
   `TMPDIR`, and `BLOOD_CACHE_DIR` under scratch; copied `boot/out` is published only
   inside scratch, never repository `boot/out`.
+- copied `boot/test.sh` receives `BLOODOS_WORKSPACE_ROOT=<isolated copied checkout
+  root>` (never `.bloodos` or the outer repo), `BLOODOS_BOOT_WORK=<copied root>/
+  .bloodos/tmp/boot-work`, and its isolated copied root contains fresh `.bloodos`
+  dirs; `.bloodos/private` is never exposed.
 
 The worker runs copied `boot/test.sh` with the verified heavy serial environment so
 its `heavy_gate_verified()` skips any nested heavy-job invocation. It then
@@ -97,12 +105,14 @@ evidence directories were not modified.
      `components/memory`, and `coordination/scripts/heavy_job.py` if the isolated
      suite step invokes the gate itself (the evaluation CLI only verifies an
      already-verified scope).
-   - provide read-only warm toolchain inputs via environment (or copy frozen
-     toolchain + pinned tarballs/seed/temp-deps into suite scratch):
-     `BLOODOS_TOOLCHAIN` pointing to the shared toolchain root with warm
-     `freestanding-toolchain/<key>/` and external source/seed/temp-deps; or stage a
-     frozen copy and set `BLOODOS_TOOLCHAIN` to its parent. Do not rely on the
-     isolated suite `HOME` having the shared `~/.cache/tmp/opencode` toolchain.
+   - stage or exposes a validated warm toolchain: set `BLOODOS_WORKSPACE_ROOT` to the
+     checkout root or an isolated copied checkout under its `.bloodos` tree (never
+     `.bloodos` itself or outside/private/unrelated) and `BLOODOS_TOOLCHAIN` to
+     `<resolved checkout anchor>/.bloodos/toolchains/bloodos-toolchain` (warm
+     `freestanding-toolchain/<key>/` plus source/seed/temp-deps). The parent checkout's
+     local toolchain is valid for an isolated copy under its `.bloodos` tree; outside/
+     private/symlink toolchains are rejected. Do not rely on isolated suite `$HOME` or
+     host `/tmp`; `.bloodos/private` is never exposed.
    - preserve `BLOODOS_HEAVY_SERIAL=1` and all serial env from `heavy_job.py`
      (`MAKEFLAGS=-j1`, `MFLAGS=-j1`, `CMAKE_BUILD_PARALLEL_LEVEL=1`,
      `CARGO_BUILD_JOBS=1`, `GOMAXPROCS=1`, `BLOODOS_BUILD_JOBS=1`).
@@ -114,7 +124,26 @@ evidence directories were not modified.
    - preserve generated artifacts (`evidence.json`, `report.md`, copied v2 built
      artifacts, isolated boot/test log, sandboxed QEMU logs) under the suite output
      directory; do not overwrite historical `evaluation/results/blood-*` anchors.
+     Output must stay inside `evaluation/` or approved repo-local evaluation scratch:
+     use `{repo}/.bloodos/tmp/evaluation/evaluation-v2-current-source` for both
+     `BLOODOS_EVAL_OUT` and `--out` (never `{root}/coordination/evidence/...`).
 3. **Pin refresh hook:** if `boot/test.sh`, `boot/expected-sha256sums`, patch, or
    provisioned toolchain pins change, update evaluation v2 constants and this
    handoff before claiming v2 current-source pass; do not substitute legacy v1 pins
    or historical artifacts.
+
+## Source pin refresh dependencies (explicit)
+
+Workspace migration to repo-local `.bloodos` changes scratch/toolchain resolution,
+validated env propagation, and script anchors only; published v2/legacy artifact pins
+are unchanged. `V2_BOOT_TEST_SH_SHA256` and `V2_PROVISION_SCRIPT_EVIDENCE_SHA256` are
+refreshed to the completed localized/path-controlled `boot/test.sh` and
+`provision_patched_toolchain.sh` hashes. If boot/toolchain sources,
+`boot/test.sh`, patch/source tarball, warm compiler, or std-store pins change, refresh
+all of: `V2_BOOT_IMAGE_SHA256`, `V2_KERNEL_PAYLOAD_SHA256`,
+`V2_EXPECTED_SHA256SUMS_SHA256`, `V2_BOOT_TEST_SH_SHA256`, `V2_MEMORY_SOURCE_SHA256`,
+`V2_PATCH_SHA256`, `V2_SOURCE_TARBALL_SHA256`, `V2_SEED_ARCHIVE_SHA256`,
+`V2_SEED_COMPILER_SHA256`, `V2_COMPILER_SHA256`, `V2_STD_STORE_SHA256`,
+`V2_PROVISIONED_KEY`, `V2_PROVISION_SCRIPT_EVIDENCE_SHA256`, plus this handoff's
+copy/env list. Do not rewrite frozen `evaluation/results/`; add new dated heavy-gated
+evidence, sanitize via `publicize.py`, and extend freeze documentation.

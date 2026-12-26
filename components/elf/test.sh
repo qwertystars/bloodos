@@ -1,14 +1,87 @@
 #!/bin/bash
 # Reproducible lane verification for components/elf. Uses a private compiler cache/scratch
-# under ~/.cache/tmp/opencode/bloodos-elf-lane and cleans it on exit. Does not execute Ubuntu
+# under .bloodos/tmp and .bloodos/cache and cleans it on exit. Does not execute Ubuntu
 # payloads or package maintainer scripts; fixture preparation is static and hash-verified.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")" && pwd)"
-TOOL="${BLOODOS_TOOLCHAIN:-$HOME/.cache/tmp/opencode/bloodos-toolchain}"
+BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
+bloodos_checkout_root() {
+    local d best="" p
+    d="$(CDPATH= cd -- "$1" && pwd -P)" || return 1
+    p="$d"
+    while [ -n "$p" ] && [ "$p" != "/" ]; do
+        if [ -d "$p/.bloodos" ]; then best="$p"; fi
+        p="$(dirname -- "$p")"
+    done
+    [ -n "$best" ] || return 1
+    printf '%s\n' "$best"
+}
+BLOODOS_CHECKOUT_ROOT="$(bloodos_checkout_root "$(dirname -- "${BASH_SOURCE[0]:-$0}")")" || {
+    echo "$BLOODOS_LABEL: cannot locate checkout .bloodos root" >&2
+    exit 2
+}
+bloodos_validate_workspace_root() {
+    local cand="$1" root="$2"
+    case "$cand" in /*) ;; *) return 1;; esac
+    case "/$cand/" in *"/../"*|*"/./"*) return 1;; esac
+    [ -d "$cand" ] && [ ! -L "$cand" ] || return 1
+    [ "$(realpath -e -- "$cand")" = "$cand" ] || return 1
+    [ -n "$root" ] || return 1
+    if [ "$cand" = "$root" ]; then return 0; fi
+    case "$cand" in
+        "$root/.bloodos"|"$root/.bloodos/"|"$root/.bloodos/private"|"$root/.bloodos/private/"*) return 1;;
+        "$root/.bloodos/"*) return 0;;
+        *) return 1;;
+    esac
+}
+bloodos_resolve_workspace() {
+    local cand="$1" root="$2"
+    if ! bloodos_validate_workspace_root "$cand" "$root"; then
+        echo "$BLOODOS_LABEL: invalid BLOODOS_WORKSPACE_ROOT (must be checkout root or isolated checkout under .bloodos, not private/symlink/traversal): $cand" >&2
+        exit 2
+    fi
+    printf '%s\n' "$cand"
+}
+bloodos_norm_path() {
+    local val="$1" root="$2" path rp
+    [ -n "$val" ] || return 1
+    case "$val" in
+        /*) path="$val" ;;
+        *) case "/$val/" in *"/../"*|*"/./"*) return 1;; esac; path="$root/$val" ;;
+    esac
+    case "/$path/" in *"/../"*|*"/./"*) return 1;; esac
+    rp="$(realpath -m -- "$path")" || return 1
+    [ "$rp" = "$path" ] || return 1
+    case "$rp" in
+        "$root/.bloodos"|"$root/.bloodos/"|"$root/.bloodos/private"|"$root/.bloodos/private/"*) return 1;;
+        "$root/.bloodos/"*) printf '%s\n' "$rp"; return 0;;
+        *) return 1;;
+    esac
+}
+bloodos_resolve_override() {
+    local name="$1" val="$2" root="$3" out
+    if ! out="$(bloodos_norm_path "$val" "$root")"; then
+        echo "$BLOODOS_LABEL: invalid $name (must be inside checkout .bloodos tree, not private/symlink/traversal/external): $val" >&2
+        exit 2
+    fi
+    printf '%s\n' "$out"
+}
+
+ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)"
+_bloodos_default="$(CDPATH= cd -- "$ROOT/../.." && pwd -P)"
+WORKSPACE_ROOT="$(bloodos_resolve_workspace "${BLOODOS_WORKSPACE_ROOT:-$_bloodos_default}" "$BLOODOS_CHECKOUT_ROOT")"
+for _d in "$WORKSPACE_ROOT/.bloodos" "$WORKSPACE_ROOT/.bloodos/tmp" "$WORKSPACE_ROOT/.bloodos/cache" "$WORKSPACE_ROOT/.bloodos/toolchains"; do
+    [ ! -L "$_d" ] || { echo "elf/test: refusing symlinked private path $_d" >&2; exit 2; }
+done
+TMP_BASE="$WORKSPACE_ROOT/.bloodos/tmp"
+CACHE_BASE="$WORKSPACE_ROOT/.bloodos/cache"
+mkdir -p -m 0700 "$TMP_BASE" "$CACHE_BASE"
+[ "$(CDPATH= cd -- "$TMP_BASE" && pwd -P)" = "$TMP_BASE" ] || { echo "elf/test: tmp path escaped checkout" >&2; exit 2; }
+[ "$(CDPATH= cd -- "$CACHE_BASE" && pwd -P)" = "$CACHE_BASE" ] || { echo "elf/test: cache path escaped checkout" >&2; exit 2; }
+TOOL="$(bloodos_resolve_override BLOODOS_TOOLCHAIN "${BLOODOS_TOOLCHAIN:-$WORKSPACE_ROOT/.bloodos/toolchains/bloodos-toolchain}" "$BLOODOS_CHECKOUT_ROOT")"
 BLOOD="${BLOOD:-$TOOL/v0.0.23/blood}"
-WORK="${BLOODOS_ELF_WORK:-$HOME/.cache/tmp/opencode/bloodos-elf-lane}"
-CACHE="$WORK/cache"
+WORK="$(bloodos_resolve_override BLOODOS_ELF_WORK "${BLOODOS_ELF_WORK:-$TMP_BASE/bloodos-elf-lane-$$}" "$BLOODOS_CHECKOUT_ROOT")"
+CACHE="$(bloodos_resolve_override BLOODOS_ELF_CACHE "${BLOODOS_ELF_CACHE:-$CACHE_BASE/bloodos-elf-lane-$$}" "$BLOODOS_CHECKOUT_ROOT")"
 DB="$WORK/db"
 DEMO="$WORK/work/elf-demo-x64"
 
@@ -16,10 +89,12 @@ if [ ! -x "$BLOOD" ]; then
     echo "elf/test: missing pinned Blood compiler at $BLOOD" >&2
     exit 2
 fi
-rm -rf "$WORK"
-mkdir -p "$CACHE" "$DB" "$WORK/work"
-chmod 700 "$WORK" "$CACHE" "$DB"
-cleanup() { rm -rf "$WORK"; }
+rm -rf "$WORK" "$CACHE"
+mkdir -p "$CACHE" "$DB" "$WORK/work" "$WORK/tmp"
+chmod 700 "$WORK" "$WORK/tmp" "$CACHE" "$DB"
+[ "$(CDPATH= cd -- "$WORK" && pwd -P)" = "$WORK" ] || { echo "elf/test: scratch symlink escape" >&2; exit 2; }
+export TMPDIR="$WORK/tmp" TMP="$WORK/tmp" TEMP="$WORK/tmp"
+cleanup() { rm -rf "$WORK" "$CACHE"; }
 trap cleanup EXIT
 export BLOOD_CACHE_DIR="$CACHE"
 if [ -d "$TOOL/temp-deps/root/usr/lib/llvm-21/bin" ]; then

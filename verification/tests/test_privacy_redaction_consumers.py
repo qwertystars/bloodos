@@ -17,9 +17,97 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-CACHE_ROOT = Path.home() / ".cache" / "tmp" / "opencode"
+def _bloodos_checkout_root(script_file):
+    start = Path(script_file).resolve().parent
+    best = None
+    for parent in (start, *start.parents):
+        if (parent / ".bloodos").is_dir():
+            best = parent
+    if best is None:
+        raise SystemExit(f"cannot locate checkout .bloodos root from {script_file}")
+    return best
 
+
+def _bloodos_validate_path(value, root, checkout, label):
+    raw = Path(value)
+    if not raw.is_absolute():
+        if any(part in ("", ".", "..") for part in raw.parts):
+            raise SystemExit(f"invalid {label}: traversal/relative path: {raw}")
+        raw = root / raw
+    if any(part in ("", ".", "..") for part in raw.parts[1:]):
+        raise SystemExit(f"invalid {label}: traversal path: {raw}")
+    if raw.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {raw}")
+    resolved = raw.resolve(strict=False)
+    if resolved != raw:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical path: {raw}")
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if resolved == bloodos or resolved == private or resolved.is_relative_to(private):
+        raise SystemExit(f"invalid {label}: private/root .bloodos path: {raw}")
+    if not resolved.is_relative_to(bloodos):
+        raise SystemExit(f"invalid {label}: outside checkout .bloodos: {raw}")
+    return resolved
+
+
+def _bloodos_workspace_root(default_root, checkout):
+    raw_value = os.environ.get("BLOODOS_WORKSPACE_ROOT")
+    cand = Path(raw_value) if raw_value is not None else Path(default_root)
+    if not cand.is_absolute():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be absolute: {cand}")
+    if any(part in ("", ".", "..") for part in cand.parts[1:]):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: traversal: {cand}")
+    if not cand.is_dir() or cand.is_symlink():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: missing/symlink: {cand}")
+    if cand.resolve(strict=True) != cand:
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: symlink/non-canonical: {cand}")
+    if cand == checkout:
+        return cand
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if cand == bloodos or cand == private or cand.is_relative_to(private):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: private/root .bloodos: {cand}")
+    if not cand.is_relative_to(bloodos):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be checkout root or isolated copy under .bloodos: {cand}")
+    return cand
+
+
+def _bloodos_ensure_dir(path, label):
+    if path.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {path}")
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    resolved = path.resolve(strict=True)
+    if resolved != path:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical dir: {path}")
+    return resolved
+
+
+def _bloodos_private_dir(root, checkout, subdir, label):
+    path = _bloodos_validate_path(Path(root) / ".bloodos" / subdir, root, checkout, label)
+    return _bloodos_ensure_dir(path, label)
+
+
+def _bloodos_tmp_base(root, checkout, env_name=None):
+    if env_name is not None and env_name in os.environ:
+        base = _bloodos_validate_path(os.environ[env_name], root, checkout, env_name)
+        return _bloodos_ensure_dir(base, env_name)
+    return _bloodos_private_dir(root, checkout, "tmp", "tmp")
+
+_DEFAULT_ROOT = Path(__file__).resolve().parents[2]
+_BLOODOS_CHECKOUT_ROOT = _bloodos_checkout_root(Path(__file__))
+ROOT = _bloodos_workspace_root(_DEFAULT_ROOT, _BLOODOS_CHECKOUT_ROOT)
+
+
+def _private_tmp_base() -> Path:
+    _bloodos_private_dir(ROOT, _BLOODOS_CHECKOUT_ROOT, "cache", "cache")
+    tmp = _bloodos_private_dir(ROOT, _BLOODOS_CHECKOUT_ROOT, "tmp", "tmp")
+    for key in ("TMPDIR", "TMP", "TEMP"):
+        os.environ[key] = str(tmp)
+    tempfile.tempdir = str(tmp)
+    return tmp
+
+
+CACHE_ROOT = _private_tmp_base()
 
 def load_module(name: str, path: Path):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -63,10 +151,14 @@ class RealManifestTests(unittest.TestCase):
             results = COMPAT_CHECK.verify_manifest(ROOT, ROOT / rel, transitions)
             self.assertTrue(results)
             self.assertEqual([], [(r, why) for r, ok, why in results if not ok])
-        self.assertIn("verification/compatibility/run.sh", transitions)
-        self.assertIn(
-            "verification/compatibility/tests/test_recheck.py", transitions
-        )
+        for rel in (
+            "verification/compatibility/run.sh",
+            "verification/compatibility/tests/test_recheck.py",
+            "verification/compatibility/scripts/verify.py",
+            "verification/compatibility/scripts/recheck.py",
+            "verification/compatibility/scripts/run-historical.sh",
+        ):
+            self.assertIn(rel, transitions)
 
     def test_introspection_manifests_and_r2_inputs_pass(self):
         transitions = INTRO_CHECK.load_mapping()
@@ -78,8 +170,14 @@ class RealManifestTests(unittest.TestCase):
             results = INTRO_CHECK.verify_manifest(ROOT, ROOT / rel, transitions)
             self.assertTrue(results)
             self.assertEqual([], [(r, why) for r, ok, why in results if not ok])
-        self.assertIn("verification/introspection/test_recheck.sh", transitions)
-        self.assertIn("verification/introspection/test_r2.sh", transitions)
+        for rel in (
+            "verification/introspection/test.sh",
+            "verification/introspection/test_recheck.sh",
+            "verification/introspection/test_r2.sh",
+            "components/introspection/README.md",
+            "components/introspection/AGENTS.md",
+        ):
+            self.assertIn(rel, transitions)
 
 
 class TamperRejectionTests(unittest.TestCase):
@@ -89,6 +187,7 @@ class TamperRejectionTests(unittest.TestCase):
             prefix="privacy-consumer-test-", dir=CACHE_ROOT
         )
         self.root = Path(self.tmp.name)
+        self.assertTrue(self.root.resolve().is_relative_to(CACHE_ROOT.resolve()))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -185,6 +284,45 @@ class TamperRejectionTests(unittest.TestCase):
                     pinned_sha256=sha_bytes(raw),
                     expected_mapping_id=helper.MAPPING_ID,
                     lane_prefix=lane + "/",
+                )
+
+    def test_introspection_component_docs_exact_paths_only(self):
+        helper = INTRO_CHECK
+        old = b"old component docs\n"
+        new = b"migrated component docs\n"
+        reflected = {}
+        for rel in ("components/introspection/README.md", "components/introspection/AGENTS.md"):
+            target = self.root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(new)
+            reflected[rel] = {
+                "path": rel,
+                "old_sha256": sha_bytes(old + rel.encode()),
+                "new_sha256": sha_bytes(new),
+                "old_bytes": len(old) + len(rel.encode()),
+                "new_bytes": len(new),
+            }
+        raw = make_mapping_doc(list(reflected.values()), helper.MAPPING_ID)
+        mapping = self.root / "intro-exact.json"
+        mapping.write_bytes(raw)
+        loaded = helper.load_mapping(
+            mapping,
+            pinned_sha256=sha_bytes(raw),
+            expected_mapping_id=helper.MAPPING_ID,
+        )
+        self.assertEqual(set(reflected), set(loaded))
+        for bad_rel in (
+            "components/introspection/README-other.md",
+            "components/introspection/sub/README.md",
+        ):
+            bad_entry = dict(next(iter(reflected.values())), path=bad_rel)
+            bad_raw = make_mapping_doc([bad_entry], helper.MAPPING_ID)
+            mapping.write_bytes(bad_raw)
+            with self.assertRaises(helper.CheckError):
+                helper.load_mapping(
+                    mapping,
+                    pinned_sha256=sha_bytes(bad_raw),
+                    expected_mapping_id=helper.MAPPING_ID,
                 )
 
     def test_duplicate_manifest_entry_rejected(self):

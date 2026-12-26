@@ -1,0 +1,85 @@
+{
+  "abstract_lock_inheritance_local_path": {
+    "abstract_lock_creates_no_files": true,
+    "busy_while_exec_child_holds_inherited_fd": true,
+    "default_abstract_uid_name": true,
+    "default_lock_path_checkout_bloodos_tmp": true,
+    "free_after_child_exit": true,
+    "outside_path_rejected": true,
+    "symlink_escape_outside_bloodos_tmp_rejected": true
+  },
+  "date": "2026-12-26",
+  "heavy_job_sha256": "f432219308953619e48fa03799675fccce5c3613030841ff59373c1bb9f672e7",
+  "heavy_job_test_sha256": "4257bc76918415e397b89b3a62540f0adfd0b56c159f39706fcca120d6c4b277",
+  "live_benign_child_mocked_psi": {
+    "child": "python sleep 10",
+    "default_lock_metadata_unchanged": true,
+    "default_scope_before_after": [
+      "inactive",
+      "inactive"
+    ],
+    "host_and_cgroup_psi_present": true,
+    "injected_psi": "host some avg10=12.0 only; totals unchanged",
+    "leftover_test_units": true,
+    "returncode": 79,
+    "roles_sampled": [
+      "caller_scope",
+      "slice",
+      "user_service",
+      "user_slice",
+      "user_slice"
+    ],
+    "sample_calls": 3,
+    "scope_after": "inactive",
+    "scope_unique_prefix": true,
+    "scratch_lock_free_after": true,
+    "scratch_lock_under_bloodos_tmp": true,
+    "stop_pidfd_term_only": true,
+    "stop_reason": "sustained_unsafe_conditions",
+    "systemctl_kill_commands": 0
+  },
+  "schema": 1,
+  "source_checks": {
+    "default_fallback_lock_path_under_checkout_bloodos_tmp": true,
+    "default_lock_is_abstract_uid_socket": true,
+    "external_absolute_and_escape_symlink_lock_paths_rejected": true,
+    "no_tempfile_or_external_scratch_writes_in_runner": true,
+    "psi_fast_stall_delta_present": true,
+    "psi_initial_and_monitor_thresholds_present": true,
+    "psi_paths_sampled": [
+      "/proc/pressure/memory",
+      "caller chain memory.pressure",
+      "user@UID.service memory.pressure",
+      "user.slice/user-UID.slice memory.pressure",
+      "pinned job cgroup memory.pressure"
+    ],
+    "stop_never_uses_systemctl_kill_or_killpg": true,
+    "stop_uses_pinned_cgroup_and_validated_pidfds_only": true
+  },
+  "test_run": {
+    "command": "HOME=<.bloodos/tmp> TMPDIR=<.bloodos/tmp> python3 -B -m unittest coordination.tests.test_heavy_job -v",
+    "default_lock_metadata_unchanged": true,
+    "default_scope_before_after": [
+      "inactive",
+      "inactive"
+    ],
+    "errors": 0,
+    "failures": 0,
+    "hostile_home_tmpdir_entries_after": 0,
+    "key_tests": [
+      "HeavyJobMonitorTests.test_monitor_initial_pressure_refused_and_psi_sources_sampled",
+      "HeavyJobMonitorTests.test_monitor_detects_real_psi_thresholds_and_fast_stall_delta",
+      "HeavyJobMonitorTests.test_monitor_loop_stops_on_psi_pressure_and_fast_stall",
+      "HeavyJobMonitorTests.test_stop_owned_scope_uses_validated_pidfds_only_and_refuses_reused_unit",
+      "HeavyJobRunTests.test_abstract_lock_conflict_release_and_no_external_writes",
+      "HeavyJobRunTests.test_default_lock_is_checkout_local_and_env_independent",
+      "HeavyJobRunTests.test_harmless_bounded_child_verifies_actual_cgroup_and_serial_env",
+      "HeavyJobRunTests.test_parent_death_keeps_child_held_lock_until_scope_exits",
+      "HeavyJobRunTests.test_descendant_keeps_fixed_scope_exclusion_after_main_child_exits"
+    ],
+    "leftover_test_scratch_after": 0,
+    "seconds": 3.421,
+    "tests_run": 20
+  },
+  "type": "heavy_job_psi_pidfd_abstract_lock_verification"
+}

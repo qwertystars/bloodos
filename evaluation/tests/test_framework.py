@@ -3,8 +3,8 @@
 Run from repo root:
   PYTHONPATH=evaluation python3 -m unittest discover -s evaluation/tests -v
 
-Tests create/remove scratch paths under the approved outside-repo temp tree
-(~/.cache/tmp/opencode/bloodos-eval/tests) and clean them up; no scratch remains
+Tests create/remove scratch paths under the repo-local ignored workspace tmp tree
+(.bloodos/tmp/evaluation/tests); .bloodos/private is never used; no scratch remains
 in evaluation/, no system changes or network calls.
 """
 
@@ -16,6 +16,7 @@ import shutil
 import sys
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 EVAL_DIR = Path(__file__).resolve().parents[1]
@@ -24,12 +25,12 @@ if str(EVAL_DIR) not in sys.path:
     sys.path.insert(0, str(EVAL_DIR))
 
 from bloodos_eval import FRAMEWORK_VERSION  # noqa: E402
-from bloodos_eval import agent_tasks, blood_smoke, cli, compare as compare_mod, holdout, matrix, qemu_boot, runner, sandbox, util  # noqa: E402
+from bloodos_eval import agent_tasks, blood_smoke, cli, compare as compare_mod, holdout, matrix, publicize, qemu_boot, runner, sandbox, util  # noqa: E402
 from bloodos_eval.harness import normalize_harness_result  # noqa: E402
 from bloodos_eval.workloads import FAMILIES, SAFE_RISK_CLASSES, family_listing  # noqa: E402
 
 CONFIG_DIR = EVAL_DIR / "config"
-SCRATCH_TEST_ROOT = util.APPROVED_SCRATCH_BASE / "tests"
+SCRATCH_TEST_ROOT = util.workspace_tmp_base() / "tests"
 
 
 def _scratch_path(name: str) -> Path:
@@ -43,11 +44,10 @@ def _cleanup_dir(path: Path) -> None:
 
 def _cleanup_scratch(path: Path) -> None:
     _cleanup_dir(path)
-    for d in [SCRATCH_TEST_ROOT, util.APPROVED_SCRATCH_BASE]:
-        try:
-            d.rmdir()
-        except OSError:
-            pass
+    try:
+        SCRATCH_TEST_ROOT.rmdir()
+    except OSError:
+        pass
 
 
 class HoldoutTests(unittest.TestCase):
@@ -840,6 +840,171 @@ class QemuBootTests(unittest.TestCase):
 
 
 
+class WorkspaceScratchTests(unittest.TestCase):
+    def test_repo_local_workspace_resolution_and_escape_rejections(self) -> None:
+        paths = util.resolve_workspace_paths(evaluation_dir=EVAL_DIR, create=False)
+        self.assertEqual(paths["workspace_root"].name, ".bloodos")
+        self.assertEqual(paths["workspace_checkout_root"], paths["repo_root"])
+        self.assertTrue(util.is_inside(paths["workspace_root"], paths["repo_root"]))
+        self.assertTrue(util.is_inside(paths["scratch_base"], paths["workspace_root"]))
+        self.assertTrue(util.is_inside(paths["toolchain_root"], paths["toolchains_root"]))
+        self.assertFalse(util.is_under_approved_temp(paths["private_root"], evaluation_dir=EVAL_DIR))
+        # BLOODOS_WORKSPACE_ROOT must be the checkout/isolated-copy root containing
+        # .bloodos, never .bloodos itself, private, or an unrelated path.
+        bad_ws_values = [
+            "relative/.bloodos",
+            "/tmp/not-in-checkout/.bloodos",
+            str(paths["private_root"]),
+            str(paths["workspace_root"]),
+            "/",
+            "/usr",
+        ]
+        for bad_ws in bad_ws_values:
+            with self.assertRaises(util.SafetyViolation):
+                util.resolve_workspace_paths(evaluation_dir=EVAL_DIR, env={"BLOODOS_WORKSPACE_ROOT": bad_ws}, create=False)
+        good_env = {"BLOODOS_WORKSPACE_ROOT": str(paths["workspace_checkout_root"])}
+        resolved_good = util.resolve_workspace_paths(evaluation_dir=EVAL_DIR, env=good_env, create=False)
+        self.assertEqual(resolved_good["workspace_root"], paths["workspace_root"])
+        for bad_tc in ["/tmp/outside-toolchain", str(paths["private_root"] / "toolchains" / "bloodos-toolchain"), "/usr/bloodos-toolchain"]:
+            with self.assertRaises(util.SafetyViolation):
+                util.resolve_workspace_paths(evaluation_dir=EVAL_DIR, env={**good_env, "BLOODOS_TOOLCHAIN": bad_tc}, create=False)
+        env_prop = util.workspace_env(evaluation_dir=EVAL_DIR)
+        self.assertEqual(env_prop["BLOODOS_WORKSPACE_ROOT"], str(paths["workspace_checkout_root"]))
+        self.assertEqual(env_prop["BLOODOS_WORKSPACE_ROOT"], str(paths["repo_root"]))
+        self.assertNotEqual(env_prop["BLOODOS_WORKSPACE_ROOT"], str(paths["workspace_root"]))
+        self.assertFalse(env_prop["BLOODOS_WORKSPACE_ROOT"].endswith("/.bloodos"))
+        self.assertEqual(env_prop["BLOODOS_TOOLCHAIN"], str(paths["toolchain_root"]))
+        # Scratch-in-scratch isolated copy under the checkout .bloodos tree:
+        # its copied checkout root is valid and parent repo .bloodos toolchain resolves.
+        nested = _scratch_path("isolated-copy")
+        _cleanup_dir(nested)
+        copied_root = nested / "repo"
+        copied_eval = copied_root / "evaluation"
+        copied_eval.mkdir(parents=True)
+        for sub in ("tmp", "cache", "work", "toolchains"):
+            (copied_root / ".bloodos" / sub).mkdir(parents=True)
+        try:
+            nested_env = {"BLOODOS_WORKSPACE_ROOT": str(copied_root), "BLOODOS_TOOLCHAIN": str(paths["toolchain_root"])}
+            nested_paths = util.resolve_workspace_paths(evaluation_dir=copied_eval, env=nested_env, create=False)
+            self.assertEqual(nested_paths["workspace_checkout_root"], copied_root.resolve())
+            self.assertEqual(nested_paths["workspace_root"], (copied_root / ".bloodos").resolve())
+            self.assertEqual(nested_paths["toolchain_root"], paths["toolchain_root"])
+            self.assertEqual(util.workspace_env(evaluation_dir=copied_eval, env=nested_env)["BLOODOS_WORKSPACE_ROOT"], str(copied_root.resolve()))
+            nested_local_tc = copied_root / ".bloodos" / "toolchains" / "bloodos-toolchain"
+            nested_local = util.resolve_workspace_paths(evaluation_dir=copied_eval, env={"BLOODOS_WORKSPACE_ROOT": str(copied_root), "BLOODOS_TOOLCHAIN": str(nested_local_tc)}, create=False)
+            self.assertEqual(nested_local["toolchain_root"], nested_local_tc.resolve())
+            with self.assertRaises(util.SafetyViolation):
+                util.resolve_workspace_paths(evaluation_dir=copied_eval, env={"BLOODOS_WORKSPACE_ROOT": "/usr"}, create=False)
+            with self.assertRaises(util.SafetyViolation):
+                util.resolve_workspace_paths(evaluation_dir=copied_eval, env={"BLOODOS_WORKSPACE_ROOT": str(copied_root / ".bloodos")}, create=False)
+            with self.assertRaises(util.SafetyViolation):
+                util.resolve_workspace_paths(evaluation_dir=copied_eval, env={**nested_env, "BLOODOS_TOOLCHAIN": "/tmp/outside-toolchain"}, create=False)
+        finally:
+            _cleanup_dir(nested)
+        # Sandbox workdir/binds must be repo-backed under .bloodos/work/evaluation
+        # and must never expose .bloodos/private.
+        work_base = util.approved_scratch_base() / "tests"
+        workdir = work_base / f"sandbox-workspace-policy-{os.getpid()}-{time.time_ns()}"
+        _cleanup_dir(workdir)
+        workdir.mkdir(parents=True)
+        private_probe = paths["private_root"] / "sandbox-private-probe.txt"
+        try:
+            argv, manifest = sandbox.build_command(mode="bwrap", workdir=workdir, argv=["python3", "-c", "print(1)"], read_only_binds=[])
+            self.assertTrue(manifest["scratch_repo_backed"])
+            self.assertFalse(manifest["private_data_exposed"])
+            self.assertTrue(util.is_inside(workdir, paths["scratch_base"]))
+            self.assertNotIn(str(paths["private_root"]), " ".join(argv))
+            with self.assertRaises(util.SafetyViolation):
+                sandbox.build_command(mode="bwrap", workdir=paths["private_root"], argv=["true"], read_only_binds=[])
+            with self.assertRaises(util.SafetyViolation):
+                sandbox.build_command(mode="bwrap", workdir=workdir, argv=["true"], read_only_binds=[(private_probe, "/tmp/private")])
+        finally:
+            _cleanup_dir(workdir)
+            try:
+                work_base.rmdir()
+            except OSError:
+                pass
+            try:
+                (util.approved_scratch_base()).rmdir()
+            except OSError:
+                pass
+
+    def test_blood_smoke_propagates_copied_checkout_root_and_rejects_unrelated_roots(self) -> None:
+        copied_root = _scratch_path("blood-smoke-copied-root")
+        stage_home = _scratch_path("blood-smoke-stage-home")
+        stage_tmp = _scratch_path("blood-smoke-stage-tmp")
+        _cleanup_dir(copied_root)
+        _cleanup_dir(stage_home)
+        _cleanup_dir(stage_tmp)
+        copied_root.mkdir(parents=True)
+        stage_home.mkdir(parents=True)
+        stage_tmp.mkdir(parents=True)
+        try:
+            patched_base = copied_root / ".bloodos" / "toolchains" / "bloodos-toolchain" / "freestanding-toolchain"
+            env = blood_smoke._v2_copied_boot_test_env(
+                scratch_root=copied_root,
+                toolchain=util.workspace_env(EVAL_DIR)["BLOODOS_TOOLCHAIN"],
+                patched_toolchain_base=patched_base,
+                stage_home=stage_home,
+                stage_tmp=stage_tmp,
+            )
+            self.assertEqual(env["BLOODOS_WORKSPACE_ROOT"], str(copied_root.resolve()))
+            self.assertEqual(env["BLOODOS_WORKSPACE_ROOT"], env["BLOODOS_WORKSPACE_ROOT"].rstrip("/"))
+            self.assertFalse(env["BLOODOS_WORKSPACE_ROOT"].endswith(".bloodos"))
+            self.assertEqual(env["BLOODOS_BOOT_WORK"], str((copied_root / ".bloodos" / "tmp" / "boot-work").resolve()))
+            self.assertTrue(env["BLOODOS_BOOT_WORK"].startswith(env["BLOODOS_WORKSPACE_ROOT"] + "/.bloodos/tmp/"))
+            self.assertTrue(env["BLOODOS_PATCHED_TOOLCHAIN"].startswith(env["BLOODOS_WORKSPACE_ROOT"] + "/.bloodos/"))
+            with self.assertRaises(util.SafetyViolation):
+                blood_smoke._v2_copied_boot_test_paths(copied_root / ".bloodos")
+            # blood_smoke accepts an isolated copied checkout under the checkout
+            # .bloodos tree but rejects .bloodos itself and unrelated roots.
+            with mock.patch.dict(os.environ, {"BLOODOS_WORKSPACE_ROOT": str(copied_root)}, clear=False):
+                resolved_tc = blood_smoke._resolve_toolchain_root_for(EVAL_DIR)
+                self.assertEqual(resolved_tc.name, "bloodos-toolchain")
+            for bad_ws in [str(copied_root / ".bloodos"), "/usr", "/", "/tmp/not-in-checkout"]:
+                with mock.patch.dict(os.environ, {"BLOODOS_WORKSPACE_ROOT": bad_ws}, clear=False):
+                    with self.assertRaises(util.SafetyViolation):
+                        blood_smoke._resolve_toolchain_root_for(EVAL_DIR)
+        finally:
+            _cleanup_scratch(copied_root)
+            _cleanup_dir(stage_home)
+            _cleanup_dir(stage_tmp)
+
+
+    def test_v2_current_source_safe_evaluation_scratch_output_and_guard_refusal(self) -> None:
+        copied_root = _scratch_path("v2-output-copy")
+        _cleanup_dir(copied_root)
+        copied_eval = copied_root / "evaluation"
+        copied_eval.mkdir(parents=True)
+        for sub in ("tmp", "cache", "work", "toolchains"):
+            (copied_root / ".bloodos" / sub).mkdir(parents=True)
+        safe_out = copied_root / ".bloodos" / "tmp" / "evaluation" / "evaluation-v2-current-source"
+        unsafe_out = REPO_ROOT / "coordination" / "evidence" / "orchestration" / "evaluation-v2-current-source"
+        try:
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "BLOODOS_WORKSPACE_ROOT": str(copied_root),
+                    "BLOODOS_TOOLCHAIN": util.workspace_env(EVAL_DIR)["BLOODOS_TOOLCHAIN"],
+                },
+                clear=False,
+            ):
+                self.assertTrue(util.is_under_approved_temp(safe_out, evaluation_dir=copied_eval))
+                self.assertFalse(util.is_inside(safe_out, copied_eval))
+                self.assertFalse(util.is_under_approved_temp(unsafe_out, evaluation_dir=copied_eval))
+                self.assertEqual(cli._inside_eval(str(safe_out), "safe v2 output"), safe_out.resolve())
+                with self.assertRaises(SystemExit):
+                    cli._inside_eval(str(unsafe_out), "unsafe v2 output")
+                safe_out.mkdir(parents=True)
+                (safe_out / "evidence.json").write_text(json.dumps({"note": "synthetic"}) + "\n", encoding="utf-8")
+                manifest = publicize.publicize_evidence_dir(copied_eval, safe_out)
+                self.assertEqual(manifest["file_count"], 1)
+                with self.assertRaises(ValueError):
+                    publicize.publicize_evidence_dir(copied_eval, unsafe_out)
+        finally:
+            _cleanup_dir(copied_root)
+
+
 class BloodPayloadSmokeTests(unittest.TestCase):
     def setUp(self):
         self.root = _scratch_path("blood-smoke-tests")
@@ -868,6 +1033,10 @@ class BloodPayloadSmokeTests(unittest.TestCase):
         self.assertTrue(all(e["verified"] for e in entries.values()))
         self.assertEqual(entries["boot_image"]["expected_sha256"], blood_smoke.EXPECTED_BLOOD_IMAGE_SHA256)
         self.assertEqual(entries["kernel_payload"]["expected_sha256"], blood_smoke.EXPECTED_BLOOD_PAYLOAD_SHA256)
+        self.assertEqual(util.sha256_file(repo / "boot/test.sh"), blood_smoke.V2_BOOT_TEST_SH_SHA256)
+        self.assertEqual(util.sha256_file(repo / "toolchain/scripts/provision_patched_toolchain.sh"), blood_smoke.V2_PROVISION_SCRIPT_EVIDENCE_SHA256)
+        self.assertEqual(util.sha256_file(repo / "boot/expected-sha256sums"), blood_smoke.V2_EXPECTED_SHA256SUMS_SHA256)
+        self.assertEqual(util.sha256_file(repo / "boot/kernel/memory.blood"), blood_smoke.V2_MEMORY_SOURCE_SHA256)
         # Preserved historical evidence remains present and pinned.
         historical = EVAL_DIR / "results" / "blood-payload-smoke" / "evidence.json"
         self.assertTrue(historical.is_file())
@@ -1130,7 +1299,7 @@ class BloodPayloadSmokeTests(unittest.TestCase):
 
     def test_v2_warm_toolchain_validation_readonly(self) -> None:
         repo = EVAL_DIR.parent
-        toolchain = Path(os.environ.get("BLOODOS_TOOLCHAIN") or blood_smoke.DEFAULT_TOOLCHAIN_ROOT)
+        toolchain = blood_smoke._resolve_toolchain_root_for(EVAL_DIR)
         warm = blood_smoke._validate_warm_provisioned_toolchain(toolchain)
         if not warm["exists"]:
             # Do not silently skip assertions if warm cache is missing; this test documents

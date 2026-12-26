@@ -3,7 +3,7 @@
 
 Static only: dpkg-deb extracts/reads archives without running package code; readelf/nm
 inspect extracted ELF bytes. All extraction is confined to a private scratch directory
-under ~/.cache/tmp/opencode and removed on exit. This is the current schema-aware
+under repo-local .bloodos/tmp and removed on exit. This is the current schema-aware
 verifier; scripts/verify.py is preserved historical verifier for REPORT.md.
 """
 from __future__ import annotations
@@ -27,7 +27,85 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+def _bloodos_checkout_root(script_file):
+    start = Path(script_file).resolve().parent
+    best = None
+    for parent in (start, *start.parents):
+        if (parent / ".bloodos").is_dir():
+            best = parent
+    if best is None:
+        raise SystemExit(f"cannot locate checkout .bloodos root from {script_file}")
+    return best
+
+
+def _bloodos_validate_path(value, root, checkout, label):
+    raw = Path(value)
+    if not raw.is_absolute():
+        if any(part in ("", ".", "..") for part in raw.parts):
+            raise SystemExit(f"invalid {label}: traversal/relative path: {raw}")
+        raw = root / raw
+    if any(part in ("", ".", "..") for part in raw.parts[1:]):
+        raise SystemExit(f"invalid {label}: traversal path: {raw}")
+    if raw.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {raw}")
+    resolved = raw.resolve(strict=False)
+    if resolved != raw:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical path: {raw}")
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if resolved == bloodos or resolved == private or resolved.is_relative_to(private):
+        raise SystemExit(f"invalid {label}: private/root .bloodos path: {raw}")
+    if not resolved.is_relative_to(bloodos):
+        raise SystemExit(f"invalid {label}: outside checkout .bloodos: {raw}")
+    return resolved
+
+
+def _bloodos_workspace_root(default_root, checkout):
+    raw_value = os.environ.get("BLOODOS_WORKSPACE_ROOT")
+    cand = Path(raw_value) if raw_value is not None else Path(default_root)
+    if not cand.is_absolute():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be absolute: {cand}")
+    if any(part in ("", ".", "..") for part in cand.parts[1:]):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: traversal: {cand}")
+    if not cand.is_dir() or cand.is_symlink():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: missing/symlink: {cand}")
+    if cand.resolve(strict=True) != cand:
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: symlink/non-canonical: {cand}")
+    if cand == checkout:
+        return cand
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if cand == bloodos or cand == private or cand.is_relative_to(private):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: private/root .bloodos: {cand}")
+    if not cand.is_relative_to(bloodos):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be checkout root or isolated copy under .bloodos: {cand}")
+    return cand
+
+
+def _bloodos_ensure_dir(path, label):
+    if path.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {path}")
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    resolved = path.resolve(strict=True)
+    if resolved != path:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical dir: {path}")
+    return resolved
+
+
+def _bloodos_private_dir(root, checkout, subdir, label):
+    path = _bloodos_validate_path(Path(root) / ".bloodos" / subdir, root, checkout, label)
+    return _bloodos_ensure_dir(path, label)
+
+
+def _bloodos_tmp_base(root, checkout, env_name=None):
+    if env_name is not None and env_name in os.environ:
+        base = _bloodos_validate_path(os.environ[env_name], root, checkout, env_name)
+        return _bloodos_ensure_dir(base, env_name)
+    return _bloodos_private_dir(root, checkout, "tmp", "tmp")
+
+_BLOODOS_CHECKOUT_ROOT = _bloodos_checkout_root(Path(__file__))
+_DEFAULT_ROOT = Path(__file__).resolve().parents[3]
+ROOT = _bloodos_workspace_root(_DEFAULT_ROOT, _BLOODOS_CHECKOUT_ROOT)
 COMPAT = ROOT / "compatibility"
 INVENTORY = ROOT / "inventory"
 DIST = COMPAT / "dist"
@@ -36,6 +114,14 @@ DEBS_LOCK = COMPAT / "debs.lock.json"
 CRITERIA = COMPAT / "criteria" / "behavior.json"
 ERRORS: list[str] = []
 
+def _private_tmp_base() -> Path:
+    root = ROOT
+    cache = _bloodos_private_dir(root, _BLOODOS_CHECKOUT_ROOT, "cache", "cache")
+    base = _bloodos_tmp_base(root, _BLOODOS_CHECKOUT_ROOT)
+    for key in ("TMPDIR", "TMP", "TEMP"):
+        os.environ[key] = str(base)
+    tempfile.tempdir = str(base)
+    return base
 
 def err(msg: str) -> None:
     ERRORS.append(msg)
@@ -1303,6 +1389,7 @@ def check_static_no_execution():
 
 
 def main() -> int:
+    base = _private_tmp_base()
     selection = rjson(SELECTION)
     debs_lock = rjson(DEBS_LOCK)
     wanted = {e["inventory_id"] for e in selection["packages"]}
@@ -1329,10 +1416,11 @@ def main() -> int:
     files_by_key = {(f["inventory_id"], f["path"]): f for f in files}
     packages_by_name = {p["package"]: p for p in packages}
     check(len(packages) == 44 and {p["inventory_id"] for p in packages} == wanted, "package records")
-    base = Path.home() / ".cache/tmp/opencode"
-    base.mkdir(parents=True, exist_ok=True)
     scratch = Path(tempfile.mkdtemp(prefix="compat-recheck-", dir=str(base)))
     os.chmod(scratch, 0o700)
+    tempfile.tempdir = str(scratch)
+    for _key in ("TMPDIR", "TMP", "TEMP"):
+        os.environ[_key] = str(scratch)
     try:
         ex = extract_debs(scratch, lock_by)
         check_payload(ex, packages, files, records, lock_by)

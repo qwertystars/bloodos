@@ -39,7 +39,7 @@ private scratch and never published.
 ## Build and verification
 
 ```sh
-cd /home/srijan/development/bloodos
+cd <checkout>
 ./boot/test.sh
 ```
 

@@ -20,8 +20,13 @@ HERE = Path(__file__).resolve().parent
 DEFAULT_ROOT = HERE.parents[1]
 DEFAULT_MAPPING = HERE / "privacy-redaction-transitions.json"
 MAPPING_ID = "verification-introspection-redaction-transitions-20261226"
-PINNED_MAPPING_SHA256 = "9014af678ac21416e9b38c9dfd8ca1033b72feef6a906a1c94d7986d682ffebc"
+PINNED_MAPPING_SHA256 = "97433541422fd548c3c06a7d4a23d4c14cd3a7854caf0c0f1cc3d1c2751101b4"
 LANE_PREFIX = "verification/introspection/"
+# Exact component docs pinned by evidence-r2/run-inputs.sha256; no directory-wide allowance.
+EXTRA_AUTHORIZED_PATHS = frozenset({
+    "components/introspection/README.md",
+    "components/introspection/AGENTS.md",
+})
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 EXPECTED_TOP_KEYS = {"schema", "type", "mapping_id", "date", "scope", "transitions"}
 EXPECTED_ENTRY_KEYS = {"path", "old_sha256", "new_sha256", "old_bytes", "new_bytes"}
@@ -56,7 +61,8 @@ def _strict_json(raw: bytes, label: str):
         raise CheckError(f"{label}: invalid JSON: {exc}") from exc
 
 
-def _safe_rel_path(rel: object, *, prefix: str | None = None) -> str:
+def _safe_rel_path(rel: object, *, prefix: str | None = None,
+                   extra_paths: frozenset[str] = frozenset()) -> str:
     if not isinstance(rel, str) or not rel:
         raise CheckError("unsafe empty/non-string path")
     if rel.startswith("/") or "\\" in rel or "\x00" in rel or "/home/" in rel:
@@ -66,7 +72,7 @@ def _safe_rel_path(rel: object, *, prefix: str | None = None) -> str:
         raise CheckError(f"non-normalized path field {rel!r}")
     if any(part in ("", ".", "..") for part in parsed.parts):
         raise CheckError(f"unsafe path component in {rel!r}")
-    if prefix is not None and not rel.startswith(prefix):
+    if prefix is not None and not (rel.startswith(prefix) or rel in extra_paths):
         raise CheckError(f"path outside lane prefix {prefix!r}: {rel!r}")
     return rel
 
@@ -106,10 +112,11 @@ def load_mapping(
     if not isinstance(transitions, list) or not transitions:
         raise CheckError("transition manifest has no transitions")
     mapping: dict[str, dict] = {}
+    extra_paths = EXTRA_AUTHORIZED_PATHS if lane_prefix == LANE_PREFIX else frozenset()
     for index, entry in enumerate(transitions):
         if not isinstance(entry, dict) or set(entry) != EXPECTED_ENTRY_KEYS:
             raise CheckError(f"transition entry {index} schema mismatch")
-        rel = _safe_rel_path(entry.get("path"), prefix=lane_prefix)
+        rel = _safe_rel_path(entry.get("path"), prefix=lane_prefix, extra_paths=extra_paths)
         if rel in mapping:
             raise CheckError(f"duplicate transition path {rel}")
         old_sha = entry.get("old_sha256")

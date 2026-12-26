@@ -60,7 +60,7 @@ def _run(
     child_env = {
         "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
         "HOME": os.environ.get("HOME", str(Path.cwd())),
-        "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
+        "TMPDIR": os.environ.get("TMPDIR", str(Path.cwd())),
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -398,7 +398,7 @@ def w_env_hygiene(params: Dict[str, Any], ctx: Dict[str, Any]) -> Dict[str, Any]
     old = os.environ.get("BLOOD_EVAL_CANARY")
     os.environ["BLOOD_EVAL_CANARY"] = params["canary"]
     try:
-        clean = sanitized_env(home=os.environ.get("HOME", "/tmp"), tmpdir=os.environ.get("TMPDIR", "/tmp"))
+        clean = sanitized_env(home=os.environ.get("HOME", str(Path.cwd())), tmpdir=os.environ.get("TMPDIR", str(Path.cwd())))
         proc = _run([sys.executable, "-c", "import os; print(','.join(sorted(os.environ)))"], env=clean)
         child_keys = set(proc["stdout"].strip().split(",")) if proc["stdout"].strip() else set()
         assertions.append(_assert("sanitizer_strips_canary", "BLOOD_EVAL_CANARY" not in child_keys and params["canary"] not in child_keys))
@@ -800,7 +800,7 @@ def w_concurrent_interference(params: Dict[str, Any], ctx: Dict[str, Any]) -> Di
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": os.environ.get("HOME", str(wd)),
-        "TMPDIR": os.environ.get("TMPDIR", "/tmp"),
+        "TMPDIR": os.environ.get("TMPDIR", str(Path.cwd())),
         "LANG": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
     }

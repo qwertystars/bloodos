@@ -39,9 +39,14 @@ are created.
 | [`evidence/placement-regressions.txt`](evidence/placement-regressions.txt) | Captured scratch-suite results: original counterexamples, valid placement oracle cases, old observation controls, and independent validator oracle |
 | [`evidence/isolated-elf-model-diagnosis.md`](evidence/isolated-elf-model-diagnosis.md) | Isolated `elf-model` harness drift diagnosis, lane-local fix, and passing rerun evidence |
 
-Temporary work uses private cache/scratch under
-`~/.cache/tmp/opencode/bloodos-elf-lane/` (or `$BLOODOS_ELF_WORK`); `test.sh` removes it
-on exit.
+Temporary work uses private scratch under `<checkout>/.bloodos/tmp/` and per-job cache
+under `<checkout>/.bloodos/cache/` (root resolved dynamically or via
+`BLOODOS_WORKSPACE_ROOT` limited to this checkout or an isolated checkout under
+`.bloodos/`; toolchain via `BLOODOS_TOOLCHAIN`, and per-job work/cache overrides must
+stay inside checkout `.bloodos/`, never private/symlink/traversal/external); `test.sh`
+sets `TMPDIR`/`TMP`/`TEMP` before work and removes scratch on exit. Direct `blood`
+commands must source `$REPO/.bloodos/toolchains/bloodos-toolchain/env.sh` or set
+`BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `$REPO/.bloodos/`.
 
 ## What the validator checks
 
@@ -210,8 +215,9 @@ distinction.
 ## Build, tests, and observed evidence
 
 ```sh
-source ~/.cache/tmp/opencode/bloodos-toolchain/env.sh   # host compiler tool only
-cd /home/srijan/development/bloodos
+REPO="${BLOODOS_WORKSPACE_ROOT:-$(git rev-parse --show-toplevel)}"
+. "$REPO/.bloodos/toolchains/bloodos-toolchain/env.sh"   # host compiler tool only
+cd "$REPO"
 ./components/elf/test.sh
 ```
 
@@ -295,7 +301,7 @@ interpreter consistency, unused slots, and OSABI/interpreter metadata).
   placement and has no dynamic section, no writable LOAD segment, and no
   libc/ld-linux/glibc strings (observed by `test.sh`).
 - **Host Blood compiler:** pinned Blood v0.0.23 under the preserved scratch cache
-  (`~/.cache/tmp/opencode/bloodos-toolchain/`) is a host build/test tool only (MIT, see
+  (`<checkout>/.bloodos/toolchains/bloodos-toolchain/`) is a host build/test tool only (MIT, see
   `toolchain/LICENSE.blood`); `blood test --engine vm` and standalone build need no
   Clang. The standalone `demo.blood` must stay free of runtime helper dependencies such
   as empty slice literals (`[]` required `__blood_buf_empty` and fell back to a native
@@ -320,4 +326,4 @@ interpreter consistency, unused slots, and OSABI/interpreter metadata).
   licenses/attribution; only bounded metadata prefixes with hashes are stored. No new
   third-party source was added; project license decision is outside this lane.
 - **No system changes/commits/delegation:** none performed; scratch under
-  `~/.cache/tmp/opencode/` was used and removed after evidence capture.
+  `<checkout>/.bloodos/tmp/` and `.bloodos/cache/` were used and removed after evidence capture.

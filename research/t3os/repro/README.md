@@ -13,7 +13,9 @@ T3OS_SRC=/path/to/t3os \
   python3 -B independent_eval.py [--release-tar /path/to/t3os.tar.gz]
 ```
 
-It creates a `TemporaryDirectory` with Unix sockets and fake `by-key` display mappings,
+It creates a `TemporaryDirectory` under `<checkout>/.bloodos/tmp/` (root resolved
+dynamically or via `BLOODOS_WORKSPACE_ROOT`; `TMPDIR`/`TMP`/`TEMP` set before work)
+with Unix sockets and fake `by-key` display mappings,
 runs the real `stick/root/usr/local/lib/t3os/agent-shell.sh` through Bash with
 `BASH_ENV`, tests stock-vs-hook display behavior, nested agents, `env -u DISPLAY`, shared
 `T3OS_DISPLAY`, and symlink rejection; then runs `desktop_mcp.py` over stdio for MCP

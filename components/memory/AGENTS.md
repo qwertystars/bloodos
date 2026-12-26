@@ -59,9 +59,17 @@
   the original v1 capture. Do not edit `verification/`; re-verification owns its own
   evidence.
 - **Verification order:** use the preserved toolchain (`source
-  ~/.cache/tmp/opencode/bloodos-toolchain/env.sh`) and private scratch under
-  `~/.cache/tmp/opencode/bloodos-memory-lane/` (or `$BLOODOS_MEMORY_WORK`). Run cheapest
-  first and stop at the first failure:
+  <checkout>/.bloodos/toolchains/bloodos-toolchain/env.sh`) and private scratch under
+  `<checkout>/.bloodos/tmp/bloodos-memory-lane-<pid>/` (never outside the repo or
+  `.bloodos/private`) with per-job cache under
+  `<checkout>/.bloodos/cache/` (honor `BLOODOS_WORKSPACE_ROOT` for this checkout or
+  an isolated checkout under `.bloodos/`, and validate `BLOODOS_TOOLCHAIN`,
+  `BLOODOS_MEMORY_WORK`, and `BLOODOS_MEMORY_CACHE` strictly inside checkout
+  `.bloodos/`, never private/symlink/traversal/external); set `TMPDIR`/`TMP`/`TEMP`
+  before work. Direct `blood` commands must source
+  `<checkout>/.bloodos/toolchains/bloodos-toolchain/env.sh` or set
+  `BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`. Run
+  cheapest first and stop at the first failure:
   1. `blood check .` in `components/memory/`;
   2. `blood test --engine vm .` (or `./test.sh`, which runs both plus the standalone
      build/run/property checks);

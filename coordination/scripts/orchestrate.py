@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Bounded, isolated build/test orchestration for BloodOS components and validation suites.
 
-All test/build work runs on private scratch copies outside the repository with
-private caches, HOME, TMPDIR, and bounded time/output. Source trees and independent
-verification evidence are hash-checked before/after and never modified. Results are
-versioned machine-readable summaries with explicit pass/failure/blocked/skipped
+All test/build work runs in checkout-relative private scratch copies under
+``.bloodos/work`` with private caches, HOME, TMPDIR, and bounded time/output;
+the shared checkout toolchain lives at ``.bloodos/toolchains/bloodos-toolchain``.
+Paths are realpath-contained with symlink escapes rejected, and isolated copies
+never recursively copy private ``.bloodos`` state. Source trees and independent
+verification evidence are hash-checked before/after and never modified. Results
+are versioned machine-readable summaries with explicit pass/failure/blocked/skipped
 statuses, deadlined execution, live output limits, diagnostic excerpts,
 input/freshness hashes, and fail-closed pinned historical boot artifact checks.
 """
@@ -39,6 +42,14 @@ BOOT_SCOPE = "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"
 CURRENT_BOOT_SCOPE = "current_v2_source_rebuild_not_historical_v1_artifact_proof"
 INPUT_PROFILES = ("public_checkout", "hydrated_inputs")
 
+BLOODOS_DIRNAME = ".bloodos"
+BLOODOS_TMP = "tmp"
+BLOODOS_CACHE = "cache"
+BLOODOS_WORK = "work"
+BLOODOS_TOOLCHAIN = "toolchains/bloodos-toolchain"
+PRIVATE_COPY_IGNORED = {".bloodos", ".work", ".git", "__pycache__"}
+TREE_WALK_IGNORED = {".bloodos", ".git"}
+
 
 class OrchestrationError(RuntimeError):
     """Configuration, invocation, or safety-boundary error."""
@@ -46,6 +57,125 @@ class OrchestrationError(RuntimeError):
 
 def _utc_now() -> str:
     return _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _is_within(base: Path, candidate: Path) -> bool:
+    base_real = base.resolve()
+    cand_real = candidate.resolve()
+    return cand_real == base_real or base_real in cand_real.parents
+
+
+def _no_symlink_components(base: Path, candidate: Path, where: str) -> None:
+    """Reject symlink components from an existing base down to candidate."""
+    base_real = base.resolve()
+    try:
+        rel = candidate.resolve(strict=False).relative_to(base_real)
+    except ValueError:
+        rel = None
+    lexical = candidate
+    try:
+        rel_lexical = lexical.absolute().relative_to(base_real)
+    except ValueError:
+        rel_lexical = None
+    current = base_real
+    parts = rel_lexical.parts if rel_lexical is not None else ()
+    for part in parts:
+        current = current / part
+        if current.is_symlink():
+            raise OrchestrationError(f"{where}: symlink escape rejected: {candidate}")
+
+
+def _workspace_root(root: Path, *, create: bool = False) -> Path:
+    root_real = Path(root).resolve()
+    bloodos = root_real / BLOODOS_DIRNAME
+    if bloodos.is_symlink():
+        raise OrchestrationError(f"workspace root must not be a symlink: {bloodos}")
+    if bloodos.exists():
+        if not bloodos.is_dir():
+            raise OrchestrationError(f"workspace root is not a directory: {bloodos}")
+        resolved = bloodos.resolve()
+        if not _is_within(root_real, resolved):
+            raise OrchestrationError(f"workspace root escapes checkout: {bloodos}")
+    else:
+        resolved = bloodos
+    if create and not resolved.exists():
+        resolved.mkdir(parents=True, exist_ok=True)
+        os.chmod(resolved, 0o700)
+    return resolved
+
+
+def _workspace_subdir(root: Path, subdir: str, *, create: bool = False) -> Path:
+    base = _workspace_root(root, create=create)
+    if not isinstance(subdir, str) or not subdir.strip() or Path(subdir).is_absolute():
+        raise OrchestrationError(f"invalid workspace subdir: {subdir!r}")
+    parts = Path(subdir).parts
+    if any(part in {"", ".", ".."} for part in parts):
+        raise OrchestrationError(f"workspace subdir escapes: {subdir!r}")
+    candidate = base
+    for part in parts:
+        candidate = candidate / part
+        if candidate.is_symlink():
+            raise OrchestrationError(f"workspace subdir symlink escape rejected: {candidate}")
+    resolved = candidate.resolve(strict=False)
+    if not _is_within(base, resolved):
+        raise OrchestrationError(f"workspace subdir escapes .bloodos: {subdir!r}")
+    if create:
+        candidate.mkdir(parents=True, exist_ok=True)
+        os.chmod(candidate, 0o700)
+        if candidate.is_symlink():
+            raise OrchestrationError(f"workspace subdir became symlink: {candidate}")
+    return resolved
+
+
+def _bloodos_anchor(candidate: Path) -> Path:
+    absolute = candidate.absolute()
+    for ancestor in [absolute, *absolute.parents]:
+        if ancestor.name == BLOODOS_DIRNAME:
+            return ancestor
+    resolved = candidate.resolve(strict=False)
+    for ancestor in [resolved, *resolved.parents]:
+        if ancestor.name == BLOODOS_DIRNAME:
+            return ancestor
+    raise OrchestrationError(f"path is not contained in a .bloodos workspace: {candidate}")
+
+
+def _check_contained_in_bloodos_root(candidate: Path, where: str) -> Path:
+    anchor = _bloodos_anchor(Path(candidate))
+    if anchor.is_symlink():
+        raise OrchestrationError(f"{where}: .bloodos symlink escape rejected: {anchor}")
+    anchor_real = anchor.resolve(strict=False)
+    checkout_root = anchor_real.parent
+    if anchor_real.name != BLOODOS_DIRNAME or not _is_within(checkout_root, anchor_real):
+        raise OrchestrationError(f"{where}: .bloodos escapes its checkout root: {anchor}")
+    resolved = Path(candidate).resolve(strict=False)
+    if not _is_within(anchor_real, resolved):
+        raise OrchestrationError(f"{where}: path escapes .bloodos: {candidate}")
+    # Reject any symlink component between anchor and candidate that resolves away.
+    current = anchor_real
+    try:
+        rel_parts = Path(candidate).absolute().relative_to(anchor)
+    except ValueError:
+        rel_parts = Path()
+    for part in rel_parts.parts:
+        current = current / part
+        if current.is_symlink():
+            raise OrchestrationError(f"{where}: symlink escape rejected: {candidate}")
+    return resolved
+
+
+def _check_workspace_contained(root: Path, candidate: Path, where: str) -> Path:
+    """Require candidate realpath inside a symlink-safe .bloodos workspace."""
+    resolved = _check_contained_in_bloodos_root(candidate, where)
+    root_real = Path(root).resolve()
+    anchor = _bloodos_anchor(Path(candidate)).resolve(strict=False)
+    root_anchor = root_real / BLOODOS_DIRNAME
+    if not _is_within(anchor, resolved):
+        raise OrchestrationError(f"{where}: path escapes .bloodos: {candidate}")
+    if not (_is_within(root_real, anchor) or _is_within(root_anchor, anchor) or _is_within(anchor, root_real)):
+        # Accept fixture roots nested inside a checkout .bloodos/tmp or their own .bloodos.
+        if not _is_within(root_real, resolved):
+            raise OrchestrationError(f"{where}: path escapes checkout workspace: {candidate}")
+    return resolved
 
 
 def _safe_relative(root: Path, rel: Any, where: str) -> Path:
@@ -60,6 +190,19 @@ def _safe_relative(root: Path, rel: Any, where: str) -> Path:
     except ValueError as exc:
         raise OrchestrationError(f"{where}: path escapes repository: {rel!r}") from exc
     return candidate
+
+
+def _forbid_private_copy(rel: str, where: str) -> None:
+    raw = Path(rel)
+    if raw.is_absolute():
+        raise OrchestrationError(f"{where}: path must be relative: {rel!r}")
+    parts = raw.parts
+    if not parts or rel.strip() in {".", "./"}:
+        raise OrchestrationError(f"{where}: private/recursive copy rejected: {rel!r}")
+    if any(part == ".." for part in parts):
+        raise OrchestrationError(f"{where}: path escape rejected: {rel!r}")
+    if any(part in PRIVATE_COPY_IGNORED for part in parts):
+        raise OrchestrationError(f"{where}: private/recursive copy rejected: {rel!r}")
 
 
 def _is_safe_basename(value: Any) -> bool:
@@ -132,6 +275,10 @@ def load_config(root: Path, config_path: Path | None = None) -> dict[str, Any]:
     scratch = data.get("scratch")
     if not isinstance(scratch, dict) or not isinstance(scratch.get("default_root"), str) or not scratch["default_root"].strip():
         raise OrchestrationError("config scratch.default_root missing")
+    default_scratch = scratch["default_root"]
+    if Path(default_scratch).is_absolute() or default_scratch.startswith("~") or "$" in default_scratch:
+        raise OrchestrationError("config scratch.default_root must be checkout-relative (no ~/$ expansion)")
+    _resolve_scratch_root(root, data, None)
     boot = data.get("boot_artifacts")
     _validate_manifest_spec(boot, "boot_artifacts")
     if not isinstance(boot.get("out_dir"), str) or not boot["out_dir"].strip():
@@ -195,8 +342,10 @@ def load_config(root: Path, config_path: Path | None = None) -> dict[str, Any]:
             raise OrchestrationError(f"{where}.copies must be list of strings")
         preserve = suite.get("preserve_paths", [])
         for rel in preserve:
+            _forbid_private_copy(rel, f"{where}.preserve_paths")
             _safe_relative(root, rel, f"{where}.preserve_paths")
         for rel in copies:
+            _forbid_private_copy(rel, f"{where}.copies")
             target = _safe_relative(root, rel, f"{where}.copies")
             if not target.exists():
                 raise OrchestrationError(f"{where}.copies source missing: {rel!r}")
@@ -245,14 +394,26 @@ def load_config(root: Path, config_path: Path | None = None) -> dict[str, Any]:
 
 
 def _resolve_scratch_root(root: Path, config: dict[str, Any], override: str | None) -> Path:
-    raw = override or os.environ.get("BLOODOS_ORCH_SCRATCH_ROOT") or config["scratch"]["default_root"]
-    path = Path(os.path.expanduser(raw)).resolve()
     repo = root.resolve()
-    if path == repo or repo in path.parents:
-        raise OrchestrationError(f"scratch root must be outside repository: {path}")
-    if path == Path("/"):
-        raise OrchestrationError("scratch root cannot be /")
-    return path
+    raw = override or os.environ.get("BLOODOS_ORCH_SCRATCH_ROOT") or config["scratch"]["default_root"]
+    if not isinstance(raw, str) or not raw.strip():
+        raise OrchestrationError("scratch root must be a nonempty checkout-relative path")
+    if raw.startswith("~") or "$" in raw:
+        raise OrchestrationError(f"scratch root must not expand user/environment paths: {raw!r}")
+    path = Path(raw)
+    if path.is_absolute():
+        candidate = path
+    else:
+        candidate = repo / path
+    allowed = _workspace_subdir(repo, BLOODOS_WORK)
+    resolved = candidate.resolve(strict=False)
+    if not _is_within(allowed, resolved):
+        raise OrchestrationError(
+            f"scratch root must be contained in checkout .bloodos/work ({allowed}): {resolved}"
+        )
+    if resolved == repo or resolved == Path("/"):
+        raise OrchestrationError(f"invalid scratch root: {resolved}")
+    return resolved
 
 
 def _file_sha256(path: Path) -> str:
@@ -290,6 +451,7 @@ def tree_hash(root: Path, rel_paths: list[str]) -> dict[str, Any]:
     total_bytes = 0
     missing: list[str] = []
     for rel in sorted(set(rel_paths)):
+        _forbid_private_copy(rel, "tree_hash")
         target = _safe_relative(root, rel, "tree_hash")
         if not target.exists() and not target.is_symlink():
             missing.append(rel)
@@ -310,12 +472,19 @@ def tree_hash(root: Path, rel_paths: list[str]) -> dict[str, Any]:
                 base = Path(dirpath)
                 rel_dir = base.relative_to(root).as_posix()
                 records.append((rel_dir, "dir", ""))
-                for d in list(dirnames):
+                kept_dirs = []
+                for d in dirnames:
+                    if d in TREE_WALK_IGNORED:
+                        continue
                     dp = base / d
                     if dp.is_symlink():
                         records.append((dp.relative_to(root).as_posix(), "symlink", os.readlink(dp)))
-                        dirnames.remove(d)
+                        continue
+                    kept_dirs.append(d)
+                dirnames[:] = kept_dirs
                 for fn in filenames:
+                    if fn in TREE_WALK_IGNORED:
+                        continue
                     fp = base / fn
                     fr = fp.relative_to(root).as_posix()
                     if fp.is_symlink():
@@ -386,8 +555,22 @@ def _source_identity_record(before: dict[str, Any], after: dict[str, Any]) -> di
     }
 
 
-def _toolchain_defaults() -> tuple[str, str, str]:
-    toolchain = os.environ.get("BLOODOS_TOOLCHAIN") or str(Path.home() / ".cache/tmp/opencode/bloodos-toolchain")
+def _toolchain_defaults(root: Path | None = None) -> tuple[str, str, str]:
+    repo = Path(root).resolve() if root is not None else Path(__file__).resolve().parents[2]
+    default_toolchain = _workspace_subdir(repo, BLOODOS_TOOLCHAIN)
+    raw = os.environ.get("BLOODOS_TOOLCHAIN")
+    if raw:
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = repo / candidate
+        toolchain_path = candidate.resolve(strict=False)
+        if not _is_within(_workspace_root(repo), toolchain_path):
+            raise OrchestrationError(
+                f"BLOODOS_TOOLCHAIN must be contained in checkout .bloodos: {toolchain_path}"
+            )
+        toolchain = str(toolchain_path)
+    else:
+        toolchain = str(default_toolchain)
     blood = os.environ.get("BLOOD") or str(Path(toolchain) / "v0.0.23" / "blood")
     llvm_bin = os.environ.get("BLOODOS_LLVM_BIN") or str(
         Path(toolchain) / "temp-deps/root/usr/lib/llvm-21/bin"
@@ -527,19 +710,52 @@ def _expand(value: str, ctx: dict[str, str]) -> str:
 def _ignore_copy(_dir: str, names: list[str]) -> set[str]:
     ignored = set()
     for n in names:
-        if n == "__pycache__" or n == ".work" or Path(n).suffix in BANNED_COPY_SUFFIXES:
+        if n in PRIVATE_COPY_IGNORED or Path(n).suffix in BANNED_COPY_SUFFIXES:
             ignored.add(n)
     return ignored
 
 
+def _assert_no_copy_symlinks(src: Path, rel: str) -> None:
+    if src.is_symlink():
+        raise OrchestrationError(f"copy source symlink escape rejected: {rel!r}")
+    if src.is_dir():
+        for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
+            base = Path(dirpath)
+            for name in list(dirnames) + list(filenames):
+                entry = base / name
+                if entry.is_symlink():
+                    raise OrchestrationError(
+                        f"copy source contains symlink escape rejected: {rel!r}/{entry.relative_to(src)}"
+                    )
+
+
 def _copy_into_scratch(root: Path, repo_root: Path, copies: list[str]) -> list[dict[str, Any]]:
+    root_real = root.resolve()
+    _check_workspace_contained(root_real, repo_root, "copy destination root")
+    if repo_root.is_symlink():
+        raise OrchestrationError(f"copy destination root must not be a symlink: {repo_root}")
+    repo_real = Path(repo_root).resolve()
     copied = []
     for rel in copies:
-        src = _safe_relative(root, rel, f"copy {rel}")
-        dst = _safe_relative(repo_root, rel, f"copy destination {rel}")
+        _forbid_private_copy(rel, f"copy {rel}")
+        src = _safe_relative(root_real, rel, f"copy {rel}")
+        dst = _safe_relative(repo_real, rel, f"copy destination {rel}")
         if not src.exists():
             raise OrchestrationError(f"source to copy missing: {rel}")
+        source_cursor = root_real
+        for part in Path(rel).parts:
+            source_cursor = source_cursor / part
+            if source_cursor.is_symlink():
+                raise OrchestrationError(f"copy source path symlink escape rejected: {rel!r}")
+        _assert_no_copy_symlinks(src, rel)
+        current = repo_real
+        for part in Path(rel).parts:
+            current = current / part
+            if current.is_symlink():
+                raise OrchestrationError(f"copy destination symlink escape rejected: {rel!r}")
         dst.parent.mkdir(parents=True, exist_ok=True)
+        if not _is_within(repo_real, dst.parent.resolve()):
+            raise OrchestrationError(f"copy destination escapes isolated root: {rel!r}")
         if src.is_dir():
             shutil.copytree(src, dst, symlinks=False, ignore=_ignore_copy)
             copied.append({"path": rel, "kind": "directory"})
@@ -932,6 +1148,10 @@ def verify_boot_artifacts(root: Path, config: dict[str, Any]) -> dict[str, Any]:
 
 
 def _prepare_run_scratch(scratch_root: Path, prefix: str) -> tuple[Path, dict[str, Any]]:
+    original = Path(scratch_root)
+    if original.is_symlink():
+        raise OrchestrationError(f"scratch root must not be a symlink: {original}")
+    scratch_root = _check_contained_in_bloodos_root(original, "scratch root")
     existed = scratch_root.exists()
     if existed:
         if not scratch_root.is_dir():
@@ -941,11 +1161,16 @@ def _prepare_run_scratch(scratch_root: Path, prefix: str) -> tuple[Path, dict[st
         chmod_applied = False
     else:
         scratch_root.mkdir(parents=True, exist_ok=True)
+        if scratch_root.is_symlink():
+            raise OrchestrationError(f"scratch root became symlink: {scratch_root}")
         os.chmod(scratch_root, 0o700)
         mode_before = None
         created_by_run = True
         chmod_applied = True
-    run_dir = Path(tempfile.mkdtemp(prefix=prefix, dir=str(scratch_root)))
+    run_dir = Path(tempfile.mkdtemp(prefix=prefix, dir=str(scratch_root))).resolve()
+    if run_dir.is_symlink() or not _is_within(scratch_root, run_dir):
+        shutil.rmtree(run_dir, ignore_errors=True)
+        raise OrchestrationError(f"created run dir escapes scratch root: {run_dir}")
     os.chmod(run_dir, 0o700)
     ownership = {
         "scratch_root_existed_before": existed,
@@ -959,9 +1184,12 @@ def _prepare_run_scratch(scratch_root: Path, prefix: str) -> tuple[Path, dict[st
 def _cleanup_run_dir(run_dir: Path, scratch_root: Path, ownership: dict[str, Any]) -> dict[str, Any]:
     error = None
     try:
+        root_real = _check_contained_in_bloodos_root(Path(scratch_root), "scratch root")
+        if run_dir.is_symlink() or not _is_within(root_real, run_dir.resolve()):
+            raise OrchestrationError(f"refusing cleanup outside scratch root: {run_dir}")
         if run_dir.exists():
             shutil.rmtree(run_dir)
-    except OSError as exc:
+    except (OSError, OrchestrationError) as exc:
         error = f"{type(exc).__name__}: {exc}"
     removed = not run_dir.exists()
     origin_created = bool(ownership.get("scratch_root_created_by_run"))
@@ -1119,7 +1347,12 @@ def _execute_suite(
             "source_before_sha256": before_integrity["sha256"],
             "source_bytes": before_integrity["bytes"],
         })
-    suite_root = run_dir / suite["id"]
+    if run_dir.is_symlink():
+        raise OrchestrationError(f"run_dir must not be a symlink: {run_dir}")
+    run_dir_real = _check_contained_in_bloodos_root(run_dir, "run_dir")
+    suite_root = run_dir_real / suite["id"]
+    if suite_root.is_symlink():
+        raise OrchestrationError(f"suite scratch must not be a symlink: {suite_root}")
     suite_root.mkdir(parents=True, exist_ok=False)
     os.chmod(suite_root, 0o700)
     repo_root = suite_root / "repo"
@@ -1132,20 +1365,34 @@ def _execute_suite(
         d.mkdir(parents=True, exist_ok=True)
     for d in (cache_dir, db_dir, pkgcache_dir, tmp_dir, home_dir):
         os.chmod(d, 0o700)
+    isolated_bloodos = repo_root / BLOODOS_DIRNAME
+    for sub in (BLOODOS_TMP, BLOODOS_CACHE, BLOODOS_WORK, "toolchains"):
+        subdir = isolated_bloodos / sub
+        subdir.mkdir(parents=True, exist_ok=True)
+        os.chmod(subdir, 0o700)
+    if isolated_bloodos.is_symlink() or not _is_within(repo_root.resolve(), isolated_bloodos.resolve()):
+        raise OrchestrationError(f"isolated workspace .bloodos escapes repo copy: {isolated_bloodos}")
+    suite_root_real = suite_root.resolve()
+    _check_contained_in_bloodos_root(suite_root_real, "suite scratch")
+    if not _is_within(run_dir_real, suite_root_real):
+        raise OrchestrationError(f"suite scratch escapes run_dir: {suite_root}")
 
+    workspace_root = repo_root.resolve()
     work_rel = suite["copies"][0]
     git_dir = str(root / ".git") if (root / ".git").exists() else ""
     ctx = {
         "root": str(root),
-        "scratch": str(run_dir),
-        "suite_root": str(suite_root),
-        "repo": str(repo_root),
-        "work": str(repo_root / work_rel),
-        "cache": str(cache_dir),
-        "db": str(db_dir),
-        "pkgcache": str(pkgcache_dir),
-        "tmp": str(tmp_dir),
-        "home": str(home_dir),
+        "scratch": str(run_dir_real),
+        "suite_root": str(suite_root_real),
+        "workspace_root": str(workspace_root),
+        "repo": str(repo_root.resolve()),
+        "bloodos": str((repo_root / BLOODOS_DIRNAME).resolve()),
+        "work": str((repo_root / work_rel).resolve(strict=False)),
+        "cache": str(cache_dir.resolve()),
+        "db": str(db_dir.resolve()),
+        "pkgcache": str(pkgcache_dir.resolve()),
+        "tmp": str(tmp_dir.resolve()),
+        "home": str(home_dir.resolve()),
         "blood": blood,
         "llvm_bin": llvm_bin,
         "toolchain": toolchain,
@@ -1155,8 +1402,9 @@ def _execute_suite(
     }
     env: dict[str, str] = {
         "PATH": os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
-        "HOME": str(home_dir),
-        "TMPDIR": str(tmp_dir),
+        "HOME": str(home_dir.resolve()),
+        "TMPDIR": str(tmp_dir.resolve()),
+        "BLOODOS_WORKSPACE_ROOT": str(workspace_root),
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -1180,6 +1428,15 @@ def _execute_suite(
     for key, value in suite.get("env", {}).items():
         env[key] = _expand(str(value), ctx)
     env.setdefault("BLOODOS_TOOLCHAIN", toolchain)
+    if "BLOODOS_TOOLCHAIN" not in env or not env["BLOODOS_TOOLCHAIN"]:
+        env["BLOODOS_TOOLCHAIN"] = toolchain
+    toolchain_env = env.get("BLOODOS_TOOLCHAIN")
+    if toolchain_env:
+        tc_path = Path(toolchain_env)
+        if tc_path.is_absolute():
+            _check_contained_in_bloodos_root(tc_path, "BLOODOS_TOOLCHAIN")
+    # Always pin the isolated copy root, even if caller HOME/TMPDIR point elsewhere.
+    env["BLOODOS_WORKSPACE_ROOT"] = str(workspace_root)
     if git_dir and "GIT_DIR" not in env:
         env["GIT_DIR"] = git_dir
 
@@ -1191,20 +1448,24 @@ def _execute_suite(
         created_dirs = []
         for template in setup_dirs:
             expanded = _expand(template, ctx)
-            p = Path(expanded).resolve()
+            p = Path(expanded).resolve(strict=False)
             try:
-                p.relative_to(suite_root.resolve())
+                p.relative_to(suite_root_real)
             except ValueError as exc:
                 raise OrchestrationError(f"setup_dir escapes suite scratch: {template!r}") from exc
             p.mkdir(parents=True, exist_ok=True)
+            if not _is_within(suite_root_real, p.resolve()):
+                raise OrchestrationError(f"setup_dir symlink escape: {template!r}")
             os.chmod(p, 0o700)
             created_dirs.append(str(p))
         if created_dirs:
             result["setup_dirs_created"] = created_dirs
-        cwd = Path(_expand(suite["workdir"], ctx))
+        cwd = Path(_expand(suite["workdir"], ctx)).resolve()
+        if not _is_within(suite_root_real, cwd):
+            raise OrchestrationError(f"{suite['id']}: workdir escapes suite scratch: {cwd}")
         if not cwd.is_dir():
             raise OrchestrationError(f"{suite['id']}: workdir missing after copy: {cwd}")
-        logs_dir = suite_root / "logs"
+        logs_dir = suite_root_real / "logs"
         logs_dir.mkdir(parents=True, exist_ok=True)
         steps = suite["steps"]
         for idx, step in enumerate(steps):
@@ -1286,10 +1547,12 @@ def _execute_suite(
                 result["status"] = "failure"
                 result["reason"] = (result["reason"] + ";" if result["reason"] else "") + "source_tree_modified"
         try:
+            if suite_root.is_symlink() or not _is_within(run_dir_real, suite_root.resolve()):
+                raise OrchestrationError(f"refusing unsafe suite scratch cleanup: {suite_root}")
             shutil.rmtree(suite_root)
-        except OSError:
+        except (OSError, OrchestrationError):
             cleanup_ok = False
-        result["scratch_removed"] = cleanup_ok and not suite_root.exists()
+        result["scratch_removed"] = cleanup_ok and not suite_root.exists() and not suite_root.is_symlink()
         if not result["scratch_removed"]:
             result["status"] = "failure"
             result["reason"] = (result["reason"] + ";" if result["reason"] else "") + "scratch_cleanup_failed"
@@ -2165,7 +2428,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"boot-artifacts: {overall_status} ({result['reason']})")
             return 0 if overall_status == "pass" else 1
 
-        toolchain, default_blood, default_llvm = _toolchain_defaults()
+        toolchain, default_blood, default_llvm = _toolchain_defaults(root)
         blood = str(Path(getattr(args, "blood", None) or default_blood))
         llvm_bin = str(Path(getattr(args, "llvm_bin", None) or default_llvm))
         toolchain = str(Path(getattr(args, "toolchain", None) or toolchain))

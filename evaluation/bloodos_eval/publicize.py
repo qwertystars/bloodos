@@ -24,6 +24,8 @@ import socket
 from pathlib import Path
 from typing import Any, Dict, Set, Tuple
 
+from .util import is_under_approved_temp
+
 TEXT_SUFFIXES = {
     ".json", ".jsonl", ".md", ".txt", ".log", ".out", ".err", ".csv",
     ".yaml", ".yml", ".toml", ".ini", ".cfg", ".sh", ".py", ".sum", ".sha256",
@@ -41,13 +43,20 @@ def _identities() -> Dict[str, str]:
     except Exception:  # noqa: BLE001
         user = os.environ.get("USER", "")
     host = socket.gethostname()
+    repo = _repo_root()
+    workspace = repo / ".bloodos"
     return {
         "home": str(home),
         "user": str(user or ""),
         "host": str(host or ""),
-        "repo": str(_repo_root()),
-        "scratch": str(home / ".cache" / "tmp" / "opencode" / "bloodos-eval"),
-        "toolchain": str(home / ".cache" / "tmp" / "opencode" / "bloodos-toolchain"),
+        "repo": str(repo),
+        "private_evidence": str(workspace / "private"),
+        "scratch": str(workspace / "work" / "evaluation"),
+        "workspace_work": str(workspace / "work"),
+        "workspace_tmp": str(workspace / "tmp" / "evaluation"),
+        "workspace_cache": str(workspace / "cache" / "evaluation"),
+        "toolchain": str(workspace / "toolchains" / "bloodos-toolchain"),
+        "workspace": str(workspace),
         "approved_temp": str(home / ".cache" / "tmp" / "opencode"),
     }
 
@@ -59,8 +68,13 @@ def _compile_rules() -> list[Tuple[re.Pattern[str], str, str, str]]:
     # Specific absolute paths first, then generic home paths.
     for key, category in [
         ("repo", "repo_path"),
+        ("private_evidence", "private_evidence_path"),
         ("scratch", "approved_scratch_path"),
+        ("workspace_work", "workspace_work_path"),
+        ("workspace_tmp", "workspace_tmp_path"),
+        ("workspace_cache", "workspace_cache_path"),
         ("toolchain", "toolchain_cache_path"),
+        ("workspace", "workspace_path"),
         ("approved_temp", "approved_temp_path"),
         ("home", "home_path"),
     ]:
@@ -68,8 +82,13 @@ def _compile_rules() -> list[Tuple[re.Pattern[str], str, str, str]]:
         if val:
             rules.append((re.compile(re.escape(val)), {
                 "repo_path": "<repo>",
+                "private_evidence_path": "<private-evidence>",
                 "approved_scratch_path": "<approved-scratch>",
+                "workspace_work_path": "<workspace-work>",
+                "workspace_tmp_path": "<workspace-tmp>",
+                "workspace_cache_path": "<workspace-cache>",
                 "toolchain_cache_path": "<toolchain-cache>",
+                "workspace_path": "<workspace>",
                 "approved_temp_path": "<approved-temp>",
                 "home_path": "<home>",
             }[category], category, f"replace current {category} with placeholder"))
@@ -234,8 +253,12 @@ def publicize_evidence_dir(
     """
     eval_dir = Path(eval_dir).resolve()
     out_dir = Path(out_dir).resolve()
-    if not (out_dir == eval_dir or eval_dir in out_dir.parents):
-        raise ValueError(f"publicize directory outside evaluation/: {out_dir}")
+    if not (
+        out_dir == eval_dir
+        or eval_dir in out_dir.parents
+        or is_under_approved_temp(out_dir, evaluation_dir=eval_dir)
+    ):
+        raise ValueError(f"publicize directory outside evaluation/ or approved repo-local evaluation scratch: {out_dir}")
     files = sorted(p for p in out_dir.rglob("*") if p.is_file())
     rels = [str(p.relative_to(out_dir)) for p in files]
     original_hashes = {rel: _sha_file(out_dir / rel) for rel in rels}

@@ -54,11 +54,16 @@ without changing the workload or comparison rules.
 
 ## Safety rules
 
-- Owned repository writes only under `evaluation/`; temporary scratch lives outside
-  the repository under the approved `~/.cache/tmp/opencode/bloodos-eval` tree,
-  registered in `TempToolingRegistry` and verified removed; paths outside both
-  approved trees are forbidden and counted (`external_tooling_created_count`).
-  No scratch or `__pycache__` is left in `evaluation/`.
+- Owned repository writes only under `evaluation/` and ignored repo-local
+  `.bloodos/{work,tmp,cache}/evaluation` scratch; validated `BLOODOS_WORKSPACE_ROOT`
+  is the checkout root or isolated copied checkout under its `.bloodos` tree (never
+  `.bloodos` itself or outside/private/unrelated roots) and `BLOODOS_TOOLCHAIN` resolves
+  to `toolchains/bloodos-toolchain` in the checkout anchor's `.bloodos` tree (parent
+  checkout toolchain valid for isolated copies; never `.bloodos/private`); scratch is
+  registered in `TempToolingRegistry`, repo-backed, and verified removed; host
+  home/tmp and paths outside both approved trees are forbidden
+  (`external_tooling_created_count` stays zero). No scratch or `__pycache__` is left
+  in `evaluation/`.
 - No commits, no system package/config changes, no root escalation, no real
   network service access, bounded file/memory/CPU/time budgets.
 - Workload risk classes are allowlisted; destructive workloads are rejected.

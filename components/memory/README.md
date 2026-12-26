@@ -32,15 +32,22 @@ commits are created.
 | [`evidence/qemu-multiboot-map.gdb`](evidence/qemu-multiboot-map.gdb) | GDB command file used for the capture |
 
 Temporary work uses the preserved toolchain at
-`~/.cache/tmp/opencode/bloodos-toolchain/env.sh` and private scratch under
-`~/.cache/tmp/opencode/bloodos-memory-lane/` (or `$BLOODOS_MEMORY_WORK`); `test.sh` removes
-its scratch on exit.
+`<checkout>/.bloodos/toolchains/bloodos-toolchain/env.sh`, private scratch under
+`<checkout>/.bloodos/tmp/` and per-job cache under `<checkout>/.bloodos/cache/`
+(root resolved dynamically or via `BLOODOS_WORKSPACE_ROOT`, restricted to this
+checkout or an isolated checkout under `.bloodos/`; `BLOODOS_TOOLCHAIN`,
+`BLOODOS_MEMORY_WORK`, and `BLOODOS_MEMORY_CACHE` must resolve inside checkout
+`.bloodos/`, never private/symlink/traversal/external); `test.sh` sets
+`TMPDIR`/`TMP`/`TEMP` before work and removes its scratch on exit. Direct `blood`
+commands must source `$REPO/.bloodos/toolchains/bloodos-toolchain/env.sh` or set
+`BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `$REPO/.bloodos/`.
 
 ## Build and tests
 
 ```sh
-source ~/.cache/tmp/opencode/bloodos-toolchain/env.sh
-cd /home/srijan/development/bloodos
+REPO="${BLOODOS_WORKSPACE_ROOT:-$(git rev-parse --show-toplevel)}"
+. "$REPO/.bloodos/toolchains/bloodos-toolchain/env.sh"
+cd "$REPO"
 ./components/memory/test.sh
 ```
 
@@ -52,7 +59,7 @@ cd /home/srijan/development/bloodos
 3. Standalone direct-x64 build with **no Clang on `PATH`**:
    ```sh
    PATH=/usr/bin:/bin BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1 \
-     "$BLOOD" build --dev memory.demo.main -o "$WORK/memory-demo-x64"
+     BLOOD_CACHE_DIR="$REPO/.bloodos/cache/memory-demo" "$BLOOD" build --dev memory.demo.main -o "$WORK/memory-demo-x64"
    ```
 4. Runs the standalone self-test (exit `0` required) and checks `file`, `readelf -d`
    (no dynamic section), `readelf -l` (no writable `LOAD` segment), `ldd` (not dynamic),

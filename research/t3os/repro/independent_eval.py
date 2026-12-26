@@ -5,9 +5,9 @@ Usage:
     T3OS_SRC=/path/to/t3os/checkout python3 -B independent_eval.py [--release-tar PATH]
 
 The checks never edit the host: all sockets, mappings, temporary files and
-subprocesses live under a TemporaryDirectory.  They are independent of
-tests/ in the upstream repository (the upstream unit suite is logged
-separately).  The script prints JSON lines and a final summary.
+subprocesses live in a TemporaryDirectory under repo-local .bloodos/tmp.
+They are independent of tests/ in the upstream repository (the upstream unit
+suite is logged separately). The script prints JSON lines and a final summary.
 
 Checks:
  A. Headless/session display policy of stick/root/usr/local/lib/t3os/agent-shell.sh
@@ -28,7 +28,94 @@ import tempfile
 from pathlib import Path
 
 RESULTS = []
+def _bloodos_checkout_root(script_file):
+    start = Path(script_file).resolve().parent
+    best = None
+    for parent in (start, *start.parents):
+        if (parent / ".bloodos").is_dir():
+            best = parent
+    if best is None:
+        raise SystemExit(f"cannot locate checkout .bloodos root from {script_file}")
+    return best
 
+
+def _bloodos_validate_path(value, root, checkout, label):
+    raw = Path(value)
+    if not raw.is_absolute():
+        if any(part in ("", ".", "..") for part in raw.parts):
+            raise SystemExit(f"invalid {label}: traversal/relative path: {raw}")
+        raw = root / raw
+    if any(part in ("", ".", "..") for part in raw.parts[1:]):
+        raise SystemExit(f"invalid {label}: traversal path: {raw}")
+    if raw.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {raw}")
+    resolved = raw.resolve(strict=False)
+    if resolved != raw:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical path: {raw}")
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if resolved == bloodos or resolved == private or resolved.is_relative_to(private):
+        raise SystemExit(f"invalid {label}: private/root .bloodos path: {raw}")
+    if not resolved.is_relative_to(bloodos):
+        raise SystemExit(f"invalid {label}: outside checkout .bloodos: {raw}")
+    return resolved
+
+
+def _bloodos_workspace_root(default_root, checkout):
+    raw_value = os.environ.get("BLOODOS_WORKSPACE_ROOT")
+    cand = Path(raw_value) if raw_value is not None else Path(default_root)
+    if not cand.is_absolute():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be absolute: {cand}")
+    if any(part in ("", ".", "..") for part in cand.parts[1:]):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: traversal: {cand}")
+    if not cand.is_dir() or cand.is_symlink():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: missing/symlink: {cand}")
+    if cand.resolve(strict=True) != cand:
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: symlink/non-canonical: {cand}")
+    if cand == checkout:
+        return cand
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if cand == bloodos or cand == private or cand.is_relative_to(private):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: private/root .bloodos: {cand}")
+    if not cand.is_relative_to(bloodos):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be checkout root or isolated copy under .bloodos: {cand}")
+    return cand
+
+
+def _bloodos_ensure_dir(path, label):
+    if path.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {path}")
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    resolved = path.resolve(strict=True)
+    if resolved != path:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical dir: {path}")
+    return resolved
+
+
+def _bloodos_private_dir(root, checkout, subdir, label):
+    path = _bloodos_validate_path(Path(root) / ".bloodos" / subdir, root, checkout, label)
+    return _bloodos_ensure_dir(path, label)
+
+
+def _bloodos_tmp_base(root, checkout, env_name=None):
+    if env_name is not None and env_name in os.environ:
+        base = _bloodos_validate_path(os.environ[env_name], root, checkout, env_name)
+        return _bloodos_ensure_dir(base, env_name)
+    return _bloodos_private_dir(root, checkout, "tmp", "tmp")
+
+_DEFAULT_REPO = Path(__file__).resolve().parents[3]
+_BLOODOS_CHECKOUT_ROOT = _bloodos_checkout_root(Path(__file__))
+_REPO_ROOT = _bloodos_workspace_root(_DEFAULT_REPO, _BLOODOS_CHECKOUT_ROOT)
+
+
+def _private_tmp_base() -> Path:
+    _bloodos_private_dir(_REPO_ROOT, _BLOODOS_CHECKOUT_ROOT, "cache", "cache")
+    tmp = _bloodos_private_dir(_REPO_ROOT, _BLOODOS_CHECKOUT_ROOT, "tmp", "tmp")
+    for key in ("TMPDIR", "TMP", "TEMP"):
+        os.environ[key] = str(tmp)
+    tempfile.tempdir = str(tmp)
+    return tmp
 
 def record(name, ok, detail):
     RESULTS.append({"check": name, "ok": bool(ok), "detail": detail})
@@ -205,6 +292,7 @@ def artifact_eval(source: Path, release_tar: Path | None) -> None:
 
 
 def main() -> int:
+    _private_tmp_base()
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", default=os.environ.get("T3OS_SRC"))
     parser.add_argument("--release-tar")

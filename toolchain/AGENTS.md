@@ -1,8 +1,15 @@
 # toolchain/ agent rules
 
 - **Ownership:** own `toolchain/` and private cache under
-  `~/.cache/tmp/opencode/bloodos-toolchain/`; do not edit other lanes, install packages,
-  commit, or delegate without explicit instruction.
+  `<checkout>/.bloodos/toolchains/bloodos-toolchain/`; honor explicit
+  `BLOODOS_WORKSPACE_ROOT` only for this checkout or an isolated checkout under
+  `.bloodos/` (never private), and reject external/symlink/traversal/private
+  `BLOODOS_TOOLCHAIN`, `BLOODOS_PATCHED_TOOLCHAIN`, or input overrides. Keep
+  scratch under `.bloodos/tmp/`, caches under `.bloodos/cache/`; direct `blood`
+  commands must source `.bloodos/toolchains/bloodos-toolchain/env.sh` or set
+  `BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`. Do not
+  edit other lanes, install packages, commit, or delegate without explicit
+  instruction.
 - **Guest purity:** no C, assembly source, linker script, foreign OS/library, or wrapper in
   the guest boot image. Guest slice/trap support is Blood code/intrinsic bindings supplied
   by the pinned compiler/std patch; boot bridge bytes are hand-encoded in Blood emitter

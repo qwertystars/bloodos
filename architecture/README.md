@@ -103,11 +103,14 @@ SHA-256 hashes from
 for the exact 200 privacy-redacted verification evidence files (including recovery, boot,
 introspection, compatibility, memory, sessions, and inventory logs), accepts historical old-hash
 claims only for those exact manifest entries, and rejects public-file size/hash tamper. Authorized
-edits to `verification/compatibility/run.sh`, `tests/test_recheck.py`,
-`verification/introspection/test_recheck.sh`, and `test_r2.sh` are validated separately through
-pinned lane-local `privacy-redaction-transitions.json` manifests with exact old/new hashes and
-sizes cross-checked against the global manifest for overlapping evidence paths; missing,
-reverted, or tampered script transitions fail.
+path-migration edits are validated separately through pinned lane-local
+`privacy-redaction-transitions.json` manifests with exact old/new hashes and sizes cross-checked
+against the global manifest for overlapping evidence paths. The compatibility manifest
+(`74d92205…30dc5`) explicitly enumerates five scripts (`run.sh`, `tests/test_recheck.py`,
+`scripts/verify.py`, `scripts/run-historical.sh`, `scripts/recheck.py`); the introspection manifest
+(`97433541…1101b4`) explicitly enumerates three scripts (`test_recheck.sh`, `test_r2.sh`,
+`test.sh`) plus exact docs `components/introspection/README.md` and `AGENTS.md`. No directory
+prefix bypass is accepted; missing, reverted, unenumerated, or tampered transitions fail.
 
 Checker usage and public-clone behavior: the checker supports
 `--mode auto|public-metadata-only|hydrated` and `--lightweight`. In a public clone without ignored

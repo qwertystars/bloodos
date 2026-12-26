@@ -22,7 +22,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .util import EvalError, sha256_json
+from .util import EvalError, sha256_json, validate_scratch_workdir, validate_sandbox_bind_source
 
 _AVAILABILITY_CACHE: Optional[Dict[str, Any]] = None
 MOUNT_POLICY_VERSION = "minimal-root-v2"
@@ -162,7 +162,7 @@ def build_command(
     directory; agent executions pass only the harness stage, while the verifier
     stage is bound read-only only after the agent process has exited.
     """
-    workdir = Path(workdir)
+    workdir = validate_scratch_workdir(Path(workdir))
     if mode == "none":
         return list(argv), {
             "workdir_host": str(workdir),
@@ -170,6 +170,9 @@ def build_command(
             "mount_policy": "none-direct",
             "mounts": [],
             "denied_mount_roots": [],
+            "scratch_repo_backed": True,
+            "private_data_exposed": False,
+            "private_denied": ".bloodos/private",
         }
     if mode != "bwrap":
         raise EvalError(f"unsupported sandbox mode: {mode}")
@@ -189,7 +192,7 @@ def build_command(
             cmd.extend([f"--{mount_mode}", dest])
             mounts_manifest.append({"mode": mount_mode, "source": "", "destination": dest})
     for source, dest in read_only_binds or []:
-        source = Path(source).resolve()
+        source = validate_sandbox_bind_source(Path(source))
         if not source.exists():
             raise EvalError(f"sandbox bind source missing: {source}")
         if not dest.startswith("/tmp/"):
@@ -215,7 +218,10 @@ def build_command(
         "workdir_sandbox": "/tmp/work",
         "mount_policy": MOUNT_POLICY_VERSION,
         "mounts": mounts_manifest,
-        "read_only_stage_binds": [{"source": str(Path(s).resolve()), "destination": d} for s, d in (read_only_binds or [])],
+        "scratch_repo_backed": True,
+        "private_data_exposed": False,
+        "private_denied": ".bloodos/private",
+        "read_only_stage_binds": [{"source": str(validate_sandbox_bind_source(Path(s))), "destination": d} for s, d in (read_only_binds or [])],
         "denied_host_paths": [
             "/ (host root not mounted; constructed tmpfs /)",
             "/home (empty tmpfs; repo and host secrets hidden)",
@@ -244,8 +250,11 @@ def mount_policy_summary() -> Dict[str, Any]:
     return {
         "policy_version": MOUNT_POLICY_VERSION,
         "mounts": [{"mode": m, "source": s, "destination": d} for m, s, d in mounts],
-        "scratch_workdir": {"mode": "rw", "destination": "/tmp/work"},
-        "denied_host_roots": ["/", "/home", "/root", "/etc/shadow", "/etc/hostname", "/var/log", "/usr/local", "/opt", "/srv", "/mnt", "/media", "/run", "host /tmp", "host /dev", "host /proc"],
+        "scratch_workdir": {"mode": "rw", "destination": "/tmp/work", "host_storage": "repo-local .bloodos/work/evaluation (validated; private excluded)"},
+        "scratch_repo_backed": True,
+        "private_data_exposed": False,
+        "private_denied": ".bloodos/private",
+        "denied_host_roots": ["/", "/home", "/root", "/etc/shadow", "/etc/hostname", "/var/log", "/usr/local", "/opt", "/srv", "/mnt", "/media", "/run", "host /tmp", "host /dev", "host /proc", ".bloodos/private", ".bloodos workspace outside bound workdir"],
         "policy_sha256": sha256_json(mounts),
     }
 

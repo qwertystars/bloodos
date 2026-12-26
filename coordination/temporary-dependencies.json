@@ -15,7 +15,7 @@
       "id": "TD-01",
       "category": "bootstrap_seed",
       "title": "Prebuilt Blood v0.0.23 compiler seed, std-store, and release archive",
-      "location": "~/.cache/tmp/opencode/bloodos-toolchain/v0.0.23 and ~/.cache/tmp/opencode/bloodos-toolchain/blood-0.0.23-linux-x86_64.tar.gz",
+      "location": ".bloodos/toolchains/bloodos-toolchain/v0.0.23 and .bloodos/toolchains/bloodos-toolchain/blood-0.0.23-linux-x86_64.tar.gz",
       "status": "retained_bootstrap_until_selfhost",
       "why_present": "Colder-start compiler seed for reproducing Blood compiler builds/probes before the Blood-native backend can rebuild the compiler itself.",
       "removal_trigger": "A Blood-native compiler build and second self-host build are reproducible without this seed in the standard workflow.",
@@ -29,7 +29,7 @@
         "Fresh-cache compiler build and second self-build succeed and report the self-built version.",
         "Release evidence records the accepted minimum bootstrap boundary explicitly."
       ],
-      "cleanup_command": "rm -rf ~/.cache/tmp/opencode/bloodos-toolchain/v0.0.23 ~/.cache/tmp/opencode/bloodos-toolchain/blood-0.0.23-linux-x86_64.tar.gz",
+      "cleanup_command": "rm -rf .bloodos/toolchains/bloodos-toolchain/v0.0.23 .bloodos/toolchains/bloodos-toolchain/blood-0.0.23-linux-x86_64.tar.gz",
       "evidence": [
         {
           "path": "research/blood/REPORT.md",
@@ -48,7 +48,7 @@
       "id": "TD-02",
       "category": "temporary_toolchain",
       "title": "Temporary extracted Ubuntu clang-21/lld-21 packages",
-      "location": "~/.cache/tmp/opencode/bloodos-toolchain/temp-deps/root",
+      "location": ".bloodos/toolchains/bloodos-toolchain/temp-deps/root",
       "status": "active_temporary",
       "why_present": "Temporary local extraction supplied Clang/LLD for normal and Wasm probes because the host lacks Clang; never installed system-wide.",
       "removal_trigger": "The Blood-native backend and linker replace the LLVM/Clang path for target builds.",
@@ -62,7 +62,7 @@
         "Trace process execs and shared-library loads for the build; none reference Clang/LLD/libLLVM from the temporary path.",
         "Native outputs have no dynamic dependency on host libc/libm/LLVM for the freestanding/core target."
       ],
-      "cleanup_command": "rm -rf ~/.cache/tmp/opencode/bloodos-toolchain/temp-deps",
+      "cleanup_command": "rm -rf .bloodos/toolchains/bloodos-toolchain/temp-deps",
       "evidence": [
         {
           "path": "research/blood/REPORT.md",
@@ -85,20 +85,20 @@
       "id": "TD-03",
       "category": "scratch_cache",
       "title": "Warm Blood workspace/object cache",
-      "location": "~/.cache/tmp/opencode/bloodos-toolchain/cache",
+      "location": ".bloodos/toolchains/bloodos-toolchain/cache",
       "status": "active_temporary",
       "why_present": "Preserved only to reuse paid-for builds for the next investigation wave; not a source of truth or runtime dependency.",
       "removal_trigger": "Workspace runs using the cache have been superseded or the cache is no longer needed for reproduction.",
       "removal_criteria": [
         "No active/reproducible evidence run depends on the warm cache.",
         "A clean-cache rebuild reproduces the needed artifacts from pinned inputs.",
-        "Cache directory is deleted or explicitly documented as disposable scratch outside the repo."
+        "Cache directory is deleted or explicitly documented as disposable scratch under .bloodos/toolchains/bloodos-toolchain."
       ],
       "verification": [
         "Rebuild required probes from empty cache and compare pinned artifact hashes/behavior.",
         "Confirm no documentation or test points to the warm cache as required input."
       ],
-      "cleanup_command": "rm -rf ~/.cache/tmp/opencode/bloodos-toolchain/cache",
+      "cleanup_command": "rm -rf .bloodos/toolchains/bloodos-toolchain/cache",
       "evidence": [
         {
           "path": "research/blood/REPORT.md",
@@ -117,7 +117,7 @@
       "id": "TD-04",
       "category": "scratch_cache",
       "title": "Boot test scratch workspace (boot-test)",
-      "location": "~/.cache/tmp/opencode/bloodos-toolchain/boot-test (overridable via BLOODOS_BOOT_WORK)",
+      "location": ".bloodos/toolchains/bloodos-toolchain/boot-test (overridable via BLOODOS_BOOT_WORK)",
       "status": "managed_ephemeral",
       "why_present": "boot/test.sh builds payloads/emitter and temporary negative-control images here before publishing deterministic artifacts under boot/out; independent verification used an isolated scratch copy/cache because env.sh can reset BLOOD_CACHE_DIR.",
       "removal_trigger": "After a boot test run or when superseded.",
@@ -132,7 +132,7 @@
         "Verify boot/out/SHA256SUMS matches published artifacts and pinned expected hashes.",
         "Record temporary toolchain dependencies used by the run in this register."
       ],
-      "cleanup_command": "rm -rf ~/.cache/tmp/opencode/bloodos-toolchain/boot-test",
+      "cleanup_command": "rm -rf .bloodos/toolchains/bloodos-toolchain/boot-test",
       "evidence": [
         {
           "path": "boot/test.sh",
@@ -274,9 +274,9 @@
       "id": "TD-08",
       "category": "scratch_cache",
       "title": "Blood source research snapshot and archive",
-      "location": "~/.cache/tmp/opencode/bloodos-research/blood-dev-full and blood-main-full.tar.gz",
+      "location": ".bloodos/work/bloodos-research/blood-dev-full and blood-main-full.tar.gz",
       "status": "active_temporary",
-      "why_present": "Pinned source research input used to inspect/probe Blood sources; hash-pinned and outside the repository.",
+      "why_present": "Pinned source research input used to inspect/probe Blood sources; hash-pinned and stored under repo-local ignored .bloodos/work/bloodos-research.",
       "removal_trigger": "Research reproduction no longer needs local extraction/archive or it is superseded by a documented fetch from the pinned commit/hash.",
       "removal_criteria": [
         "Pinned commit/archive hash remains recorded in research evidence.",
@@ -288,7 +288,7 @@
         "Re-run or preserve probe logs from the pinned source.",
         "Confirm no repository files require the local scratch path at runtime."
       ],
-      "cleanup_command": "rm -rf ~/.cache/tmp/opencode/bloodos-research/blood-dev-full ~/.cache/tmp/opencode/bloodos-research/blood-main-full.tar.gz",
+      "cleanup_command": "rm -rf .bloodos/work/bloodos-research/blood-dev-full .bloodos/work/bloodos-research/blood-main-full.tar.gz",
       "evidence": [
         {
           "path": "research/blood/REPORT.md",
@@ -337,7 +337,7 @@
       "id": "TD-10",
       "category": "managed_ephemeral",
       "title": "Inventory scratch downloads and Python bytecode caches",
-      "location": "~/.cache/tmp/opencode/bloodos-inventory and __pycache__ under inventory/",
+      "location": ".bloodos/work/bloodos-inventory and __pycache__ under inventory/",
       "status": "managed_ephemeral",
       "why_present": "Temporary exploration/download/bytecode artifacts during inventory work; not required for final reproduction.",
       "removal_trigger": "After inventory fetch/build/test runs and before publishing the lane.",
@@ -351,7 +351,7 @@
         "Run tests with bytecode writing disabled or clean caches afterward.",
         "Confirm source lock and build lock hashes still verify."
       ],
-      "cleanup_command": "rm -rf ~/.cache/tmp/opencode/bloodos-inventory && find inventory -type d -name __pycache__ -prune -exec rm -rf {} +",
+      "cleanup_command": "rm -rf .bloodos/work/bloodos-inventory && find inventory -type d -name __pycache__ -prune -exec rm -rf {} +",
       "evidence": [
         {
           "path": "inventory/PROVENANCE.md",
@@ -370,7 +370,7 @@
       "id": "TD-11",
       "category": "managed_ephemeral",
       "title": "Coordination orchestration private scratch copies/caches and host-only validation tools",
-      "location": "~/.cache/tmp/opencode/bloodos-coordination-orch/ (run-* / self-test-* directories containing copied sources, private cache/db/pkgcache/tmp/HOME, logs)",
+      "location": ".bloodos/work/ (run-* / self-test-* directories with copied sources, private cache/db/pkgcache/tmp/HOME, logs)",
       "status": "managed_ephemeral",
       "why_present": "Central orchestration runs existing components and validation suites on isolated scratch copies with private caches/HOME/TMPDIR; it uses preinstalled Python, bash, coreutils, binutils/readelf/ldd/strings/file, dpkg-deb, gpgv, QEMU, and the preserved Blood compiler/temp LLVM-Clang-LLD extraction as host-only build/test tools. No packages are installed and no source lane is run in place.",
       "removal_trigger": "After each orchestration run/self-test or when superseded; host build tools remain tracked for replacement by TD-01/TD-02/TD-05/TD-06/TD-07.",

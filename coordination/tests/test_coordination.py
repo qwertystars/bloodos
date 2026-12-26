@@ -18,6 +18,12 @@ sys.path.insert(0, str(ROOT / "coordination" / "scripts"))
 import validate as v  # noqa: E402
 
 
+def _scratch_dir():
+    base = ROOT / ".bloodos" / "tmp"
+    base.mkdir(parents=True, exist_ok=True)
+    return tempfile.TemporaryDirectory(prefix="coord-validator-test-", dir=str(base))
+
+
 class RepositoryCoordinationTests(unittest.TestCase):
     def test_repository_validation_passes(self) -> None:
         self.assertEqual(v.validate_repository_all(ROOT), [])
@@ -821,7 +827,7 @@ class RepositoryCoordinationTests(unittest.TestCase):
 
 class ValidatorNegativeTests(unittest.TestCase):
     def test_evidence_heading_and_json_pointer_are_enforced(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with _scratch_dir() as tmp:
             root = Path(tmp)
             (root / "doc.md").write_text("# Title\n\n## Section\n", encoding="utf-8")
             (root / "data.json").write_text(json.dumps({"gaps": [{"id": "G-A"}]}), encoding="utf-8")
@@ -843,7 +849,7 @@ class ValidatorNegativeTests(unittest.TestCase):
                 v.validate_evidence_ref(root, {"path": "../escape.md"}, "evidence")
 
     def test_old_inventory_schema_pointers_are_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with _scratch_dir() as tmp:
             root = Path(tmp)
             coverage = {
                 "interfaces": {
@@ -893,7 +899,7 @@ class ValidatorNegativeTests(unittest.TestCase):
                     v.validate_evidence_ref(root, {"path": "summary.json", "json_pointer": pointer}, "evidence")
 
     def test_present_and_required_test_selectors_are_checked(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with _scratch_dir() as tmp:
             root = Path(tmp)
             (root / "test_sample.py").write_text("def test_existing():\n    pass\n", encoding="utf-8")
             v.validate_test_selector(
@@ -924,7 +930,7 @@ class ValidatorNegativeTests(unittest.TestCase):
             v.detect_cycle({"a", "b"}, [("a", "b"), ("b", "a")], "graph")
 
     def test_proposed_repository_cannot_declare_existing_path(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with _scratch_dir() as tmp:
             root = Path(tmp)
             (root / "coordination").mkdir()
             data = {
@@ -948,7 +954,7 @@ class ValidatorNegativeTests(unittest.TestCase):
                 v.validate_repositories(root)
 
     def test_release_criteria_reject_missing_dimension_coverage(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with _scratch_dir() as tmp:
             root = Path(tmp)
             (root / "coordination").mkdir()
             data = {
@@ -978,7 +984,7 @@ class ValidatorNegativeTests(unittest.TestCase):
                 v.validate_release_criteria(root, set())
 
     def test_broken_markdown_links_are_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with _scratch_dir() as tmp:
             root = Path(tmp)
             (root / "coordination").mkdir()
             (root / "README.md").write_text("[missing](no-such-file.md)\n", encoding="utf-8")
@@ -987,7 +993,7 @@ class ValidatorNegativeTests(unittest.TestCase):
                 v.validate_markdown_links(root)
 
     def test_banned_metric_key_is_rejected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with _scratch_dir() as tmp:
             root = Path(tmp)
             (root / "coordination").mkdir()
             (root / "coordination/x.json").write_text(json.dumps({"counts": {"a": 1}}), encoding="utf-8")

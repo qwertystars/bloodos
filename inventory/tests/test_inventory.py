@@ -11,6 +11,7 @@ import copy
 import gzip
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,97 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+def _bloodos_checkout_root(script_file):
+    start = Path(script_file).resolve().parent
+    best = None
+    for parent in (start, *start.parents):
+        if (parent / ".bloodos").is_dir():
+            best = parent
+    if best is None:
+        raise SystemExit(f"cannot locate checkout .bloodos root from {script_file}")
+    return best
+
+
+def _bloodos_validate_path(value, root, checkout, label):
+    raw = Path(value)
+    if not raw.is_absolute():
+        if any(part in ("", ".", "..") for part in raw.parts):
+            raise SystemExit(f"invalid {label}: traversal/relative path: {raw}")
+        raw = root / raw
+    if any(part in ("", ".", "..") for part in raw.parts[1:]):
+        raise SystemExit(f"invalid {label}: traversal path: {raw}")
+    if raw.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {raw}")
+    resolved = raw.resolve(strict=False)
+    if resolved != raw:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical path: {raw}")
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if resolved == bloodos or resolved == private or resolved.is_relative_to(private):
+        raise SystemExit(f"invalid {label}: private/root .bloodos path: {raw}")
+    if not resolved.is_relative_to(bloodos):
+        raise SystemExit(f"invalid {label}: outside checkout .bloodos: {raw}")
+    return resolved
+
+
+def _bloodos_workspace_root(default_root, checkout):
+    raw_value = os.environ.get("BLOODOS_WORKSPACE_ROOT")
+    cand = Path(raw_value) if raw_value is not None else Path(default_root)
+    if not cand.is_absolute():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be absolute: {cand}")
+    if any(part in ("", ".", "..") for part in cand.parts[1:]):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: traversal: {cand}")
+    if not cand.is_dir() or cand.is_symlink():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: missing/symlink: {cand}")
+    if cand.resolve(strict=True) != cand:
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: symlink/non-canonical: {cand}")
+    if cand == checkout:
+        return cand
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if cand == bloodos or cand == private or cand.is_relative_to(private):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: private/root .bloodos: {cand}")
+    if not cand.is_relative_to(bloodos):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be checkout root or isolated copy under .bloodos: {cand}")
+    return cand
+
+
+def _bloodos_ensure_dir(path, label):
+    if path.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {path}")
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    resolved = path.resolve(strict=True)
+    if resolved != path:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical dir: {path}")
+    return resolved
+
+
+def _bloodos_private_dir(root, checkout, subdir, label):
+    path = _bloodos_validate_path(Path(root) / ".bloodos" / subdir, root, checkout, label)
+    return _bloodos_ensure_dir(path, label)
+
+
+def _bloodos_tmp_base(root, checkout, env_name=None):
+    if env_name is not None and env_name in os.environ:
+        base = _bloodos_validate_path(os.environ[env_name], root, checkout, env_name)
+        return _bloodos_ensure_dir(base, env_name)
+    return _bloodos_private_dir(root, checkout, "tmp", "tmp")
+
 INVENTORY = Path(__file__).resolve().parent.parent
+_BLOODOS_CHECKOUT_ROOT = _bloodos_checkout_root(Path(__file__))
+
+
+def _private_tmp_base() -> Path:
+    root = _bloodos_workspace_root(INVENTORY.parent, _BLOODOS_CHECKOUT_ROOT)
+    _bloodos_private_dir(root, _BLOODOS_CHECKOUT_ROOT, "cache", "cache")
+    tmp = _bloodos_private_dir(root, _BLOODOS_CHECKOUT_ROOT, "tmp", "tmp")
+    for key in ("TMPDIR", "TMP", "TEMP"):
+        os.environ[key] = str(tmp)
+    tempfile.tempdir = str(tmp)
+    return tmp
+
+
+_TMP_BASE = _private_tmp_base()
 SCRIPTS = INVENTORY / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import build_inventory  # noqa: E402

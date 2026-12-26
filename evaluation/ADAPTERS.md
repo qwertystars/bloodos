@@ -39,8 +39,10 @@ reported as measured until a real adapter supplies evidence.
 6. **Clean up temporary tooling.** Images/VM disks and remote temp files created
    for evaluation must be registered and removed (or explicitly retained as
    campaign artifacts with paths and cleanup status). Scratch belongs outside the
-   repository under `~/.cache/tmp/opencode/bloodos-eval` and is verified removed.
-   No system modifications to the evaluation host.
+   repo-local under `.bloodos/{work,tmp,cache}/evaluation` (validated checkout-root
+   `BLOODOS_WORKSPACE_ROOT` and checkout-anchor `.bloodos` `BLOODOS_TOOLCHAIN`;
+   `.bloodos/private` excluded) and is verified removed. No system modifications to
+   the evaluation host.
 7. **Constrain guest mounts.** Guest images/VM hosts must not receive the host root,
    home, credentials, or hidden verifier files; bind only needed read-only runtime
    paths plus the explicit workload/harness stage and the disposable workdir.

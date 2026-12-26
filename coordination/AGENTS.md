@@ -1,9 +1,10 @@
 # coordination/ working rules
 
 **Read first:** [`../PROJECT.md`](../PROJECT.md), [`../AGENTS.md`](../AGENTS.md),
-[`README.md`](README.md), and [`anomalyco-guidance.md`](anomalyco-guidance.md).
-The original mandate in `PROJECT.md` and the source evidence in root causes stay
-authoritative even while coordination migrates.
+[`README.md`](README.md), [`../evaluation/AGENTS.md`](../evaluation/AGENTS.md),
+and [`anomalyco-guidance.md`](anomalyco-guidance.md). The original mandate in
+`PROJECT.md` and the source evidence in root causes stay authoritative even
+while coordination migrates.
 
 ## Ownership and concurrent work
 
@@ -26,19 +27,28 @@ authoritative even while coordination migrates.
 ## Scratch, resources, and mandatory heavy gate
 
 - Use only `.bloodos/{tmp,work,cache,private,toolchains/bloodos-toolchain}`.
-  Set supported overrides such as `--scratch-root .bloodos/work/coordination-orch`,
-  `BLOODOS_TOOLCHAIN`, and lane `BLOODOS_*_WORK`/`BLOOD_CACHE_DIR` variables to
-  those paths. Existing external-cache defaults are legacy migration debt; do
-  not add new external scratch roots. `.bloodos/private` and `.bloodos` are
-  never committed or published. Script/cache migration to `.bloodos` is still
-  in progress; until code migrations are published, use supported checkout-local
-  overrides rather than assuming every legacy script default already migrated.
-- Run at most one memory-heavy job across all agents. Heavy builds/tests must
-  use [`scripts/heavy_job.py`](scripts/heavy_job.py); never bypass, nest, wrap
-  the agent session, or change host cgroup/systemd settings. Failing
-  lock/memory/pressure/scope/limit checks fail closed: defer and report heavy
-  work instead of weakening the gate. Detailed thresholds and behavior belong
-  to [`README.md`](README.md) and the runner/tests, not duplicated prose.
+  `BLOODOS_WORKSPACE_ROOT` names the checkout or isolated-copy root containing
+  `.bloodos/`. Set `--scratch-root .bloodos/work/coordination-orch`,
+  `BLOODOS_TOOLCHAIN`, and lane `BLOODOS_*_WORK`/`BLOOD_CACHE_DIR`/`TMPDIR`
+  overrides only inside that `.bloodos` tree; never `.bloodos/private` or an
+  external path. Validate overrides rather than trusting legacy defaults;
+  current containment/default-temp gaps in other lanes are owner defects to
+  report, not permission to escape. `.bloodos` is never committed or published.
+- Host runtime gate: heavy work requires Linux cgroup v2 memory/PSI controls,
+  `/proc/meminfo`, `/proc/pressure/memory`, an observable caller `.scope`/slice,
+  a user systemd manager (`systemctl --user`, `systemd-run --user --scope
+  --collect`), and QEMU 10.2.1 for boot acceptance. [`scripts/heavy_job.py`](scripts/heavy_job.py)
+  uses a UID-wide abstract Unix socket lock and fixed per-user transient
+  `bloodos-heavy-<uid>.scope` with 4 GiB budget (`MemoryHigh=3G`, `MemoryMax=4G`,
+  `MemorySwapMax=0`, `TasksMax=256`), a 5 GiB reserve (at least 9 GiB admission),
+  serial child env, and continuous PSI/cgroup/swap monitoring; it may stop only
+  the owned scope (exit 79). Missing prerequisites fail closed: defer and report
+  heavy work, never bypass, nest, wrap the agent session, or change host config.
+  The runner pins child `HOME`/`TMPDIR`/`TMP`/`TEMP`/`XDG_CACHE_HOME` defaults to
+  checkout `.bloodos/{work,tmp,cache}/heavy-job` while preserving systemd runtime
+  connection variables; orchestration pins isolated values and lane scripts set
+  `.bloodos` TMPDIR/cache. Exact thresholds live in the runner and tests; summary
+  behavior is in [`README.md`](README.md).
 - Work serially and bound output, time, and memory; avoid loading whole
   inventories/corpora; checkpoint evidence before long work. The workflow is
   serial and DeepSeek-only unless the user explicitly authorizes otherwise.
@@ -47,7 +57,8 @@ authoritative even while coordination migrates.
 
 ```sh
 python3 -B coordination/scripts/validate.py
-python3 -B -m unittest discover -s coordination/tests -v
+mkdir -p .bloodos/tmp
+TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover -s coordination/tests -v
 python3 -B coordination/scripts/orchestrate.py list --json
 python3 -B coordination/scripts/heavy_job.py preflight
 python3 -B coordination/scripts/heavy_job.py run -- \

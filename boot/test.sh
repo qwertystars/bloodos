@@ -7,10 +7,84 @@
 # negative controls, compares pinned hashes, and publishes boot/out/ artifacts.
 set -u
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-TOOL="${BLOODOS_TOOLCHAIN:-$HOME/.cache/tmp/opencode/bloodos-toolchain}"
+BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
+bloodos_checkout_root() {
+    local d best="" p
+    d="$(CDPATH= cd -- "$1" && pwd -P)" || return 1
+    p="$d"
+    while [ -n "$p" ] && [ "$p" != "/" ]; do
+        if [ -d "$p/.bloodos" ]; then best="$p"; fi
+        p="$(dirname -- "$p")"
+    done
+    [ -n "$best" ] || return 1
+    printf '%s\n' "$best"
+}
+BLOODOS_CHECKOUT_ROOT="$(bloodos_checkout_root "$(dirname -- "${BASH_SOURCE[0]:-$0}")")" || {
+    echo "$BLOODOS_LABEL: cannot locate checkout .bloodos root" >&2
+    exit 2
+}
+bloodos_validate_workspace_root() {
+    local cand="$1" root="$2"
+    case "$cand" in /*) ;; *) return 1;; esac
+    case "/$cand/" in *"/../"*|*"/./"*) return 1;; esac
+    [ -d "$cand" ] && [ ! -L "$cand" ] || return 1
+    [ "$(realpath -e -- "$cand")" = "$cand" ] || return 1
+    [ -n "$root" ] || return 1
+    if [ "$cand" = "$root" ]; then return 0; fi
+    case "$cand" in
+        "$root/.bloodos"|"$root/.bloodos/"|"$root/.bloodos/private"|"$root/.bloodos/private/"*) return 1;;
+        "$root/.bloodos/"*) return 0;;
+        *) return 1;;
+    esac
+}
+bloodos_resolve_workspace() {
+    local cand="$1" root="$2"
+    if ! bloodos_validate_workspace_root "$cand" "$root"; then
+        echo "$BLOODOS_LABEL: invalid BLOODOS_WORKSPACE_ROOT (must be checkout root or isolated checkout under .bloodos, not private/symlink/traversal): $cand" >&2
+        exit 2
+    fi
+    printf '%s\n' "$cand"
+}
+bloodos_norm_path() {
+    local val="$1" root="$2" path rp
+    [ -n "$val" ] || return 1
+    case "$val" in
+        /*) path="$val" ;;
+        *) case "/$val/" in *"/../"*|*"/./"*) return 1;; esac; path="$root/$val" ;;
+    esac
+    case "/$path/" in *"/../"*|*"/./"*) return 1;; esac
+    rp="$(realpath -m -- "$path")" || return 1
+    [ "$rp" = "$path" ] || return 1
+    case "$rp" in
+        "$root/.bloodos"|"$root/.bloodos/"|"$root/.bloodos/private"|"$root/.bloodos/private/"*) return 1;;
+        "$root/.bloodos/"*) printf '%s\n' "$rp"; return 0;;
+        *) return 1;;
+    esac
+}
+bloodos_resolve_override() {
+    local name="$1" val="$2" root="$3" out
+    if ! out="$(bloodos_norm_path "$val" "$root")"; then
+        echo "$BLOODOS_LABEL: invalid $name (must be inside checkout .bloodos tree, not private/symlink/traversal/external): $val" >&2
+        exit 2
+    fi
+    printf '%s\n' "$out"
+}
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "$0")" && pwd -P)"
+_bloodos_default="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd -P)"
+ROOT="$(bloodos_resolve_workspace "${BLOODOS_WORKSPACE_ROOT:-$_bloodos_default}" "$BLOODOS_CHECKOUT_ROOT")"
+for _d in "$ROOT/.bloodos" "$ROOT/.bloodos/tmp" "$ROOT/.bloodos/cache" "$ROOT/.bloodos/toolchains"; do
+    [ ! -L "$_d" ] || { echo "boot/test: refusing symlinked private path $_d" >&2; exit 2; }
+done
+TMP_BASE="$ROOT/.bloodos/tmp"
+CACHE_BASE="$ROOT/.bloodos/cache"
+mkdir -p -m 0700 "$TMP_BASE" "$CACHE_BASE"
+[ "$(CDPATH= cd -- "$TMP_BASE" && pwd -P)" = "$TMP_BASE" ] || { echo "boot/test: tmp path escaped checkout" >&2; exit 2; }
+[ "$(CDPATH= cd -- "$CACHE_BASE" && pwd -P)" = "$CACHE_BASE" ] || { echo "boot/test: cache path escaped checkout" >&2; exit 2; }
+TOOL="$(bloodos_resolve_override BLOODOS_TOOLCHAIN "${BLOODOS_TOOLCHAIN:-$ROOT/.bloodos/toolchains/bloodos-toolchain}" "$BLOODOS_CHECKOUT_ROOT")"
+export TMPDIR="$TMP_BASE" TMP="$TMP_BASE" TEMP="$TMP_BASE"
 QEMU="${QEMU:-qemu-system-x86_64}"
-WORK="${BLOODOS_BOOT_WORK:-$TOOL/boot-test}"
+WORK="$(bloodos_resolve_override BLOODOS_BOOT_WORK "${BLOODOS_BOOT_WORK:-$TMP_BASE/boot-test-$$}" "$BLOODOS_CHECKOUT_ROOT")"
 OUT="$ROOT/boot/out"
 EXPECTED_HASHES="$ROOT/boot/expected-sha256sums"
 MEMORY_COMPONENT="$ROOT/components/memory/memory.blood"
@@ -46,8 +120,10 @@ fi
 
 S="$WORK/run-$$"
 STAGE=""
-mkdir -p "$S/cache" "$OUT"
-chmod 700 "$S/cache"
+mkdir -p "$S/cache" "$S/tmp" "$OUT"
+chmod 700 "$S/cache" "$S/tmp"
+[ "$(CDPATH= cd -- "$S" && pwd -P)" = "$S" ] || { echo "boot/test: scratch symlink escape" >&2; exit 2; }
+export TMPDIR="$S/tmp" TMP="$S/tmp" TEMP="$S/tmp"
 cleanup() {
     if [ -n "${STAGE:-}" ]; then
         rm -rf "$STAGE"
@@ -56,6 +132,7 @@ cleanup() {
         echo "boot/test: kept scratch at $S" >&2
     else
         rm -rf "$S"
+        rmdir "$WORK" 2>/dev/null || true
     fi
 }
 trap cleanup EXIT

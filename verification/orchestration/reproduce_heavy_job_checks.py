@@ -2,7 +2,7 @@
 """Lightweight mocked/minimal checks for coordination/scripts/heavy_job.py.
 
 Writes evidence under verification/orchestration/heavy-job-evidence/ and uses a
-private scratch directory ~/.cache/tmp/opencode/heavy-job-review-20261226/checks
+private scratch directory repo-local .bloodos/tmp/heavy-job-review-20261226/checks
 removed before exit. No heavy commands, no system changes, no repository edits.
 Run with: python3 -B verification/orchestration/reproduce_heavy_job_checks.py
 """
@@ -21,12 +21,96 @@ import time
 from pathlib import Path
 from unittest import mock
 
-REPO = Path(__file__).resolve().parents[2]
+def _bloodos_checkout_root(script_file):
+    start = Path(script_file).resolve().parent
+    best = None
+    for parent in (start, *start.parents):
+        if (parent / ".bloodos").is_dir():
+            best = parent
+    if best is None:
+        raise SystemExit(f"cannot locate checkout .bloodos root from {script_file}")
+    return best
+
+
+def _bloodos_validate_path(value, root, checkout, label):
+    raw = Path(value)
+    if not raw.is_absolute():
+        if any(part in ("", ".", "..") for part in raw.parts):
+            raise SystemExit(f"invalid {label}: traversal/relative path: {raw}")
+        raw = root / raw
+    if any(part in ("", ".", "..") for part in raw.parts[1:]):
+        raise SystemExit(f"invalid {label}: traversal path: {raw}")
+    if raw.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {raw}")
+    resolved = raw.resolve(strict=False)
+    if resolved != raw:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical path: {raw}")
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if resolved == bloodos or resolved == private or resolved.is_relative_to(private):
+        raise SystemExit(f"invalid {label}: private/root .bloodos path: {raw}")
+    if not resolved.is_relative_to(bloodos):
+        raise SystemExit(f"invalid {label}: outside checkout .bloodos: {raw}")
+    return resolved
+
+
+def _bloodos_workspace_root(default_root, checkout):
+    raw_value = os.environ.get("BLOODOS_WORKSPACE_ROOT")
+    cand = Path(raw_value) if raw_value is not None else Path(default_root)
+    if not cand.is_absolute():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be absolute: {cand}")
+    if any(part in ("", ".", "..") for part in cand.parts[1:]):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: traversal: {cand}")
+    if not cand.is_dir() or cand.is_symlink():
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: missing/symlink: {cand}")
+    if cand.resolve(strict=True) != cand:
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: symlink/non-canonical: {cand}")
+    if cand == checkout:
+        return cand
+    bloodos = checkout / ".bloodos"
+    private = bloodos / "private"
+    if cand == bloodos or cand == private or cand.is_relative_to(private):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: private/root .bloodos: {cand}")
+    if not cand.is_relative_to(bloodos):
+        raise SystemExit(f"invalid BLOODOS_WORKSPACE_ROOT: must be checkout root or isolated copy under .bloodos: {cand}")
+    return cand
+
+
+def _bloodos_ensure_dir(path, label):
+    if path.is_symlink():
+        raise SystemExit(f"invalid {label}: symlink path: {path}")
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    resolved = path.resolve(strict=True)
+    if resolved != path:
+        raise SystemExit(f"invalid {label}: symlink/non-canonical dir: {path}")
+    return resolved
+
+
+def _bloodos_private_dir(root, checkout, subdir, label):
+    path = _bloodos_validate_path(Path(root) / ".bloodos" / subdir, root, checkout, label)
+    return _bloodos_ensure_dir(path, label)
+
+
+def _bloodos_tmp_base(root, checkout, env_name=None):
+    if env_name is not None and env_name in os.environ:
+        base = _bloodos_validate_path(os.environ[env_name], root, checkout, env_name)
+        return _bloodos_ensure_dir(base, env_name)
+    return _bloodos_private_dir(root, checkout, "tmp", "tmp")
+
+_DEFAULT_REPO = Path(__file__).resolve().parents[2]
+_BLOODOS_CHECKOUT_ROOT = _bloodos_checkout_root(Path(__file__))
+REPO = _bloodos_workspace_root(_DEFAULT_REPO, _BLOODOS_CHECKOUT_ROOT)
+REPO = Path(os.environ["BLOODOS_WORKSPACE_ROOT"]).resolve(strict=True) if os.environ.get("BLOODOS_WORKSPACE_ROOT") else _DEFAULT_REPO
 HEAVY = REPO / "coordination/scripts/heavy_job.py"
 EVID = REPO / "verification/orchestration/heavy-job-evidence"
-WORK = Path.home() / ".cache/tmp/opencode/heavy-job-review-20261226/checks"
-sys.path.insert(0, str(REPO / "coordination/scripts"))
-import heavy_job as hj  # noqa: E402
+WORK = REPO / ".bloodos/tmp/heavy-job-review-20261226/checks"
+def _private_tmp_base() -> Path:
+    _bloodos_private_dir(REPO, _BLOODOS_CHECKOUT_ROOT, "cache", "cache")
+    tmp = _bloodos_private_dir(REPO, _BLOODOS_CHECKOUT_ROOT, "tmp", "tmp")
+    for key in ("TMPDIR", "TMP", "TEMP"):
+        os.environ[key] = str(tmp)
+    tempfile.tempdir = str(tmp)
+    return tmp
 
 
 def write_cgroup_tree(root: Path, self_rel: str, values: dict[str, dict[str, str]]) -> tuple[Path, Path]:
@@ -100,6 +184,7 @@ def verify_child_case(name: str, *, rel: str, files: dict[str, str] | None,
 
 
 def main() -> int:
+    _private_tmp_base()
     if WORK.exists():
         shutil.rmtree(WORK)
     WORK.mkdir(parents=True)

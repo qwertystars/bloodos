@@ -86,12 +86,20 @@ modifies `components/sessions/` or copies the policy model into this lane.
 ```
 
 The script uses the cached Blood v0.0.23 compiler read-only, a private cache/db/pkgcache under
-`~/.cache/tmp/opencode/bloodos-introspection-work/`, and the temporary extracted Clang/LLD on
+`<checkout>/.bloodos/tmp/bloodos-introspection-work-<pid>/` with per-job cache under
+`<checkout>/.bloodos/cache/`, and validates `BLOODOS_WORKSPACE_ROOT` (this checkout or
+isolated checkout under `.bloodos/`), `BLOODOS_TOOLCHAIN`, and per-job `WORK`/`CACHE`/
+`PKGCACHE` overrides strictly inside checkout `.bloodos/` (never private/symlink/
+traversal/external). Direct `blood` commands must source
+`<checkout>/.bloodos/toolchains/bloodos-toolchain/env.sh` or set
+`BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`. It uses the
+temporary extracted Clang/LLD on
 `PATH` only for the native test/demo link (VM tests need no Clang). It runs cheapest-first:
 `check .`, `lint .`, `test --engine vm .`, `test --engine native .`, then build/run the native
 demo. `./components/introspection/conformance-probes.sh` reruns the independent F1–F3
 conformance probes plus negative Caller compile probes in a separate private scratch workspace
-on VM and native. Keep scratch outside the repo and clean it after capturing evidence. Native
+on VM and native. Keep scratch under `.bloodos/` (never outside/private) and clean it after
+capturing evidence. Native
 output still links libc per `research/blood/REPORT.md` §4; do not claim an all-Blood runtime.
 Heavy builds/tests must use the repository `coordination/scripts/heavy_job.py` runner when
 applicable.

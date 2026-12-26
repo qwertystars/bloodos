@@ -148,8 +148,14 @@ Pinned toolchain: Blood v0.0.23 (see
 [`toolchain/README.md`](../../toolchain/README.md) for the compiler pin and temporary
 host-only Clang/LLD/glibc link path; the guest/component is pure Blood). This lane uses the
 preserved compiler with a **private** cache and scratch directory:
-`~/.cache/tmp/opencode/bloodos-recovery/{cache,work}` (created `chmod go-w` by the harness);
-the shared `~/.cache/tmp/opencode/bloodos-toolchain/cache` is not used as the cache target.
+`<checkout>/.bloodos/tmp/bloodos-recovery-<pid>/{cache,work}` and
+`<checkout>/.bloodos/cache/bloodos-recovery-<pid>` (mode `0700`, created by the harness;
+validates `BLOODOS_WORKSPACE_ROOT` as this checkout or isolated checkout under `.bloodos/`
+and rejects private/symlink/traversal/external toolchain/work/cache overrides; sets
+`TMPDIR`/`TMP`/`TEMP`); direct `blood` commands must source
+`<checkout>/.bloodos/toolchains/bloodos-toolchain/env.sh` or set `BLOODOS_TOOLCHAIN`,
+`BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`;
+the shared `<checkout>/.bloodos/toolchains/bloodos-toolchain/cache` is not used as the cache target.
 
 ```sh
 ./components/recovery/test.sh
@@ -160,16 +166,21 @@ builds/runs the native host demo (`recovery.demo.main`). Manual equivalent (from
 directory):
 
 ```sh
-TOOL="$HOME/.cache/tmp/opencode/bloodos-toolchain"
+REPO="${BLOODOS_WORKSPACE_ROOT:-$(git rev-parse --show-toplevel)}"
+TOOL="${BLOODOS_TOOLCHAIN:-$REPO/.bloodos/toolchains/bloodos-toolchain}"
+WORK="$REPO/.bloodos/tmp/bloodos-recovery-demo"
+CACHE="$REPO/.bloodos/cache/bloodos-recovery-demo"
+mkdir -p "$WORK/tmp" "$CACHE"
+export TMPDIR="$WORK/tmp" TMP="$WORK/tmp" TEMP="$WORK/tmp"
 export BLOOD="$TOOL/v0.0.23/blood"
-export BLOOD_CACHE_DIR="$HOME/.cache/tmp/opencode/bloodos-recovery/cache"
+export BLOODOS_TOOLCHAIN="$TOOL"
+export BLOOD_CACHE_DIR="$CACHE"
 export PATH="$TOOL/temp-deps/root/usr/lib/llvm-21/bin:$PATH"
-mkdir -p "$BLOOD_CACHE_DIR" "$HOME/.cache/tmp/opencode/bloodos-recovery/work"
-chmod go-w "$BLOOD_CACHE_DIR"
+chmod 700 "$WORK" "$WORK/tmp" "$CACHE"
 "$BLOOD" check .
 "$BLOOD" test --engine vm .
-"$BLOOD" build --dev recovery.demo.main -o "$HOME/.cache/tmp/opencode/bloodos-recovery/work/recovery-demo"
-"$HOME/.cache/tmp/opencode/bloodos-recovery/work/recovery-demo"   # exits 0
+"$BLOOD" build --dev recovery.demo.main -o "$WORK/recovery-demo"
+"$WORK/recovery-demo"   # exits 0
 ```
 
 Tests in [`recovery_tests.blood`](recovery_tests.blood):

@@ -2,7 +2,13 @@
 
 - **Ownership:** only edit `boot/` (sources, tests, docs, evidence and generated `boot/out/`);
   use `toolchain/` for emitter/compiler support and private cache under
-  `~/.cache/tmp/opencode/bloodos-toolchain/`. No system installs, commits or delegation.
+  `<checkout>/.bloodos/toolchains/bloodos-toolchain/`. Resolve the checkout root
+  dynamically; explicit `BLOODOS_WORKSPACE_ROOT` must be this checkout or an
+  isolated checkout under `.bloodos/` (never `.bloodos/private`), and
+  `BLOODOS_TOOLCHAIN`/`BLOODOS_BOOT_WORK` must resolve inside checkout
+  `.bloodos/` without symlink, traversal, or external paths. Keep scratch under
+  `.bloodos/tmp/` and per-job caches under `.bloodos/cache/`. No system installs,
+  commits or delegation.
 - **Supported entry point:** `./boot/test.sh` is the single verification gate. Direct
   invocation re-execs itself through `coordination/scripts/heavy_job.py run --`; when already
   inside the verified heavy-job scope it continues without nesting. It provisions the
@@ -38,7 +44,7 @@
   (`BLOODOS_BOOT_KEEP_WORK=0` default). Publication is staged, hash-verified and checked.
 - **Timeout/cleanup:** QEMU tests use bounded `timeout 8` (`timeout 2` for `--hang`), `-m`
   capped at 128M in the suite, `-display none -serial none -no-reboot`; scratch under
-  `~/.cache/tmp/opencode/bloodos-toolchain/boot-test/run-$$` is removed on exit.
+  `.bloodos/tmp/boot-test-<pid>/run-<pid>` with per-job `TMPDIR`/cache is removed on exit.
 - **Docs/licenses:** keep `boot/README.md`, `boot/MEMORY-HANDOFF.md`,
   `boot/V2-RUNTIME-FOLLOWUP.md`, `toolchain/README.md`, `toolchain/PROVENANCE.md`, and both
   `AGENTS.md` files current. Preserve `boot/out/legacy-v1/`, `boot/evidence/legacy-v1/` and

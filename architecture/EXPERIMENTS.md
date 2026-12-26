@@ -98,10 +98,11 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
   evaluation labels/adapters; record paths/pointers rather than copied live metrics. Pin the
   verification privacy-redaction manifest and each exact affected public evidence file to its
   manifest public SHA-256/size while preserving historical old-hash claims only for exact
-  manifest entries; separately validate pinned lane-local authorized script transition manifests
-  (exact old/new hashes/sizes, cross-checked overlap with global evidence manifest) for the four
-  compatibility/introspection consumer scripts; reject tampered public bytes, missing/reverted
-  script transitions, or unexpected hash claims.
+  manifest entries; separately validate pinned lane-local authorized path-migration manifests
+  (exact old/new hashes/sizes, cross-checked overlap with global evidence manifest, exact
+  enumerated authorized paths with no directory-prefix bypass) for the 8 compatibility/
+  introspection scripts plus the 2 explicitly enumerated `components/introspection` docs; reject
+  tampered public bytes, missing/reverted/unenumerated transitions, or unexpected hash claims.
 - **Falsifier:** any broken link/hash, missing file, stale/contradictory claim, mislabeled evidence
   (host baseline/static review/model called OS/enforcement, metadata called closure, boot probe
   called kernel), public metadata-only checks mistaken for payload validation, duplicated mutable

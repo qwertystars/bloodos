@@ -282,8 +282,14 @@ Harness:
 ```
 
 The harness stages the unmodified real `components/sessions/` sources plus this lane into a
-private scratch workspace under `~/.cache/tmp/opencode/bloodos-introspection-work/` (private
-cache/db/pkgcache, `chmod 700`), uses the pinned cached Blood v0.0.23 compiler read-only and
+private scratch workspace under `<checkout>/.bloodos/tmp/bloodos-introspection-work-<pid>/`
+with per-job cache under `<checkout>/.bloodos/cache/` (`chmod 700`, `TMPDIR`/`TMP`/`TEMP`
+set before work); `BLOODOS_WORKSPACE_ROOT` must be this checkout or an isolated checkout
+under `.bloodos/`, and `BLOODOS_TOOLCHAIN`/work/cache overrides are rejected if external,
+private, symlinked, or traversing. Direct `blood` commands must source
+`<checkout>/.bloodos/toolchains/bloodos-toolchain/env.sh` or set `BLOODOS_TOOLCHAIN`,
+`BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`. Uses the pinned cached Blood v0.0.23
+compiler read-only and
 the temporary extracted Clang/LLD on `PATH` for native link, and runs in order: `check .`,
 `lint .`, `test --engine vm .`, `test --engine native .`, then builds/runs the native demo. It
 prints input hashes and ends with the recorded scope label.

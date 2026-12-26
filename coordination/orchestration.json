@@ -4,7 +4,7 @@
   "updated": "2026-12-26",
   "config_version": 3,
   "orchestrator_version": "1.2.0",
-  "description": "Central bounded build/test orchestration for existing BloodOS components and validation suites. Every suite works on private scratch copies/caches outside the repository; source trees and independent evidence are preserved; summaries record config/orchestrator and per-input source identities for freshness verification.",
+  "description": "Central bounded build/test orchestration for existing BloodOS components and validation suites. Every suite works on checkout-relative private copies/caches under .bloodos/work with symlink-safe realpath containment; source trees and independent evidence are preserved; summaries record config/orchestrator and per-input source identities for freshness verification.",
   "bounds": {
     "default_timeout_s": 60,
     "max_timeout_s": 180,
@@ -13,10 +13,10 @@
     "max_log_tail_chars": 8000
   },
   "scratch": {
-    "default_root": "~/.cache/tmp/opencode/bloodos-coordination-orch",
+    "default_root": ".bloodos/work",
     "private_mode": "0700",
     "preserve_repo": true,
-    "policy": "Scratch root must resolve outside the repository; each run/suite gets a fresh private directory with private caches/db/pkgcache and clean HOME/TMPDIR. Scratch is removed and verified absent after the run."
+    "policy": "Scratch root must be checkout-relative and resolve inside .bloodos/work; each run/suite gets a fresh private directory with private caches/db/pkgcache/tmp/HOME and BLOODOS_WORKSPACE_ROOT (isolated copy root with fresh .bloodos subdirs)/BLOODOS_TOOLCHAIN propagated. Symlink escapes and recursive private copies are rejected; scratch is removed and verified absent after the run."
   },
   "boot_artifacts": {
     "out_dir": "boot/out",
@@ -453,7 +453,7 @@
         "PYTHONPATH": "{repo}/evaluation",
         "PYTHONDONTWRITEBYTECODE": "1",
         "BLOODOS_TOOLCHAIN": "{toolchain}",
-        "BLOODOS_EVAL_OUT": "{root}/coordination/evidence/orchestration/evaluation-v2-current-source"
+        "BLOODOS_EVAL_OUT": "{repo}/.bloodos/tmp/evaluation/evaluation-v2-current-source"
       },
       "steps": [
         {
@@ -480,7 +480,7 @@
             "blood-smoke",
             "--current-source-check",
             "--out",
-            "{root}/coordination/evidence/orchestration/evaluation-v2-current-source"
+            "{repo}/.bloodos/tmp/evaluation/evaluation-v2-current-source"
           ]
         }
       ],
@@ -677,6 +677,7 @@
       "env": {
         "BLOOD": "{blood}",
         "BLOODOS_TOOLCHAIN": "{suite_root}/no-toolchain",
+        "BLOODOS_MEMORY_SCRATCH_PARENT": "{repo}/.bloodos/tmp",
         "PYTHONDONTWRITEBYTECODE": "1",
         "GIT_DIR": "{git_dir}"
       },
@@ -694,7 +695,7 @@
       ],
       "scope": "independent_memory_model_verification_only_not_booted_guest_evidence",
       "setup_dirs": [
-        "{home}/.cache/tmp/opencode"
+        "{repo}/.bloodos/tmp"
       ]
     },
     {

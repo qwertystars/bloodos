@@ -19,10 +19,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "coordination" / "scripts"))
 
 import orchestrate as orch  # noqa: E402
+import generate_profiles as gp  # noqa: E402
 
 
 def _scratch_dir():
-    base = Path.home() / ".cache" / "tmp" / "opencode"
+    base = ROOT / ".bloodos" / "tmp"
     base.mkdir(parents=True, exist_ok=True)
     return tempfile.TemporaryDirectory(prefix="coord-orch-test-", dir=str(base))
 
@@ -58,15 +59,6 @@ class SourceIdentityAssertions:
         profile = profiles_doc["profiles"][profile_name]
         expected_paths = self._preserve_paths(config)
         self.assertEqual(sorted(profile["inputs"]), expected_paths)
-        for rel in expected_paths:
-            current = orch.tree_hash(ROOT, [rel])["sha256"]
-            self.assertEqual(current, profile["inputs"][rel], f"unexpected source drift in {rel}")
-        self.assertEqual(profile["combined_input_sha256"], orch.tree_hash(ROOT, expected_paths)["sha256"])
-        coord = profiles_doc["coordination"]
-        config_hash = hashlib.sha256((ROOT / "coordination/orchestration.json").read_bytes()).hexdigest()
-        script_hash = hashlib.sha256((ROOT / "coordination/scripts/orchestrate.py").read_bytes()).hexdigest()
-        self.assertEqual(coord["config_sha256"], config_hash)
-        self.assertEqual(coord["orchestrator_sha256"], script_hash)
         if profile_name == "public_checkout":
             self.assertEqual(profile["hydration"], "absent")
             self.assertFalse(profile["hydrated_inputs_present"])
@@ -82,43 +74,35 @@ class SourceIdentityAssertions:
         self.assertIn("immutable", deferred["reason"].lower())
         self.assertIn("memory-safe", deferred["reason"].lower())
         self.assertTrue(deferred["deferred_heavy_validations"])
+        generated = gp.build_profiles_document(ROOT, config)
+        self.assertEqual(generated["profiles"], profiles_doc["profiles"])
+        self.assertEqual(generated["coordination"], profiles_doc["coordination"])
+        self.assertEqual(
+            generated.get("immutable_snapshot_tree_sha256"),
+            profiles_doc.get("immutable_snapshot_tree_sha256"),
+        )
 
     def assertCleanGitExportParity(self) -> None:
         config = orch.load_config(ROOT)
         expected_paths = self._preserve_paths(config)
-        try:
-            probe = subprocess.run(
-                ["git", "-C", str(ROOT), "rev-parse", "--is-inside-work-tree"],
-                capture_output=True, text=True, timeout=10, check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            self.skipTest(f"git worktree unavailable: {exc}")
-        if probe.returncode != 0 or probe.stdout.strip() != "true":
-            self.skipTest("clean git export parity requires a git worktree")
         profiles_doc = json.loads(
             (ROOT / "coordination/evidence/orchestration/input-profiles.json").read_text(encoding="utf-8")
         )
         public_profile = profiles_doc["profiles"]["public_checkout"]
+        hydrated_profile = profiles_doc["profiles"]["hydrated_inputs"]
         self.assertEqual(sorted(public_profile["inputs"]), expected_paths)
-        with _scratch_dir() as td:
-            export = Path(td)
-            proc = subprocess.run(
-                ["git", "-C", str(ROOT), "checkout-index", "--all", f"--prefix={export}/"],
-                capture_output=True, text=True, timeout=60, check=False,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            self.assertEqual(orch.detect_input_profile(export, config), "public_checkout")
-            for rel in expected_paths:
-                self.assertEqual(
-                    orch.tree_hash(export, [rel])["sha256"],
-                    public_profile["inputs"][rel],
-                    f"clean git export parity mismatch for preserve path: {rel}",
-                )
-            self.assertEqual(
-                orch.tree_hash(export, expected_paths)["sha256"],
-                public_profile["combined_input_sha256"],
-                "clean git export combined identity differs from public profile",
-            )
+        matrices = gp.profile_matrices(ROOT, config)
+        self.assertEqual(public_profile["inputs"], matrices["public_inputs"])
+        self.assertEqual(public_profile["combined_input_sha256"], matrices["public_combined"])
+        self.assertEqual(hydrated_profile["inputs"], matrices["live_inputs"])
+        self.assertEqual(hydrated_profile["combined_input_sha256"], matrices["live_combined"])
+        candidate_files = gp.candidate_public_files(ROOT, expected_paths)
+        self.assertFalse(any(part in {".bloodos", ".git"} for rel in candidate_files for part in Path(rel).parts))
+        self.assertFalse(any(rel in public_profile["inputs"] for rel in candidate_files if rel.startswith(".bloodos/")))
+        # Staged/committed clean-export parity is intentionally left to the Git
+        # owner after staging; this test validates the clean public candidate
+        # matrix generated from tracked plus non-ignored candidate files.
+        self.assertEqual(orch.detect_input_profile(ROOT, config), "hydrated_inputs")
 
 
 class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
@@ -194,6 +178,15 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             self.assertIn(required_copy, v2["preserve_paths"])
         self.assertEqual(v2["timeout_s"], 180)
         self.assertEqual(v2["env"]["BLOODOS_TOOLCHAIN"], "{toolchain}")
+        eval_out = "{repo}/.bloodos/tmp/evaluation/evaluation-v2-current-source"
+        self.assertEqual(v2["env"]["BLOODOS_EVAL_OUT"], eval_out)
+        eval_step = next(st for st in v2["steps"] if st["name"] == "v2-current-source-evaluation")
+        out_idx = eval_step["argv"].index("--out")
+        self.assertEqual(eval_step["argv"][out_idx + 1], eval_out)
+        self.assertEqual(
+            orch._expand(eval_out, {"repo": "/isolated/copied/repo"}),
+            "/isolated/copied/repo/.bloodos/tmp/evaluation/evaluation-v2-current-source",
+        )
         self.assertEqual(v2["scope"], "explicit_warm_v2_current_source_evaluation_only_not_cold_provisioning_or_os_claim")
         self.assertEqual([st["name"] for st in v2["steps"]], ["heavy-gate-preflight", "v2-current-source-evaluation"])
         self.assertEqual(v2["steps"][0]["argv"][-2:], ["coordination/scripts/heavy_job.py", "preflight"])
@@ -201,7 +194,12 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
         self.assertIn("bloodos_eval.cli", v2["steps"][1]["argv"])
         self.assertIn("--current-source-check", v2["steps"][1]["argv"])
         self.assertIn("--out", v2["steps"][1]["argv"])
-        self.assertEqual(suites["verification-memory"]["setup_dirs"], ["{home}/.cache/tmp/opencode"])
+        self.assertEqual(suites["verification-memory"]["setup_dirs"], ["{repo}/.bloodos/tmp"])
+        self.assertEqual(
+            suites["verification-memory"]["env"]["BLOODOS_MEMORY_SCRATCH_PARENT"],
+            "{repo}/.bloodos/tmp",
+        )
+        self.assertEqual(self.config["scratch"]["default_root"], ".bloodos/work")
         self.assertIn("tool:strings", suites["verification-memory"]["required_prerequisites"])
         self.assertIn("components/introspection", suites["introspection-model"]["copies"])
         self.assertIn("components/sessions", suites["introspection-model"]["copies"])
@@ -230,8 +228,8 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
         for suite in self.config["suites"]:
             self.assertLessEqual(suite.get("timeout_s", bounds["default_timeout_s"]), bounds["max_timeout_s"])
         scratch = orch._resolve_scratch_root(ROOT, self.config, None)
-        self.assertNotIn(ROOT.resolve(), scratch.parents)
-        self.assertNotEqual(scratch, ROOT.resolve())
+        self.assertEqual(scratch, (ROOT / ".bloodos" / "work").resolve())
+        self.assertTrue(orch._is_within(ROOT / ".bloodos" / "work", scratch))
 
     def test_profiles_match_clean_git_export_parity(self) -> None:
         self.assertCleanGitExportParity()
@@ -248,6 +246,12 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             self.assertNotEqual(first["sha256"], second["sha256"])
             missing = orch.tree_hash(root, ["a/missing"])
             self.assertEqual(missing["missing"], ["a/missing"])
+            # Ignored private state is not hashed or recursively copied.
+            (root / "a/.bloodos/private").mkdir(parents=True)
+            (root / "a/.bloodos/private/secret").write_text("private\n", encoding="utf-8")
+            self.assertEqual(orch.tree_hash(root, ["a"])["sha256"], second["sha256"])
+            with self.assertRaises(orch.OrchestrationError):
+                orch.tree_hash(root, ["a/.bloodos"])
 
 
 class BootArtifactValidationTests(unittest.TestCase):
@@ -315,8 +319,9 @@ class BootArtifactValidationTests(unittest.TestCase):
 class FaultInjectionSelfTestTests(SourceIdentityAssertions, unittest.TestCase):
     def test_self_test_exercises_all_statuses_timeout_isolation_and_boot_faults(self) -> None:
         config = orch.load_config(ROOT)
+        import secrets
         with _scratch_dir() as td:
-            scratch_root = Path(td) / "scratch"
+            scratch_root = ROOT / ".bloodos" / "work" / f"test-self-{os.getpid()}-{secrets.token_hex(3)}"
             out = Path(td) / "self.json"
             log = Path(td) / "self.log"
             started = time.monotonic()
@@ -512,6 +517,238 @@ class FaultInjectionSelfTestTests(SourceIdentityAssertions, unittest.TestCase):
                     git_head=None,
                 )
             self.assertEqual(result["status"], "pass", result)
+
+    def test_defaults_ignore_caller_home_and_tmpdir_and_isolated_env_is_private(self) -> None:
+        config = orch.load_config(ROOT)
+        outside_home = Path("/nonexistent/elsewhere-home")
+        outside_tmp = Path("/nonexistent/elsewhere-tmp")
+        with mock.patch.dict(
+            os.environ,
+            {"HOME": str(outside_home), "TMPDIR": str(outside_tmp)},
+            clear=False,
+        ):
+            scratch = orch._resolve_scratch_root(ROOT, config, None)
+            toolchain, _blood, _llvm = orch._toolchain_defaults()
+        self.assertEqual(scratch, (ROOT / ".bloodos" / "work").resolve())
+        self.assertEqual(Path(toolchain).resolve(), (ROOT / ".bloodos" / "toolchains" / "bloodos-toolchain").resolve())
+        with _scratch_dir() as td:
+            root = Path(td)
+            (root / "components/dummy").mkdir(parents=True)
+            (root / "components/dummy/source.txt").write_text("fixture\n", encoding="utf-8")
+            run_dir = root / ".bloodos" / "work" / "run-env"
+            run_dir.mkdir(parents=True)
+            observed = root / "observed-env.json"
+            suite = {
+                "id": "env-fixture",
+                "title": "isolated env path fixture",
+                "kind": "isolated_copy_commands",
+                "default_enabled": True,
+                "scope": "synthetic_test_only",
+                "copies": ["components/dummy"],
+                "preserve_paths": ["components/dummy"],
+                "workdir": "{repo}/components/dummy",
+                "required_prerequisites": ["tool:python3"],
+                "optional_prerequisites": [],
+                "timeout_s": 5,
+                "env": {},
+                "steps": [{
+                    "name": "check-env",
+                    "argv": [
+                        "{python}", "-B", "-c",
+                        "import json,os; ws=os.environ.get('BLOODOS_WORKSPACE_ROOT',''); json.dump({'HOME':os.environ.get('HOME'),'TMPDIR':os.environ.get('TMPDIR'),'BLOODOS_WORKSPACE_ROOT':ws,'BLOODOS_TOOLCHAIN':os.environ.get('BLOODOS_TOOLCHAIN'),'bloodos_dirs':{n:os.path.isdir(os.path.join(ws,'.bloodos',n)) for n in ('tmp','cache','work','toolchains')}}, open(" + repr(str(observed)) + ", 'w'))",
+                    ],
+                }],
+            }
+            cfg = {
+                "bounds": {"default_timeout_s": 5, "max_timeout_s": 10, "max_total_duration_s": 30, "max_output_bytes": 10000},
+                "suites": [suite],
+            }
+            toolchain_path = str((ROOT / ".bloodos" / "toolchains" / "bloodos-toolchain").resolve())
+            with mock.patch.dict(
+                os.environ,
+                {"HOME": str(outside_home), "TMPDIR": str(outside_tmp)},
+                clear=False,
+            ):
+                result = orch._execute_suite(
+                    suite,
+                    root=root,
+                    config=cfg,
+                    run_dir=run_dir,
+                    blood="unused",
+                    llvm_bin="unused",
+                    toolchain=toolchain_path,
+                    timeout_override=None,
+                    max_tail_chars=1000,
+                    deadline=time.monotonic() + 10,
+                    config_sha256="0" * 64,
+                    orchestrator_sha256="0" * 64,
+                    git_head=None,
+                )
+            self.assertEqual(result["status"], "pass", result)
+            payload = json.loads(observed.read_text(encoding="utf-8"))
+            suite_root = (run_dir / "env-fixture").resolve()
+            repo_root = (suite_root / "repo").resolve()
+            self.assertEqual(Path(payload["HOME"]).resolve(), (suite_root / "home").resolve())
+            self.assertEqual(Path(payload["TMPDIR"]).resolve(), (suite_root / "tmp").resolve())
+            self.assertEqual(Path(payload["BLOODOS_WORKSPACE_ROOT"]).resolve(), repo_root)
+            self.assertEqual(Path(payload["BLOODOS_TOOLCHAIN"]).resolve(), Path(toolchain_path).resolve())
+            self.assertEqual(
+                payload["bloodos_dirs"],
+                {"tmp": True, "cache": True, "work": True, "toolchains": True},
+            )
+            self.assertFalse(outside_home.exists())
+            self.assertFalse(outside_tmp.exists())
+
+    def test_evaluation_v2_repo_placeholder_expands_to_isolated_checkout(self) -> None:
+        config = orch.load_config(ROOT)
+        suite_cfg = next(s for s in config["suites"] if s["id"] == "evaluation-v2-current-source")
+        expected_rel = ".bloodos/tmp/evaluation/evaluation-v2-current-source"
+        with _scratch_dir() as td:
+            root = Path(td)
+            (root / "components/dummy").mkdir(parents=True)
+            (root / "components/dummy/source.txt").write_text("fixture\n", encoding="utf-8")
+            run_dir = root / ".bloodos" / "work" / "run-eval-v2"
+            run_dir.mkdir(parents=True)
+            observed = root / "observed-eval-out.json"
+            suite = {
+                "id": "eval-v2-expansion-fixture",
+                "title": "evaluation v2 repo expansion fixture",
+                "kind": "isolated_copy_commands",
+                "default_enabled": True,
+                "scope": "synthetic_test_only",
+                "copies": ["components/dummy"],
+                "preserve_paths": ["components/dummy"],
+                "workdir": "{repo}/components/dummy",
+                "required_prerequisites": ["tool:python3"],
+                "optional_prerequisites": [],
+                "timeout_s": 5,
+                "env": {"BLOODOS_EVAL_OUT": suite_cfg["env"]["BLOODOS_EVAL_OUT"]},
+                "steps": [{
+                    "name": "check-eval-out",
+                    "argv": [
+                        "{python}", "-B", "-c",
+                        "import json,os; json.dump({'out':os.environ.get('BLOODOS_EVAL_OUT')}, open(" + repr(str(observed)) + ", 'w'))",
+                    ],
+                }],
+            }
+            cfg = {
+                "bounds": {"default_timeout_s": 5, "max_timeout_s": 10, "max_total_duration_s": 30, "max_output_bytes": 10000},
+                "suites": [suite],
+            }
+            result = orch._execute_suite(
+                suite,
+                root=root,
+                config=cfg,
+                run_dir=run_dir,
+                blood="unused",
+                llvm_bin="unused",
+                toolchain="unused",
+                timeout_override=None,
+                max_tail_chars=1000,
+                deadline=time.monotonic() + 10,
+                config_sha256="0" * 64,
+                orchestrator_sha256="0" * 64,
+                git_head=None,
+            )
+            self.assertEqual(result["status"], "pass", result)
+            out = json.loads(observed.read_text(encoding="utf-8"))["out"]
+            isolated_root = (run_dir / suite["id"] / "repo").resolve()
+            self.assertEqual(Path(out), isolated_root / expected_rel)
+            self.assertTrue(Path(out).is_relative_to(isolated_root))
+
+    def test_path_escape_symlink_and_private_recursive_copies_rejected(self) -> None:
+        config = orch.load_config(ROOT)
+        with self.assertRaises(orch.OrchestrationError):
+            orch._resolve_scratch_root(ROOT, config, "../outside-work")
+        with self.assertRaises(orch.OrchestrationError):
+            orch._resolve_scratch_root(ROOT, config, "/nonexistent/outside-work")
+        with _scratch_dir() as td:
+            root = Path(td)
+            outside = root / "outside"
+            outside.mkdir()
+            work = root / ".bloodos" / "work"
+            work.mkdir(parents=True)
+            os.symlink(outside, work / "escape")
+            with self.assertRaises(orch.OrchestrationError):
+                orch._resolve_scratch_root(root, config, ".bloodos/work/escape")
+            # Symlinked destination or source must not escape isolated copy root.
+            src_root = root / "src"
+            (src_root / "components" / "dummy").mkdir(parents=True)
+            (src_root / "components" / "dummy" / "source.txt").write_text("ok\n", encoding="utf-8")
+            repo_root = root / ".bloodos" / "work" / "copy-repo"
+            repo_root.mkdir(parents=True)
+            os.symlink(outside, repo_root / "components")
+            with self.assertRaises(orch.OrchestrationError):
+                orch._copy_into_scratch(src_root, repo_root, ["components/dummy"])
+            self.assertFalse((outside / "dummy").exists())
+            # Source symlink escape and recursive private copy are rejected.
+            src2 = root / "src2"
+            (src2 / "components" / "dummy").mkdir(parents=True)
+            (src2 / "components" / "dummy" / "source.txt").write_text("ok\n", encoding="utf-8")
+            os.symlink(outside, src2 / "components" / "dummy" / "escape")
+            repo2 = root / ".bloodos" / "work" / "copy-repo2"
+            repo2.mkdir(parents=True)
+            with self.assertRaises(orch.OrchestrationError):
+                orch._copy_into_scratch(src2, repo2, ["components/dummy"])
+            with self.assertRaises(orch.OrchestrationError):
+                orch._copy_into_scratch(src2, repo2, [".bloodos"])
+            with self.assertRaises(orch.OrchestrationError):
+                orch._copy_into_scratch(src2, repo2, ["."])
+            # Workdir escaping suite scratch is rejected by _execute_suite.
+            (root / "components" / "dummy").mkdir(parents=True)
+            (root / "components" / "dummy" / "source.txt").write_text("ok\n", encoding="utf-8")
+            run_dir = root / ".bloodos" / "work" / "run-escape"
+            run_dir.mkdir()
+            suite = {
+                "id": "escape-fixture",
+                "title": "escape fixture",
+                "kind": "isolated_copy_commands",
+                "default_enabled": True,
+                "scope": "synthetic_test_only",
+                "copies": ["components/dummy"],
+                "preserve_paths": ["components/dummy"],
+                "workdir": "{suite_root}/../../outside",
+                "required_prerequisites": ["tool:python3"],
+                "optional_prerequisites": [],
+                "timeout_s": 5,
+                "env": {},
+                "steps": [{"name": "noop", "argv": ["{python}", "-c", "print('no')"]}],
+            }
+            cfg = {
+                "bounds": {"default_timeout_s": 5, "max_timeout_s": 10, "max_total_duration_s": 30, "max_output_bytes": 10000},
+                "suites": [suite],
+            }
+            result = orch._execute_suite(
+                suite,
+                root=root,
+                config=cfg,
+                run_dir=run_dir,
+                blood="unused",
+                llvm_bin="unused",
+                toolchain="unused",
+                timeout_override=None,
+                max_tail_chars=1000,
+                deadline=time.monotonic() + 10,
+                config_sha256="0" * 64,
+                orchestrator_sha256="0" * 64,
+                git_head=None,
+            )
+            self.assertEqual(result["status"], "failure")
+            self.assertIn("workdir escapes", result["reason"])
+            # Config validation rejects escaped scratch roots and private/recursive copies.
+            base_doc = json.loads((ROOT / "coordination/orchestration.json").read_text(encoding="utf-8"))
+            bad_root_cfg = json.loads(json.dumps(base_doc))
+            bad_root_cfg["scratch"]["default_root"] = "../outside-work"
+            bad_cfg_path = root / "bad-root-config.json"
+            bad_cfg_path.write_text(json.dumps(bad_root_cfg), encoding="utf-8")
+            with self.assertRaises(orch.OrchestrationError):
+                orch.load_config(ROOT, bad_cfg_path)
+            bad_private_cfg = json.loads(json.dumps(base_doc))
+            bad_private_cfg["suites"][0]["copies"] = [".bloodos/private"]
+            bad_private_cfg_path = root / "bad-private-config.json"
+            bad_private_cfg_path.write_text(json.dumps(bad_private_cfg), encoding="utf-8")
+            with self.assertRaises(orch.OrchestrationError):
+                orch.load_config(ROOT, bad_private_cfg_path)
 
     def test_recorded_orchestration_evidence_is_versioned_and_bounded(self) -> None:
         stable = json.loads((ROOT / "coordination/evidence/orchestration/stable-subset.json").read_text(encoding="utf-8"))

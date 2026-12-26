@@ -1119,7 +1119,17 @@ def verify_agent_workdir(
             inside_argv = [sys.executable, str(verify_stage / "verify.py"), str(workdir)]
             cmd = inside_argv
             launch_cwd = workdir
-        env = sanitized_env(home="/tmp", tmpdir="/tmp")
+        if mode == "bwrap":
+            verify_home = "/tmp/work/home"
+            verify_tmp = "/tmp"
+        else:
+            verify_home_path = workdir / "home"
+            verify_tmp_path = workdir / "tmp"
+            verify_home_path.mkdir(parents=True, exist_ok=True)
+            verify_tmp_path.mkdir(parents=True, exist_ok=True)
+            verify_home = str(verify_home_path)
+            verify_tmp = str(verify_tmp_path)
+        env = sanitized_env(home=verify_home, tmpdir=verify_tmp)
         stdout_path = stage_root / "verify.stdout.txt"
         stderr_path = stage_root / "verify.stderr.txt"
         proc = run_bounded_process(

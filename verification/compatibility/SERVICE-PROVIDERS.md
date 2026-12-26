@@ -5,7 +5,8 @@ Date: 2026-12-26. Scope: read-only verification of
 against the preserved baseline [`compatibility/`](../../compatibility/README.md) and
 regenerated [`inventory/`](../../inventory/README.md) records. All new writes are under
 `verification/compatibility/`; the verification runner uses a private scratch directory
-under `~/.cache/tmp/opencode/` that is removed on exit. No package code was executed (no
+under `<checkout>/.bloodos/tmp/` (root resolved dynamically or via `BLOODOS_WORKSPACE_ROOT`)
+that is removed on exit. No package code was executed (no
 provider binary, maintainer script, unit, or D-Bus service was run), no host packages or
 system files were changed, no Git writes/commits were made, and no delegation was used.
 Prior verification evidence (`REPORT.md`, `RECHECK.md`, `evidence/`, `recheck-evidence/`,

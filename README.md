@@ -1,8 +1,10 @@
 # bloodos
 
 **Mandatory first read:** [`PROJECT.md`](PROJECT.md) is the durable project
-mandate and requirements digest. Agents must also read [`AGENTS.md`](AGENTS.md)
-and [`coordination/AGENTS.md`](coordination/AGENTS.md) before acting.
+mandate and requirements digest. Agents must also read [`AGENTS.md`](AGENTS.md),
+[`coordination/AGENTS.md`](coordination/AGENTS.md), and their owning lane guide
+([`evaluation/AGENTS.md`](evaluation/AGENTS.md) for evaluation work) before
+acting.
 
 BloodOS is the project to build a complete, independent, self-hosted, all-Blood
 Ubuntu 26.04.1 LTS equivalent OS ecosystem for desktop, server, headless, and
@@ -50,7 +52,7 @@ residual trust-anchor and architectural gaps tracked in coordination.
 | [`components/`](components/sessions/README.md) | Host-process Blood policy/component models; not booted or enforced OS |
 | [`boot/`](boot/README.md) and [`toolchain/`](toolchain/README.md) | Freestanding boot milestone, emitter, and pinned temporary toolchain |
 | [`compatibility/`](compatibility/README.md) | Package selection and static compatibility groundwork; no runtime/ABI claim yet |
-| [`evaluation/`](evaluation/README.md) | Controlled evaluation framework, plans, and preserved evidence |
+| [`evaluation/`](evaluation/README.md) ([agent guide](evaluation/AGENTS.md)) | Controlled evaluation framework, plans, and preserved evidence |
 | [`verification/`](verification/inventory/RECHECK.md) | Independent verification reports and preserved evidence across lanes |
 
 ## Working rules and scratch
@@ -62,11 +64,16 @@ edits through [`coordination/AGENTS.md`](coordination/AGENTS.md).
 
 Local scratch, caches, work, private backups, and toolchains belong only under
 `.bloodos/{tmp,work,cache,private,toolchains/bloodos-toolchain}`. `.bloodos/` is
-ignored and must never be committed or used as public evidence. The migration
-of legacy scripts and caches across lanes is still in progress; until those
-lane code changes are published, use supported `.bloodos` overrides and do not
-add new external scratch roots. Evaluation framework scope and evidence
-guidance live in [`evaluation/README.md`](evaluation/README.md).
+ignored and must never be committed, published, or exposed as public evidence.
+`BLOODOS_WORKSPACE_ROOT` names the checkout or isolated-copy root containing
+`.bloodos/`; keep `BLOODOS_TOOLCHAIN`, per-job work/cache/temp, and script
+overrides inside that tree (never `.bloodos/private` or outside). Validate
+overrides rather than trusting legacy defaults and report migration debt.
+Direct `blood` commands must source
+`.bloodos/toolchains/bloodos-toolchain/env.sh` or set `BLOODOS_TOOLCHAIN`,
+`BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos`. Evaluation scope and evidence
+rules are in [`evaluation/AGENTS.md`](evaluation/AGENTS.md) and
+[`evaluation/README.md`](evaluation/README.md).
 
 ## Verify locally
 
@@ -74,7 +81,8 @@ From the checkout root:
 
 ```sh
 python3 -B coordination/scripts/validate.py
-python3 -B -m unittest discover -s coordination/tests -v
+mkdir -p .bloodos/tmp
+TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover -s coordination/tests -v
 ```
 
 The validator is stdlib-only, offline, and read-only. Heavy builds/tests must
@@ -89,7 +97,17 @@ python3 -B coordination/scripts/heavy_job.py run -- ./components/memory/test.sh
 ./boot/test.sh
 ```
 
-See [`coordination/AGENTS.md`](coordination/AGENTS.md) for orchestration and
-lane checks. Downloaded third-party Ubuntu `.deb` packages and host-local cache
-listings are preserved locally but excluded pending redistribution/license
-review; see [`RETRIEVAL.md`](RETRIEVAL.md).
+The heavy gate requires Linux cgroup v2 with memory/PSI controls, an observable
+caller `.scope`/slice, and a working user systemd manager (`systemctl --user`,
+`systemd-run --user --scope --collect`); boot acceptance also needs pinned QEMU
+10.2.1. It locks via a UID-wide abstract Unix socket, wraps only the child in
+`bloodos-heavy-<uid>.scope` with a 4 GiB budget (`MemoryHigh=3G`, `MemoryMax=4G`,
+`MemorySwapMax=0`, `TasksMax=256`), requires a 5 GiB reserve (at least 9 GiB
+admission), enforces serial child limits/env, monitors PSI/swap/growth and may
+stop only the owned scope (exit 79). Missing prerequisites fail closed: defer
+and report, never bypass or change host settings. The runner inherits
+`HOME`/`TMPDIR` for arbitrary commands; use lane/orchestration scripts that pin
+`.bloodos` env. See [`coordination/AGENTS.md`](coordination/AGENTS.md) for
+orchestration, full limits, and lane checks. Downloaded third-party Ubuntu
+`.deb` packages and host-local cache listings are preserved locally but excluded
+pending redistribution/license review; see [`RETRIEVAL.md`](RETRIEVAL.md).

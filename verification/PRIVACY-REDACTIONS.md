@@ -247,3 +247,15 @@ public/hydrated profiles are published together.
 - These residuals are confined to protected historical hash claims or explicit
   example/strace lines and contain no actual hostname, boot ID, machine ID, or
   raw session-scope identifier.
+
+### Architecture reconciliation after script path migration (append-only, 2026-12-26)
+
+Architecture reconciled the updated lane-local transition manifests without rewriting historical claims:
+
+- Updated public transition pins: `verification/compatibility/privacy-redaction-transitions.json` SHA-256 `e81d92681efa5a779a14d82553e2b2467b24e26d39c17a98c3e7edd78651c9cd` and `verification/introspection/privacy-redaction-transitions.json` SHA-256 `46562edcacaeec720ba2aee2900e9b1c6f95ac65be4b1d599a5f683797fc5815`.
+- `architecture/check_references.py` now verifies exact old/new hash and byte-size transitions for all 35 overlapping redacted evidence paths plus 10 explicitly enumerated authorized paths: compatibility `run.sh`, `tests/test_recheck.py`, `scripts/verify.py`, `scripts/run-historical.sh`, `scripts/recheck.py`; introspection `test_recheck.sh`, `test_r2.sh`, `test.sh`, `components/introspection/README.md`, and `components/introspection/AGENTS.md`. No directory-prefix bypass is accepted, historical old-hash claims remain valid only on exact transitions, and tampered/missing/reverted/unenumerated paths fail.
+- Architecture code/tests/docs were checked for external scratch roots; none were present. Lightweight tamper validation ran only under `.bloodos/tmp` inside the checkout and was cleaned afterward; public metadata-only and hydrated lightweight checks passed (42/42 and 43/43).
+
+### Final guard-fix transition identity reconciliation (append-only, 2026-12-26)
+
+Final guard fixes updated the pinned transition identities to `verification/compatibility/privacy-redaction-transitions.json` SHA-256 `74d922055470b8d8f55e79befb8874ea7cc57276715adf141cc38ddbbd630dc5` and `verification/introspection/privacy-redaction-transitions.json` SHA-256 `97433541422fd548c3c06a7d4a23d4c14cd3a7854caf0c0f1cc3d1c2751101b4`. Architecture updated the checker and documentation to those exact public hashes and re-verified exact old/new hashes and byte sizes for all 35 redacted evidence paths plus 10 explicitly enumerated authorized paths, including `components/introspection/{README.md,AGENTS.md}`, with no directory-prefix bypass and historical old-hash claims preserved. Checkout-local tamper rejection passed under `.bloodos/tmp`; lightweight public/hydrated checks passed (42/42 and 43/43).

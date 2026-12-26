@@ -17,10 +17,11 @@ Nested guides: [coordination](coordination/AGENTS.md),
 [components/elf](components/elf/AGENTS.md),
 [components/introspection](components/introspection/AGENTS.md),
 [components/memory](components/memory/AGENTS.md),
-[components/recovery](components/recovery/AGENTS.md), and
-[components/sessions](components/sessions/AGENTS.md). Evaluation work starts
-with [`evaluation/README.md`](evaluation/README.md); other lanes follow their
-README, tests, and coordination registers.
+[components/recovery](components/recovery/AGENTS.md),
+[components/sessions](components/sessions/AGENTS.md), and
+[evaluation](evaluation/AGENTS.md). Evaluation work starts with that guide and
+[`evaluation/README.md`](evaluation/README.md); other lanes follow their README,
+tests, and coordination registers.
 
 ## Ownership and workflow
 
@@ -57,27 +58,42 @@ counts.
 - Use only `.bloodos/{tmp,work,cache,private,toolchains/bloodos-toolchain}` for
   temporary files, logs, caches, work, private backups, and toolchains.
   `.bloodos/` is ignored and never committed; clean task-specific scratch and
-  leave no `__pycache__` or build outputs in lanes. Point legacy script
-  overrides at these paths and do not add new external scratch roots. The
-  repo-wide script/cache migration is still in progress: until a lane publishes
-  its migration, tracked legacy defaults may reference older external caches,
-  so prefer explicit `.bloodos` overrides and report remaining migration debt.
+  leave no `__pycache__` or build outputs in lanes. `BLOODOS_WORKSPACE_ROOT`
+  names the checkout or isolated-copy root containing `.bloodos/`; keep
+  `BLOODOS_TOOLCHAIN`, per-job work/cache/temp, and script overrides inside that
+  `.bloodos` tree (never `.bloodos/private` or outside). Validate overrides
+  instead of trusting legacy defaults, and report remaining migration debt.
+  Direct `blood` commands must source
+  `.bloodos/toolchains/bloodos-toolchain/env.sh` or set `BLOODOS_TOOLCHAIN`,
+  `BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos`.
 - Keep work serial and bounded: check cheapest first and stop at the first
   failure; bound output/time/memory; avoid loading whole corpora; checkpoint
   durable evidence before long work. Never start a second memory-heavy job.
 - **Mandatory gate:** all heavy builds/tests must run through
   [`coordination/scripts/heavy_job.py`](coordination/scripts/heavy_job.py);
-  never bypass, nest, wrap the agent session, or change host cgroup/systemd
-  settings. The runner fails closed on lock, memory/pressure, scope, or child
-  limit errors; defer and report heavy validation instead of weakening checks.
-  Details and thresholds live in
-  [`coordination/README.md`](coordination/README.md) and the runner/tests.
+  never bypass, nest, wrap the agent session, or change host config. The gate
+  requires Linux cgroup v2, `/proc/meminfo`, `/proc/pressure/memory`, an
+  observable caller `.scope`/slice, and a user systemd manager
+  (`systemctl --user`, `systemd-run --user --scope --collect`); boot acceptance
+  also needs pinned QEMU 10.2.1. It locks via a UID-wide abstract Unix socket,
+  wraps only the child in fixed `bloodos-heavy-<uid>.scope` with a 4 GiB budget
+  (`MemoryHigh=3G`, `MemoryMax=4G`, `MemorySwapMax=0`, `TasksMax=256`), requires
+  a 5 GiB reserve (at least 9 GiB admission), verifies serial child env/limits,
+  monitors PSI/growth/swap, and may stop the owned scope (exit 79). Missing
+  lock/memory/pressure/scope/limit observability fails closed: defer and report
+  instead of weakening checks. The runner pins child `HOME`/`TMPDIR`/`TMP`/`TEMP`/
+  `XDG_CACHE_HOME` defaults to checkout `.bloodos/{work,tmp,cache}/heavy-job`
+  while preserving the caller's systemd runtime connection variables; lane and
+  orchestration scripts still pin isolated `.bloodos` values. Details and
+  thresholds live in [`coordination/AGENTS.md`](coordination/AGENTS.md),
+  [`coordination/README.md`](coordination/README.md), and the runner/tests.
 
 From the checkout root:
 
 ```sh
 python3 -B coordination/scripts/validate.py
-python3 -B -m unittest discover -s coordination/tests -v
+mkdir -p .bloodos/tmp
+TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover -s coordination/tests -v
 python3 -B coordination/scripts/heavy_job.py preflight
 python3 -B coordination/scripts/heavy_job.py run -- <heavy command> [args...]
 
