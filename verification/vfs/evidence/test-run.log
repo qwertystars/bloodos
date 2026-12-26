@@ -1,0 +1,53 @@
+== independent suite static audit ==
+PASS independent test blocks: 8
+PASS required typed/semantic markers: 39
+PASS balanced delimiters in independent_tests.blood
+PASS no heap/std/FFI/syscall or host-filesystem probe tokens in suite
+PASS every test block asserts clean audit
+PASS harness preserves .bloodos scratch containment and pinned inputs
+PASS README records deferred runtime and no-pass-claim status
+SCOPE static suite/harness audit only; Blood compiler and VM tests are deferred
+== component lightweight static check ==
+PASS files: package.blood vfs.blood vfs_tests.blood demo.blood
+PASS delimiters balanced in 4 Blood source files
+PASS no heap/std/FFI/syscall tokens in vfs.blood and demo.blood
+PASS no test syntax or empty slice literals in guest core/demo
+PASS package caps: [] and standalone vfs.demo.main present
+PASS unique public functions: 37
+PASS required core operations and test/demo wiring: 16
+PASS host test declarations: 10 with behavioral markers
+PASS primary-source citations and lane docs present
+SCOPE static source hygiene only; compiler check/lint/tests/build run separately by test.sh
+== pinned compiler ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== source and independent-test hashes ==
+9fd0b14a7549cb4f40fd678bad00bf7a813363e6dba96ec5691317da78bf8afe  <checkout>/components/vfs/AGENTS.md
+8b90bd92124a24432b7a0c42e733c292ae5782c624ac798a055744b9c6007d3f  <checkout>/components/vfs/README.md
+5705fffdab608e36726a835f4b7dc86cb84ba0bbeb7b5bb095031bfcce99d184  <checkout>/components/vfs/vfs.blood
+a666268de525c9ee3187fedd4f83cebaa03619a5272c4ef97c72c881164017fd  <checkout>/components/vfs/vfs_tests.blood
+982514e40f6f3a32071b8e0a8ead0eb5d2627b016a181af4267ec113d99c7347  <checkout>/components/vfs/package.blood
+63ff6e3b89d2a0018610ecedbab25bdf86bdc6efa7f8c0869ee0c391d287f19d  <checkout>/components/vfs/demo.blood
+03cca215e8ce26c60ee33d4105cbe6fb9f88e47dacc3d64033a74702eafc073f  <checkout>/components/vfs/blood-lint.json
+5b7f7440a2fb22cfd098b56eaf7ff46b528e404d5055017979e05235a7b19762  <checkout>/verification/vfs/tests/independent_tests.blood
+ed2bde8ac4d8aec8fe21d5b945e57d3c2091307d3e6f9e0032ac908ee76bbc8f  <checkout>/verification/vfs/scripts/check_suite.py
+162ad38e8788976a311d1fbb3ec3df2d3f7dd81b4d6d211887195fb0d8fc9902  <checkout>/verification/vfs/test.sh
+== blood check staged component plus independent tests ==
+ok: check
+== blood test --list independent tests ==
+query-v2 test scope=reaching
+vfs.verify.denial atomicity: failed mutations preserve counts, tables, and audit (depth 0, Direct) native
+vfs.verify.handle reuse: generation staleness, revocation, forging, and attenuation (depth 0, Direct) native
+vfs.verify.nested mounts: crossing counts, exits, NO_XDEV, and IN_ROOT clamp (depth 0, Direct) native
+vfs.verify.policy flags: symlink and magic-link denial plus final no-follow objects (depth 0, Direct) native
+vfs.verify.root boundary: Normal, Beneath, and InRoot anchoring and clamping (depth 0, Direct) native
+vfs.verify.symlink budgets: default 40 boundary, cross mode boundaries, magic sharing (depth 0, Direct) native
+vfs.verify.trailing separators: directory forcing and final link follow rules (depth 0, Direct) native
+vfs.verify.typed errors: configuration, path, name, policy, and right failures (depth 0, Direct) native
+ok listed=8 picked=8 executed=0 passed=0 failed=0 skipped=0 refused=0
+== blood test --engine vm independent tests ==
+ok listed=0 picked=8 executed=8 passed=8 failed=0 skipped=0 refused=0
+== recorded evidence ==
+scope: deterministic host Blood VM model tests against published components/vfs; bounded in-memory fixtures only; not kernel, syscall ABI, host filesystem, concurrency, booted-OS, or security-enforcement evidence
+covered: root boundary, symlink/magic budgets, nested mounts, trailing separators, handle reuse, denial atomicity, typed errors, policy flags
+private_work=<private-work> (removed on exit)
+private_cache=<private-cache> (removed on exit)

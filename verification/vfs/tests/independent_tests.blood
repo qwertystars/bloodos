@@ -1,0 +1,817 @@
+/// Independent adversarial tests for `components/vfs/`.
+///
+/// These tests use only the published `vfs` API and are authored separately
+/// from `components/vfs/vfs_tests.blood`. They exercise root boundaries,
+/// symlink/magic-link budgets, nested mounts, trailing separators, handle
+/// reuse, denial atomicity, and typed failures against bounded in-memory
+/// fixtures only. They perform no host filesystem, procfs, syscall, network,
+/// or external process probes and are deterministic host-process model tests,
+/// not kernel/VFS conformance or booted-OS evidence.
+namespace vfs.verify;
+
+priv fn path(raw: [u8]) -> vfs.Path fails { vfs.VfsError } {
+    vfs.Path.from_bytes(raw)?
+}
+
+priv fn policy(mode: vfs.ResolveMode) -> vfs.ResolvePolicy {
+    vfs.ResolvePolicy {
+        mode,
+        no_symlinks: false,
+        no_magic_links: false,
+        no_xdev: false,
+        follow_final_symlink: true,
+        require_directory: false,
+        symlink_budget: vfs.MAX_SYMLINK_FOLLOWS,
+    }
+}
+
+test "root boundary: Normal, Beneath, and InRoot anchoring and clamping" {
+    let alice = 1u64
+    let init = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 32u64,
+        max_handles: 32u64,
+        max_mounts: 2u64,
+    })?
+    let v = init.vfs
+    let root = init.root
+    let a = v.create_dir(alice, root, b"a")?
+    let b = v.create_dir(alice, a, b"b")?
+    let root_f = v.create_file(alice, root, b"f")?
+    let a_f = v.create_file(alice, a, b"f")?
+    let b_f = v.create_file(alice, b, b"f")?
+    let _abs = v.create_symlink(alice, a, b"abs", b"/f")?
+    let _up = v.create_symlink(alice, a, b"up", b"../f")?
+    let _inner = v.create_symlink(alice, a, b"inner", b"b/../f")?
+
+    let root_n = v.handle_info(alice, root)?.node
+    let a_n = v.handle_info(alice, a)?.node
+    let b_n = v.handle_info(alice, b)?.node
+    let root_f_n = v.handle_info(alice, root_f)?.node
+    let a_f_n = v.handle_info(alice, a_f)?.node
+    let b_f_n = v.handle_info(alice, b_f)?.node
+
+    let normal = policy(vfs.ResolveMode.Normal)
+    let beneath = policy(vfs.ResolveMode.Beneath)
+    let inroot = policy(vfs.ResolveMode.InRoot)
+
+    // Normal absolute paths ignore the start handle and clamp `..` at global root.
+    let n_root = v.resolve_path(alice, a, path(b"/")?, normal)?
+    assert n_root.target == root_n && n_root.kind == vfs.NodeKind.Directory
+    let n_abs_f = v.resolve_path(alice, a, path(b"/f")?, normal)?
+    assert n_abs_f.target == root_f_n
+    let n_root_dots = v.resolve_path(alice, b, path(b"/../../../")?, normal)?
+    assert n_root_dots.target == root_n
+    let n_abs_clamp = v.resolve_path(alice, a, path(b"/../f")?, normal)?
+    assert n_abs_clamp.target == root_f_n
+    let n_b_up = v.resolve_path(alice, b, path(b"..")?, normal)?
+    assert n_b_up.target == a_n
+    let n_b_up2 = v.resolve_path(alice, b, path(b"../../f")?, normal)?
+    assert n_b_up2.target == root_f_n
+    let n_abs_link = v.resolve_path(alice, a, path(b"abs")?, normal)?
+    assert n_abs_link.target == root_f_n
+    let n_up_link = v.resolve_path(alice, a, path(b"up")?, normal)?
+    assert n_up_link.target == root_f_n
+    let n_inner = v.resolve_path(alice, a, path(b"inner")?, normal)?
+    assert n_inner.target == a_f_n
+
+    // InRoot treats the start handle as `/` for absolute paths, absolute
+    // symlink targets, relative `..`, and symlink `..` clamping.
+    let i_root = v.resolve_path(alice, a, path(b"/")?, inroot)?
+    assert i_root.target == a_n && i_root.kind == vfs.NodeKind.Directory
+    let i_abs_f = v.resolve_path(alice, a, path(b"/f")?, inroot)?
+    assert i_abs_f.target == a_f_n
+    let i_root_dots = v.resolve_path(alice, a, path(b"/../../f")?, inroot)?
+    assert i_root_dots.target == a_f_n
+    let i_dotdot = v.resolve_path(alice, a, path(b"..")?, inroot)?
+    assert i_dotdot.target == a_n
+    let i_up_f = v.resolve_path(alice, a, path(b"../f")?, inroot)?
+    assert i_up_f.target == a_f_n
+    let i_abs_link = v.resolve_path(alice, a, path(b"abs")?, inroot)?
+    assert i_abs_link.target == a_f_n
+    let i_up_link = v.resolve_path(alice, a, path(b"up")?, inroot)?
+    assert i_up_link.target == a_f_n
+    let i_inner = v.resolve_path(alice, a, path(b"inner")?, inroot)?
+    assert i_inner.target == a_f_n
+    let i_b_dotdot = v.resolve_path(alice, b, path(b"..")?, inroot)?
+    assert i_b_dotdot.target == b_n
+    let i_b_abs = v.resolve_path(alice, b, path(b"/f")?, inroot)?
+    assert i_b_abs.target == b_f_n
+    let i_b_up = v.resolve_path(alice, b, path(b"../../f")?, inroot)?
+    assert i_b_up.target == b_f_n
+
+    // Beneath rejects absolute paths/targets and any escape, while allowing
+    // paths that stay inside or return to the start handle.
+    let b_ok = v.resolve_path(alice, root, path(b"a/b/f")?, beneath)?
+    assert b_ok.target == b_f_n
+    assert (try v.resolve_path(alice, root, path(b"/a/f")?, beneath))
+        is .Err(vfs.VfsError.RootEscape)
+    assert (try v.resolve_path(alice, root, path(b"/")?, beneath))
+        is .Err(vfs.VfsError.RootEscape)
+    assert (try v.resolve_path(alice, root, path(b"..")?, beneath))
+        is .Err(vfs.VfsError.RootEscape)
+    assert (try v.resolve_path(alice, root, path(b"a/../../f")?, beneath))
+        is .Err(vfs.VfsError.RootEscape)
+    let b_dot = v.resolve_path(alice, a, path(b".")?, beneath)?
+    assert b_dot.target == a_n
+    let b_return = v.resolve_path(alice, a, path(b"b/..")?, beneath)?
+    assert b_return.target == a_n
+    let b_return_f = v.resolve_path(alice, a, path(b"b/../f")?, beneath)?
+    assert b_return_f.target == a_f_n
+    let b_inner = v.resolve_path(alice, a, path(b"inner")?, beneath)?
+    assert b_inner.target == a_f_n
+    assert (try v.resolve_path(alice, a, path(b"..")?, beneath))
+        is .Err(vfs.VfsError.RootEscape)
+    assert (try v.resolve_path(alice, a, path(b"abs")?, beneath))
+        is .Err(vfs.VfsError.RootEscape)
+    assert (try v.resolve_path(alice, a, path(b"up")?, beneath))
+        is .Err(vfs.VfsError.RootEscape)
+    assert (try v.resolve_path(alice, b, path(b"..")?, beneath))
+        is .Err(vfs.VfsError.RootEscape)
+    assert v.audit().count == 0u64
+}
+
+test "symlink budgets: default 40 boundary, cross mode boundaries, magic sharing" {
+    let alice = 1u64
+    let init = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 64u64,
+        max_handles: 64u64,
+        max_mounts: 2u64,
+    })?
+    let v = init.vfs
+    let root = init.root
+    let end = v.create_file(alice, root, b"end")?
+    let _l40 = v.create_symlink(alice, root, b"l40", b"end")?
+    let _l39 = v.create_symlink(alice, root, b"l39", b"l40")?
+    let _l38 = v.create_symlink(alice, root, b"l38", b"l39")?
+    let _l37 = v.create_symlink(alice, root, b"l37", b"l38")?
+    let _l36 = v.create_symlink(alice, root, b"l36", b"l37")?
+    let _l35 = v.create_symlink(alice, root, b"l35", b"l36")?
+    let _l34 = v.create_symlink(alice, root, b"l34", b"l35")?
+    let _l33 = v.create_symlink(alice, root, b"l33", b"l34")?
+    let _l32 = v.create_symlink(alice, root, b"l32", b"l33")?
+    let _l31 = v.create_symlink(alice, root, b"l31", b"l32")?
+    let _l30 = v.create_symlink(alice, root, b"l30", b"l31")?
+    let _l29 = v.create_symlink(alice, root, b"l29", b"l30")?
+    let _l28 = v.create_symlink(alice, root, b"l28", b"l29")?
+    let _l27 = v.create_symlink(alice, root, b"l27", b"l28")?
+    let _l26 = v.create_symlink(alice, root, b"l26", b"l27")?
+    let _l25 = v.create_symlink(alice, root, b"l25", b"l26")?
+    let _l24 = v.create_symlink(alice, root, b"l24", b"l25")?
+    let _l23 = v.create_symlink(alice, root, b"l23", b"l24")?
+    let _l22 = v.create_symlink(alice, root, b"l22", b"l23")?
+    let _l21 = v.create_symlink(alice, root, b"l21", b"l22")?
+    let _l20 = v.create_symlink(alice, root, b"l20", b"l21")?
+    let _l19 = v.create_symlink(alice, root, b"l19", b"l20")?
+    let _l18 = v.create_symlink(alice, root, b"l18", b"l19")?
+    let _l17 = v.create_symlink(alice, root, b"l17", b"l18")?
+    let _l16 = v.create_symlink(alice, root, b"l16", b"l17")?
+    let _l15 = v.create_symlink(alice, root, b"l15", b"l16")?
+    let _l14 = v.create_symlink(alice, root, b"l14", b"l15")?
+    let _l13 = v.create_symlink(alice, root, b"l13", b"l14")?
+    let _l12 = v.create_symlink(alice, root, b"l12", b"l13")?
+    let _l11 = v.create_symlink(alice, root, b"l11", b"l12")?
+    let _l10 = v.create_symlink(alice, root, b"l10", b"l11")?
+    let _l09 = v.create_symlink(alice, root, b"l09", b"l10")?
+    let _l08 = v.create_symlink(alice, root, b"l08", b"l09")?
+    let _l07 = v.create_symlink(alice, root, b"l07", b"l08")?
+    let _l06 = v.create_symlink(alice, root, b"l06", b"l07")?
+    let _l05 = v.create_symlink(alice, root, b"l05", b"l06")?
+    let _l04 = v.create_symlink(alice, root, b"l04", b"l05")?
+    let _l03 = v.create_symlink(alice, root, b"l03", b"l04")?
+    let _l02 = v.create_symlink(alice, root, b"l02", b"l03")?
+    let _l01 = v.create_symlink(alice, root, b"l01", b"l02")?
+    let _l00 = v.create_symlink(alice, root, b"l00", b"l01")?
+    let _loop = v.create_symlink(alice, root, b"loop", b"loop")?
+
+    let default_policy = policy(vfs.ResolveMode.Normal)
+    assert default_policy.symlink_budget == vfs.MAX_SYMLINK_FOLLOWS
+    let r40 = v.resolve_path(alice, root, path(b"l01")?, default_policy)?
+    assert r40.kind == vfs.NodeKind.File
+    assert r40.target == v.handle_info(alice, end)?.node
+    assert r40.symlinks_followed == 40u64
+    assert (try v.resolve_path(alice, root, path(b"l00")?, default_policy))
+        is .Err(vfs.VfsError.SymlinkLoop)
+
+    let p39 = policy(vfs.ResolveMode.Normal)
+    p39.symlink_budget = 39u64
+    let r39 = v.resolve_path(alice, root, path(b"l02")?, p39)?
+    assert r39.symlinks_followed == 39u64
+    assert (try v.resolve_path(alice, root, path(b"l01")?, p39))
+        is .Err(vfs.VfsError.SymlinkLoop)
+    assert (try v.resolve_path(alice, root, path(b"loop")?, default_policy))
+        is .Err(vfs.VfsError.SymlinkLoop)
+
+    let p0 = policy(vfs.ResolveMode.Normal)
+    p0.symlink_budget = 0u64
+    assert (try v.resolve_path(alice, root, path(b"end")?, p0))
+        is .Err(vfs.VfsError.InvalidPolicy)
+    let p41 = policy(vfs.ResolveMode.Normal)
+    p41.symlink_budget = 41u64
+    assert (try v.resolve_path(alice, root, path(b"end")?, p41))
+        is .Err(vfs.VfsError.InvalidPolicy)
+
+    // Magic-link and symlink follows share one conservative budget.
+    let d = v.create_dir(alice, root, b"d")?
+    let _m = v.create_magic_link(alice, root, b"m", d)?
+    let _sl = v.create_symlink(alice, d, b"sl", b"../end")?
+    let p2 = policy(vfs.ResolveMode.Normal)
+    p2.symlink_budget = 2u64
+    let shared_ok = v.resolve_path(alice, root, path(b"m/sl")?, p2)?
+    assert shared_ok.kind == vfs.NodeKind.File
+    assert shared_ok.target == v.handle_info(alice, end)?.node
+    assert shared_ok.symlinks_followed == 2u64
+    let p1 = policy(vfs.ResolveMode.Normal)
+    p1.symlink_budget = 1u64
+    assert (try v.resolve_path(alice, root, path(b"m/sl")?, p1))
+        is .Err(vfs.VfsError.SymlinkLoop)
+    assert v.audit().count == 0u64
+}
+
+test "nested mounts: crossing counts, exits, NO_XDEV, and IN_ROOT clamp" {
+    let alice = 1u64
+    let init = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 32u64,
+        max_handles: 32u64,
+        max_mounts: 4u64,
+    })?
+    let v = init.vfs
+    let root = init.root
+    let m1 = v.mount_dir(alice, root, b"m1")?
+    let m2 = v.mount_dir(alice, m1, b"m2")?
+    let d = v.create_dir(alice, m1, b"d")?
+    let df = v.create_file(alice, d, b"f")?
+    let m2f = v.create_file(alice, m2, b"f")?
+    let _jump = v.create_magic_link(alice, root, b"jump", m2f)?
+
+    let root_info = v.handle_info(alice, root)?
+    let m1_info = v.handle_info(alice, m1)?
+    let m2_info = v.handle_info(alice, m2)?
+    let df_info = v.handle_info(alice, df)?
+    let m2f_info = v.handle_info(alice, m2f)?
+    assert !(root_info.mount == m1_info.mount)
+    assert !(m1_info.mount == m2_info.mount)
+    assert !(root_info.mount == m2_info.mount)
+
+    let normal = policy(vfs.ResolveMode.Normal)
+    let r_inner = v.resolve_path(alice, root, path(b"m1/m2/f")?, normal)?
+    assert r_inner.kind == vfs.NodeKind.File
+    assert r_inner.target == m2f_info.node
+    assert r_inner.mount == m2_info.mount
+    assert r_inner.mount_crossings == 2u64
+    let r_outer = v.resolve_path(alice, root, path(b"m1/d/f")?, normal)?
+    assert r_outer.target == df_info.node && r_outer.mount == m1_info.mount
+    assert r_outer.mount_crossings == 1u64
+    let r_reenter = v.resolve_path(alice, root, path(b"m1/m2/../d/f")?, normal)?
+    assert r_reenter.target == df_info.node && r_reenter.mount_crossings == 3u64
+    let r_exit1 = v.resolve_path(alice, m2, path(b"..")?, normal)?
+    assert r_exit1.target == m1_info.node && r_exit1.mount_crossings == 1u64
+    assert r_exit1.mount == m1_info.mount
+    let r_exit2 = v.resolve_path(alice, m2, path(b"../..")?, normal)?
+    assert r_exit2.target == root_info.node && r_exit2.mount_crossings == 2u64
+    let r_local = v.resolve_path(alice, m1, path(b"d/f")?, normal)?
+    assert r_local.target == df_info.node && r_local.mount_crossings == 0u64
+    let r_jump = v.resolve_path(alice, root, path(b"jump")?, normal)?
+    assert r_jump.target == m2f_info.node && r_jump.mount == m2_info.mount
+    assert r_jump.mount_crossings == 1u64
+
+    let nox = policy(vfs.ResolveMode.Normal)
+    nox.no_xdev = true
+    assert (try v.resolve_path(alice, root, path(b"m1/m2/f")?, nox))
+        is .Err(vfs.VfsError.MountBoundary)
+    assert (try v.resolve_path(alice, root, path(b"m1/d/f")?, nox))
+        is .Err(vfs.VfsError.MountBoundary)
+    assert (try v.resolve_path(alice, m1, path(b"m2")?, nox))
+        is .Err(vfs.VfsError.MountBoundary)
+    assert (try v.resolve_path(alice, m2, path(b"..")?, nox))
+        is .Err(vfs.VfsError.MountBoundary)
+    assert (try v.resolve_path(alice, root, path(b"jump")?, nox))
+        is .Err(vfs.VfsError.MountBoundary)
+    let nox_local = v.resolve_path(alice, m1, path(b"d/f")?, nox)?
+    assert nox_local.target == df_info.node && nox_local.mount_crossings == 0u64
+    let nox_inside = v.resolve_path(alice, m2, path(b"f")?, nox)?
+    assert nox_inside.target == m2f_info.node && nox_inside.mount_crossings == 0u64
+
+    let beneath = policy(vfs.ResolveMode.Beneath)
+    let b_inner = v.resolve_path(alice, root, path(b"m1/m2/f")?, beneath)?
+    assert b_inner.target == m2f_info.node && b_inner.mount_crossings == 2u64
+    let b_descend = v.resolve_path(alice, m1, path(b"m2")?, beneath)?
+    assert b_descend.target == m2_info.node && b_descend.mount_crossings == 1u64
+    assert (try v.resolve_path(alice, m2, path(b"..")?, beneath))
+        is .Err(vfs.VfsError.RootEscape)
+
+    let inroot = policy(vfs.ResolveMode.InRoot)
+    inroot.no_xdev = true
+    let ir_clamp = v.resolve_path(alice, m2, path(b"..")?, inroot)?
+    assert ir_clamp.target == m2_info.node && ir_clamp.mount_crossings == 0u64
+    let ir_clamp_f = v.resolve_path(alice, m2, path(b"../../f")?, inroot)?
+    assert ir_clamp_f.target == m2f_info.node && ir_clamp_f.mount_crossings == 0u64
+    let ir_abs = v.resolve_path(alice, m2, path(b"/f")?, inroot)?
+    assert ir_abs.target == m2f_info.node && ir_abs.mount_crossings == 0u64
+    assert (try v.resolve_path(alice, m1, path(b"m2/f")?, inroot))
+        is .Err(vfs.VfsError.MountBoundary)
+    assert v.audit().count == 0u64
+}
+
+test "trailing separators: directory forcing and final link follow rules" {
+    let alice = 1u64
+    let init = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 32u64,
+        max_handles: 32u64,
+        max_mounts: 2u64,
+    })?
+    let v = init.vfs
+    let root = init.root
+    let d = v.create_dir(alice, root, b"d")?
+    let sub = v.create_dir(alice, d, b"sub")?
+    let f = v.create_file(alice, root, b"f")?
+    let df = v.create_file(alice, d, b"df")?
+    let ld = v.create_symlink(alice, root, b"ld", b"d")?
+    let lf = v.create_symlink(alice, root, b"lf", b"f")?
+    let m = v.create_magic_link(alice, root, b"m", d)?
+    let mf = v.create_magic_link(alice, root, b"mf", f)?
+
+    let root_n = v.handle_info(alice, root)?.node
+    let d_n = v.handle_info(alice, d)?.node
+    let sub_n = v.handle_info(alice, sub)?.node
+    let f_n = v.handle_info(alice, f)?.node
+    let df_n = v.handle_info(alice, df)?.node
+    let ld_n = v.handle_info(alice, ld)?.node
+    let lf_n = v.handle_info(alice, lf)?.node
+    let m_n = v.handle_info(alice, m)?.node
+    let mf_n = v.handle_info(alice, mf)?.node
+
+    let normal = policy(vfs.ResolveMode.Normal)
+    let r_d1 = v.resolve_path(alice, root, path(b"d/")?, normal)?
+    assert r_d1.kind == vfs.NodeKind.Directory && r_d1.target == d_n
+    let r_d3 = v.resolve_path(alice, root, path(b"d///")?, normal)?
+    assert r_d3.target == d_n && r_d3.symlinks_followed == 0u64
+    let r_sub = v.resolve_path(alice, root, path(b"d//sub/")?, normal)?
+    assert r_sub.target == sub_n
+    let r_dot = v.resolve_path(alice, root, path(b"d/./sub/")?, normal)?
+    assert r_dot.target == sub_n
+    let r_parent = v.resolve_path(alice, root, path(b"d/sub/../")?, normal)?
+    assert r_parent.target == d_n
+    let r_dot_end = v.resolve_path(alice, root, path(b"d/./")?, normal)?
+    assert r_dot_end.target == d_n
+    let r_root_slashes = v.resolve_path(alice, root, path(b"///")?, normal)?
+    assert r_root_slashes.target == root_n
+    let r_df = v.resolve_path(alice, root, path(b"d/df")?, normal)?
+    assert r_df.target == df_n
+    assert (try v.resolve_path(alice, root, path(b"f/")?, normal))
+        is .Err(vfs.VfsError.NotDirectory)
+    assert (try v.resolve_path(alice, root, path(b"d/df/")?, normal))
+        is .Err(vfs.VfsError.NotDirectory)
+    assert (try v.resolve_path(alice, root, path(b"f/.")?, normal))
+        is .Err(vfs.VfsError.NotDirectory)
+    assert (try v.resolve_path(alice, root, path(b"missing/")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+
+    let nofollow = policy(vfs.ResolveMode.Normal)
+    nofollow.follow_final_symlink = false
+    let r_ld_nf = v.resolve_path(alice, root, path(b"ld")?, nofollow)?
+    assert r_ld_nf.kind == vfs.NodeKind.Symlink && r_ld_nf.target == ld_n
+    assert r_ld_nf.symlinks_followed == 0u64
+    let r_lf_nf = v.resolve_path(alice, root, path(b"lf")?, nofollow)?
+    assert r_lf_nf.kind == vfs.NodeKind.Symlink && r_lf_nf.target == lf_n
+    let r_ld_slash = v.resolve_path(alice, root, path(b"ld/")?, nofollow)?
+    assert r_ld_slash.kind == vfs.NodeKind.Directory
+    assert r_ld_slash.target == d_n && r_ld_slash.symlinks_followed == 1u64
+    assert (try v.resolve_path(alice, root, path(b"lf/")?, nofollow))
+        is .Err(vfs.VfsError.NotDirectory)
+    let r_lf_follow = v.resolve_path(alice, root, path(b"lf")?, normal)?
+    assert r_lf_follow.kind == vfs.NodeKind.File && r_lf_follow.target == f_n
+    assert r_lf_follow.symlinks_followed == 1u64
+
+    let r_m_nf = v.resolve_path(alice, root, path(b"m")?, nofollow)?
+    assert r_m_nf.kind == vfs.NodeKind.MagicLink && r_m_nf.target == m_n
+    assert r_m_nf.symlinks_followed == 0u64
+    let r_m_slash = v.resolve_path(alice, root, path(b"m/")?, nofollow)?
+    assert r_m_slash.kind == vfs.NodeKind.Directory
+    assert r_m_slash.target == d_n && r_m_slash.symlinks_followed == 1u64
+    let r_mf_nf = v.resolve_path(alice, root, path(b"mf")?, nofollow)?
+    assert r_mf_nf.kind == vfs.NodeKind.MagicLink && r_mf_nf.target == mf_n
+    assert (try v.resolve_path(alice, root, path(b"mf/")?, nofollow))
+        is .Err(vfs.VfsError.NotDirectory)
+
+    let req = policy(vfs.ResolveMode.Normal)
+    req.follow_final_symlink = false
+    req.require_directory = true
+    let r_req_dir = v.resolve_path(alice, root, path(b"ld")?, req)?
+    assert r_req_dir.kind == vfs.NodeKind.Directory
+    assert r_req_dir.target == d_n && r_req_dir.symlinks_followed == 1u64
+    assert (try v.resolve_path(alice, root, path(b"lf")?, req))
+        is .Err(vfs.VfsError.NotDirectory)
+    assert (try v.resolve_path(alice, root, path(b"f")?, req))
+        is .Err(vfs.VfsError.NotDirectory)
+    let r_req_real = v.resolve_path(alice, root, path(b"d")?, req)?
+    assert r_req_real.target == d_n && r_req_real.symlinks_followed == 0u64
+    assert v.audit().count == 0u64
+}
+
+test "handle reuse: generation staleness, revocation, forging, and attenuation" {
+    let alice = 1u64
+    let bob = 2u64
+    let init = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 8u64,
+        max_handles: 4u64,
+        max_mounts: 2u64,
+    })?
+    let v = init.vfs
+    let root = init.root
+    let f = v.create_file(alice, root, b"f")?
+    let d = v.create_dir(alice, root, b"d")?
+    let normal = policy(vfs.ResolveMode.Normal)
+    let start_counts = v.counts()
+    assert start_counts.nodes == 3u64
+    assert start_counts.handles == 3u64 && start_counts.mounts == 1u64
+    let f_n = v.handle_info(alice, f)?.node
+
+    // Wrong-holder operations fail before any mutation or revocation.
+    assert (try v.handle_info(bob, root)) is .Err(vfs.VfsError.WrongHolder)
+    assert (try v.resolve_path(bob, root, path(b"f")?, normal))
+        is .Err(vfs.VfsError.WrongHolder)
+    assert (try v.create_file(bob, root, b"x")) is .Err(vfs.VfsError.WrongHolder)
+    assert (try v.mount_dir(bob, root, b"m")) is .Err(vfs.VfsError.WrongHolder)
+    assert (try v.grant(bob, root, bob, vfs.Rights { search: true }))
+        is .Err(vfs.VfsError.WrongHolder)
+    assert (try v.close_handle(bob, root)) is .Err(vfs.VfsError.WrongHolder)
+    assert v.counts() == start_counts
+
+    // Close marks the current generation revoked; reuse makes it stale.
+    v.close_handle(alice, f)?
+    assert (try v.handle_info(alice, f)) is .Err(vfs.VfsError.RevokedHandle)
+    assert (try v.handle_info(bob, f)) is .Err(vfs.VfsError.RevokedHandle)
+    assert (try v.close_handle(alice, f)) is .Err(vfs.VfsError.RevokedHandle)
+    let bob_search = v.grant(alice, root, bob, vfs.Rights { search: true })?
+    assert bob_search.id() == f.id()
+    assert bob_search.generation() == f.generation() + 1u64
+    assert (try v.handle_info(alice, f)) is .Err(vfs.VfsError.StaleHandle)
+    assert (try v.handle_info(bob, f)) is .Err(vfs.VfsError.StaleHandle)
+    assert (try v.close_handle(alice, f)) is .Err(vfs.VfsError.StaleHandle)
+    assert v.handle_info(bob, bob_search)?.rights == vfs.Rights { search: true }
+    let bob_read = v.grant(alice, root, bob, vfs.Rights { search: true, read: true })?
+    assert v.counts().handles == 4u64
+
+    // Attenuation rejects empty/escalated rights and right-missing actors.
+    assert (try v.open_path(bob, bob_search, path(b"f")?, normal, vfs.Rights { read: true }))
+        is .Err(vfs.VfsError.RightsEscalation)
+    assert (try v.open_path(bob, bob_read, path(b"f")?, normal, vfs.Rights.none()))
+        is .Err(vfs.VfsError.InvalidRights)
+    assert (try v.grant(bob, bob_search, bob, vfs.Rights { search: true }))
+        is .Err(vfs.VfsError.RightMissing)
+    assert (try v.create_file(bob, bob_search, b"x")) is .Err(vfs.VfsError.RightMissing)
+    assert (try v.mount_dir(bob, bob_search, b"m")) is .Err(vfs.VfsError.RightMissing)
+
+    // A closed slot is reused by a later open; old generation stays stale.
+    v.close_handle(alice, d)?
+    let opened = v.open_path(bob, bob_read, path(b"f")?, normal, vfs.Rights { read: true })?
+    assert opened.report.kind == vfs.NodeKind.File && opened.report.target == f_n
+    assert opened.handle.id() == d.id()
+    assert opened.handle.generation() == d.generation() + 1u64
+    assert v.handle_info(bob, opened.handle)?.rights == vfs.Rights { read: true }
+    v.close_handle(bob, opened.handle)?
+    assert (try v.handle_info(bob, opened.handle)) is .Err(vfs.VfsError.RevokedHandle)
+    let reopened = v.open_path(bob, bob_read, path(b"f")?, normal, vfs.Rights { read: true })?
+    assert reopened.handle.id() == opened.handle.id()
+    assert reopened.handle.generation() == opened.handle.generation() + 1u64
+    assert (try v.handle_info(bob, opened.handle)) is .Err(vfs.VfsError.StaleHandle)
+    v.close_handle(bob, bob_search)?
+    let bob_mgr = v.grant(alice, root, bob, vfs.Rights { manage: true })?
+    assert (try v.grant(bob, bob_mgr, bob, vfs.Rights { search: true }))
+        is .Err(vfs.VfsError.RightsEscalation)
+    assert (try v.grant(bob, bob_mgr, bob, vfs.Rights.none()))
+        is .Err(vfs.VfsError.InvalidRights)
+
+    // Forged/out-of-range/never-live handle identifiers fail closed.
+    assert (try v.handle_info(alice, vfs.HandleId.from_parts(0u64, 0u64)))
+        is .Err(vfs.VfsError.StaleHandle)
+    assert (try v.handle_info(alice, vfs.HandleId.from_parts(5u64, 1u64)))
+        is .Err(vfs.VfsError.StaleHandle)
+    assert (try v.handle_info(alice, vfs.HandleId.from_parts(99u64, 1u64)))
+        is .Err(vfs.VfsError.StaleHandle)
+    assert (try v.handle_info(alice, vfs.HandleId.from_parts(1u64, 0u64)))
+        is .Err(vfs.VfsError.StaleHandle)
+    assert (try v.handle_info(alice, vfs.HandleId.from_parts(2u64, 0u64)))
+        is .Err(vfs.VfsError.StaleHandle)
+    assert (try v.handle_info(0u64, root)) is .Err(vfs.VfsError.InvalidPrincipal)
+    assert v.audit().count == 0u64
+}
+
+test "denial atomicity: failed mutations preserve counts, tables, and audit" {
+    let alice = 1u64
+    let bob = 2u64
+    let normal = policy(vfs.ResolveMode.Normal)
+
+    // Handle-limit preflight failures must not add nodes, mounts, or handles.
+    let lim = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 6u64,
+        max_handles: 4u64,
+        max_mounts: 4u64,
+    })?
+    let lv = lim.vfs
+    let lroot = lim.root
+    let la = lv.create_dir(alice, lroot, b"a")?
+    let _lf = lv.create_file(alice, la, b"f")?
+    let _lg = lv.create_file(alice, la, b"g")?
+    let l_before = lv.counts()
+    assert l_before.nodes == 4u64 && l_before.handles == 4u64
+    assert (try lv.create_file(alice, la, b"h")) is .Err(vfs.VfsError.HandleLimit)
+    assert (try lv.create_symlink(alice, la, b"s", b"f"))
+        is .Err(vfs.VfsError.HandleLimit)
+    assert (try lv.mount_dir(alice, lroot, b"m")) is .Err(vfs.VfsError.HandleLimit)
+    assert (try lv.open_path(alice, lroot, path(b"a/f")?, normal, vfs.Rights { read: true }))
+        is .Err(vfs.VfsError.HandleLimit)
+    assert (try lv.grant(alice, lroot, bob, vfs.Rights { search: true }))
+        is .Err(vfs.VfsError.HandleLimit)
+    assert lv.counts() == l_before
+    assert (try lv.resolve_path(alice, lroot, path(b"a/h")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert (try lv.resolve_path(alice, lroot, path(b"a/s")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert (try lv.resolve_path(alice, lroot, path(b"m")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert lv.audit().count == 0u64
+
+    // Node-limit failures leave no partial entry or table mutation.
+    let nlim = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 4u64,
+        max_handles: 8u64,
+        max_mounts: 4u64,
+    })?
+    let nv = nlim.vfs
+    let nroot = nlim.root
+    let na = nv.create_dir(alice, nroot, b"a")?
+    let _nf = nv.create_file(alice, na, b"f")?
+    let _ng = nv.create_file(alice, na, b"g")?
+    let n_before = nv.counts()
+    assert n_before.nodes == 4u64
+    assert (try nv.create_dir(alice, na, b"h")) is .Err(vfs.VfsError.NodeLimit)
+    assert (try nv.create_symlink(alice, na, b"s", b"f"))
+        is .Err(vfs.VfsError.NodeLimit)
+    assert (try nv.mount_dir(alice, na, b"m")) is .Err(vfs.VfsError.NodeLimit)
+    assert nv.counts() == n_before
+    assert (try nv.resolve_path(alice, nroot, path(b"a/h")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert (try nv.resolve_path(alice, nroot, path(b"a/m")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert nv.audit().count == 0u64
+
+    // Mount-limit failure must not consume a node or handle.
+    let mlim = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 12u64,
+        max_handles: 12u64,
+        max_mounts: 2u64,
+    })?
+    let mv = mlim.vfs
+    let mroot = mlim.root
+    let _m1 = mv.mount_dir(alice, mroot, b"m1")?
+    let m_before = mv.counts()
+    assert m_before.mounts == 2u64
+    assert (try mv.mount_dir(alice, mroot, b"m2")) is .Err(vfs.VfsError.MountLimit)
+    assert mv.counts() == m_before
+    assert (try mv.resolve_path(alice, mroot, path(b"m2")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert mv.audit().count == 0u64
+
+    // Denials on live handles leave the namespace usable and untouched.
+    let init = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 16u64,
+        max_handles: 12u64,
+        max_mounts: 4u64,
+    })?
+    let v = init.vfs
+    let root = init.root
+    let a = v.create_dir(alice, root, b"a")?
+    let f = v.create_file(alice, a, b"f")?
+    let f_n = v.handle_info(alice, f)?.node
+    let bob_search = v.grant(alice, root, bob, vfs.Rights { search: true })?
+    let bob_mgr = v.grant(alice, root, bob, vfs.Rights { manage: true })?
+    let before = v.counts()
+    assert (try v.create_file(bob, bob_search, b"x")) is .Err(vfs.VfsError.RightMissing)
+    assert (try v.mount_dir(bob, bob_search, b"m")) is .Err(vfs.VfsError.RightMissing)
+    assert (try v.grant(bob, bob_search, bob, vfs.Rights { search: true }))
+        is .Err(vfs.VfsError.RightMissing)
+    assert (try v.open_path(bob, bob_search, path(b"a/f")?, normal, vfs.Rights { read: true }))
+        is .Err(vfs.VfsError.RightsEscalation)
+    assert (try v.open_path(bob, bob_mgr, path(b"a/f")?, normal, vfs.Rights { manage: true }))
+        is .Err(vfs.VfsError.RightMissing)
+    assert (try v.grant(bob, bob_mgr, bob, vfs.Rights { search: true }))
+        is .Err(vfs.VfsError.RightsEscalation)
+    assert (try v.open_path(alice, root, path(b"a/f")?, normal, vfs.Rights.none()))
+        is .Err(vfs.VfsError.InvalidRights)
+    assert (try v.grant(alice, root, bob, vfs.Rights.none()))
+        is .Err(vfs.VfsError.InvalidRights)
+    assert (try v.grant(alice, root, 0u64, vfs.Rights { search: true }))
+        is .Err(vfs.VfsError.InvalidPrincipal)
+    assert (try v.create_symlink(alice, a, b"s", b""))
+        is .Err(vfs.VfsError.InvalidSymlink)
+    assert (try v.create_dir(alice, a, b"")) is .Err(vfs.VfsError.InvalidName)
+    assert (try v.create_dir(alice, a, b"b/c")) is .Err(vfs.VfsError.InvalidName)
+    assert (try v.create_file(alice, a, b"f")) is .Err(vfs.VfsError.AlreadyExists)
+    assert (try v.resolve_path(alice, a, path(b"..")?, policy(vfs.ResolveMode.Beneath)))
+        is .Err(vfs.VfsError.RootEscape)
+    assert (try v.resolve_path(bob, bob_search, path(b"/a/f")?, policy(vfs.ResolveMode.Beneath)))
+        is .Err(vfs.VfsError.RootEscape)
+    assert (try v.close_handle(bob, root)) is .Err(vfs.VfsError.WrongHolder)
+    assert (try v.close_handle(0u64, root)) is .Err(vfs.VfsError.InvalidPrincipal)
+    assert v.counts() == before
+    assert v.handle_info(alice, root)?.kind == vfs.NodeKind.Directory
+    let still = v.resolve_path(alice, root, path(b"a/f")?, normal)?
+    assert still.target == f_n && still.kind == vfs.NodeKind.File
+    assert (try v.resolve_path(alice, root, path(b"a/x")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert (try v.resolve_path(alice, root, path(b"a/m")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert v.audit().count == 0u64
+}
+
+test "typed errors: configuration, path, name, policy, and right failures" {
+    let alice = 1u64
+    let bob = 2u64
+    assert (try vfs.Vfs.new(0u64, vfs.VfsConfig {
+        max_nodes: 8u64,
+        max_handles: 8u64,
+        max_mounts: 2u64,
+    })) is .Err(vfs.VfsError.InvalidPrincipal)
+    assert (try vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 0u64,
+        max_handles: 8u64,
+        max_mounts: 2u64,
+    })) is .Err(vfs.VfsError.InvalidConfig)
+    assert (try vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 65u64,
+        max_handles: 8u64,
+        max_mounts: 2u64,
+    })) is .Err(vfs.VfsError.InvalidConfig)
+    assert (try vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 8u64,
+        max_handles: 0u64,
+        max_mounts: 2u64,
+    })) is .Err(vfs.VfsError.InvalidConfig)
+    assert (try vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 8u64,
+        max_handles: 65u64,
+        max_mounts: 2u64,
+    })) is .Err(vfs.VfsError.InvalidConfig)
+    assert (try vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 8u64,
+        max_handles: 8u64,
+        max_mounts: 0u64,
+    })) is .Err(vfs.VfsError.InvalidConfig)
+    assert (try vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 8u64,
+        max_handles: 8u64,
+        max_mounts: 9u64,
+    })) is .Err(vfs.VfsError.InvalidConfig)
+    let maxed = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 64u64,
+        max_handles: 64u64,
+        max_mounts: 8u64,
+    })?
+    let maxed_vfs = maxed.vfs
+    assert maxed_vfs.audit().count == 0u64
+
+    let init = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 32u64,
+        max_handles: 32u64,
+        max_mounts: 2u64,
+    })?
+    let v = init.vfs
+    let root = init.root
+    let normal = policy(vfs.ResolveMode.Normal)
+
+    let p_empty = path(b"")?
+    assert vfs.Path.len(p_empty) == 0u64 && vfs.Path.is_empty(p_empty)
+    assert (try v.resolve_path(alice, root, p_empty, normal))
+        is .Err(vfs.VfsError.EmptyPath)
+    let nul_path = [97u8, 0u8, 102u8]
+    assert (try path(nul_path)) is .Err(vfs.VfsError.InvalidPath)
+    let max_path = [97u8; 128]
+    let p_max = path(max_path)?
+    assert vfs.Path.len(p_max) == 128u64
+    let over_path = [97u8; 129]
+    assert (try path(over_path)) is .Err(vfs.VfsError.PathTooLong)
+    assert (try v.resolve_path(alice, root, path(b"0123456789abcdefX")?, normal))
+        is .Err(vfs.VfsError.NameTooLong)
+
+    let a = v.create_dir(alice, root, b"a")?
+    let f = v.create_file(alice, a, b"f")?
+    let max_name = v.create_dir(alice, root, b"0123456789abcdef")?
+    assert v.handle_info(alice, max_name)?.kind == vfs.NodeKind.Directory
+    assert (try v.create_dir(alice, root, b"")) is .Err(vfs.VfsError.InvalidName)
+    assert (try v.create_dir(alice, root, b".")) is .Err(vfs.VfsError.InvalidName)
+    assert (try v.create_dir(alice, root, b"..")) is .Err(vfs.VfsError.InvalidName)
+    assert (try v.create_dir(alice, root, b"a/b")) is .Err(vfs.VfsError.InvalidName)
+    let nul_name = [97u8, 0u8]
+    assert (try v.create_dir(alice, root, nul_name))
+        is .Err(vfs.VfsError.InvalidName)
+    assert (try v.create_dir(alice, root, b"0123456789abcdefX"))
+        is .Err(vfs.VfsError.InvalidName)
+    assert (try v.create_dir(alice, root, b"a")) is .Err(vfs.VfsError.AlreadyExists)
+    assert (try v.create_symlink(alice, a, b"s0", b""))
+        is .Err(vfs.VfsError.InvalidSymlink)
+    assert (try v.create_symlink(alice, a, b"s1", nul_path))
+        is .Err(vfs.VfsError.InvalidPath)
+    assert (try v.create_symlink(alice, a, b"s2", over_path))
+        is .Err(vfs.VfsError.PathTooLong)
+
+    let _loop = v.create_symlink(alice, a, b"loop", b"loop")?
+    let _dang = v.create_symlink(alice, a, b"dang", b"absent")?
+    let _sl = v.create_symlink(alice, a, b"sl", b"f")?
+    let _ml = v.create_magic_link(alice, a, b"ml", f)?
+    assert (try v.resolve_path(alice, root, path(b"missing")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert (try v.resolve_path(alice, root, path(b"a/f/more")?, normal))
+        is .Err(vfs.VfsError.NotDirectory)
+    assert (try v.resolve_path(alice, root, path(b"a/dang")?, normal))
+        is .Err(vfs.VfsError.NotFound)
+    assert (try v.resolve_path(alice, root, path(b"a/loop")?, normal))
+        is .Err(vfs.VfsError.SymlinkLoop)
+    let no_sym = policy(vfs.ResolveMode.Normal)
+    no_sym.no_symlinks = true
+    assert (try v.resolve_path(alice, root, path(b"a/sl")?, no_sym))
+        is .Err(vfs.VfsError.SymlinksDenied)
+    assert (try v.resolve_path(alice, root, path(b"a/sl/")?, no_sym))
+        is .Err(vfs.VfsError.SymlinksDenied)
+    let no_magic = policy(vfs.ResolveMode.Normal)
+    no_magic.no_magic_links = true
+    assert (try v.resolve_path(alice, root, path(b"a/ml")?, no_magic))
+        is .Err(vfs.VfsError.MagicLinkDenied)
+    assert (try v.resolve_path(alice, root, path(b"a/ml")?, policy(vfs.ResolveMode.Beneath)))
+        is .Err(vfs.VfsError.MagicLinkDenied)
+    assert (try v.resolve_path(alice, root, path(b"a/ml")?, policy(vfs.ResolveMode.InRoot)))
+        is .Err(vfs.VfsError.MagicLinkDenied)
+    assert (try v.resolve_path(0u64, root, path(b"a/f")?, normal))
+        is .Err(vfs.VfsError.InvalidPrincipal)
+
+    let root_info = v.handle_info(alice, root)?
+    assert root_info.rights == vfs.Rights.all()
+    assert (try v.handle_info(bob, root)) is .Err(vfs.VfsError.WrongHolder)
+    let bob_search = v.grant(alice, root, bob, vfs.Rights { search: true })?
+    assert (try v.open_path(bob, bob_search, path(b"a/f")?, normal, vfs.Rights { read: true }))
+        is .Err(vfs.VfsError.RightsEscalation)
+    assert (try v.open_path(bob, bob_search, path(b"a/f")?, normal, vfs.Rights.none()))
+        is .Err(vfs.VfsError.InvalidRights)
+    assert (try v.grant(alice, root, bob, vfs.Rights.none()))
+        is .Err(vfs.VfsError.InvalidRights)
+    assert (try v.create_file(bob, bob_search, b"x"))
+        is .Err(vfs.VfsError.RightMissing)
+    assert v.audit().count == 0u64
+}
+
+test "policy flags: symlink and magic-link denial plus final no-follow objects" {
+    let alice = 1u64
+    let init = vfs.Vfs.new(alice, vfs.VfsConfig {
+        max_nodes: 16u64,
+        max_handles: 16u64,
+        max_mounts: 2u64,
+    })?
+    let v = init.vfs
+    let root = init.root
+    let a = v.create_dir(alice, root, b"a")?
+    let f = v.create_file(alice, a, b"f")?
+    let sl = v.create_symlink(alice, root, b"sl", b"a/f")?
+    let ml = v.create_magic_link(alice, root, b"ml", f)?
+    let sl_n = v.handle_info(alice, sl)?.node
+    let ml_n = v.handle_info(alice, ml)?.node
+    let f_n = v.handle_info(alice, f)?.node
+    let normal = policy(vfs.ResolveMode.Normal)
+
+    let r_sl = v.resolve_path(alice, root, path(b"sl")?, normal)?
+    assert r_sl.kind == vfs.NodeKind.File && r_sl.target == f_n
+    assert r_sl.symlinks_followed == 1u64
+    let r_ml = v.resolve_path(alice, root, path(b"ml")?, normal)?
+    assert r_ml.kind == vfs.NodeKind.File && r_ml.target == f_n
+    assert r_ml.symlinks_followed == 1u64
+
+    let no_sym = policy(vfs.ResolveMode.Normal)
+    no_sym.no_symlinks = true
+    assert (try v.resolve_path(alice, root, path(b"sl")?, no_sym))
+        is .Err(vfs.VfsError.SymlinksDenied)
+    let no_sym_nf = policy(vfs.ResolveMode.Normal)
+    no_sym_nf.no_symlinks = true
+    no_sym_nf.follow_final_symlink = false
+    let r_sl_nf = v.resolve_path(alice, root, path(b"sl")?, no_sym_nf)?
+    assert r_sl_nf.kind == vfs.NodeKind.Symlink && r_sl_nf.target == sl_n
+    assert r_sl_nf.symlinks_followed == 0u64
+
+    let no_magic = policy(vfs.ResolveMode.Normal)
+    no_magic.no_magic_links = true
+    assert (try v.resolve_path(alice, root, path(b"ml")?, no_magic))
+        is .Err(vfs.VfsError.MagicLinkDenied)
+    let nofollow = policy(vfs.ResolveMode.Normal)
+    nofollow.follow_final_symlink = false
+    let r_ml_nf = v.resolve_path(alice, root, path(b"ml")?, nofollow)?
+    assert r_ml_nf.kind == vfs.NodeKind.MagicLink && r_ml_nf.target == ml_n
+    assert r_ml_nf.symlinks_followed == 0u64
+    let r_ml_follow = v.resolve_path(alice, root, path(b"ml")?, normal)?
+    assert r_ml_follow.symlinks_followed == 1u64
+
+    assert (try v.resolve_path(alice, root, path(b"ml")?, policy(vfs.ResolveMode.Beneath)))
+        is .Err(vfs.VfsError.MagicLinkDenied)
+    assert (try v.resolve_path(alice, root, path(b"ml")?, policy(vfs.ResolveMode.InRoot)))
+        is .Err(vfs.VfsError.MagicLinkDenied)
+    let r_sl_beneath = v.resolve_path(alice, root, path(b"sl")?, policy(vfs.ResolveMode.Beneath))?
+    assert r_sl_beneath.target == f_n && r_sl_beneath.symlinks_followed == 1u64
+    assert v.audit().count == 0u64
+}
