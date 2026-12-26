@@ -1,0 +1,14 @@
+/// `journal`: a pure Blood journal sequence-ownership policy layer over the actual
+/// `components/recovery` record model. It reuses recovery frame validation/checksum, store
+/// classification, effective recovery decisions, and replay checks; it only adds monotonic
+/// sequence ownership, bounded status transitions, concurrent writer claims, and explicit
+/// rollback over serialized two-slot bytes.
+Package {
+    name: "journal",
+    src: ".",
+    entry: "journal.demo.main",
+    caps: [],
+    deps: [
+        Dep { name: "recovery", source: .Path { path: "../recovery" }, caps: [] }
+    ],
+}

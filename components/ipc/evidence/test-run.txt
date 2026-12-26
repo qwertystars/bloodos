@@ -1,0 +1,50 @@
+== Lightweight static source checks (no compiler) ==
+PASS files: package.blood ipc.blood ipc_tests.blood demo.blood
+PASS delimiters balanced in 4 source files
+PASS no heap/std/FFI/syscall tokens in ipc.blood and demo.blood
+PASS package caps: [] and standalone demo main present
+PASS unique public operations: 40
+PASS host test declarations: 9
+PASS public operations referenced by tests/demo
+SCOPE static source hygiene only; compiler check/lint/tests/build are run by test.sh
+PASS static checks
+== Blood check and lint (pinned blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)) ==
+ok: check
+ok: 0 lint findings
+PASS blood check/lint
+== Blood tests (VM engine, pure package caps: []) ==
+ok listed=0 picked=9 executed=9 passed=9 failed=0 skipped=0 refused=0
+PASS blood tests
+== Standalone direct-x64 build without Clang on PATH ==
+ok: built ipc.demo.main -> <scratch>/ipc-demo-x64
+PASS standalone build
+== Standalone binary properties and run ==
+ipc-demo-x64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+
+There is no dynamic section in this file.
+
+Elf file type is EXEC (Executable file)
+Entry point 0x402000
+There are 3 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset             VirtAddr           PhysAddr
+                 FileSiz            MemSiz              Flags  Align
+  LOAD           0x0000000000000000 0x0000000000400000 0x0000000000400000
+                 0x0000000000001610 0x0000000000001610  R      0x1000
+  LOAD           0x0000000000002000 0x0000000000402000 0x0000000000402000
+                 0x0000000000019489 0x0000000000019489  R E    0x1000
+  GNU_STACK      0x0000000000000000 0x0000000000000000 0x0000000000000000
+                 0x0000000000000000 0x0000000000000000  RW     0x10
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .rodata .got 
+   01     .text 
+   02     
+	not a dynamic executable
+ldd_exit=1
+standalone_run_exit=0
+9468e38bbabcbf035136add127872c2205b5e5f68d63f12095947d673ab0ca91  ipc-demo-x64
+PASS standalone run and guest-core binary checks
+ipc/test: all checks passed

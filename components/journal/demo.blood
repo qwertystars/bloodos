@@ -1,0 +1,204 @@
+/// Small runnable smoke path for the pure journal ownership layer over `recovery`.
+/// Exit 0 means a bounded transaction, superseded-owner refusal, explicit rollback, and
+/// crash-boundary check held; detailed verification lives in `journal_tests.blood`.
+namespace journal.demo;
+
+priv fn schema(major: u16, minor: u16) -> recovery.SchemaVersion {
+    recovery.SchemaVersion { major, minor }
+}
+
+priv fn pair1() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId {
+            lo: 0x1111_1111_1111_1111u64,
+            hi: 0x2222_2222_2222_2222u64,
+        },
+        state: recovery.StateRef {
+            schema: schema(1u16, 0u16),
+            epoch: 1u64,
+            digest_lo: 0x3333_3333_3333_3333u64,
+            digest_hi: 0x4444_4444_4444_4444u64,
+        },
+    }
+}
+
+priv fn pair2() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId {
+            lo: 0x5555_5555_5555_5555u64,
+            hi: 0x6666_6666_6666_6666u64,
+        },
+        state: recovery.StateRef {
+            schema: schema(2u16, 0u16),
+            epoch: 2u64,
+            digest_lo: 0x7777_7777_7777_7777u64,
+            digest_hi: 0x8888_8888_8888_8888u64,
+        },
+    }
+}
+
+priv fn copy_bytes(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(data.len)
+    for i in 0..data.len {
+        out.push(data[i])
+    }
+    out
+}
+
+priv fn selected_pair(slot_a: [u8], slot_b: [u8]) -> Option<recovery.Pair> {
+    let report = recovery.recover(slot_a, slot_b)
+    match report.decision {
+        .BootSelected { pair, .. } => Option.Some(pair),
+        .RecoveryRequired { .. } => Option.None,
+    }
+}
+
+priv fn run() -> bool {
+    let empty: Vec<u8> = Vec.new<u8>()
+    let rmin = schema(1u16, 0u16)
+    let rmax = schema(2u16, 9u16)
+    let p1 = pair1()
+    let p2 = pair2()
+
+    let b = match (try journal.begin(
+        empty, empty, 1u64, 11u64, 101u64, p1, rmin, rmax, 1u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    let staged = match (try journal.advance(
+        b.slot_a, b.slot_b, b.ownership, recovery.TxStatus.Staged, false, 2u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    let activating = match (try journal.advance(
+        staged.slot_a, staged.slot_b, staged.ownership,
+        recovery.TxStatus.Activating, false, 3u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    let ready = match (try journal.advance(
+        activating.slot_a, activating.slot_b, activating.ownership,
+        recovery.TxStatus.Ready, true, 4u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    let committed = match (try journal.advance(
+        ready.slot_a, ready.slot_b, ready.ownership,
+        recovery.TxStatus.Committed, true, 5u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    if selected_pair(committed.slot_a, committed.slot_b) != Option.Some(p1) {
+        return false
+    }
+
+    let second = match (try journal.begin(
+        committed.slot_a, committed.slot_b,
+        2u64, 22u64, 202u64, p2, rmin, rmax, 6u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    let second_staged = match (try journal.advance(
+        second.slot_a, second.slot_b, second.ownership,
+        recovery.TxStatus.Staged, false, 7u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    let second_activating = match (try journal.advance(
+        second_staged.slot_a, second_staged.slot_b, second_staged.ownership,
+        recovery.TxStatus.Activating, false, 8u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    let second_ready = match (try journal.advance(
+        second_activating.slot_a, second_activating.slot_b, second_activating.ownership,
+        recovery.TxStatus.Ready, true, 9u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    let second_committed = match (try journal.advance(
+        second_ready.slot_a, second_ready.slot_b, second_ready.ownership,
+        recovery.TxStatus.Committed, true, 10u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    if selected_pair(second_committed.slot_a, second_committed.slot_b) != Option.Some(p2) {
+        return false
+    }
+
+    // A stale first-transaction continuation must be refused even while recovery still has
+    // its old record; the journal owns sequence identity, not just per-record replay.
+    match (try journal.claim(
+        second_committed.slot_a, second_committed.slot_b,
+        1u64, 11u64, 101u64,
+    )) {
+        .Ok(_) => return false,
+        .Err(error) => {
+            if !(error is journal.JournalError.SupersededTransaction { .. }) {
+                return false
+            }
+        },
+    }
+
+    let rb_claim = match (try journal.claim_rollback(
+        second_committed.slot_a, second_committed.slot_b,
+        3u64, 33u64, 303u64, p1,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    let rolled = match (try journal.rollback(
+        second_committed.slot_a, second_committed.slot_b,
+        rb_claim, p1, 11u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return false,
+    }
+    if selected_pair(rolled.slot_a, rolled.slot_b) != Option.Some(p1) {
+        return false
+    }
+
+    // A torn rollback write during the opposite slot must still select the old p2 pair;
+    // only the complete 104-byte rollback frame selects p1.
+    let new_rollback_bytes = if rolled.slot is recovery.Slot.A {
+        copy_bytes(rolled.slot_a)
+    } else {
+        copy_bytes(rolled.slot_b)
+    }
+    let old_rollback_bytes = if rolled.slot is recovery.Slot.A {
+        copy_bytes(second_committed.slot_a)
+    } else {
+        copy_bytes(second_committed.slot_b)
+    }
+    let old_other = if rolled.slot is recovery.Slot.A {
+        copy_bytes(second_committed.slot_b)
+    } else {
+        copy_bytes(second_committed.slot_a)
+    }
+    for written in 0..recovery.RECORD_BYTES {
+        let torn = recovery.simulate_torn_write(old_rollback_bytes, new_rollback_bytes, written)
+        let got = if rolled.slot is recovery.Slot.A {
+            selected_pair(torn, old_other)
+        } else {
+            selected_pair(old_other, torn)
+        }
+        if got != Option.Some(p2) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn main() -> u8 {
+    if run() { 0u8 } else { 1u8 }
+}

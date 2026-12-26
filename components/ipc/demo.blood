@@ -1,0 +1,101 @@
+/// Standalone no-heap self-test for the direct x64 backend.
+///
+/// Uses no `std` service, no heap, no `Vec`, and no test syntax. It exercises the same
+/// bounded IPC core that services would call: creation/attenuation, FIFO send/receive,
+/// backpressure, passive wait/cancel, revocation, failure-atomic teardown, and audit.
+/// Host-run evidence only; it is not a booted kernel or syscall ABI.
+namespace ipc.demo;
+
+priv fn token_of(outcome: ipc.WaitOutcome) -> ipc.WaitToken {
+    match outcome {
+        .Waiting { token } => token,
+        .Ready => ipc.WaitToken.from_parts(0u64, 0u64),
+    }
+}
+
+priv fn run() -> () fails { ipc.Failure } {
+    let r = ipc.Realm.new(ipc.Config {
+        max_queue_depth: 1u64,
+        max_messages: 2u64,
+        word_budget: 4u64,
+        max_message_words: 2u64,
+    })?
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let ep = r.create_endpoint(alice, 1u64)?
+    let send_h = r.grant(alice, ep.handle, bob, ipc.Rights.send_only())?
+    let recv_h = r.grant(alice, ep.handle, bob, ipc.Rights.receive_only())?
+
+    let wait_token = token_of(r.wait(bob, recv_h, ipc.WaitKind.Receive)?)
+    match r.wait_status(bob, wait_token)? {
+        .Waiting => {}
+        _ => fail ipc.Failure.InvalidConfig,
+    }
+    r.cancel_wait(bob, wait_token)?
+    match r.wait_status(bob, wait_token)? {
+        .Cancelled => {}
+        _ => fail ipc.Failure.InvalidConfig,
+    }
+
+    r.send(bob, send_h, ipc.Payload.pair(0x1234u64, 0x5678u64))?
+    match (try r.send(bob, send_h, ipc.Payload.single(9u64))) {
+        .Ok(_) => fail ipc.Failure.InvalidConfig,
+        .Err(err) => {
+            if !(err is ipc.Failure.Backpressure) {
+                fail ipc.Failure.InvalidConfig
+            }
+        }
+    }
+    let message = r.receive(bob, recv_h)?
+    if !(message.sender.raw() == bob.raw()) {
+        fail ipc.Failure.InvalidConfig
+    }
+    if message.payload.len != 2u64
+        || message.payload.words[0] != 0x1234u64
+        || message.payload.words[1] != 0x5678u64 {
+        fail ipc.Failure.InvalidConfig
+    }
+
+    // Revoke the sender handle, verify stale use fails, and exercise atomic teardown retry.
+    if r.revoke(alice, send_h)? != 1u64 {
+        fail ipc.Failure.InvalidConfig
+    }
+    match (try r.send(bob, send_h, ipc.Payload.empty())) {
+        .Ok(_) => fail ipc.Failure.InvalidConfig,
+        .Err(err) => {
+            if !(err is ipc.Failure.RevokedHandle) {
+                fail ipc.Failure.InvalidConfig
+            }
+        }
+    }
+    r.send(alice, ep.handle, ipc.Payload.single(7u64))?
+    r.fail_next_close_once(ep.endpoint)
+    match (try r.close_endpoint(alice, ep.handle)) {
+        .Ok(_) => fail ipc.Failure.InvalidConfig,
+        .Err(err) => {
+            if !(err is ipc.Failure.TeardownIncomplete) {
+                fail ipc.Failure.InvalidConfig
+            }
+        }
+    }
+    if r.counts().messages != 1u64 {
+        fail ipc.Failure.InvalidConfig
+    }
+    let report = r.close_endpoint(alice, ep.handle)?
+    if report.dropped_messages != 1u64 || report.dropped_words != 1u64 {
+        fail ipc.Failure.InvalidConfig
+    }
+    if r.counts().handles != 0u64 || r.counts().endpoints != 0u64 {
+        fail ipc.Failure.InvalidConfig
+    }
+    if r.audit().count != 0u64 {
+        fail ipc.Failure.InvalidConfig
+    }
+}
+
+pub fn main() -> u8 {
+    match (try run()) {
+        .Ok(_) => 0u8,
+        .Err(_) => 1u8,
+    }
+}
