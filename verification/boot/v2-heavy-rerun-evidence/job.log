@@ -1,0 +1,276 @@
+== heavy job context ==
+2026-12-26T11:08:32Z
+cgroup=0::/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/bloodos-heavy-<uid>.scope
+memory.max=4294967296
+memory.high=3221225472
+memory.swap.max=0
+pids.max=256
+MAKEFLAGS=-j1
+MFLAGS=-j1
+CMAKE_BUILD_PARALLEL_LEVEL=1
+CARGO_BUILD_JOBS=1
+GOMAXPROCS=1
+BLOODOS_BUILD_JOBS=1
+BLOODOS_HEAVY_SERIAL=1
+PATH=<redacted-host-path>
+== full boot/test.sh ==
+boot/test.sh rc=0 elapsed_s=33
+PASS QEMU version pinned (QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4))
+PASS provisioned patched freestanding compiler and std-store
+PASS guest memory.blood matches pinned component source (exit 8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125)
+PASS guest memory.blood is byte-identical to components/memory/memory.blood
+PASS blood check boot/kernel
+PASS blood check boot/tests/negative
+PASS blood check boot/tests/overflow
+PASS blood check toolchain/boot_emit
+PASS build freestanding Blood kernel payload
+PASS build freestanding negative Blood payload
+PASS build freestanding overflow Blood payload
+PASS build Blood image emitter
+PASS guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present
+PASS guest payload has no dynamic section
+PASS guest payload has no foreign libc strings
+PASS host Linux standalone negative control return (exit 41)
+PASS emitted positive, negative, overflow, skip-call and hang images
+PASS image emitter is deterministic
+PASS emitter rejects short non-ELF input (exit 1)
+PASS short rejected input creates no image
+PASS emitter rejects >64-byte non-ELF input (exit 1)
+PASS long rejected input creates no image
+PASS long non-ELF rejection names ELF magic
+PASS emitter rejects invalid input over existing output (exit 1)
+PASS rejected emission preserves pre-existing output (exit 60d8b5ad876211494154448e80a187a80db2bfc9a5b608fce966dfb286d9ec77)
+PASS emitter rejects input path == output path (exit 1)
+PASS same-path rejection leaves input unchanged (exit fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a)
+PASS emitter rejects unknown option (exit 2)
+PASS emitter rejects crafted malformed ELF (dyn) (exit 1)
+PASS crafted malformed ELF (dyn) creates no image
+PASS emitter rejects crafted malformed ELF (writable) (exit 1)
+PASS crafted malformed ELF (writable) creates no image
+PASS emitter rejects crafted malformed ELF (syscall) (exit 1)
+PASS crafted malformed ELF (syscall) creates no image
+PASS emitter rejects crafted malformed ELF (tail) (exit 1)
+PASS crafted malformed ELF (tail) creates no image
+PASS emitter rejects syscall opcode with explicit diagnostic
+PASS emitter rejects non-freestanding startup tail
+PASS positive memory-handoff QEMU boot (-m 64M) (exit 85)
+PASS positive memory-handoff QEMU boot (-m 96M) (exit 85)
+PASS positive memory-handoff QEMU boot (-m 128M) (exit 85)
+PASS negative Blood payload QEMU boot (exit 83)
+PASS overflow trap IDT handler QEMU boot (integer_overflow=1 -> exit 3) (exit 3)
+PASS skip-call control QEMU boot (exit 1)
+PASS emitter --hang control is bounded by timeout (exit 124)
+PASS QEMU rejects raw ELF64 payload (exit 1)
+PASS raw ELF64 rejection diagnostic matches QEMU loader
+PASS image multiboot header/checksum, PT_LOAD alignment and payload byte-copy verified
+PASS image is ELF32
+PASS image has no dynamic section
+PASS image has no foreign libc strings
+PASS artifact hashes match pinned boot/expected-sha256sums
+PASS published boot/out/boot-image.elf, kernel-payload.elf and SHA256SUMS
+boot/test: 53 passed, 0 failed
+boot/test: kept scratch at /home/<user>/.cache/tmp/opencode/bloodos-toolchain/boot-test/run-241667
+boot/test.sh PASS=53 FAIL=0
+CHECK PASS boot/test.sh has zero FAIL lines (got 0 want 0)
+CHECK PASS boot/test.sh summary zero-failed
+kept_work=/home/<user>/.cache/tmp/opencode/bloodos-toolchain/boot-test/run-241667
+CHECK PASS snapshot source files unchanged during build
+== published artifact hashes (snapshot/out vs repo/out vs pins) ==
+809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340  /home/<user>/.cache/tmp/opencode/verify-boot-v2-rerun-20261226/snapshot/boot/out/boot-image.elf
+fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a  /home/<user>/.cache/tmp/opencode/verify-boot-v2-rerun-20261226/snapshot/boot/out/kernel-payload.elf
+101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6  /home/<user>/.cache/tmp/opencode/verify-boot-v2-rerun-20261226/snapshot/boot/out/SHA256SUMS
+boot-image.elf: OK
+kernel-payload.elf: OK
+snapshot boot-image == repo boot-image
+snapshot kernel-payload == repo kernel-payload
+SHA256SUMS == expected-sha256sums
+CHECK PASS published artifacts match pins and repo
+== independent QEMU exit checks ==
+qemu=/usr/bin/qemu-system-x86_64 QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)
+QEMU positive-64M exit=85 stderr=
+CHECK PASS positive -m 64M (got 85 want 85)
+QEMU positive-96M exit=85 stderr=
+CHECK PASS positive -m 96M (got 85 want 85)
+QEMU positive-128M exit=85 stderr=
+CHECK PASS positive -m 128M (got 85 want 85)
+QEMU negative exit=83 stderr=
+CHECK PASS negative 41 payload (got 83 want 83)
+QEMU overflow exit=3 stderr=
+CHECK PASS overflow trap payload (got 3 want 3)
+QEMU skip-call exit=1 stderr=
+CHECK PASS skip-call (got 1 want 1)
+QEMU hang exit=124 stderr=qemu-system-x86_64: terminating on signal 15 from pid <pid> (timeout) 
+CHECK PASS hang bounded timeout (got 124 want 124)
+QEMU raw-elf64 exit=1 stderr=qemu-system-x86_64: Error loading uncompressed kernel without PVH ELF Note 
+CHECK PASS raw ELF64 rejected exact (got 1 want 1)
+CHECK PASS raw ELF64 QEMU diagnostic
+== independent gdb-stub checks ==
+GDB positive rc=0
+The target architecture is set to "i386:x86-64".
+warning: No executable has been specified and target does not support
+determining executable automatically.  Try using the "file" command.
+0x000000000000fff0 in ?? ()
+Hardware assisted breakpoint 1 at 0x40b4b0
+Hardware assisted breakpoint 2 at 0x100320
+
+Breakpoint 1, 0x000000000040b4b0 in ?? ()
+AT_MAIN_ENTRY rip=0x40b4b0 rax=0x40b4b0 rsp=0x2004fe8
+HANDOFF_MBI_MAGIC=0x2badb002
+HANDOFF_VERSION=1
+HANDOFF_MBI=0x9500
+HANDOFF_MAGIC=0x444f4c42
+HANDOFF_RESERVED=7
+BITMAP_BEFORE_W8=0
+BITMAP_BEFORE_W16=0
+BITMAP_BEFORE_W128=0
+0x2005000:	0x2badb002	0x00000001	0x00009500	0x00000000
+0x2005010:	0x444f4c42	0x00000007
+0x2005018:	0x0000000002006000	0x0000000000002000
+0x2005028:	0x0000000000000400	0x0000000000000000
+0x2005180:	0x0000000002006000	0x0000000000000400
+0x2006040:	0x0000000000000000	0x0000000000000000
+0x2006050:	0x0000000000000000	0x0000000000000000
+0x2006080:	0x0000000000000000	0x0000000000000000
+0x2006090:	0x0000000000000000	0x0000000000000000
+0x2006400:	0x0000000000000000	0x0000000000000000
+0x2006410:	0x0000000000000000	0x0000000000000000
+
+Breakpoint 2, 0x0000000000100320 in ?? ()
+AT_OUT rip=0x100320 rax=0x2a rdx=0x501 rsp=0x2004ff0
+HANDOFF_MAGIC_AT_OUT=0x444f4c42
+HANDOFF_RESERVED_AT_OUT=7
+BITMAP_AFTER_W8=0x5555555555555550
+BITMAP_AFTER_W16=0x5555555555555555
+BITMAP_AFTER_W128=0x5555555555555400
+0x2006040:	0x5555555555555550	0x5555555555555555
+0x2006050:	0x5555555555555555	0x5555555555555555
+0x2006080:	0x5555555555555555	0x5555555555555555
+0x2006090:	0x5555555555555555	0x5555555555555555
+0x2006400:	0x5555555555555400	0x5555555555555555
+0x2006410:	0x5555555555555555	0x5555555555555555
+rip            0x100320            0x100320
+rax            0x2a                42
+rdx            0x501               1281
+rsp            0x2004ff0           0x2004ff0
+cr0            0x80010011          [ PG WP ET PE ]
+cr3            0x1000000           [ PDBR=4096 PCID=0 ]
+cr4            0x220               [ OSFXSR PAE ]
+
+CPU#0
+RAX=000000000000002a RBX=0000000000009500 RCX=0000000000000003 RDX=0000000000000501
+RSI=0000000000000027 RDI=0000000000000003 RBP=0000000000000000 RSP=0000000002004ff0
+R8 =0000000000000005 R9 =0000000002004d58 R10=000000000000002a R11=0000000002004fd8
+R12=0000000000000000 R13=0000000000000000 R14=0000000000000000 R15=0000000000000000
+RIP=0000000000100320 RFL=00000002 [-------] CPL=0 II=0 A20=1 SMM=0 HLT=0
+ES =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+CS =0008 0000000000000000 ffffffff 00af9a00 DPL=0 CS64 [-R-]
+SS =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+DS =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+FS =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+GS =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+LDT=0000 0000000000000000 0000ffff 00008200 DPL=0 LDT
+TR =0000 0000000000000000 0000ffff 00008b00 DPL=0 TSS64-busy
+GDT=     0000000000100200 00000017
+IDT=     0000000000101000 00000fff
+CR0=80010011 CR2=0000000000000000 CR3=0000000001000000 CR4=00000220
+DR0=0000000000000000 DR1=0000000000000000 DR2=0000000000000000 DR3=0000000000000000 
+DR6=00000000ffff0ff0 DR7=0000000000000400
+EFER=0000000000000d00
+FCW=037f FSW=0000 [ST=0] FTW=00 MXCSR=00001f80
+FPR0=0000000000000000 0000 FPR1=0000000000000000 0000
+FPR2=0000000000000000 0000 FPR3=0000000000000000 0000
+FPR4=0000000000000000 0000 FPR5=0000000000000000 0000
+FPR6=0000000000000000 0000 FPR7=0000000000000000 0000
+XMM00=0000000000000000 0000000000000000 XMM01=0000000000000000 0000000000000000
+XMM02=0000000000000000 0000000000000000 XMM03=0000000000000000 0000000000000000
+XMM04=0000000000000000 0000000000000000 XMM05=0000000000000000 0000000000000000
+XMM06=0000000000000000 0000000000000000 XMM07=0000000000000000 0000000000000000
+XMM08=0000000000000000 0000000000000000 XMM09=0000000000000000 0000000000000000
+XMM10=0000000000000000 0000000000000000 XMM11=0000000000000000 0000000000000000
+XMM12=0000000000000000 0000000000000000 XMM13=0000000000000000 0000000000000000
+XMM14=0000000000000000 0000000000000000 XMM15=0000000000000000 0000000000000000
+=> 0x100320:	out    %eax,(%dx)
+   0x100321:	hlt
+   0x100322:	jmp    0x100322
+MBI=0x9500
+0x9500:	0x0000024f	0x0000027f	0x0000fb80	0x8000ffff
+0x952c:	0x000000a8	0x00009000
+MMAP=0x9000
+0x9000:	0x00000014	0x00000000	0x00000000	0x0009fc00
+0x9010:	0x00000000	0x00000001	0x00000014	0x0009fc00
+0x1000000:	0x0000000001001023	0x0000000000000000
+0x1002000:	0x00000000000000a3	0x0000000000200083
+0x1003000:	0x0000000000000000	0x8000000002001003
+0x1004000:	0x8000000000400001	0x8000000000401021
+[Inferior 1 (process 1) detached]
+CHECK PASS gdb positive rc (got 0 want 0)
+POSITIVE_GDB_ASSERT PASS {'rip_main': '0x40b4b0', 'rip_out': '0x100320', 'rax_out': 42, 'before': ['0x0', '0x0', '0x0'], 'after': ['0x5555555555555550', '0x5555555555555555', '0x5555555555555400']}
+CHECK PASS positive gdb state/magic/bitmap assertions
+positive observed: handoff_magic 0x444f4c42 reserved 7 bitmap_before ['0x0', '0x0', '0x0'] bitmap_after ['0x5555555555555550', '0x5555555555555555', '0x5555555555555400']
+GDB overflow rc=0
+The target architecture is set to "i386:x86-64".
+warning: No executable has been specified and target does not support
+determining executable automatically.  Try using the "file" command.
+0x000000000000fff0 in ?? ()
+Hardware assisted breakpoint 1 at 0x100386
+
+Breakpoint 1, 0x0000000000100386 in ?? ()
+AT_TRAP_OUT rip=0x100386 rax=0x1 rdi=0x1 rdx=0x501 rsp=0x2004f48
+HANDOFF_MBI_MAGIC=0x2badb002
+HANDOFF_VERSION=1
+HANDOFF_MAGIC=0x444f4c42
+HANDOFF_RESERVED=7
+0x2005000:	0x2badb002	0x00000001	0x00009500	0x00000000
+0x2005010:	0x444f4c42	0x00000007
+rip            0x100386            0x100386
+rax            0x1                 1
+rdi            0x1                 1
+rdx            0x501               1281
+rsp            0x2004f48           0x2004f48
+cr0            0x80010011          [ PG WP ET PE ]
+cr3            0x1000000           [ PDBR=4096 PCID=0 ]
+cr4            0x220               [ OSFXSR PAE ]
+
+CPU#0
+RAX=0000000000000001 RBX=0000000000009500 RCX=0000000000000003 RDX=0000000000000501
+RSI=0000000000000000 RDI=0000000000000001 RBP=0000000002004fe0 RSP=0000000002004f48
+R8 =0000000000000000 R9 =0000000000000000 R10=0000000000000003 R11=0000000002004fc8
+R12=0000000000000000 R13=0000000000000000 R14=0000000000000000 R15=0000000000000000
+RIP=0000000000100386 RFL=00000013 [----A-C] CPL=0 II=0 A20=1 SMM=0 HLT=0
+ES =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+CS =0008 0000000000000000 ffffffff 00af9a00 DPL=0 CS64 [-R-]
+SS =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+DS =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+FS =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+GS =0010 0000000000000000 ffffffff 00cf9300 DPL=0 DS   [-WA]
+LDT=0000 0000000000000000 0000ffff 00008200 DPL=0 LDT
+TR =0000 0000000000000000 0000ffff 00008b00 DPL=0 TSS64-busy
+GDT=     0000000000100200 00000017
+IDT=     0000000000101000 00000fff
+CR0=80010011 CR2=0000000000000000 CR3=0000000001000000 CR4=00000220
+DR0=0000000000000000 DR1=0000000000000000 DR2=0000000000000000 DR3=0000000000000000 
+DR6=00000000ffff0ff0 DR7=0000000000000400
+EFER=0000000000000d00
+FCW=037f FSW=0000 [ST=0] FTW=00 MXCSR=00001f80
+FPR0=0000000000000000 0000 FPR1=0000000000000000 0000
+FPR2=0000000000000000 0000 FPR3=0000000000000000 0000
+FPR4=0000000000000000 0000 FPR5=0000000000000000 0000
+FPR6=0000000000000000 0000 FPR7=0000000000000000 0000
+XMM00=0000000000000000 0000000000000000 XMM01=0000000000000000 0000000000000000
+XMM02=0000000000000000 0000000000000000 XMM03=0000000000000000 0000000000000000
+XMM04=0000000000000000 0000000000000000 XMM05=0000000000000000 0000000000000000
+XMM06=0000000000000000 0000000000000000 XMM07=0000000000000000 0000000000000000
+XMM08=0000000000000000 0000000000000000 XMM09=0000000000000000 0000000000000000
+XMM10=0000000000000000 0000000000000000 XMM11=0000000000000000 0000000000000000
+XMM12=0000000000000000 0000000000000000 XMM13=0000000000000000 0000000000000000
+XMM14=0000000000000000 0000000000000000 XMM15=0000000000000000 0000000000000000
+=> 0x100386:	out    %eax,(%dx)
+   0x100387:	hlt
+   0x100388:	jmp    0x100388
+[Inferior 1 (process 1) detached]
+CHECK PASS gdb overflow rc (got 0 want 0)
+OVERFLOW_GDB_ASSERT PASS {'rip': '0x100386', 'rax': 1, 'rdi': 1, 'rdx': '0x501', 'handoff_magic': '0x444f4c42'}
+CHECK PASS overflow gdb trap/handoff assertions
+CHECK PASS warm toolchain state identical before/after
+== job summary ==
+fail=0
