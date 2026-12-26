@@ -1,0 +1,2094 @@
+/// Generated deterministically by verification/vm/tools/vm_oracle.py.
+/// Do not edit by hand. Host-process Blood VM mapping-plan tests only: they
+/// consume the real staged elf/placement/memory sources and do not map pages,
+/// install page tables, copy payloads, execute guest code, or boot QEMU.
+namespace vm.verified;
+
+priv fn no_res_len() -> u64 {
+    0u64
+}
+
+priv fn strict_policy(max_file: u64, max_mem: u64) -> elf.placement.PlacementPolicy {
+    elf.placement.PlacementPolicy {
+        max_file_bytes: max_file,
+        max_memory_bytes: max_mem,
+        executable: elf.placement.ExecutablePolicy.RequireFileBacked,
+    }
+}
+
+priv fn allow_policy(max_file: u64, max_mem: u64) -> elf.placement.PlacementPolicy {
+    elf.placement.PlacementPolicy {
+        max_file_bytes: max_file,
+        max_memory_bytes: max_mem,
+        executable: elf.placement.ExecutablePolicy.AllowBssOnlyExec,
+    }
+}
+
+priv fn zero_placement() -> elf.placement.Placement {
+    elf.placement.Placement {
+        kind: elf.ElfKind.Dyn,
+        alignment: 0x1000u64,
+        bias: 0u64,
+        entry: 0u64,
+        has_entry: false,
+        map_start: 0u64,
+        map_end: 0u64,
+        file_bytes: 0u64,
+        content_bytes: 0u64,
+        mapped_bytes: 0u64,
+        segment_count: 0u64,
+    }
+}
+
+priv fn place_ok(
+    plan: elf.LoadPlan, file_len: u64, win: elf.placement.AddressWindow,
+    ppolicy: elf.placement.PlacementPolicy, reservations: [elf.placement.Reservation],
+) -> elf.placement.Placement {
+    match (try elf.placement.Placement.place(plan, file_len, win, ppolicy, reservations)) {
+        .Ok(p) => p,
+        .Err(_) => {
+            assert false
+            zero_placement()
+        },
+    }
+}
+
+priv fn expect_place(
+    p: elf.placement.Placement, want_kind: elf.ElfKind, want_alignment: u64,
+    want_bias: u64, want_entry: u64, want_has_entry: bool,
+    want_map_start: u64, want_map_end: u64, want_file_bytes: u64,
+    want_content: u64, want_mapped: u64, want_count: u64,
+) {
+    assert p.kind == want_kind
+    assert p.alignment == want_alignment
+    assert p.bias == want_bias
+    assert p.entry == want_entry
+    assert p.has_entry == want_has_entry
+    assert p.map_start == want_map_start && p.map_end == want_map_end
+    assert p.file_bytes == want_file_bytes
+    assert p.content_bytes == want_content
+    assert p.mapped_bytes == want_mapped
+    assert p.segment_count == want_count
+}
+
+priv fn expect_mapping(
+    mp: vm.MappingPlan, want_kind: elf.ElfKind, want_bias: u64,
+    want_entry: u64, want_has_entry: bool, want_map_start: u64,
+    want_map_end: u64, want_page_count: u64, want_guard_count: u64,
+) {
+    assert mp.kind == want_kind
+    assert mp.bias == want_bias
+    assert mp.entry == want_entry
+    assert mp.has_entry == want_has_entry
+    assert mp.map_start == want_map_start && mp.map_end == want_map_end
+    assert mp.page_count == want_page_count
+    assert mp.guard_count == want_guard_count
+}
+
+priv fn expect_page(
+    pg: vm.MapPage, want_vaddr: u64, want_paddr: u64,
+    want_r: bool, want_w: bool, want_x: bool,
+    want_file_offset: u64, want_file_bytes: u64,
+    want_zero_prefix: u64, want_zero_suffix: u64,
+) {
+    assert pg.vaddr == want_vaddr
+    assert pg.paddr == want_paddr
+    assert pg.permissions.read == want_r
+    assert pg.permissions.write == want_w
+    assert pg.permissions.execute == want_x
+    assert !pg.permissions.is_write_exec()
+    assert pg.permissions.is_wx_safe()
+    assert pg.file_offset == want_file_offset
+    assert pg.file_bytes == want_file_bytes
+    assert pg.zero_prefix == want_zero_prefix
+    assert pg.zero_suffix == want_zero_suffix
+    assert pg.file_bytes + pg.zero_prefix + pg.zero_suffix == elf.PAGE_SIZE
+    assert pg.zero_bytes() == want_zero_prefix + want_zero_suffix
+    assert pg.covers_page()
+}
+
+priv fn expect_guard(g: vm.GuardRegion, want_start: u64, want_end: u64, want_pages: u64) {
+    assert g.start == want_start && g.end == want_end
+    assert g.page_count == want_pages
+    assert g.start % elf.PAGE_SIZE == 0u64 && g.end % elf.PAGE_SIZE == 0u64
+    assert g.end - g.start == g.page_count * elf.PAGE_SIZE
+}
+
+priv fn sentinel_pages() -> vm.MapPage {
+    vm.MapPage {
+        vaddr: 0xdead000u64, paddr: 0u64,
+        permissions: vm.Permissions.none(),
+        file_offset: 0u64, file_bytes: 0u64,
+        zero_prefix: 0u64, zero_suffix: 0u64,
+    }
+}
+
+priv fn expect_prepare_err(
+    plan: elf.LoadPlan, placed: elf.placement.Placement, file_len: u64,
+    win: elf.placement.AddressWindow, mpolicy: vm.MappingPolicy,
+    reservations: [elf.placement.Reservation], want: vm.VmError,
+) {
+    let pages = [vm.MapPage.empty(); 64]
+    pages[0] = sentinel_pages()
+    let guards = [vm.GuardRegion.empty(); 4]
+    guards[0] = vm.GuardRegion { start: 0xdead000u64, end: 0xdead000u64, page_count: 7u64 }
+    match (try vm.MappingPlan.prepare(
+        plan, placed, file_len, win, mpolicy, reservations, mut pages, mut guards,
+    )) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == want,
+    }
+    assert pages[0].vaddr == 0xdead000u64 && pages[0].zero_suffix == 0u64
+    assert guards[0].start == 0xdead000u64 && guards[0].page_count == 7u64
+}
+
+priv fn P_0() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0x0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x0u64,
+        max_vaddr: 0x100u64,
+        span_start: 0x0u64,
+        span_end: 0x1000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn P_1() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0x2050u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x2u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x4u32 },
+            elf.LoadSegment { file_offset: 0x2000u64, vaddr: 0x2000u64, file_size: 0x100u64, mem_size: 0x200u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x0u64,
+        max_vaddr: 0x2200u64,
+        span_start: 0x0u64,
+        span_end: 0x3000u64,
+        total_mem_bytes: 0x300u64,
+    }
+}
+
+priv fn P_2() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0x0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x2000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x0u64,
+        max_vaddr: 0x100u64,
+        span_start: 0x0u64,
+        span_end: 0x1000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn P_3() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0x0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x200000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x0u64,
+        max_vaddr: 0x100u64,
+        span_start: 0x0u64,
+        span_end: 0x1000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn P_4() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0x0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x1000u64, vaddr: 0x1000u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x1000u64,
+        max_vaddr: 0x1100u64,
+        span_start: 0x1000u64,
+        span_end: 0x2000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn P_5() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x2050u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x2000u64, vaddr: 0x2000u64, file_size: 0x100u64, mem_size: 0x200u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x2000u64,
+        max_vaddr: 0x2200u64,
+        span_start: 0x2000u64,
+        span_end: 0x3000u64,
+        total_mem_bytes: 0x200u64,
+    }
+}
+
+priv fn P_6() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x7ffffffff050u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x7ffffffff000u64, vaddr: 0x7ffffffff000u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x7ffffffff000u64,
+        max_vaddr: 0x7ffffffff100u64,
+        span_start: 0x7ffffffff000u64,
+        span_end: 0x800000000000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn P_7() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x401000u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x3u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x1000u64, vaddr: 0x400000u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x4u32 },
+            elf.LoadSegment { file_offset: 0x2000u64, vaddr: 0x401000u64, file_size: 0x100u64, mem_size: 0x1200u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x3000u64, vaddr: 0x403000u64, file_size: 0x200u64, mem_size: 0x1200u64, align: 0x1000u64, flags: 0x6u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x400000u64,
+        max_vaddr: 0x404200u64,
+        span_start: 0x400000u64,
+        span_end: 0x405000u64,
+        total_mem_bytes: 0x2500u64,
+    }
+}
+
+priv fn P_8() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x400123u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x123u64, vaddr: 0x400123u64, file_size: 0x100u64, mem_size: 0x200u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x400123u64,
+        max_vaddr: 0x400323u64,
+        span_start: 0x400000u64,
+        span_end: 0x401000u64,
+        total_mem_bytes: 0x200u64,
+    }
+}
+
+priv fn P_9() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x400123u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x123u64, vaddr: 0x400123u64, file_size: 0x100u64, mem_size: 0x1000u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x400123u64,
+        max_vaddr: 0x401123u64,
+        span_start: 0x400000u64,
+        span_end: 0x402000u64,
+        total_mem_bytes: 0x1000u64,
+    }
+}
+
+priv fn P_10() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x500123u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x123u64, vaddr: 0x500123u64, file_size: 0x1000u64, mem_size: 0x1100u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x500123u64,
+        max_vaddr: 0x501223u64,
+        span_start: 0x500000u64,
+        span_end: 0x502000u64,
+        total_mem_bytes: 0x1100u64,
+    }
+}
+
+priv fn P_11() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x600f00u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0xf00u64, vaddr: 0x600f00u64, file_size: 0x80u64, mem_size: 0x200u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x600f00u64,
+        max_vaddr: 0x601100u64,
+        span_start: 0x600000u64,
+        span_end: 0x602000u64,
+        total_mem_bytes: 0x200u64,
+    }
+}
+
+priv fn P_12() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x400000u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x2u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x1000u64, vaddr: 0x400000u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x123u64, vaddr: 0x401123u64, file_size: 0x100u64, mem_size: 0x200u64, align: 0x1000u64, flags: 0x6u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x400000u64,
+        max_vaddr: 0x401323u64,
+        span_start: 0x400000u64,
+        span_end: 0x402000u64,
+        total_mem_bytes: 0x300u64,
+    }
+}
+
+priv fn P_13() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x701000u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x2u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x123u64, vaddr: 0x700123u64, file_size: 0x0u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x6u32 },
+            elf.LoadSegment { file_offset: 0x1000u64, vaddr: 0x701000u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x700123u64,
+        max_vaddr: 0x701100u64,
+        span_start: 0x700000u64,
+        span_end: 0x702000u64,
+        total_mem_bytes: 0x200u64,
+    }
+}
+
+priv fn P_14() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0x0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x7u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x0u64,
+        max_vaddr: 0x100u64,
+        span_start: 0x0u64,
+        span_end: 0x1000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn P_15() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0x0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x1u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x0u64,
+        max_vaddr: 0x100u64,
+        span_start: 0x0u64,
+        span_end: 0x1000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn P_16() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x1000u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x1000u64, vaddr: 0x1000u64, file_size: 0x100u64, mem_size: 0x100u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x1000u64,
+        max_vaddr: 0x1100u64,
+        span_start: 0x1000u64,
+        span_end: 0x2000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn P_17() -> elf.LoadPlan {
+elf.LoadPlan {
+        kind: elf.ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0x2000u64,
+        has_entry: true,
+        interpreter: elf.Interpreter { present: false, file_offset: 0x0u64, length: 0x0u64 },
+        segment_count: 0x1u64,
+        segments: [
+            elf.LoadSegment { file_offset: 0x2000u64, vaddr: 0x2000u64, file_size: 0x100u64, mem_size: 0x2100u64, align: 0x1000u64, flags: 0x5u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 },
+            elf.LoadSegment { file_offset: 0x0u64, vaddr: 0x0u64, file_size: 0x0u64, mem_size: 0x0u64, align: 0x0u64, flags: 0x0u32 }
+        ],
+        min_vaddr: 0x2000u64,
+        max_vaddr: 0x4100u64,
+        span_start: 0x2000u64,
+        span_end: 0x5000u64,
+        total_mem_bytes: 0x2100u64,
+    }
+}
+
+test "vm oracle placement_bias: dyn_bias_basic" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_0(), 0x100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x6000u64 }, strict_policy(0x100u64, 0x1000u64), no_res)
+    expect_place(placed, elf.ElfKind.Dyn, 0x1000u64, 0x1000u64, 0x0u64, false, 0x1000u64, 0x2000u64, 0x100u64, 0x100u64, 0x1000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_0(), placed, 0x100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x6000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Dyn, 0x1000u64, 0x0u64, false, 0x1000u64, 0x2000u64, 0x1u64, 0x0u64)
+    expect_page(pages[0], 0x1000u64, 0u64, true, false, true, 0x0u64, 0x100u64, 0x0u64, 0xf00u64)
+}
+
+test "vm oracle placement_bias: dyn_bias_skip_reservations" {
+    let reservations = [elf.placement.Reservation { start: 0x0u64, end: 0x2000u64 }, elf.placement.Reservation { start: 0x3000u64, end: 0x4000u64 }]
+    let placed = place_ok(P_0(), 0x100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x6000u64 }, strict_policy(0x100u64, 0x1000u64), reservations)
+    expect_place(placed, elf.ElfKind.Dyn, 0x1000u64, 0x2000u64, 0x0u64, false, 0x2000u64, 0x3000u64, 0x100u64, 0x100u64, 0x1000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_0(), placed, 0x100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x6000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, reservations, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Dyn, 0x2000u64, 0x0u64, false, 0x2000u64, 0x3000u64, 0x1u64, 0x0u64)
+    expect_page(pages[0], 0x2000u64, 0u64, true, false, true, 0x0u64, 0x100u64, 0x0u64, 0xf00u64)
+}
+
+test "vm oracle placement_bias: dyn_bias_nonzero_span_entry" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_1(), 0x2100u64, elf.placement.AddressWindow { start: 0x10000u64, end: 0x18000u64 }, strict_policy(0x2100u64, 0x2000u64), no_res)
+    expect_place(placed, elf.ElfKind.Dyn, 0x1000u64, 0x10000u64, 0x12050u64, true, 0x10000u64, 0x13000u64, 0x2100u64, 0x300u64, 0x2000u64, 0x2u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_1(), placed, 0x2100u64, elf.placement.AddressWindow { start: 0x10000u64, end: 0x18000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Dyn, 0x10000u64, 0x12050u64, true, 0x10000u64, 0x13000u64, 0x2u64, 0x0u64)
+    expect_page(pages[0], 0x10000u64, 0u64, true, false, false, 0x0u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x12000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+}
+
+test "vm oracle placement_bias: dyn_bias_align2_blocked" {
+    let reservations = [elf.placement.Reservation { start: 0x2000u64, end: 0x3000u64 }]
+    let placed = place_ok(P_2(), 0x100u64, elf.placement.AddressWindow { start: 0x1000u64, end: 0x8000u64 }, strict_policy(0x100u64, 0x1000u64), reservations)
+    expect_place(placed, elf.ElfKind.Dyn, 0x2000u64, 0x4000u64, 0x0u64, false, 0x4000u64, 0x5000u64, 0x100u64, 0x100u64, 0x1000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_2(), placed, 0x100u64, elf.placement.AddressWindow { start: 0x1000u64, end: 0x8000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, reservations, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Dyn, 0x4000u64, 0x0u64, false, 0x4000u64, 0x5000u64, 0x1u64, 0x0u64)
+    expect_page(pages[0], 0x4000u64, 0u64, true, false, true, 0x0u64, 0x100u64, 0x0u64, 0xf00u64)
+}
+
+test "vm oracle placement_bias: dyn_bias_2m" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_3(), 0x100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x500000u64 }, strict_policy(0x100u64, 0x1000u64), no_res)
+    expect_place(placed, elf.ElfKind.Dyn, 0x200000u64, 0x200000u64, 0x0u64, false, 0x200000u64, 0x201000u64, 0x100u64, 0x100u64, 0x1000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_3(), placed, 0x100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Dyn, 0x200000u64, 0x0u64, false, 0x200000u64, 0x201000u64, 0x1u64, 0x0u64)
+    expect_page(pages[0], 0x200000u64, 0u64, true, false, true, 0x0u64, 0x100u64, 0x0u64, 0xf00u64)
+}
+
+test "vm oracle placement_bias: dyn_bias_offset_span" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_4(), 0x1100u64, elf.placement.AddressWindow { start: 0x20000u64, end: 0x28000u64 }, strict_policy(0x1100u64, 0x1000u64), no_res)
+    expect_place(placed, elf.ElfKind.Dyn, 0x1000u64, 0x20000u64, 0x0u64, false, 0x21000u64, 0x22000u64, 0x1100u64, 0x100u64, 0x1000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_4(), placed, 0x1100u64, elf.placement.AddressWindow { start: 0x20000u64, end: 0x28000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Dyn, 0x20000u64, 0x0u64, false, 0x21000u64, 0x22000u64, 0x1u64, 0x0u64)
+    expect_page(pages[0], 0x21000u64, 0u64, true, false, true, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+}
+
+test "vm oracle placement_bias: exec_fixed_zero_bias" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_5(), 0x2100u64, elf.placement.AddressWindow { start: 0x2000u64, end: 0x4000u64 }, strict_policy(0x2100u64, 0x1000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x2050u64, true, 0x2000u64, 0x3000u64, 0x2100u64, 0x200u64, 0x1000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_5(), placed, 0x2100u64, elf.placement.AddressWindow { start: 0x2000u64, end: 0x4000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x2050u64, true, 0x2000u64, 0x3000u64, 0x1u64, 0x0u64)
+    expect_page(pages[0], 0x2000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+}
+
+test "vm oracle placement_bias: exec_top_of_user_range" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_6(), 0x7ffffffff100u64, elf.placement.AddressWindow { start: 0x7ffffffff000u64, end: 0x800000000000u64 }, strict_policy(0x7ffffffff100u64, 0x1000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x7ffffffff050u64, true, 0x7ffffffff000u64, 0x800000000000u64, 0x7ffffffff100u64, 0x100u64, 0x1000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_6(), placed, 0x7ffffffff100u64, elf.placement.AddressWindow { start: 0x7ffffffff000u64, end: 0x800000000000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x7ffffffff050u64, true, 0x7ffffffff000u64, 0x800000000000u64, 0x1u64, 0x0u64)
+    expect_page(pages[0], 0x7ffffffff000u64, 0u64, true, false, true, 0x7ffffffff000u64, 0x100u64, 0x0u64, 0xf00u64)
+}
+
+test "vm oracle page_permissions: permissions_all_allowed" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+}
+
+test "vm oracle page_permissions: permissions_ceiling_exact_rx_rw" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+}
+
+test "vm oracle unaligned_file_bss: unaligned_rx_bss_single_page" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_8(), 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x2000u64, 0x1000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x400123u64, true, 0x400000u64, 0x401000u64, 0x2000u64, 0x200u64, 0x1000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_8(), placed, 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x400123u64, true, 0x400000u64, 0x401000u64, 0x1u64, 0x0u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, true, 0x123u64, 0x100u64, 0x123u64, 0xdddu64)
+}
+
+test "vm oracle unaligned_file_bss: unaligned_rx_bss_spill_page" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_9(), 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x2000u64, 0x2000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x400123u64, true, 0x400000u64, 0x402000u64, 0x2000u64, 0x1000u64, 0x2000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_9(), placed, 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x400123u64, true, 0x400000u64, 0x402000u64, 0x2u64, 0x0u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, true, 0x123u64, 0x100u64, 0x123u64, 0xdddu64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+}
+
+test "vm oracle unaligned_file_bss: unaligned_long_file_cross_page" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_10(), 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x600000u64 }, strict_policy(0x2000u64, 0x2000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x500123u64, true, 0x500000u64, 0x502000u64, 0x2000u64, 0x1100u64, 0x2000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_10(), placed, 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x600000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x500123u64, true, 0x500000u64, 0x502000u64, 0x2u64, 0x0u64)
+    expect_page(pages[0], 0x500000u64, 0u64, true, false, true, 0x123u64, 0xeddu64, 0x123u64, 0x0u64)
+    expect_page(pages[1], 0x501000u64, 0u64, true, false, true, 0x1000u64, 0x123u64, 0x0u64, 0xeddu64)
+}
+
+test "vm oracle unaligned_file_bss: unaligned_tail_bss_spill" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_11(), 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x700000u64 }, strict_policy(0x2000u64, 0x2000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x600f00u64, true, 0x600000u64, 0x602000u64, 0x2000u64, 0x200u64, 0x2000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_11(), placed, 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x700000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x600f00u64, true, 0x600000u64, 0x602000u64, 0x2u64, 0x0u64)
+    expect_page(pages[0], 0x600000u64, 0u64, true, false, true, 0xf00u64, 0x80u64, 0xf00u64, 0x80u64)
+    expect_page(pages[1], 0x601000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+}
+
+test "vm oracle unaligned_file_bss: unaligned_multi_segment_pages" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_12(), 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x2000u64, 0x2000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x400000u64, true, 0x400000u64, 0x402000u64, 0x2000u64, 0x300u64, 0x2000u64, 0x2u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_12(), placed, 0x2000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x400000u64, true, 0x400000u64, 0x402000u64, 0x2u64, 0x0u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, true, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, true, false, 0x123u64, 0x100u64, 0x123u64, 0xdddu64)
+}
+
+test "vm oracle unaligned_file_bss: unaligned_bss_only_rw" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_13(), 0x2000u64, elf.placement.AddressWindow { start: 0x500000u64, end: 0x800000u64 }, strict_policy(0x2000u64, 0x2000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x701000u64, true, 0x700000u64, 0x702000u64, 0x2000u64, 0x200u64, 0x2000u64, 0x2u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_13(), placed, 0x2000u64, elf.placement.AddressWindow { start: 0x500000u64, end: 0x800000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x701000u64, true, 0x700000u64, 0x702000u64, 0x2u64, 0x0u64)
+    expect_page(pages[0], 0x700000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x123u64, 0xeddu64)
+    expect_page(pages[1], 0x701000u64, 0u64, true, false, true, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+}
+
+test "vm oracle guards: guards_zero" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+}
+
+test "vm oracle guards: guards_before_1" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x1u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x1u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_guard(guards[0], 0x3ff000u64, 0x400000u64, 0x1u64)
+}
+
+test "vm oracle guards: guards_after_2" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x2u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x1u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_guard(guards[0], 0x405000u64, 0x407000u64, 0x2u64)
+}
+
+test "vm oracle guards: guards_both_1_2" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x1u64, guard_after_pages: 0x2u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x2u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_guard(guards[0], 0x3ff000u64, 0x400000u64, 0x1u64)
+    expect_guard(guards[1], 0x405000u64, 0x407000u64, 0x2u64)
+}
+
+test "vm oracle guards: guards_both_8_8_total_16" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x420000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x420000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x8u64, guard_after_pages: 0x8u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x2u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_guard(guards[0], 0x3f8000u64, 0x400000u64, 0x8u64)
+    expect_guard(guards[1], 0x405000u64, 0x40d000u64, 0x8u64)
+}
+
+test "vm oracle guards: guards_before_16" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x10u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x1u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_guard(guards[0], 0x3f0000u64, 0x400000u64, 0x10u64)
+}
+
+test "vm oracle guards: guards_after_16" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x420000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x420000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x10u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x1u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_guard(guards[0], 0x405000u64, 0x415000u64, 0x10u64)
+}
+
+test "vm oracle guards: guards_reservation_outside_window_ok" {
+    let reservations = [elf.placement.Reservation { start: 0x1000u64, end: 0x2000u64 }]
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), reservations)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 16]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x1u64, guard_after_pages: 0x1u64 }, reservations, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x2u64)
+    expect_page(pages[0], 0x400000u64, 0u64, true, false, false, 0x1000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[1], 0x401000u64, 0u64, true, false, true, 0x2000u64, 0x100u64, 0x0u64, 0xf00u64)
+    expect_page(pages[2], 0x402000u64, 0u64, true, false, true, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[3], 0x403000u64, 0u64, true, true, false, 0x3000u64, 0x200u64, 0x0u64, 0xe00u64)
+    expect_page(pages[4], 0x404000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_guard(guards[0], 0x3ff000u64, 0x400000u64, 0x1u64)
+    expect_guard(guards[1], 0x405000u64, 0x406000u64, 0x1u64)
+}
+
+test "vm oracle placement_bias: real_dash_fixture" {
+    let no_res: [elf.placement.Reservation] = []
+    let plan = match (try elf.LoadPlan.validate(elf.fixtures.DASH_METADATA, elf.fixtures.DASH_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    let win = elf.placement.AddressWindow { start: 0x10000000u64, end: 0x10200000u64 }
+    let placed = place_ok(plan, elf.fixtures.DASH_FILE_LEN, win, strict_policy(elf.fixtures.DASH_FILE_LEN, 0x23000u64), no_res)
+    expect_place(placed, elf.ElfKind.Dyn, 0x1000u64, 0x10000000u64, 0x10004fb0u64, true, 0x10000000u64, 0x10023000u64, 0x1fb40u64, 0x20dbdu64, 0x23000u64, 0x4u64)
+    let pages = [vm.MapPage.empty(); 64]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        plan, placed, elf.fixtures.DASH_FILE_LEN, win,
+        vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x1u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Dyn, 0x10000000u64, 0x10004fb0u64, true, 0x10000000u64, 0x10023000u64, 0x23u64, 0x1u64)
+    expect_page(pages[0], 0x10000000u64, 0u64, true, false, false, 0x0u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[1], 0x10001000u64, 0u64, true, false, false, 0x1000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[2], 0x10002000u64, 0u64, true, false, false, 0x2000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[3], 0x10003000u64, 0u64, true, false, false, 0x3000u64, 0x7d0u64, 0x0u64, 0x830u64)
+    expect_page(pages[4], 0x10004000u64, 0u64, true, false, true, 0x4000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[5], 0x10005000u64, 0u64, true, false, true, 0x5000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[6], 0x10006000u64, 0u64, true, false, true, 0x6000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[7], 0x10007000u64, 0u64, true, false, true, 0x7000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[8], 0x10008000u64, 0u64, true, false, true, 0x8000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[9], 0x10009000u64, 0u64, true, false, true, 0x9000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[10], 0x1000a000u64, 0u64, true, false, true, 0xa000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[11], 0x1000b000u64, 0u64, true, false, true, 0xb000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[12], 0x1000c000u64, 0u64, true, false, true, 0xc000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[13], 0x1000d000u64, 0u64, true, false, true, 0xd000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[14], 0x1000e000u64, 0u64, true, false, true, 0xe000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[15], 0x1000f000u64, 0u64, true, false, true, 0xf000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[16], 0x10010000u64, 0u64, true, false, true, 0x10000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[17], 0x10011000u64, 0u64, true, false, true, 0x11000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[18], 0x10012000u64, 0u64, true, false, true, 0x12000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[19], 0x10013000u64, 0u64, true, false, true, 0x13000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[20], 0x10014000u64, 0u64, true, false, true, 0x14000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[21], 0x10015000u64, 0u64, true, false, true, 0x15000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[22], 0x10016000u64, 0u64, true, false, true, 0x16000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[23], 0x10017000u64, 0u64, true, false, true, 0x17000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[24], 0x10018000u64, 0u64, true, false, true, 0x18000u64, 0xeadu64, 0x0u64, 0x153u64)
+    expect_page(pages[25], 0x10019000u64, 0u64, true, false, false, 0x19000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[26], 0x1001a000u64, 0u64, true, false, false, 0x1a000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[27], 0x1001b000u64, 0u64, true, false, false, 0x1b000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[28], 0x1001c000u64, 0u64, true, false, false, 0x1c000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[29], 0x1001d000u64, 0u64, true, false, false, 0x1d000u64, 0x660u64, 0x0u64, 0x9a0u64)
+    expect_page(pages[30], 0x1001e000u64, 0u64, true, true, false, 0x1ddd0u64, 0x230u64, 0xdd0u64, 0x0u64)
+    expect_page(pages[31], 0x1001f000u64, 0u64, true, true, false, 0x1e000u64, 0x1000u64, 0x0u64, 0x0u64)
+    expect_page(pages[32], 0x10020000u64, 0u64, true, true, false, 0x1f000u64, 0x220u64, 0x0u64, 0xde0u64)
+    expect_page(pages[33], 0x10021000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_page(pages[34], 0x10022000u64, 0u64, true, true, false, 0x0u64, 0x0u64, 0x0u64, 0x1000u64)
+    expect_guard(guards[0], 0x10023000u64, 0x10024000u64, 0x1u64)
+}
+
+test "vm oracle placement_bias: refusal and atomic output tests" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed0 = elf.placement.Placement {
+        kind: elf.ElfKind.Dyn,
+        alignment: 0x1000u64,
+        bias: 0x2000u64,
+        entry: 0x0u64,
+        has_entry: false,
+        map_start: 0x1000u64,
+        map_end: 0x2000u64,
+        file_bytes: 0x100u64,
+        content_bytes: 0x100u64,
+        mapped_bytes: 0x1000u64,
+        segment_count: 0x1u64,
+    }
+    expect_prepare_err(P_0(), placed0, 0x100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x6000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PlacementMismatch)
+    let placed1 = elf.placement.Placement {
+        kind: elf.ElfKind.Dyn,
+        alignment: 0x1000u64,
+        bias: 0x0u64,
+        entry: 0x0u64,
+        has_entry: false,
+        map_start: 0x1000u64,
+        map_end: 0x2000u64,
+        file_bytes: 0x100u64,
+        content_bytes: 0x100u64,
+        mapped_bytes: 0x1000u64,
+        segment_count: 0x1u64,
+    }
+    expect_prepare_err(P_0(), placed1, 0x100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x6000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PlacementMismatch)
+    let placed2 = elf.placement.Placement {
+        kind: elf.ElfKind.Dyn,
+        alignment: 0x1000u64,
+        bias: 0x10000u64,
+        entry: 0x2050u64,
+        has_entry: true,
+        map_start: 0x10000u64,
+        map_end: 0x13000u64,
+        file_bytes: 0x2100u64,
+        content_bytes: 0x300u64,
+        mapped_bytes: 0x2000u64,
+        segment_count: 0x2u64,
+    }
+    expect_prepare_err(P_1(), placed2, 0x2100u64, elf.placement.AddressWindow { start: 0x10000u64, end: 0x18000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PlacementMismatch)
+    let placed3 = elf.placement.Placement {
+        kind: elf.ElfKind.Exec,
+        alignment: 0x1000u64,
+        bias: 0x1000u64,
+        entry: 0x2050u64,
+        has_entry: true,
+        map_start: 0x2000u64,
+        map_end: 0x3000u64,
+        file_bytes: 0x2100u64,
+        content_bytes: 0x200u64,
+        mapped_bytes: 0x1000u64,
+        segment_count: 0x1u64,
+    }
+    expect_prepare_err(P_5(), placed3, 0x2100u64, elf.placement.AddressWindow { start: 0x2000u64, end: 0x4000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PlacementMismatch)
+    let placed4 = elf.placement.Placement {
+        kind: elf.ElfKind.Dyn,
+        alignment: 0x1000u64,
+        bias: 0x1000u64,
+        entry: 0x0u64,
+        has_entry: false,
+        map_start: 0x1000u64,
+        map_end: 0x3000u64,
+        file_bytes: 0x100u64,
+        content_bytes: 0x100u64,
+        mapped_bytes: 0x1000u64,
+        segment_count: 0x1u64,
+    }
+    expect_prepare_err(P_0(), placed4, 0x100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x6000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PlacementMismatch)
+    let placed5 = elf.placement.Placement {
+        kind: elf.ElfKind.Dyn,
+        alignment: 0x1000u64,
+        bias: 0x0u64,
+        entry: 0x2050u64,
+        has_entry: true,
+        map_start: 0x2000u64,
+        map_end: 0x3000u64,
+        file_bytes: 0x2100u64,
+        content_bytes: 0x200u64,
+        mapped_bytes: 0x1000u64,
+        segment_count: 0x1u64,
+    }
+    expect_prepare_err(P_5(), placed5, 0x2100u64, elf.placement.AddressWindow { start: 0x2000u64, end: 0x4000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PlacementMismatch)
+}
+
+test "vm oracle page_permissions: refusal and atomic output tests" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed0 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed0, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed0, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x5u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PermissionDenied)
+    let placed1 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed1, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed1, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x6u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PermissionDenied)
+    let placed2 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed2, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed2, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x3u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PermissionDenied)
+    let placed3 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed3, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed3, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x0u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.PermissionDenied)
+    let placed4 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed4, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed4, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0xfu32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.InvalidPolicy)
+    let placed5 = elf.placement.Placement {
+        kind: elf.ElfKind.Dyn,
+        alignment: 0x1000u64,
+        bias: 0x0u64,
+        entry: 0x0u64,
+        has_entry: false,
+        map_start: 0x0u64,
+        map_end: 0x0u64,
+        file_bytes: 0x0u64,
+        content_bytes: 0x0u64,
+        mapped_bytes: 0x0u64,
+        segment_count: 0x0u64,
+    }
+    expect_prepare_err(P_14(), placed5, 0x100u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.WriteExecDenied)
+    let placed6 = place_ok(P_15(), 0x40u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, allow_policy(0x40u64, 0x1000u64), no_res)
+    expect_place(placed6, elf.ElfKind.Dyn, 0x1000u64, 0x300000u64, 0x0u64, false, 0x300000u64, 0x301000u64, 0x40u64, 0x100u64, 0x1000u64, 0x1u64)
+    expect_prepare_err(P_15(), placed6, 0x40u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.ExecutableNotFileBacked)
+    let placed7 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed7, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed7, 0x4000u64, elf.placement.AddressWindow { start: 0x405000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.OutOfWindow)
+}
+
+test "vm oracle guards: refusal and atomic output tests" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed0 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed0, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed0, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x11u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.GuardLimitExceeded)
+    let placed1 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed1, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed1, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x11u64 }, no_res, vm.VmError.GuardLimitExceeded)
+    let placed2 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed2, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed2, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x9u64, guard_after_pages: 0x8u64 }, no_res, vm.VmError.GuardLimitExceeded)
+    let placed3 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3ff000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed3, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed3, 0x4000u64, elf.placement.AddressWindow { start: 0x3ff000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x2u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.GuardOutOfWindow)
+    let placed4 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x405000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed4, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed4, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x405000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x1u64 }, no_res, vm.VmError.GuardOutOfWindow)
+    let placed5 = place_ok(P_16(), 0x1100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x10000u64 }, strict_policy(0x1100u64, 0x1000u64), no_res)
+    expect_place(placed5, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x1000u64, true, 0x1000u64, 0x2000u64, 0x1100u64, 0x100u64, 0x1000u64, 0x1u64)
+    expect_prepare_err(P_16(), placed5, 0x1100u64, elf.placement.AddressWindow { start: 0x0u64, end: 0x10000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x2u64, guard_after_pages: 0x0u64 }, no_res, vm.VmError.GuardOutOfWindow)
+    let r6 = [elf.placement.Reservation { start: 0x3ff000u64, end: 0x400000u64 }]
+    let placed6 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), r6)
+    expect_place(placed6, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed6, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x1u64, guard_after_pages: 0x0u64 }, r6, vm.VmError.GuardConflict)
+    let r7 = [elf.placement.Reservation { start: 0x405000u64, end: 0x406000u64 }]
+    let placed7 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), r7)
+    expect_place(placed7, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed7, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x1u64 }, r7, vm.VmError.GuardConflict)
+    let r8 = [elf.placement.Reservation { start: 0x401000u64, end: 0x402000u64 }]
+    let placed8 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed8, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed8, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x1u64, guard_after_pages: 0x1u64 }, r8, vm.VmError.ReservationConflict)
+    let placed9 = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed9, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    expect_prepare_err(P_7(), placed9, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x4u64, guard_before_pages: 0x1u64, guard_after_pages: 0x1u64 }, no_res, vm.VmError.PageBudgetExceeded)
+}
+
+test "vm oracle guards: guards_buffer_too_small_atomic" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 1]
+    pages[0] = sentinel_pages()
+    match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x1u64, guard_after_pages: 0x1u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.GuardBufferTooSmall,
+    }
+    assert pages[0].vaddr == 0xdead000u64
+    assert guards[0].start == 0u64
+}
+
+test "vm oracle guards: output_pages_too_small_atomic" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 4]
+    let guards = [vm.GuardRegion.empty(); 4]
+    pages[0] = sentinel_pages()
+    match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x3f0000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.OutputTooSmall,
+    }
+    assert pages[0].vaddr == 0xdead000u64
+    assert guards[0].start == 0u64
+}
+
+test "vm oracle rollback: alloc_success_exact_frames" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x8000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x8u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    let state_before = state[0]
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    assert alloc.allocated_count() == 0x5u64
+    assert alloc.free_count() == 0x3u64
+    assert pages[0].paddr == 0x100000u64
+    assert pages[1].paddr == 0x101000u64
+    assert pages[2].paddr == 0x102000u64
+    assert pages[3].paddr == 0x103000u64
+    assert pages[4].paddr == 0x104000u64
+    let state_after = state[0]
+    let free_before = alloc.free_count()
+    let allocated_before = alloc.allocated_count()
+    assert (try mp.allocate(mut pages, mut alloc, mut state)) is .Err(vm.VmError.AlreadyMapped)
+    assert alloc.free_count() == free_before && alloc.allocated_count() == allocated_before
+    assert state[0] == state_after
+}
+
+test "vm oracle rollback: alloc_oom_precheck_no_mutation" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x3000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x3u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    let state_before = state[0]
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.OutOfMemory,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x3u64
+    assert state[0] == state_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+}
+
+test "vm oracle rollback: alloc_uninitialized" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x8000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    let state_before = state[0]
+    assert (try mp.allocate(mut pages, mut alloc, mut state)) is .Err(vm.VmError.AllocatorUninitialized)
+    assert state[0] == state_before && alloc.allocated_count() == 0u64
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+}
+
+test "vm oracle rollback: alloc_already_mapped_precheck" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x8000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x8u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    let state_before = state[0]
+    pages[2].paddr = 0x100000u64
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.AlreadyMapped,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x8u64
+    assert state[0] == state_before
+    assert pages[2].paddr == 0x100000u64
+}
+
+test "vm oracle rollback: alloc_forged_page_zero_sum" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x8000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x8u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    let state_before = state[0]
+    pages[0].zero_suffix = pages[0].zero_suffix - 1u64
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.InvalidPlan,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x8u64
+    assert state[0] == state_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+}
+
+test "vm oracle rollback: alloc_forged_page_descending_vaddr" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x8000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x8u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    let state_before = state[0]
+    pages[1].vaddr = pages[0].vaddr
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.InvalidPlan,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x8u64
+    assert state[0] == state_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+}
+
+test "vm oracle rollback: alloc_forged_page_wx_permissions" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x8000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x8u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    let state_before = state[0]
+    pages[0].permissions = vm.Permissions { read: true, write: true, execute: true }
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.WriteExecDenied,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x8u64
+    assert state[0] == state_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+}
+
+test "vm oracle rollback: rollback_partial_after_0_frames" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x5000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x5u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    state[0] = 0x0u64
+    let state_before = state[0]
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.OutOfMemory,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x5u64
+    assert state[0] == state_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+    assert alloc.frame_state(state, 0x100000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x101000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x102000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x103000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x104000u64)? is memory.FrameState.Unavailable
+}
+
+test "vm oracle rollback: rollback_partial_after_1_frames" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x5000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x5u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    state[0] = 0x1u64
+    let state_before = state[0]
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.OutOfMemory,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x5u64
+    assert state[0] == state_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+    assert alloc.frame_state(state, 0x100000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x101000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x102000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x103000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x104000u64)? is memory.FrameState.Unavailable
+}
+
+test "vm oracle rollback: rollback_partial_after_2_frames" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x5000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x5u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    state[0] = 0x5u64
+    let state_before = state[0]
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.OutOfMemory,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x5u64
+    assert state[0] == state_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+    assert alloc.frame_state(state, 0x100000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x101000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x102000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x103000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x104000u64)? is memory.FrameState.Unavailable
+}
+
+test "vm oracle rollback: rollback_partial_after_3_frames" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x5000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x5u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    state[0] = 0x15u64
+    let state_before = state[0]
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.OutOfMemory,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x5u64
+    assert state[0] == state_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+    assert alloc.frame_state(state, 0x100000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x101000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x102000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x103000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x104000u64)? is memory.FrameState.Unavailable
+}
+
+test "vm oracle rollback: rollback_partial_after_4_frames" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_7(), 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, strict_policy(0x4000u64, 0x5000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x4000u64, 0x2500u64, 0x5000u64, 0x3u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_7(), placed, 0x4000u64, elf.placement.AddressWindow { start: 0x300000u64, end: 0x500000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x401000u64, true, 0x400000u64, 0x405000u64, 0x5u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x5000u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x5u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    state[0] = 0x55u64
+    let state_before = state[0]
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.OutOfMemory,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x5u64
+    assert state[0] == state_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert pages[3].paddr == 0u64
+    assert pages[4].paddr == 0u64
+    assert alloc.frame_state(state, 0x100000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x101000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x102000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x103000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x104000u64)? is memory.FrameState.Unavailable
+}
+
+test "vm oracle rollback: rollback_cross_word_bitmap" {
+    let no_res: [elf.placement.Reservation] = []
+    let placed = place_ok(P_17(), 0x2100u64, elf.placement.AddressWindow { start: 0x2000u64, end: 0x5000u64 }, strict_policy(0x2100u64, 0x3000u64), no_res)
+    expect_place(placed, elf.ElfKind.Exec, 0x1000u64, 0x0u64, 0x2000u64, true, 0x2000u64, 0x5000u64, 0x2100u64, 0x2100u64, 0x3000u64, 0x1u64)
+    let pages = [vm.MapPage.empty(); 8]
+    let guards = [vm.GuardRegion.empty(); 4]
+    let mp = match (try vm.MappingPlan.prepare(
+        P_17(), placed, 0x2100u64, elf.placement.AddressWindow { start: 0x2000u64, end: 0x5000u64 }, vm.MappingPolicy { allowed_flags: 0x7u32, max_pages: 0x40u64, guard_before_pages: 0x0u64, guard_after_pages: 0x0u64 }, no_res, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    expect_mapping(mp, elf.ElfKind.Exec, 0x0u64, 0x2000u64, true, 0x2000u64, 0x5000u64, 0x3u64, 0x0u64)
+    let entries = [memory.MmapEntry { base: 0x100000u64, length: 0x28000u64, kind: 1u32 }]
+    let state = [0u64; 2]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 0x28u64, entries)) {
+        .Ok(_) => {},
+        .Err(_) => {
+            assert false
+            return
+        },
+    }
+    state[0] = 0x1u64
+    state[1] = 0x1u64
+    let state0_before = state[0]
+    let state1_before = state[1]
+    match (try mp.allocate(mut pages, mut alloc, mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e == vm.VmError.OutOfMemory,
+    }
+    assert alloc.allocated_count() == 0u64
+    assert alloc.free_count() == 0x28u64
+    assert state[0] == state0_before && state[1] == state1_before
+    assert pages[0].paddr == 0u64
+    assert pages[1].paddr == 0u64
+    assert pages[2].paddr == 0u64
+    assert alloc.frame_state(state, 0x100000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x120000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(state, 0x101000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x11f000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x121000u64)? is memory.FrameState.Unavailable
+    assert alloc.frame_state(state, 0x127000u64)? is memory.FrameState.Unavailable
+}

@@ -1,0 +1,30 @@
+== pinned compiler ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== source and conformance hashes ==
+7865062929e765de2005d31ceac49037d19765649ef0a4a2371222327b394096  <checkout>/components/journal/journal.blood
+bd43439c79da292d459bec098bdc30882fe9c74154ed0b3a33a61266d4f0b508  <checkout>/components/journal/package.blood
+6dc4d1cd92c0c82c46e9c9ca46ffe591bbe0e545db77971559540cc618edeed4  <checkout>/components/journal/demo.blood
+82e8b1563df991658c912a1641da99f57bc7522b5f1c2affb051ba91d3338fce  <checkout>/components/recovery/recovery.blood
+fadba07fe735b4e25d53cea0986970af0096e64501f50801c5216d78b57415c0  <checkout>/components/recovery/package.blood
+7515adc1bf970799eb85170fb72a638d2ee1e58d07986c3ecf434e9470b87fe9  <checkout>/verification/journal/tests/conformance_tests.blood
+== static boundary scan ==
+<checkout>/components/journal/package.blood:10:    caps: [],
+<checkout>/components/journal/package.blood:12:        Dep { name: "recovery", source: .Path { path: "../recovery" }, caps: [] }
+<checkout>/components/recovery/package.blood:3:/// (`caps: []`): it encodes/decodes fixed-size records, selects the newest valid committed
+<checkout>/components/recovery/package.blood:11:    caps: [],
+== blood check staged actual journal/recovery plus conformance tests ==
+ok: check
+== blood test --list conformance ==
+query-v2 test scope=reaching
+journal.verify.conformance: concurrent stale writers lose on new, continuation, and rollback bases (depth 0, Direct) native
+journal.verify.conformance: consecutive interrupted updates repaired by rollback preserve baseline at every byte tear (depth 0, Direct) native
+journal.verify.conformance: explicit rollback validates target, repairs interrupted or failed head, and supersedes current owner (depth 0, Direct) native
+journal.verify.conformance: replay after two-slot history eviction is Fresh and accepted as bounded history (depth 0, Direct) native
+journal.verify.conformance: sequence exhaustion at u64 max never wraps for claim, append, advance, or rollback (depth 0, Direct) native
+ok listed=5 picked=5 executed=0 passed=0 failed=0 skipped=0 refused=0
+== blood test --engine vm conformance ==
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
+== recorded evidence ==
+scope: deterministic host Blood VM byte model over actual serialized recovery frames; not durable storage/power-cut/guest result
+covered: concurrent stale writers, sequence exhaustion, explicit rollback, replay after two-slot history eviction, consecutive interrupted updates with byte tears
+private_cache=<private-cache> (removed on exit)

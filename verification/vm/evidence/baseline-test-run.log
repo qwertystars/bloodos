@@ -1,0 +1,74 @@
+== static source/interface audit ==
+scope=static source/interface audit only
+execution=no compiler, Blood VM test, standalone build, QEMU, or heavy job was run
+compilation_deferred=single-slot
+real_interfaces=consumed; no lane-local elf/memory source copies
+vm_test_blocks=6
+checks=PASS
+sha256 pins:
+  74c323d66b00ea365d6f77656f3fb37d62aabc67002f581ab2237392eba700d7  components/elf/elf.blood
+  db896e31c9f2f9117d593c717946e12d33310c386b875db31cf84641b5b5afe7  components/elf/placement.blood
+  6d497b61b1ccf58cd0bb4e5af6e4e16249003c941895e4a8aac278ecf3768516  components/elf/fixtures/ubuntu_fixtures.blood
+  8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125  components/memory/memory.blood
+  98d1d85b7b19023e885ac8bd923d4ba9f415ce144f161990968e9fa4d6a0aa87  components/vm/package.blood
+  03cca215e8ce26c60ee33d4105cbe6fb9f88e47dacc3d64033a74702eafc073f  components/vm/blood-lint.json
+  36c03a0e36fb016f71ff3d0d27560e74bb301d083639c9f86dd5f17211a77431  components/vm/vm.blood
+  01fd88801e64e83ad6527a21547e0ec528e148411a9d20874bf82849d47a0cf4  components/vm/vm_tests.blood
+  e1b4ed71c2287684e086c4f062e795fb712536b87f65a893fc079c6c2bad1c7b  components/vm/demo.blood
+  f367dc18ba0d09a92b1981aab77c45e76b54bcee705adf71c86e3b4cbc07d7d2  components/vm/test.sh
+  ed8bd12692f574f8d61ffd9da9865f128ba2b0697850d4fb705e7a2c012924ca  components/vm/scripts/static_contract_check.py
+  62ae67a0fb5f1ac3d56a4270c7774b101ffaf006d9b2a14cc8dcbce9ca5f0280  components/vm/README.md
+  af50d9f92fa97792074e28ebb913c416d65da551fbc0225da8c61109fec6ccb2  components/vm/AGENTS.md
+  0f95adc9433f90eaf82838b33e7e3ccbc629eb56c2e67aa504c36f38c571a4fe  components/vm/HANDOFF.md
+  b206821a91e45ab442b1ea76e42bcc3fe5ab336c4e13ff301650d3ddd32e1120  components/vm/evidence/README.md
+RESULT: PASS (static source/interface audit only)
+== stage real upstream component sources in private scratch ==
+PASS staged upstream sources are byte-identical to their owning lanes
+== Blood check (pinned blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)) ==
+ok: check
+PASS blood check
+== Blood lint ==
+memory.Allocator: advice lint[unmarked_copy] (memory.Allocator): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `memory.Allocator` under `"affine"` in `blood-lint.json`
+memory.BitmapStorage: advice lint[unmarked_copy] (memory.BitmapStorage): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `memory.BitmapStorage` under `"affine"` in `blood-lint.json`
+memory.FrameState: advice lint[unmarked_copy] (memory.FrameState): `enum` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear enum` (must be consumed) or list `memory.FrameState` under `"affine"` in `blood-lint.json`
+memory.MemoryError: advice lint[unmarked_copy] (memory.MemoryError): `enum` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear enum` (must be consumed) or list `memory.MemoryError` under `"affine"` in `blood-lint.json`
+memory.MmapCursor: advice lint[unmarked_copy] (memory.MmapCursor): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `memory.MmapCursor` under `"affine"` in `blood-lint.json`
+memory.MmapEntry: advice lint[unmarked_copy] (memory.MmapEntry): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `memory.MmapEntry` under `"affine"` in `blood-lint.json`
+memory.blood:676:5: advice lint[indexed_for_mut] (memory.begin_init): indexed loop mutates `state` element by element; iterate it directly with `for ... in mut state` | fix: use `for elem in mut state { ... }` instead of indexing by the loop counter
+PASS blood lint
+== Blood tests (VM engine, pure package caps: []) ==
+ok listed=0 picked=6 executed=6 passed=6 failed=0 skipped=0 refused=0
+PASS blood test
+== Standalone direct-x64 build without Clang on PATH ==
+ok: built vm.demo.main -> <private-scratch>/baseline-work/work/vm-demo-x64
+PASS standalone build
+== Standalone binary properties and host-run demo ==
+<private-scratch>/baseline-work/work/vm-demo-x64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+
+There is no dynamic section in this file.
+
+Elf file type is EXEC (Executable file)
+Entry point 0x402000
+There are 3 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset             VirtAddr           PhysAddr
+                 FileSiz            MemSiz              Flags  Align
+  LOAD           0x0000000000000000 0x0000000000400000 0x0000000000400000
+                 0x0000000000001ff0 0x0000000000001ff0  R      0x1000
+  LOAD           0x0000000000002000 0x0000000000402000 0x0000000000402000
+                 0x000000000002aa59 0x000000000002aa59  R E    0x1000
+  GNU_STACK      0x0000000000000000 0x0000000000000000 0x0000000000000000
+                 0x0000000000000000 0x0000000000000000  RW     0x10
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .rodata .got 
+   01     .text 
+   02     
+	not a dynamic executable
+ldd_exit=1
+standalone_run_exit=0
+PASS standalone host-run and guest-core binary checks
+scope: host VM/static policy model tests and host-run standalone demo; no page mapping, guest boot, QEMU, or Ubuntu execution
+vm/test: all checks passed

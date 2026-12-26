@@ -1,0 +1,648 @@
+/// Independent adversarial tests for `components/ipc/`.
+///
+/// These tests use only the published public API and are written separately from
+/// `components/ipc/ipc_tests.blood`. They exercise attenuated and stale handles,
+/// cross-endpoint slot reuse, bounded queues/quotas/tables, revocation of blocked
+/// operations, wait/cancel interleavings, and teardown-fault atomicity. They are
+/// deterministic host-process model tests only: not kernel enforcement, syscall/
+/// wire ABI, scheduler/concurrency, booted-OS, or security-proof evidence.
+namespace ipc.verify;
+
+priv fn token_of(outcome: ipc.WaitOutcome) -> ipc.WaitToken {
+    match outcome {
+        .Waiting { token } => token,
+        .Ready => {
+            assert false
+            ipc.WaitToken.from_parts(0u64, 0u64)
+        }
+    }
+}
+
+test "independent attenuated handles enforce subset rights and holder isolation" {
+    let r = ipc.Realm.new(ipc.Config {
+        max_queue_depth: 2u64,
+        max_message_words: 2u64,
+        word_budget: 8u64,
+    })?
+    let alice = ipc.TaskId.from_raw(11u64)
+    let bob = ipc.TaskId.from_raw(22u64)
+    let carol = ipc.TaskId.from_raw(33u64)
+    let dave = ipc.TaskId.from_raw(44u64)
+    let ep = r.create_endpoint(alice, 2u64)?
+    let bob_mgr = r.grant(alice, ep.handle, bob, ipc.Rights {
+        send: true,
+        manage: true,
+    })?
+    let before = r.counts()
+    assert before == ipc.Counts {
+        endpoints: 1u64,
+        handles: 2u64,
+        messages: 0u64,
+        words: 0u64,
+        waiters: 0u64,
+    }
+    // Escalation, empty rights, and zero holder fail before table mutation.
+    assert (try r.grant(bob, bob_mgr, carol, ipc.Rights.receive_only()))
+        is .Err(ipc.Failure.RightsEscalation)
+    assert (try r.grant(bob, bob_mgr, carol, ipc.Rights.none()))
+        is .Err(ipc.Failure.InvalidRights)
+    assert (try r.grant(bob, bob_mgr, ipc.TaskId.from_raw(0u64), ipc.Rights.send_only()))
+        is .Err(ipc.Failure.InvalidActor)
+    assert r.counts() == before
+
+    let carol_mgr = r.grant(bob, bob_mgr, carol, ipc.Rights {
+        send: true,
+        manage: true,
+    })?
+    let dave_send = r.grant(carol, carol_mgr, dave, ipc.Rights.send_only())?
+    let three_children = r.counts()
+    assert three_children.handles == 4u64
+    // A send-only attenuated handle cannot delegate, receive, or close.
+    assert (try r.grant(dave, dave_send, bob, ipc.Rights.send_only()))
+        is .Err(ipc.Failure.RightMissing)
+    assert (try r.receive(dave, dave_send)) is .Err(ipc.Failure.RightMissing)
+    assert (try r.close_endpoint(dave, dave_send)) is .Err(ipc.Failure.RightMissing)
+    assert (try r.revoke(dave, carol_mgr)) is .Err(ipc.Failure.NotAuthorized)
+    assert (try r.send(alice, bob_mgr, ipc.Payload.single(1u64)))
+        is .Err(ipc.Failure.WrongHolder)
+    assert (try r.receive(bob, bob_mgr)) is .Err(ipc.Failure.RightMissing)
+    assert (try r.receive(carol, carol_mgr)) is .Err(ipc.Failure.RightMissing)
+    assert r.counts() == three_children
+
+    // The deeply attenuated send-only leaf still sends with its own identity.
+    r.send(dave, dave_send, ipc.Payload.pair(7u64, 8u64))?
+    let delivered = r.receive(alice, ep.handle)?
+    assert delivered.sender == dave
+    assert delivered.payload == ipc.Payload.pair(7u64, 8u64)
+    assert r.counts().messages == 0u64 && r.counts().words == 0u64
+
+    // A Manage ancestor revokes only its subtree (child plus grandchild).
+    assert r.revoke(bob, carol_mgr)? == 2u64
+    assert (try r.grant(carol, carol_mgr, dave, ipc.Rights.send_only()))
+        is .Err(ipc.Failure.RevokedHandle)
+    assert (try r.send(dave, dave_send, ipc.Payload.single(9u64)))
+        is .Err(ipc.Failure.RevokedHandle)
+    // The unrelated parent and root survive revocation.
+    r.send(bob, bob_mgr, ipc.Payload.single(3u64))?
+    let from_bob = r.receive(alice, ep.handle)?
+    assert from_bob.sender == bob && from_bob.payload == ipc.Payload.single(3u64)
+
+    let report = r.close_endpoint(alice, ep.handle)?
+    assert report.dropped_messages == 0u64
+    assert report.dropped_words == 0u64
+    assert report.revoked_handles == 2u64
+    assert report.cancelled_waits == 0u64
+    assert r.counts() == ipc.Counts {
+        endpoints: 0u64,
+        handles: 0u64,
+        messages: 0u64,
+        words: 0u64,
+        waiters: 0u64,
+    }
+    assert r.audit().count == 0u64
+}
+
+test "independent cross-endpoint reuse isolates generations and revoked handles" {
+    let r = ipc.Realm.new(ipc.Config {
+        max_endpoints: 2u64,
+        max_handles: 8u64,
+        max_queue_depth: 2u64,
+        max_messages: 4u64,
+        max_message_words: 2u64,
+        word_budget: 8u64,
+    })?
+    let alice = ipc.TaskId.from_raw(101u64)
+    let bob = ipc.TaskId.from_raw(202u64)
+    let carol = ipc.TaskId.from_raw(303u64)
+    let a = r.create_endpoint(alice, 2u64)?
+    let b = r.create_endpoint(alice, 2u64)?
+    assert a.endpoint.id() == 1u64 && a.endpoint.generation() == 1u64
+    assert b.endpoint.id() == 2u64 && b.endpoint.generation() == 1u64
+
+    let h_a = r.grant(alice, a.handle, bob, ipc.Rights.send_only())?
+    assert h_a.id() == 3u64 && h_a.generation() == 1u64
+    r.send(alice, a.handle, ipc.Payload.single(0x11u64))?
+    r.send(alice, b.handle, ipc.Payload.single(0x22u64))?
+
+    assert r.revoke(alice, h_a)? == 1u64
+    assert (try r.send(bob, h_a, ipc.Payload.single(1u64)))
+        is .Err(ipc.Failure.RevokedHandle)
+    // Reusing the revoked handle slot for another endpoint invalidates the old ID.
+    let h_b = r.grant(alice, b.handle, bob, ipc.Rights.send_only())?
+    assert h_b.id() == h_a.id() && h_b.generation() == 2u64
+    assert (try r.send(bob, h_a, ipc.Payload.single(2u64)))
+        is .Err(ipc.Failure.StaleHandle)
+    r.send(bob, h_b, ipc.Payload.single(0x33u64))?
+    assert r.endpoint_status(a.endpoint) == ipc.EndpointStatus.Live {
+        owner: alice,
+        capacity: 2u64,
+        queued: 1u64,
+    }
+    assert r.endpoint_status(b.endpoint) == ipc.EndpointStatus.Live {
+        owner: alice,
+        capacity: 2u64,
+        queued: 2u64,
+    }
+    let from_a = r.receive(alice, a.handle)?
+    assert from_a.payload == ipc.Payload.single(0x11u64)
+    let from_b1 = r.receive(alice, b.handle)?
+    assert from_b1.payload == ipc.Payload.single(0x22u64)
+    let from_b2 = r.receive(alice, b.handle)?
+    assert from_b2.sender == bob && from_b2.payload == ipc.Payload.single(0x33u64)
+
+    // Closing endpoint A revokes only handles bound to A, not the reused slot now on B.
+    let closed_a = r.close_endpoint(alice, a.handle)?
+    assert closed_a.dropped_messages == 0u64 && closed_a.dropped_words == 0u64
+    assert closed_a.revoked_handles == 1u64
+    assert closed_a.cancelled_waits == 0u64
+    assert r.endpoint_status(a.endpoint) == ipc.EndpointStatus.Stale
+    assert (try r.close_endpoint(alice, a.handle)) is .Err(ipc.Failure.RevokedHandle)
+    assert (try r.send(alice, a.handle, ipc.Payload.empty()))
+        is .Err(ipc.Failure.RevokedHandle)
+    r.send(bob, h_b, ipc.Payload.single(0x44u64))?
+    let b_after = r.receive(alice, b.handle)?
+    assert b_after.payload == ipc.Payload.single(0x44u64)
+
+    // The freed endpoint and handle slots reuse IDs with incremented generations.
+    let c = r.create_endpoint(carol, 1u64)?
+    assert c.endpoint.id() == a.endpoint.id() && c.endpoint.generation() == 2u64
+    assert c.handle.id() == a.handle.id() && c.handle.generation() == 2u64
+    assert r.endpoint_status(a.endpoint) == ipc.EndpointStatus.Stale
+    assert r.endpoint_status(c.endpoint) == ipc.EndpointStatus.Live {
+        owner: carol,
+        capacity: 1u64,
+        queued: 0u64,
+    }
+    assert (try r.send(alice, a.handle, ipc.Payload.empty()))
+        is .Err(ipc.Failure.StaleHandle)
+    assert (try r.send(alice, c.handle, ipc.Payload.single(5u64)))
+        is .Err(ipc.Failure.WrongHolder)
+    r.send(carol, c.handle, ipc.Payload.single(0x55u64))?
+    let c_msg = r.receive(carol, c.handle)?
+    assert c_msg.payload == ipc.Payload.single(0x55u64)
+
+    // Forged, out-of-range, and zero-generation probes fail closed.
+    assert (try r.send(alice, ipc.HandleId.from_parts(0u64, 1u64), ipc.Payload.empty()))
+        is .Err(ipc.Failure.StaleHandle)
+    assert (try r.send(alice, ipc.HandleId.from_parts(99u64, 1u64), ipc.Payload.empty()))
+        is .Err(ipc.Failure.StaleHandle)
+    assert (try r.send(alice, ipc.HandleId.from_parts(1u64, 0u64), ipc.Payload.empty()))
+        is .Err(ipc.Failure.StaleHandle)
+    assert r.endpoint_status(ipc.EndpointRef.from_parts(0u64, 1u64)) == ipc.EndpointStatus.Stale
+    assert r.endpoint_status(ipc.EndpointRef.from_parts(99u64, 1u64)) == ipc.EndpointStatus.Stale
+
+    let closed_b = r.close_endpoint(alice, b.handle)?
+    assert closed_b.dropped_messages == 0u64 && closed_b.revoked_handles == 2u64
+    let closed_c = r.close_endpoint(carol, c.handle)?
+    assert closed_c.dropped_messages == 0u64 && closed_c.revoked_handles == 1u64
+    assert r.counts() == ipc.Counts {
+        endpoints: 0u64,
+        handles: 0u64,
+        messages: 0u64,
+        words: 0u64,
+        waiters: 0u64,
+    }
+    assert r.audit().count == 0u64
+}
+
+test "independent bounded message, word, and queue quotas fail atomically" {
+    let r = ipc.Realm.new(ipc.Config {
+        max_endpoints: 2u64,
+        max_handles: 8u64,
+        max_messages: 3u64,
+        max_waiters: 4u64,
+        max_queue_depth: 2u64,
+        max_message_words: 2u64,
+        word_budget: 3u64,
+    })?
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let a = r.create_endpoint(alice, 2u64)?
+    let b = r.create_endpoint(alice, 2u64)?
+    let bob_send_a = r.grant(alice, a.handle, bob, ipc.Rights.send_only())?
+
+    r.send(bob, bob_send_a, ipc.Payload.pair(1u64, 2u64))?
+    r.send(alice, a.handle, ipc.Payload.single(3u64))?
+    let full = r.counts()
+    assert full.messages == 2u64 && full.words == 3u64
+
+    // Queue Backpressure wins before realm quota checks; no failure mutates state.
+    assert (try r.send(bob, bob_send_a, ipc.Payload.single(4u64)))
+        is .Err(ipc.Failure.Backpressure)
+    assert (try r.send(alice, a.handle, ipc.Payload.empty()))
+        is .Err(ipc.Failure.Backpressure)
+    assert r.counts() == full
+    // Endpoint B has room and message quota room, but word budget is exhausted.
+    assert (try r.send(alice, b.handle, ipc.Payload.single(4u64)))
+        is .Err(ipc.Failure.QuotaExceeded)
+    let bad_tail = ipc.Payload { words: [1u64, 9u64, 0u64, 0u64], len: 1u64 }
+    let too_large = ipc.Payload { words: [1u64, 2u64, 3u64, 0u64], len: 3u64 }
+    let hidden_word = ipc.Payload { words: [7u64, 0u64, 0u64, 0u64], len: 0u64 }
+    assert (try r.send(alice, b.handle, bad_tail)) is .Err(ipc.Failure.InvalidPayload)
+    assert (try r.send(alice, b.handle, too_large)) is .Err(ipc.Failure.MessageTooLarge)
+    assert (try r.send(alice, b.handle, hidden_word)) is .Err(ipc.Failure.InvalidPayload)
+    assert r.counts() == full
+
+    // Empty messages cost zero words, so they still fit an exhausted word budget.
+    r.send(alice, b.handle, ipc.Payload.empty())?
+    let message_full = r.counts()
+    assert message_full.messages == 3u64 && message_full.words == 3u64
+    assert (try r.send(alice, b.handle, ipc.Payload.single(5u64)))
+        is .Err(ipc.Failure.QuotaExceeded)
+    assert r.counts() == message_full
+
+    // Receiving frees words and message slots exactly; the two-word send hits budget exactly.
+    let first = r.receive(alice, a.handle)?
+    assert first.sender == bob && first.payload == ipc.Payload.pair(1u64, 2u64)
+    let freed = r.counts()
+    assert freed.messages == 2u64 && freed.words == 1u64
+    r.send(alice, b.handle, ipc.Payload.pair(6u64, 7u64))?
+    let refilled = r.counts()
+    assert refilled.messages == 3u64 && refilled.words == 3u64
+    assert (try r.send(alice, b.handle, ipc.Payload.single(8u64)))
+        is .Err(ipc.Failure.Backpressure)
+    assert (try r.send(bob, bob_send_a, ipc.Payload.single(8u64)))
+        is .Err(ipc.Failure.QuotaExceeded)
+    assert r.counts() == refilled
+
+    // Receiving a zero-word message leaves the word budget exhausted.
+    let empty_received = r.receive(alice, b.handle)?
+    assert empty_received.sender == alice && empty_received.payload == ipc.Payload.empty()
+    let after_empty = r.counts()
+    assert after_empty.messages == 2u64 && after_empty.words == 3u64
+    assert (try r.send(alice, b.handle, ipc.Payload.single(9u64)))
+        is .Err(ipc.Failure.QuotaExceeded)
+    assert r.counts() == after_empty
+    let pair_received = r.receive(alice, b.handle)?
+    assert pair_received.payload == ipc.Payload.pair(6u64, 7u64)
+
+    // FIFO remains per endpoint while realm quota is shared across endpoints.
+    r.send(bob, bob_send_a, ipc.Payload.pair(9u64, 10u64))?
+    let older_a = r.receive(alice, a.handle)?
+    assert older_a.sender == alice && older_a.payload == ipc.Payload.single(3u64)
+    let newer_a = r.receive(alice, a.handle)?
+    assert newer_a.sender == bob && newer_a.payload == ipc.Payload.pair(9u64, 10u64)
+    let final_counts = r.counts()
+    assert final_counts.messages == 0u64 && final_counts.words == 0u64
+
+    let closed_a = r.close_endpoint(alice, a.handle)?
+    assert closed_a.revoked_handles == 2u64
+    let closed_b = r.close_endpoint(alice, b.handle)?
+    assert closed_b.revoked_handles == 1u64
+    assert r.counts() == ipc.Counts {
+        endpoints: 0u64,
+        handles: 0u64,
+        messages: 0u64,
+        words: 0u64,
+        waiters: 0u64,
+    }
+    assert r.audit().count == 0u64
+}
+
+test "independent endpoint, handle, and waiter limits fail without consuming slots" {
+    let r = ipc.Realm.new(ipc.Config {
+        max_endpoints: 2u64,
+        max_handles: 4u64,
+        max_waiters: 1u64,
+        max_queue_depth: 1u64,
+        max_messages: 4u64,
+        max_message_words: 1u64,
+        word_budget: 8u64,
+    })?
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let carol = ipc.TaskId.from_raw(3u64)
+    let a = r.create_endpoint(alice, 1u64)?
+    let b = r.create_endpoint(alice, 1u64)?
+    let two_tables = r.counts()
+    assert two_tables.endpoints == 2u64 && two_tables.handles == 2u64
+    assert (try r.create_endpoint(alice, 1u64)) is .Err(ipc.Failure.EndpointLimit)
+    assert r.counts() == two_tables
+
+    let bob_send = r.grant(alice, a.handle, bob, ipc.Rights.send_only())?
+    let bob_recv = r.grant(alice, a.handle, bob, ipc.Rights.receive_only())?
+    let handles_full = r.counts()
+    assert handles_full.handles == 4u64
+    assert (try r.grant(alice, a.handle, carol, ipc.Rights.send_only()))
+        is .Err(ipc.Failure.HandleLimit)
+    assert r.counts() == handles_full
+
+    // One blocked wait fills the waiter table; immediate readiness bypasses it.
+    let w1 = token_of(r.wait(bob, bob_recv, ipc.WaitKind.Receive)?)
+    assert w1.generation() == 1u64
+    assert (try r.wait(bob, bob_recv, ipc.WaitKind.Receive))
+        is .Err(ipc.Failure.WaitLimit)
+    assert r.counts().waiters == 1u64
+    assert r.wait(alice, a.handle, ipc.WaitKind.Send)? == ipc.WaitOutcome.Ready
+    assert r.counts().waiters == 1u64
+    assert (try r.wait(alice, b.handle, ipc.WaitKind.Receive))
+        is .Err(ipc.Failure.WaitLimit)
+    assert r.counts().waiters == 1u64
+
+    // Cancelling frees the waiter slot; reuse increments the token generation.
+    r.cancel_wait(bob, w1)?
+    let w2 = token_of(r.wait(alice, b.handle, ipc.WaitKind.Receive)?)
+    assert w2.id() == w1.id() && w2.generation() == 2u64
+    assert (try r.wait_status(bob, w1)) is .Err(ipc.Failure.StaleWait)
+    assert (try r.cancel_wait(bob, w1)) is .Err(ipc.Failure.StaleWait)
+    assert r.wait_status(alice, w2)? == ipc.WaitStatus.Waiting
+    r.cancel_wait(alice, w2)?
+    assert r.counts().waiters == 0u64
+
+    // Revoking frees one handle slot; reuse increments only that slot's generation.
+    assert r.revoke(bob, bob_send)? == 1u64
+    let carol_send = r.grant(alice, a.handle, carol, ipc.Rights.send_only())?
+    assert carol_send.id() == bob_send.id() && carol_send.generation() == 2u64
+    assert (try r.send(bob, bob_send, ipc.Payload.empty()))
+        is .Err(ipc.Failure.StaleHandle)
+    assert (try r.grant(alice, a.handle, carol, ipc.Rights.receive_only()))
+        is .Err(ipc.Failure.HandleLimit)
+    r.send(carol, carol_send, ipc.Payload.single(7u64))?
+    assert r.revoke(bob, bob_recv)? == 1u64
+
+    // Closing A refunds queued words/handles; failed creation did not advance generations.
+    let closed_a = r.close_endpoint(alice, a.handle)?
+    assert closed_a.dropped_messages == 1u64 && closed_a.dropped_words == 1u64
+    assert closed_a.revoked_handles == 2u64
+    assert r.counts().endpoints == 1u64 && r.counts().handles == 1u64
+    let c = r.create_endpoint(alice, 1u64)?
+    assert c.endpoint.id() == a.endpoint.id() && c.endpoint.generation() == 2u64
+    assert c.handle.id() == a.handle.id() && c.handle.generation() == 2u64
+    assert r.endpoint_status(a.endpoint) == ipc.EndpointStatus.Stale
+    assert (try r.send(bob, bob_recv, ipc.Payload.empty()))
+        is .Err(ipc.Failure.RevokedHandle)
+    let closed_b = r.close_endpoint(alice, b.handle)?
+    assert closed_b.revoked_handles == 1u64
+    let closed_c = r.close_endpoint(alice, c.handle)?
+    assert closed_c.revoked_handles == 1u64
+    assert r.counts() == ipc.Counts {
+        endpoints: 0u64,
+        handles: 0u64,
+        messages: 0u64,
+        words: 0u64,
+        waiters: 0u64,
+    }
+    assert r.audit().count == 0u64
+}
+
+test "independent revoked blocked operations cancel waits without dropping messages" {
+    let r = ipc.Realm.new(ipc.Config {
+        max_queue_depth: 1u64,
+        max_messages: 4u64,
+        max_waiters: 4u64,
+        max_message_words: 2u64,
+        word_budget: 4u64,
+    })?
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let carol = ipc.TaskId.from_raw(3u64)
+    let ep = r.create_endpoint(alice, 1u64)?
+    let bob_mgr = r.grant(alice, ep.handle, bob, ipc.Rights {
+        send: true,
+        receive: true,
+        manage: true,
+    })?
+    let carol_recv = r.grant(bob, bob_mgr, carol, ipc.Rights.receive_only())?
+    let bob_send = r.grant(alice, ep.handle, bob, ipc.Rights.send_only())?
+
+    let carol_wait = token_of(r.wait(carol, carol_recv, ipc.WaitKind.Receive)?)
+    assert r.wait_status(carol, carol_wait)? == ipc.WaitStatus.Waiting
+    r.send(alice, ep.handle, ipc.Payload.single(5u64))?
+    assert r.wait_status(carol, carol_wait)? == ipc.WaitStatus.Ready
+    let bob_send_wait = token_of(r.wait(bob, bob_send, ipc.WaitKind.Send)?)
+    assert r.wait_status(bob, bob_send_wait)? == ipc.WaitStatus.Waiting
+    assert r.counts().waiters == 2u64
+
+    // Revoking the Manage parent cascades to the child and cancels its wait only.
+    assert r.revoke(alice, bob_mgr)? == 2u64
+    assert r.wait_status(carol, carol_wait)? == ipc.WaitStatus.Cancelled
+    assert (try r.cancel_wait(carol, carol_wait)) is .Err(ipc.Failure.AlreadyCancelled)
+    assert (try r.send(carol, carol_recv, ipc.Payload.single(6u64)))
+        is .Err(ipc.Failure.RevokedHandle)
+    assert (try r.receive(carol, carol_recv)) is .Err(ipc.Failure.RevokedHandle)
+    assert (try r.close_endpoint(bob, bob_mgr)) is .Err(ipc.Failure.RevokedHandle)
+    assert (try r.revoke(alice, bob_mgr)) is .Err(ipc.Failure.RevokedHandle)
+    // Unrelated sibling send handle and its blocked wait survive; message stays queued.
+    assert r.wait_status(bob, bob_send_wait)? == ipc.WaitStatus.Waiting
+    assert r.counts().waiters == 1u64
+    assert r.endpoint_status(ep.endpoint) == ipc.EndpointStatus.Live {
+        owner: alice,
+        capacity: 1u64,
+        queued: 1u64,
+    }
+    assert r.counts().handles == 2u64 && r.counts().messages == 1u64
+
+    // Draining makes the surviving send wait Ready; cancel still never sends.
+    let received = r.receive(alice, ep.handle)?
+    assert received.sender == alice && received.payload == ipc.Payload.single(5u64)
+    assert r.wait_status(bob, bob_send_wait)? == ipc.WaitStatus.Ready
+    r.cancel_wait(bob, bob_send_wait)?
+    assert r.wait_status(bob, bob_send_wait)? == ipc.WaitStatus.Cancelled
+    assert r.counts().waiters == 0u64 && r.counts().messages == 0u64
+    assert r.revoke(bob, bob_send)? == 1u64
+    assert (try r.send(bob, bob_send, ipc.Payload.empty()))
+        is .Err(ipc.Failure.RevokedHandle)
+    assert (try r.cancel_wait(bob, bob_send_wait)) is .Err(ipc.Failure.AlreadyCancelled)
+
+    // Both revoked handles are gone; only the root remains to close the endpoint.
+    let report = r.close_endpoint(alice, ep.handle)?
+    assert report.dropped_messages == 0u64
+    assert report.dropped_words == 0u64
+    assert report.revoked_handles == 1u64
+    assert report.cancelled_waits == 0u64
+    assert r.counts() == ipc.Counts {
+        endpoints: 0u64,
+        handles: 0u64,
+        messages: 0u64,
+        words: 0u64,
+        waiters: 0u64,
+    }
+    assert r.audit().count == 0u64
+}
+
+test "independent wait and cancel interleavings remain passive and generation-qualified" {
+    let r = ipc.Realm.new(ipc.Config {
+        max_queue_depth: 1u64,
+        max_messages: 4u64,
+        max_waiters: 2u64,
+        max_message_words: 2u64,
+        word_budget: 8u64,
+    })?
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let a = r.create_endpoint(alice, 1u64)?
+    let b = r.create_endpoint(alice, 1u64)?
+    let bob_recv_a = r.grant(alice, a.handle, bob, ipc.Rights.receive_only())?
+
+    let t1 = token_of(r.wait(bob, bob_recv_a, ipc.WaitKind.Receive)?)
+    assert t1.id() == 1u64 && t1.generation() == 1u64
+    r.send(alice, a.handle, ipc.Payload.single(10u64))?
+    assert r.wait_status(bob, t1)? == ipc.WaitStatus.Ready
+    r.cancel_wait(bob, t1)?
+    assert r.wait_status(bob, t1)? == ipc.WaitStatus.Cancelled
+    assert r.endpoint_status(a.endpoint) == ipc.EndpointStatus.Live {
+        owner: alice,
+        capacity: 1u64,
+        queued: 1u64,
+    }
+
+    // A cancelled token's slot is reused with a new generation for a blocked send.
+    let t2 = token_of(r.wait(alice, a.handle, ipc.WaitKind.Send)?)
+    assert t2.id() == t1.id() && t2.generation() == 2u64
+    assert (try r.wait_status(bob, t1)) is .Err(ipc.Failure.StaleWait)
+    assert (try r.cancel_wait(bob, t1)) is .Err(ipc.Failure.StaleWait)
+    let received10 = r.receive(alice, a.handle)?
+    assert received10.payload == ipc.Payload.single(10u64)
+    assert r.wait_status(alice, t2)? == ipc.WaitStatus.Ready
+    r.cancel_wait(alice, t2)?
+    assert r.wait_status(alice, t2)? == ipc.WaitStatus.Cancelled
+    // Ready-before-cancel does not reserve capacity; the actual operation still works.
+    r.send(alice, a.handle, ipc.Payload.single(11u64))?
+    let received11 = r.receive(bob, bob_recv_a)?
+    assert received11.payload == ipc.Payload.single(11u64)
+
+    // Two simultaneously blocked tokens on different endpoints cancel independently.
+    r.send(alice, a.handle, ipc.Payload.single(12u64))?
+    let t3 = token_of(r.wait(alice, a.handle, ipc.WaitKind.Send)?)
+    assert t3.id() == t1.id() && t3.generation() == 3u64
+    let t4 = token_of(r.wait(alice, b.handle, ipc.WaitKind.Receive)?)
+    assert t4.id() == 2u64 && t4.generation() == 1u64
+    assert r.wait_status(alice, t3)? == ipc.WaitStatus.Waiting
+    assert r.wait_status(alice, t4)? == ipc.WaitStatus.Waiting
+    assert r.counts().waiters == 2u64
+    r.cancel_wait(alice, t3)?
+    assert r.wait_status(alice, t4)? == ipc.WaitStatus.Waiting
+    assert r.counts().waiters == 1u64
+    let t5 = token_of(r.wait(alice, a.handle, ipc.WaitKind.Send)?)
+    assert t5.id() == t3.id() && t5.generation() == 4u64
+    assert (try r.wait_status(alice, t3)) is .Err(ipc.Failure.StaleWait)
+    assert r.wait_status(alice, t4)? == ipc.WaitStatus.Waiting
+    assert r.counts().waiters == 2u64
+    r.cancel_wait(alice, t5)?
+    r.cancel_wait(alice, t4)?
+    assert r.counts().waiters == 0u64
+    assert r.wait_status(alice, t5)? == ipc.WaitStatus.Cancelled
+    assert r.wait_status(alice, t4)? == ipc.WaitStatus.Cancelled
+    // Cancelling blocked send tokens never consumed the queued message.
+    let received12 = r.receive(bob, bob_recv_a)?
+    assert received12.payload == ipc.Payload.single(12u64)
+    assert r.counts().messages == 0u64 && r.counts().words == 0u64
+
+    let closed_a = r.close_endpoint(alice, a.handle)?
+    assert closed_a.revoked_handles == 2u64
+    let closed_b = r.close_endpoint(alice, b.handle)?
+    assert closed_b.revoked_handles == 1u64
+    assert r.counts() == ipc.Counts {
+        endpoints: 0u64,
+        handles: 0u64,
+        messages: 0u64,
+        words: 0u64,
+        waiters: 0u64,
+    }
+    assert r.audit().count == 0u64
+}
+
+test "independent teardown fault is one-shot, authorized, and endpoint-qualified" {
+    let r = ipc.Realm.new(ipc.Config {
+        max_endpoints: 2u64,
+        max_handles: 8u64,
+        max_messages: 4u64,
+        max_waiters: 4u64,
+        max_queue_depth: 2u64,
+        max_message_words: 2u64,
+        word_budget: 8u64,
+    })?
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let a = r.create_endpoint(alice, 2u64)?
+    let b = r.create_endpoint(alice, 2u64)?
+    let bob_a_all = r.grant(alice, a.handle, bob, ipc.Rights {
+        send: true,
+        receive: true,
+    })?
+    let bob_b_send = r.grant(alice, b.handle, bob, ipc.Rights.send_only())?
+    r.send(alice, a.handle, ipc.Payload.pair(1u64, 2u64))?
+    r.send(bob, bob_a_all, ipc.Payload.single(3u64))?
+    r.send(alice, b.handle, ipc.Payload.pair(4u64, 5u64))?
+    let bob_send_wait = token_of(r.wait(bob, bob_a_all, ipc.WaitKind.Send)?)
+    assert r.wait_status(bob, bob_send_wait)? == ipc.WaitStatus.Waiting
+    let before = r.counts()
+    assert before == ipc.Counts {
+        endpoints: 2u64,
+        handles: 4u64,
+        messages: 3u64,
+        words: 5u64,
+        waiters: 1u64,
+    }
+
+    r.fail_next_close_once(a.endpoint)
+    // Preflight failures do not consume the armed fault or mutate state.
+    assert (try r.close_endpoint(alice, bob_a_all)) is .Err(ipc.Failure.WrongHolder)
+    assert (try r.close_endpoint(bob, bob_a_all)) is .Err(ipc.Failure.RightMissing)
+    assert (try r.close_endpoint(ipc.TaskId.from_raw(0u64), a.handle))
+        is .Err(ipc.Failure.InvalidActor)
+    assert (try r.close_endpoint(alice, ipc.HandleId.from_parts(99u64, 1u64)))
+        is .Err(ipc.Failure.StaleHandle)
+    assert r.counts() == before
+    assert r.wait_status(bob, bob_send_wait)? == ipc.WaitStatus.Waiting
+
+    // Closing another endpoint succeeds without consuming A's armed fault.
+    let closed_b = r.close_endpoint(alice, b.handle)?
+    assert closed_b.dropped_messages == 1u64
+    assert closed_b.dropped_words == 2u64
+    assert closed_b.revoked_handles == 2u64
+    assert closed_b.cancelled_waits == 0u64
+    assert r.counts() == ipc.Counts {
+        endpoints: 1u64,
+        handles: 2u64,
+        messages: 2u64,
+        words: 3u64,
+        waiters: 1u64,
+    }
+    assert r.endpoint_status(b.endpoint) == ipc.EndpointStatus.Stale
+
+    // The next matching close fails before any mutation and consumes the fault.
+    let mid = r.counts()
+    assert (try r.close_endpoint(alice, a.handle)) is .Err(ipc.Failure.TeardownIncomplete)
+    assert r.counts() == mid
+    assert r.endpoint_status(a.endpoint) == ipc.EndpointStatus.Live {
+        owner: alice,
+        capacity: 2u64,
+        queued: 2u64,
+    }
+    assert r.wait_status(bob, bob_send_wait)? == ipc.WaitStatus.Waiting
+    assert (try r.send(bob, bob_a_all, ipc.Payload.single(6u64)))
+        is .Err(ipc.Failure.Backpressure)
+    assert r.counts() == mid
+
+    // Retry succeeds with exact accounting and no residual fault.
+    let closed_a = r.close_endpoint(alice, a.handle)?
+    assert closed_a.dropped_messages == 2u64
+    assert closed_a.dropped_words == 3u64
+    assert closed_a.revoked_handles == 2u64
+    assert closed_a.cancelled_waits == 1u64
+    assert r.counts() == ipc.Counts {
+        endpoints: 0u64,
+        handles: 0u64,
+        messages: 0u64,
+        words: 0u64,
+        waiters: 0u64,
+    }
+    assert r.wait_status(bob, bob_send_wait)? == ipc.WaitStatus.Cancelled
+    assert (try r.cancel_wait(bob, bob_send_wait)) is .Err(ipc.Failure.AlreadyCancelled)
+    assert (try r.send(bob, bob_a_all, ipc.Payload.empty()))
+        is .Err(ipc.Failure.RevokedHandle)
+    assert (try r.close_endpoint(alice, a.handle)) is .Err(ipc.Failure.RevokedHandle)
+
+    // A fault armed on a stale generation does not affect a reused endpoint slot.
+    let c = r.create_endpoint(alice, 1u64)?
+    assert c.endpoint.id() == a.endpoint.id() && c.endpoint.generation() == 2u64
+    r.fail_next_close_once(a.endpoint)
+    let closed_c = r.close_endpoint(alice, c.handle)?
+    assert closed_c.dropped_messages == 0u64
+    assert closed_c.dropped_words == 0u64
+    assert closed_c.revoked_handles == 1u64
+    assert closed_c.cancelled_waits == 0u64
+    assert r.counts().endpoints == 0u64 && r.counts().handles == 0u64
+    assert r.audit().count == 0u64
+}

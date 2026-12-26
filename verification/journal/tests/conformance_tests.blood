@@ -1,0 +1,674 @@
+/// Independent conformance tests for `components/journal/` over actual
+/// `components/recovery/` serialized two-slot images.
+///
+/// Scope: deterministic host Blood VM byte/model tests only. They do not model
+/// durable storage, fsync/ordering, atomic sectors, real locks, guest boot, or
+/// power-cut survival. The bounded two-slot history test states the model's
+/// documented limitation explicitly instead of claiming unbounded ID protection.
+namespace journal.verify;
+
+priv fn schema(major: u16, minor: u16) -> recovery.SchemaVersion {
+    recovery.SchemaVersion { major, minor }
+}
+
+priv fn rmin() -> recovery.SchemaVersion {
+    schema(1u16, 0u16)
+}
+
+priv fn rmax() -> recovery.SchemaVersion {
+    schema(2u16, 9u16)
+}
+
+priv fn pair1() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId {
+            lo: 0x1111_1111_1111_1111u64,
+            hi: 0x2222_2222_2222_2222u64,
+        },
+        state: recovery.StateRef {
+            schema: schema(1u16, 0u16),
+            epoch: 1u64,
+            digest_lo: 0x3333_3333_3333_3333u64,
+            digest_hi: 0x4444_4444_4444_4444u64,
+        },
+    }
+}
+
+priv fn pair2() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId {
+            lo: 0x5555_5555_5555_5555u64,
+            hi: 0x6666_6666_6666_6666u64,
+        },
+        state: recovery.StateRef {
+            schema: schema(2u16, 0u16),
+            epoch: 2u64,
+            digest_lo: 0x7777_7777_7777_7777u64,
+            digest_hi: 0x8888_8888_8888_8888u64,
+        },
+    }
+}
+
+priv fn pair3() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId {
+            lo: 0x9999_9999_9999_9999u64,
+            hi: 0xaaaa_aaaa_aaaa_aaaau64,
+        },
+        state: recovery.StateRef {
+            schema: schema(2u16, 1u16),
+            epoch: 3u64,
+            digest_lo: 0xbbbb_bbbb_bbbb_bbbbu64,
+            digest_hi: 0xcccc_cccc_cccc_ccccu64,
+        },
+    }
+}
+
+priv fn raw_record(
+    sequence: u64,
+    status: recovery.TxStatus,
+    verified: bool,
+    transaction: u64,
+    idempotency: u64,
+    pair: recovery.Pair,
+    tick: u64,
+) -> recovery.Record {
+    recovery.Record {
+        sequence,
+        status,
+        verified,
+        transaction,
+        idempotency,
+        generation: pair.generation,
+        state: pair.state,
+        min_schema: rmin(),
+        max_schema: rmax(),
+        tick,
+    }
+}
+
+priv fn selected_pair(slot_a: [u8], slot_b: [u8]) -> Option<recovery.Pair> {
+    let report = recovery.recover(slot_a, slot_b)
+    match report.decision {
+        .BootSelected { pair, .. } => Option.Some(pair),
+        .RecoveryRequired { .. } => Option.None,
+    }
+}
+
+priv fn selected_sequence(report: recovery.RecoveryReport) -> u64 {
+    match report.decision {
+        .BootSelected { sequence, .. } => sequence,
+        _ => 0u64,
+    }
+}
+
+priv fn copy_bytes(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(data.len)
+    for i in 0..data.len {
+        out.push(data[i])
+    }
+    out
+}
+
+priv fn slot_malformed(raw: [u8]) -> bool {
+    match recovery.classify_slot(raw) {
+        .Malformed { .. } => true,
+        _ => false,
+    }
+}
+
+priv struct TestSlots {
+    slot_a: Vec<u8>,
+    slot_b: Vec<u8>,
+}
+
+priv fn commit_pair(
+    slot_a: [u8],
+    slot_b: [u8],
+    writer: u64,
+    transaction: u64,
+    idempotency: u64,
+    pair: recovery.Pair,
+    first_tick: u64,
+) -> TestSlots {
+    let b = match (try journal.begin(
+        slot_a, slot_b, writer, transaction, idempotency, pair,
+        rmin(), rmax(), first_tick,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return TestSlots { slot_a: Vec.new<u8>(), slot_b: Vec.new<u8>() },
+    }
+    let s = match (try journal.advance(
+        b.slot_a, b.slot_b, b.ownership, recovery.TxStatus.Staged, false, first_tick + 1u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return TestSlots { slot_a: Vec.new<u8>(), slot_b: Vec.new<u8>() },
+    }
+    let a = match (try journal.advance(
+        s.slot_a, s.slot_b, s.ownership,
+        recovery.TxStatus.Activating, false, first_tick + 2u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return TestSlots { slot_a: Vec.new<u8>(), slot_b: Vec.new<u8>() },
+    }
+    let r = match (try journal.advance(
+        a.slot_a, a.slot_b, a.ownership,
+        recovery.TxStatus.Ready, true, first_tick + 3u64,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => return TestSlots { slot_a: Vec.new<u8>(), slot_b: Vec.new<u8>() },
+    }
+    match (try journal.advance(
+        r.slot_a, r.slot_b, r.ownership,
+        recovery.TxStatus.Committed, true, first_tick + 4u64,
+    )) {
+        .Ok(value) => TestSlots { slot_a: value.slot_a, slot_b: value.slot_b },
+        .Err(_) => TestSlots { slot_a: Vec.new<u8>(), slot_b: Vec.new<u8>() },
+    }
+}
+
+/// Byte-level tear check for an explicit rollback write. Partial writes must keep
+/// selecting the preserved baseline sequence (and target pair); only the complete
+/// verified RolledBack frame selects the new rollback sequence. Malformed torn slots
+/// must refuse normal claims with RecoveryBlocked.
+priv fn rollback_tears_safe(
+    old_a: [u8],
+    old_b: [u8],
+    new_a: [u8],
+    new_b: [u8],
+    written_slot: recovery.Slot,
+    expected_pair: recovery.Pair,
+    baseline_sequence: u64,
+    new_sequence: u64,
+) -> bool {
+    let old_target = if written_slot is recovery.Slot.A { old_a } else { old_b }
+    let new_target = if written_slot is recovery.Slot.A { new_a } else { new_b }
+    let old_other = if written_slot is recovery.Slot.A { old_b } else { old_a }
+    for written in 0..=recovery.RECORD_BYTES {
+        let torn = recovery.simulate_torn_write(old_target, new_target, written)
+        let other = copy_bytes(old_other)
+        let ta = if written_slot is recovery.Slot.A { torn.clone() } else { other.clone() }
+        let tb = if written_slot is recovery.Slot.A { other } else { torn }
+        let report = recovery.recover(ta, tb)
+        let report_pair: Option<recovery.Pair> = match report.decision {
+            .BootSelected { pair, .. } => Option.Some(pair),
+            .RecoveryRequired { .. } => Option.None,
+        }
+        if report_pair != Option.Some(expected_pair) {
+            return false
+        }
+        let seq = selected_sequence(report)
+        if written == recovery.RECORD_BYTES {
+            if seq != new_sequence {
+                return false
+            }
+        } else if seq != baseline_sequence {
+            return false
+        }
+        if slot_malformed(torn) {
+            match (try journal.claim(ta, tb, 901u64, 902u64, 903u64)) {
+                .Ok(_) => return false,
+                .Err(error) => {
+                    if !(error is journal.JournalError.RecoveryBlocked { .. }) {
+                        return false
+                    }
+                },
+            }
+        }
+    }
+    true
+}
+
+test "conformance: concurrent stale writers lose on new, continuation, and rollback bases" {
+    let empty: Vec<u8> = Vec.new<u8>()
+    let p1 = pair1()
+    let p2 = pair2()
+
+    // Two writers claim the empty store's first sequence before either commits.
+    let early_new = journal.claim(empty, empty, 2u64, 22u64, 202u64)?
+    let first = journal.begin(
+        empty, empty, 1u64, 11u64, 101u64, p1, rmin(), rmax(), 1u64,
+    )?
+    let stale_new_record = raw_record(
+        1u64, recovery.TxStatus.Prepared, false, 22u64, 202u64, p1, 1u64,
+    )
+    match (try journal.append(first.slot_a, first.slot_b, early_new, stale_new_record)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.WriterConflict {
+            expected_base: 0u64,
+            observed_head: 1u64,
+        },
+    }
+
+    // Two writers claim the same continuation step; only the first commit lands.
+    let cont_win = journal.claim(first.slot_a, first.slot_b, 1u64, 11u64, 101u64)?
+    let cont_lose = journal.claim(first.slot_a, first.slot_b, 9u64, 11u64, 101u64)?
+    assert cont_win.base_sequence == 1u64
+    assert cont_lose.base_sequence == 1u64
+    let staged_rec = raw_record(
+        2u64, recovery.TxStatus.Staged, false, 11u64, 101u64, p1, 2u64,
+    )
+    let staged = journal.append(
+        first.slot_a, first.slot_b, cont_win, staged_rec,
+    )?
+    match (try journal.append(
+        staged.slot_a, staged.slot_b, cont_lose, staged_rec,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.WriterConflict {
+            expected_base: 1u64,
+            observed_head: 2u64,
+        },
+    }
+
+    // Stale ownership proof predating the winning continuation conflicts too.
+    match (try journal.advance(
+        staged.slot_a, staged.slot_b, first.ownership,
+        recovery.TxStatus.Activating, false, 3u64,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.WriterConflict {
+            expected_base: 1u64,
+            observed_head: 2u64,
+        },
+    }
+
+    let activating = journal.advance(
+        staged.slot_a, staged.slot_b, staged.ownership,
+        recovery.TxStatus.Activating, false, 3u64,
+    )?
+    let ready = journal.advance(
+        activating.slot_a, activating.slot_b, activating.ownership,
+        recovery.TxStatus.Ready, true, 4u64,
+    )?
+    let committed = journal.advance(
+        ready.slot_a, ready.slot_b, ready.ownership,
+        recovery.TxStatus.Committed, true, 5u64,
+    )?
+
+    // Two writers claim the next new transaction; the loser observes the new head.
+    let next_win = journal.claim(committed.slot_a, committed.slot_b, 2u64, 22u64, 202u64)?
+    let next_lose = journal.claim(committed.slot_a, committed.slot_b, 3u64, 33u64, 303u64)?
+    let next_rec = raw_record(
+        6u64, recovery.TxStatus.Prepared, false, 22u64, 202u64, p2, 6u64,
+    )
+    let next = journal.append(
+        committed.slot_a, committed.slot_b, next_win, next_rec,
+    )?
+    let loser_rec = raw_record(
+        6u64, recovery.TxStatus.Prepared, false, 33u64, 303u64, p2, 6u64,
+    )
+    match (try journal.append(next.slot_a, next.slot_b, next_lose, loser_rec)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.WriterConflict {
+            expected_base: 5u64,
+            observed_head: 6u64,
+        },
+    }
+
+    // Stale claims on an in-progress continuation after the new transaction started.
+    let cont2_win = journal.claim(next.slot_a, next.slot_b, 2u64, 22u64, 202u64)?
+    let cont2_lose = journal.claim(next.slot_a, next.slot_b, 9u64, 22u64, 202u64)?
+    let step_rec = raw_record(
+        7u64, recovery.TxStatus.Staged, false, 22u64, 202u64, p2, 7u64,
+    )
+    let step = journal.append(next.slot_a, next.slot_b, cont2_win, step_rec)?
+    match (try journal.append(step.slot_a, step.slot_b, cont2_lose, step_rec)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.WriterConflict {
+            expected_base: 6u64,
+            observed_head: 7u64,
+        },
+    }
+
+    // Two rollback claims on the interrupted head race; the loser conflicts.
+    let rb_win = journal.claim_rollback(
+        step.slot_a, step.slot_b, 4u64, 44u64, 404u64, p1,
+    )?
+    let rb_lose = journal.claim_rollback(
+        step.slot_a, step.slot_b, 5u64, 55u64, 505u64, p1,
+    )?
+    let rolled = journal.rollback(step.slot_a, step.slot_b, rb_win, p1, 8u64)?
+    match (try journal.rollback(
+        rolled.slot_a, rolled.slot_b, rb_lose, p1, 8u64,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.WriterConflict {
+            expected_base: 7u64,
+            observed_head: 8u64,
+        },
+    }
+    assert selected_pair(rolled.slot_a, rolled.slot_b) == Option.Some(p1)
+}
+
+test "conformance: sequence exhaustion at u64 max never wraps for claim, append, advance, or rollback" {
+    let empty: Vec<u8> = Vec.new<u8>()
+    let p1 = pair1()
+    let p2 = pair2()
+
+    // A non-terminal record at MAX-1 can advance exactly once to sequence MAX.
+    let at_max_minus_one = raw_record(
+        std.u64.MAX - 1u64, recovery.TxStatus.Prepared, false,
+        11u64, 101u64, p1, 1u64,
+    )
+    let start_raw = recovery.encode(at_max_minus_one)?
+    let ownership = journal.Ownership {
+        writer: 1u64,
+        transaction: 11u64,
+        idempotency: 101u64,
+        sequence: std.u64.MAX - 1u64,
+        slot: recovery.Slot.A,
+        status: recovery.TxStatus.Prepared,
+    }
+    let last = journal.advance(
+        start_raw, empty, ownership, recovery.TxStatus.Staged, false, 2u64,
+    )?
+    assert last.record.sequence == std.u64.MAX
+    assert last.ownership.sequence == std.u64.MAX
+
+    // At MAX no further claim, append, advance, or rollback may wrap to 0/1.
+    match (try journal.claim(last.slot_a, last.slot_b, 1u64, 11u64, 101u64)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.SequenceOverflow,
+    }
+    match (try journal.advance(
+        last.slot_a, last.slot_b, last.ownership,
+        recovery.TxStatus.Activating, false, 3u64,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.SequenceOverflow,
+    }
+    let forged = journal.Claim {
+        writer: 2u64,
+        transaction: 22u64,
+        idempotency: 202u64,
+        base_sequence: std.u64.MAX,
+        sequence: 0u64,
+    }
+    let forged_record = raw_record(
+        std.u64.MAX, recovery.TxStatus.Prepared, false, 22u64, 202u64, p2, 2u64,
+    )
+    match (try journal.append(last.slot_a, last.slot_b, forged, forged_record)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.SequenceOverflow,
+    }
+
+    // A terminal MAX head still has no next sequence.
+    let max_head = recovery.encode(raw_record(
+        std.u64.MAX, recovery.TxStatus.Committed, true, 11u64, 101u64, p1, 1u64,
+    ))?
+    match (try journal.claim(max_head, empty, 2u64, 22u64, 202u64)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.SequenceOverflow,
+    }
+
+    // Rollback to a valid older verified terminal also exhausts at MAX.
+    let older_target = recovery.encode(raw_record(
+        std.u64.MAX - 1u64, recovery.TxStatus.Committed, true, 22u64, 202u64, p2, 2u64,
+    ))?
+    match (try journal.claim_rollback(
+        max_head, older_target, 3u64, 33u64, 303u64, p2,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.SequenceOverflow,
+    }
+    assert selected_pair(max_head, older_target) == Option.Some(p1)
+}
+
+test "conformance: explicit rollback validates target, repairs interrupted or failed head, and supersedes current owner" {
+    let empty: Vec<u8> = Vec.new<u8>()
+    let p1 = pair1()
+    let p2 = pair2()
+    let p3 = pair3()
+
+    let v1 = commit_pair(empty, empty, 1u64, 11u64, 101u64, p1, 1u64)
+    let v2 = commit_pair(v1.slot_a, v1.slot_b, 2u64, 22u64, 202u64, p2, 6u64)
+    assert selected_pair(v2.slot_a, v2.slot_b) == Option.Some(p2)
+
+    // Refuse current, mismatched, and reused identities/idempotency.
+    match (try journal.claim_rollback(
+        v2.slot_a, v2.slot_b, 3u64, 33u64, 303u64, p2,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.RollbackTargetIsCurrent,
+    }
+    match (try journal.claim_rollback(
+        v2.slot_a, v2.slot_b, 3u64, 33u64, 303u64, p3,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.RollbackTargetMismatch,
+    }
+    match (try journal.claim_rollback(
+        v2.slot_a, v2.slot_b, 3u64, 22u64, 303u64, p1,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.TransactionFinalized,
+    }
+    match (try journal.claim_rollback(
+        v2.slot_a, v2.slot_b, 3u64, 33u64, 101u64, p1,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.ReplayConflict {
+            reason: recovery.ReplayConflict.IdempotencyReused,
+        },
+    }
+
+    // Successful rollback writes the older pair and keeps current owner in other slot.
+    let rb = journal.claim_rollback(
+        v2.slot_a, v2.slot_b, 3u64, 33u64, 303u64, p1,
+    )?
+    let rival = journal.claim_rollback(
+        v2.slot_a, v2.slot_b, 7u64, 77u64, 707u64, p1,
+    )?
+    let rolled = journal.rollback(v2.slot_a, v2.slot_b, rb, p1, 11u64)?
+    assert rolled.record.sequence == 11u64
+    assert rolled.record.status is recovery.TxStatus.RolledBack
+    assert selected_pair(rolled.slot_a, rolled.slot_b) == Option.Some(p1)
+    match (try journal.rollback(
+        rolled.slot_a, rolled.slot_b, rival, p1, 11u64,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.WriterConflict {
+            expected_base: 10u64,
+            observed_head: 11u64,
+        },
+    }
+    // Current tx22 record still exists in the other slot, so it is superseded.
+    match (try journal.claim(rolled.slot_a, rolled.slot_b, 2u64, 22u64, 202u64)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.SupersededTransaction {
+            transaction: 22u64,
+            owner: 33u64,
+            owner_sequence: 11u64,
+        },
+    }
+    match (try journal.claim_rollback(
+        rolled.slot_a, rolled.slot_b, 4u64, 44u64, 404u64, p1,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.RollbackTargetIsCurrent,
+    }
+
+    // Unverified older terminal record cannot be selected as rollback target.
+    let unverified_old = recovery.encode(raw_record(
+        1u64, recovery.TxStatus.RolledBack, false, 11u64, 101u64, p1, 1u64,
+    ))?
+    let newer = recovery.encode(raw_record(
+        2u64, recovery.TxStatus.Committed, true, 22u64, 202u64, p2, 2u64,
+    ))?
+    match (try journal.claim_rollback(
+        unverified_old, newer, 3u64, 33u64, 303u64, p1,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error
+            == journal.JournalError.RollbackRequiresVerifiedTarget,
+    }
+
+    // Failed head is terminal for ownership, non-terminal for boot fallback, and
+    // can be repaired by explicit rollback to the older verified target.
+    let f = journal.begin(
+        v1.slot_a, v1.slot_b, 2u64, 22u64, 202u64, p2, rmin(), rmax(), 6u64,
+    )?
+    let failed = journal.advance(
+        f.slot_a, f.slot_b, f.ownership, recovery.TxStatus.Failed, false, 7u64,
+    )?
+    assert selected_pair(failed.slot_a, failed.slot_b) == Option.Some(p1)
+    let failed_rb = journal.claim_rollback(
+        failed.slot_a, failed.slot_b, 3u64, 33u64, 303u64, p1,
+    )?
+    let repaired = journal.rollback(
+        failed.slot_a, failed.slot_b, failed_rb, p1, 8u64,
+    )?
+    assert selected_pair(repaired.slot_a, repaired.slot_b) == Option.Some(p1)
+
+    // A new transaction proceeds after rollback in the opposite slot.
+    let next = journal.begin(
+        rolled.slot_a, rolled.slot_b,
+        4u64, 44u64, 404u64, p3, rmin(), rmax(), 12u64,
+    )?
+    assert next.record.sequence == 12u64
+    assert selected_pair(next.slot_a, next.slot_b) == Option.Some(p1)
+}
+
+test "conformance: replay after two-slot history eviction is Fresh and accepted as bounded history" {
+    let empty: Vec<u8> = Vec.new<u8>()
+    let p1 = pair1()
+    let p2 = pair2()
+    let p3 = pair3()
+
+    // Three committed transactions: slot A=tx33 seq15, slot B=tx22 seq10.
+    // tx11's record has been overwritten from both slots (bounded two-slot history).
+    let v1 = commit_pair(empty, empty, 1u64, 11u64, 101u64, p1, 1u64)
+    let v2 = commit_pair(v1.slot_a, v1.slot_b, 2u64, 22u64, 202u64, p2, 6u64)
+    let v3 = commit_pair(v2.slot_a, v2.slot_b, 3u64, 33u64, 303u64, p3, 11u64)
+    let v3_a = recovery.decode(v3.slot_a)?
+    let v3_b = recovery.decode(v3.slot_b)?
+    assert v3_a.transaction == 33u64
+    assert v3_a.sequence == 15u64
+    assert v3_b.transaction == 22u64
+    assert v3_b.sequence == 10u64
+
+    // Still-present older transaction remains refused as superseded.
+    match (try journal.claim(v3.slot_a, v3.slot_b, 4u64, 22u64, 404u64)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.SupersededTransaction {
+            transaction: 22u64,
+            owner: 33u64,
+            owner_sequence: 15u64,
+        },
+    }
+    match (try journal.claim(v3.slot_a, v3.slot_b, 4u64, 44u64, 202u64)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.ReplayConflict {
+            reason: recovery.ReplayConflict.IdempotencyReused,
+        },
+    }
+
+    // Evicted tx11 record is no longer detectable: recovery replay returns Fresh,
+    // and journal accepts the reused transaction identity with a new sequence.
+    let evicted_replay = raw_record(
+        99u64, recovery.TxStatus.Committed, true, 11u64, 101u64, p1, 99u64,
+    )
+    assert recovery.check_replay(v3.slot_a, v3.slot_b, evicted_replay)?
+        == recovery.ReplayCheck.Fresh
+    let evicted_candidate = raw_record(
+        16u64, recovery.TxStatus.Prepared, false, 11u64, 101u64, p1, 16u64,
+    )
+    assert recovery.check_replay(v3.slot_a, v3.slot_b, evicted_candidate)?
+        == recovery.ReplayCheck.Fresh
+    let reclaimed = journal.claim(v3.slot_a, v3.slot_b, 9u64, 11u64, 101u64)?
+    assert reclaimed.base_sequence == 15u64
+    assert reclaimed.sequence == 16u64
+    let accepted = journal.append(
+        v3.slot_a, v3.slot_b, reclaimed, evicted_candidate,
+    )?
+    assert accepted.record.transaction == 11u64
+    assert accepted.record.sequence == 16u64
+}
+
+test "conformance: consecutive interrupted updates repaired by rollback preserve baseline at every byte tear" {
+    let empty: Vec<u8> = Vec.new<u8>()
+    let p1 = pair1()
+    let p2 = pair2()
+    let p3 = pair3()
+
+    let v1 = commit_pair(empty, empty, 1u64, 11u64, 101u64, p1, 1u64)
+    let v1_head = recovery.decode(v1.slot_a)?
+    assert v1_head.sequence == 5u64
+
+    // Interruption 1: tx22 starts after committed p1 and stops at Staged in slot B.
+    let b1 = journal.begin(
+        v1.slot_a, v1.slot_b, 2u64, 22u64, 202u64, p2, rmin(), rmax(), 6u64,
+    )?
+    let s1 = journal.advance(
+        b1.slot_a, b1.slot_b, b1.ownership,
+        recovery.TxStatus.Staged, false, 7u64,
+    )?
+    assert selected_pair(s1.slot_a, s1.slot_b) == Option.Some(p1)
+    match (try journal.claim(s1.slot_a, s1.slot_b, 3u64, 33u64, 303u64)) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.TransactionInProgress,
+    }
+    let rb1 = journal.claim_rollback(
+        s1.slot_a, s1.slot_b, 3u64, 33u64, 303u64, p1,
+    )?
+    let repaired1 = journal.rollback(s1.slot_a, s1.slot_b, rb1, p1, 8u64)?
+    assert repaired1.record.sequence == 8u64
+    assert repaired1.record.status is recovery.TxStatus.RolledBack
+    assert rollback_tears_safe(
+        s1.slot_a, s1.slot_b, repaired1.slot_a, repaired1.slot_b,
+        repaired1.slot, p1, 5u64, 8u64,
+    )
+    match (try journal.claim_rollback(
+        repaired1.slot_a, repaired1.slot_b, 4u64, 44u64, 404u64, p1,
+    )) {
+        .Ok(_) => assert false,
+        .Err(error) => assert error == journal.JournalError.RollbackTargetIsCurrent,
+    }
+
+    // Interruption 2: tx44 starts in opposite slot A and stops at Staged; repair
+    // targets the RolledBack p1 baseline now in slot B.
+    let b2 = journal.begin(
+        repaired1.slot_a, repaired1.slot_b,
+        4u64, 44u64, 404u64, p3, rmin(), rmax(), 9u64,
+    )?
+    let s2 = journal.advance(
+        b2.slot_a, b2.slot_b, b2.ownership,
+        recovery.TxStatus.Staged, false, 10u64,
+    )?
+    assert selected_pair(s2.slot_a, s2.slot_b) == Option.Some(p1)
+    let rb2 = journal.claim_rollback(
+        s2.slot_a, s2.slot_b, 5u64, 55u64, 505u64, p1,
+    )?
+    let repaired2 = journal.rollback(s2.slot_a, s2.slot_b, rb2, p1, 11u64)?
+    assert repaired2.record.sequence == 11u64
+    assert repaired2.record.status is recovery.TxStatus.RolledBack
+    assert rollback_tears_safe(
+        s2.slot_a, s2.slot_b, repaired2.slot_a, repaired2.slot_b,
+        repaired2.slot, p1, 8u64, 11u64,
+    )
+    assert selected_pair(repaired2.slot_a, repaired2.slot_b) == Option.Some(p1)
+
+    // Interruption 3: tx66 starts after the second repair, stops at Staged in the
+    // opposite slot, and is repaired to the same p1 pair once more.
+    let b3 = journal.begin(
+        repaired2.slot_a, repaired2.slot_b,
+        6u64, 66u64, 606u64, p3, rmin(), rmax(), 12u64,
+    )?
+    let s3 = journal.advance(
+        b3.slot_a, b3.slot_b, b3.ownership,
+        recovery.TxStatus.Staged, false, 13u64,
+    )?
+    assert selected_pair(s3.slot_a, s3.slot_b) == Option.Some(p1)
+    let rb3 = journal.claim_rollback(
+        s3.slot_a, s3.slot_b, 7u64, 77u64, 707u64, p1,
+    )?
+    let repaired3 = journal.rollback(s3.slot_a, s3.slot_b, rb3, p1, 14u64)?
+    assert repaired3.record.sequence == 14u64
+    assert repaired3.record.status is recovery.TxStatus.RolledBack
+    assert rollback_tears_safe(
+        s3.slot_a, s3.slot_b, repaired3.slot_a, repaired3.slot_b,
+        repaired3.slot, p1, 11u64, 14u64,
+    )
+    assert selected_pair(repaired3.slot_a, repaired3.slot_b) == Option.Some(p1)
+}
