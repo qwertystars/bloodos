@@ -1,0 +1,28 @@
+/// Host-process Blood VM tests invoking the same pure scenario library used by the
+/// freestanding guest entry, staged beside the real published vm/elf/memory sources.
+/// These tests execute no mapping or guest boot; they are host-process policy checks.
+namespace guest.map.tests;
+
+test "guest prepare scenario consumes real ELF/placement and prepares bounded pages" {
+    assert guest.map.check_prepare() == 0u8
+}
+
+test "guest permission controls enforce ceiling, W^X, and BSS-only refusal" {
+    assert guest.map.check_permissions() == 0u8
+}
+
+test "guest bounded buffers and guards fail atomically" {
+    assert guest.map.check_bounded() == 0u8
+}
+
+test "guest allocation commits frames and rolls back corrupted-bitmap partial failure" {
+    assert guest.map.check_allocate() == 0u8
+}
+
+test "guest combined run passes all mapping-plan scenarios" {
+    assert guest.map.run() == 0u8
+}
+
+test "guest negative fixtures observe cross-word rollback, bias, guards, overflow, zero-fill, permissions" {
+    assert guest.map.check_negative_fixtures() == 0u8
+}

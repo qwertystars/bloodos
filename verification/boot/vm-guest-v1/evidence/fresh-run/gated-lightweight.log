@@ -1,0 +1,105 @@
+== provenance-check rc=0 ==
+provenance_check=PASS path=boot/vm-guest-v1/PROVENANCE.json files=20
+== static-review rc=0 ==
+scope=static source/interface/pin/provenance review only
+execution=no Blood compiler, build, QEMU, mapping, Git write, or heavy job
+guest_core_lines=1672
+existing_fixture_exits=[3, 97, 129, 131, 133, 135, 137, 139, 141, 145, 147, 161, 163, 165, 167, 169, 171, 173, 175, 177, 179, 181, 183, 185, 187, 189, 191, 255]
+guest_pass_exit=201 guest_fail_exit_min=203 guest_fail_exit_max=253
+checks=PASS
+sha256 pins:
+  9748ce7eab7d7a2b9f5c3fd491097b8b1156ed837bb7268f5358d36d4afe0f37  README.md
+  94c487caaccbea3660c47001818d7dc93580fe4ee4c73c506af2461ab08e85d1  run.sh
+  f1b133ebed172d969fd8ce339215f1003f5a79738702bb02c42868132253b8f1  source/guest/package.blood
+  57fba90e261fb96e51bc6e0fdda356908e7ebd63dcee0cb1edf7ac38e32865fb  source/guest/main.blood
+  667404a7e44740a5a9c279f0a4feee240ae7008729676dcab0d1cd896454fba6  source/guest/vm_guest.blood
+  92669c03313d3e5dba8ff1f71f3f9ccce8ca352a9f16cd88529e993145ee1702  source/guest/vm_guest_tests.blood
+  f9b1342fba4083dcec86c6c73594efef253f76498eed64196f25d68ee34af43b  scripts/overlay_paths.py
+  36b611021eb5dc8ba6be7203bb3ce47c6cd97a1d4a77d425ed19deea5a98aba8  scripts/stage.py
+  61cf44aa66711ba7a88a7b799080bb9b7b44bf905a7cdfbe005f47060b8ca625  scripts/static_review.py
+  9d56daddeb0a0388962ffc856ac46d46cf4ae2ca81477c806d068e78ada576dc  scripts/reference_model_test.py
+  33ab6d12be4e4631cfee4412ec5ec98f96bdbafde6cbf7657f01c813afe29c6b  scripts/model_tests.py
+  d6fbad43c3344d6f07fcdfe003bcd846891b9aac56a969bfe7798ea4e285ba9d  scripts/independent_fixtures.py
+  193a4f09b4d04301203ec0d6764019fc328fbb20fc80cfaca5e2dbc62af3e5a0  scripts/mutation_check.py
+  e111a06365ef151519aa5f44516d1a10d7200a9107fdf3880115928cc7275c76  scripts/negative_tests.py
+  86dba81a3c8fa6c5a54e7ddcb3703f5a62cf408d99ace623f0e4a8a604a5871e  scripts/verify_overlay.py
+  17a5b547dbc0b9370d9146b29ecdbf848b50064c108f986a921c2d890f0aff2b  scripts/write_provenance.py
+  1e49d05ce25dfd124bba2f5c8ed1b3c2d9bfe674330b28a073db7d94744fb3f8  scripts/check_evidence.py
+  9cc6f56b455c79c46df48cb80550e838c16e43e4386ebf894b556556aae08efe  scripts/verify_heavy_evidence.py
+  7328e20457d8eb182d902babbc2f1edaeb2e5862f7bc4b35afb6150dd2f60a73  scripts/run_all.py
+  0d554cd4c4112492e96c60c91b8a129152d13ee69bc86545cd0ea6d2b56e0b79  scripts/gated_acceptance.sh
+  4d71bca36948bf46dd4173ddf2e6316b994ee5a57949d88b5c0ea77540945b5b  PROVENANCE.json
+  36c03a0e36fb016f71ff3d0d27560e74bb301d083639c9f86dd5f17211a77431  components/vm/vm.blood
+  74c323d66b00ea365d6f77656f3fb37d62aabc67002f581ab2237392eba700d7  components/elf/elf.blood
+  db896e31c9f2f9117d593c717946e12d33310c386b875db31cf84641b5b5afe7  components/elf/placement.blood
+  6d497b61b1ccf58cd0bb4e5af6e4e16249003c941895e4a8aac278ecf3768516  components/elf/fixtures/ubuntu_fixtures.blood
+  8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125  components/memory/memory.blood
+  66a66480d8d4253321181264582ae48616cf7cac231b6abc492632cfef611abf  toolchain/boot_emit/main.blood
+  c1a1b4ac90d29437afdc8306886c7ed1c9e2cf4ac32ad4430e9f6a45ce319ec1  toolchain/boot_emit/package.blood
+  bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988  boot/out/v3/boot-image.elf
+  67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6  boot/out/v3/kernel-payload.elf
+== independent-fixtures rc=0 ==
+PASS cross-word packed bitmap rollback poststate
+PASS ET_DYN positive bias and forged placement poststate
+PASS unaligned and cross-page zero-fill accounting
+PASS guard collision, exact 16, after-window, low underflow
+PASS mixed RX+RW permission ceiling and poststate
+PASS checked overflow refusal and atomic poststate
+scope=independent host-side Python fixtures only; no Blood compiler, guest, QEMU, or scope
+independent_fixtures=6 failed=0
+== reference-model rc=0 ==
+PASS prepare descriptors and guards
+PASS permission ceiling and W^X
+PASS bounded buffers and guard bounds atomic
+PASS allocation success and prechecks
+PASS corrupted bitmap partial-allocation rollback
+PASS forged page and allocate buffer bounds
+PASS ET_DYN positive bias and forged placement refusals
+scope=host-side Python reference model only; no Blood compiler, guest, QEMU, or mapping
+reference_model_tests=7 failed=0
+== independent-oracle rc=0 ==
+PASS fixture partial allocation rollback across bitmap words
+PASS fixture ET_DYN placement bias and forged placement refusals
+PASS fixture guard collisions, bounds, and atomic outputs
+PASS fixture checked overflow and memory storage overflow
+PASS fixture zero-fill accounting and forged sums
+PASS fixture permission ceiling/W^X/BSS-only refusals
+scope=independent Python contract oracle only; no Blood compiler/build/QEMU/scope
+review_model_tests=6 failed=0
+== mutation-check rc=0 ==
+mutation guest rollback word poststate: rejected=True rc=1
+mutation guest sentinel poststate call: rejected=True rc=1
+mutation guest ET_DYN bias poststate: rejected=True rc=1
+mutation guest zero-fill prefix accounting: rejected=True rc=1
+mutation guest guard exact-16 boundary: rejected=True rc=1
+mutation guest permission/zero-fill poststate: rejected=True rc=1
+mutation guest overflow fixture call: rejected=True rc=1
+mutation model Dyn map_end validation: rejected=True rc=1
+mutation model Dyn entry validation: rejected=True rc=1
+mutation staging path ../escape: rejected=True rc=1
+mutation staging path private/stage: rejected=True rc=1
+mutation staging path /tmp/vm-guest-stage: rejected=True rc=1
+mutation_check=PASS guest_mutations=7 model_mutations=2 staging_escapes=3
+scope=lightweight mutation rejection only; no Blood compiler/build/QEMU/scope/Git
+== negative-regressions rc=0 ==
+== negative tests (expected: every injected fault rejected) ==
+PASS positive-valid-evidence (accepted)
+PASS sub-vm-source (check_rc=1 verify_rc=1)
+PASS sub-elf-source (check_rc=1 verify_rc=1)
+PASS stale-results-after-overlay-change (verify_rc=1)
+PASS forged-pass-token-host-summary (check_rc=1 verify_rc=1)
+PASS missing-rollback-assertion (marker_rejected=True check_rc=1 verify_rc=1)
+PASS signal-exit-collision-token (check_rc=1 verify_rc=1)
+PASS timeout-exit-collision-token (check_rc=1 verify_rc=1)
+PASS main-exit-mapping-collision-parser (good_err=0 plus_err=4 clamp_err=5)
+negative_tests passed=9 failed=0 negative_regressions=8
+scope=host-side synthetic evidence/static negative tests only; no compiler/build/QEMU/scope/Git write
+== verify-overlay rc=0 ==
+PASS guest static/purity/markers codes_max=25 host_tests=6
+PASS clean staging entries=11 exact_tree=true no_private_siblings=true stage_absent=true
+PASS path containment rejects traversal/private/hidden/absolute/symlink destinations
+PASS portable discovery from unrelated cwd
+PASS provenance closure planning_only=true runtime_pending=true
+verify_overlay=PASS
+scope=lightweight host checks only; no Blood compiler/build/QEMU/scope/Git
+run_all_rc=0

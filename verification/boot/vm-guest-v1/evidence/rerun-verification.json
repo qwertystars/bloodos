@@ -1,0 +1,127 @@
+{
+  "direct_qemu": {
+    "128M": "exit:201",
+    "64M_a": "exit:201",
+    "64M_b": "exit:201"
+  },
+  "disassembly": {
+    "check_prepare_frame_bytes": 88,
+    "helper_frames": {
+      "negative_crosspage_zero_fill": 6136,
+      "negative_dyn_bias": 7304,
+      "negative_guard_bounds": 7160,
+      "negative_low_guard": 6072,
+      "negative_overflow": 4792,
+      "negative_permissions": 6584,
+      "negative_rollback": 6344,
+      "negative_unaligned_zero_fill": 6072,
+      "negative_zero_fill_sum": 6280
+    },
+    "helpers": [
+      [
+        "negative_rollback",
+        "0x439d50"
+      ],
+      [
+        "negative_dyn_bias",
+        "0x41dd90"
+      ],
+      [
+        "negative_overflow",
+        "0x42f540"
+      ],
+      [
+        "negative_zero_fill_sum",
+        "0x441eb0"
+      ],
+      [
+        "negative_guard_bounds",
+        "0x426f00"
+      ],
+      [
+        "negative_low_guard",
+        "0x42d050"
+      ],
+      [
+        "negative_unaligned_zero_fill",
+        "0x43ee40"
+      ],
+      [
+        "negative_crosspage_zero_fill",
+        "0x41a480"
+      ],
+      [
+        "negative_permissions",
+        "0x433810"
+      ]
+    ],
+    "instructions": 100911,
+    "max_static_stack_path_bytes": 12048,
+    "scenario_negative_frame_bytes": 88,
+    "static_stack_slack_bytes": 4336
+  },
+  "fresh_gated_check": {
+    "artifact_hashes": {
+      "boot-emit": "503373601295115ca827572e5a42004d98fc4e563bbcfc5e6bcd78d3b302f892",
+      "guest-map-image.elf": "4ac06da4f86e0ca75ec3b4e20a7d2c8e80868fbe14773121357f52d3efa6d049",
+      "guest-map-payload.elf": "a807c11b4aa69718b88daa2852846d83af73bae2992adcc3b29119a37fc12d41"
+    },
+    "host_test_summary": "ok listed=0 picked=6 executed=6 passed=6 failed=0 skipped=0 refused=0",
+    "qemu_status": {
+      "guest128": "exit:201",
+      "guest64a": "exit:201",
+      "guest64b": "exit:201",
+      "qemu_version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)"
+    },
+    "results_label": "own gated runtime evidence; independent review pending"
+  },
+  "limits": [
+    "pure mapping-plan model; does not install page tables, copy payload bytes, zero-fill physical pages, relocate/execute payloads, or provide boot/loader/kernel/userspace enforcement",
+    "host Python fixtures/static checks are not Blood semantics or guest execution; QEMU run is warm emulator evidence only, not hardware, independent review, Ubuntu compatibility, security, or release evidence",
+    "v3 pins/artifacts and preserved v2 files unchanged; no vm-guest-v1 artifact namespace or publication claim"
+  ],
+  "scope": "independent gated reproduction of frozen boot/vm-guest-v1 (mapping-plan model only; not loader/enforcement/booted-OS)",
+  "source": {
+    "et_dyn_markers": 8,
+    "fixture_scripts": {
+      "independent_fixtures.py": 0,
+      "model_tests.py": 0,
+      "reference_model_test.py": 0
+    },
+    "helpers_in_order": [
+      "negative_rollback",
+      "negative_dyn_bias",
+      "negative_overflow",
+      "negative_zero_fill_sum",
+      "negative_guard_bounds",
+      "negative_low_guard",
+      "negative_unaligned_zero_fill",
+      "negative_crosspage_zero_fill",
+      "negative_permissions"
+    ],
+    "rollback_markers": 14
+  },
+  "trace": {
+    "all_required_executed": true,
+    "helpers_executed": [
+      "negative_rollback",
+      "negative_dyn_bias",
+      "negative_overflow",
+      "negative_zero_fill_sum",
+      "negative_guard_bounds",
+      "negative_low_guard",
+      "negative_unaligned_zero_fill",
+      "negative_crosspage_zero_fill",
+      "negative_permissions"
+    ],
+    "required_entry_points": 19,
+    "unique_ips": 7705
+  },
+  "wx": {
+    "decoded_syscalls": 0,
+    "image_segments": 6,
+    "payload_segments": 2,
+    "raw_syscalls": 0,
+    "wx_checker": "emitted_wx_static_ok: full no-W+X, effective permissions, page tables, GDT/TSS/IDT, handoff v2 ranges (real/fixture mode)"
+  }
+}

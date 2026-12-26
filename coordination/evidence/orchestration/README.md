@@ -89,6 +89,12 @@ lightweight/outside heavy orchestration and only the existing `boot` preserve
 path covers its files until an authorized fresh gated rerun is separately
 published; its independent static/public-package recheck at
 `verification/boot/task-guest-v1/` adds no suite and remains outside profiles.
+The additive `boot/vm-guest-v1/` pure mapping-plan overlay adds no orchestration
+suite; it is covered only via the existing `boot` preserve-path hash with no
+added heavy run, and its independent warm gated rerun at
+`verification/boot/vm-guest-v1/` adds no suite and remains outside profile
+coverage; owner stack-bound reconciliation, integration, and publication
+metadata stay open under `RC-BOOT-VM-01`.
 Suites requiring downloaded `.deb` payloads (`elf-model`, `compatibility-tests`,
 `verification-compatibility`) require `hydrated:compatibility/debs.lock.json`;
 on a public checkout without hydrated payloads they are `blocked`, never passed
@@ -169,6 +175,10 @@ or silently skipped.
   the existing `boot` preserve-path hash with no added suite or heavy run; its
   independent static/public-package recheck at
   `verification/boot/task-guest-v1/` adds no suite and remains outside preserve
+  profiles. The additive `boot/vm-guest-v1/` mapping-plan overlay is likewise
+  covered only via the existing `boot` preserve-path hash with no added suite
+  or heavy orchestration run; its independent warm gated rerun at
+  `verification/boot/vm-guest-v1/` adds no suite and remains outside preserve
   profiles.
 - `historical-opt-in-diagnostics.json` / `.log` — preserved earlier v1.1.0
   snapshot (`2026-12-26T09:26:53Z`, 5 failures), kept only as historical

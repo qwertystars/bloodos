@@ -298,6 +298,27 @@ The validator is stdlib-only, offline, and read-only. It checks:
   and host-static oracle/QEMU-observable limits; it is static-only, not a fresh
   gated rerun, independent review of frozen runtime evidence, or release claim,
   and private rerun scratch dependencies remain labeled non-public.
+  The additive opt-in [`boot/vm-guest-v1/`](../boot/vm-guest-v1/README.md)
+  pure mapping-plan overlay (not auto-applied; preserved v3/v2/legacy
+  pins/artifacts unchanged; no `vm-guest-v1` artifact namespace/pin published)
+  carries independent warm-toolchain gated rerun evidence
+  ([`verification/boot/vm-guest-v1/REPORT.md`](../verification/boot/vm-guest-v1/REPORT.md)):
+  fresh isolated acceptance (clean byte-identical 11-entry staging, provenance
+  20 files, fixtures/model/oracle 6/7/6, mutation 7+2+3 rejections, negative
+  evidence 9/8, `blood check`, genuine host VM tests 6/0, guest/emitter builds,
+  W^X static check, zero decoded/raw syscalls, QEMU 10.2.1 exit:201 x3) plus a
+  second serial gated direct-QEMU/exec-trace verification (7705 guest IPs
+  covering 19 entry points and all 9 helpers) and provenance/stage/input
+  binding. Stack-bound caveat is explicit in that report: preserved rerun logs
+  keep the original 12048 B subset frame-sum estimate unchanged, while a later
+  non-public scratch review reports 15392 B static reachable-call-path and
+  15304 B trace-observed bounds; 12048 B is not an established maximum, no
+  static stack-safety claim is made, and owner reconciliation/tracked
+  regression coverage remain pending. Independent source/integration review,
+  boot/kernel integration, overlay publication metadata, and artifact
+  namespace/pin remain open under `RC-BOOT-VM-01`; mapping-plan-model warm
+  emulator evidence only, not loader/enforcement/hardware/cold/booted-OS/
+  security/performance/release evidence.
   Temporary Blood
   seed/host toolchain remains tracked in
   [`temporary-dependencies.json`](temporary-dependencies.json).
@@ -403,7 +424,13 @@ scheduler/IPC overlay adds no orchestration suite; it is covered only via the
 existing `boot` preserve-path hash with no heavy run, its independent static
 recheck under `verification/boot/task-guest-v1/` likewise adds no suite and
 remains outside profile coverage, and its fresh gated rerun remains outside this
-publication under `RC-BOOT-TASK-01`. Structured introspection F1-F3/R1-R4
+publication under `RC-BOOT-TASK-01`. The additive `boot/vm-guest-v1/`
+mapping-plan overlay adds no orchestration suite; it is covered only via the
+existing `boot` preserve-path hash with no added heavy run, its independent
+warm gated rerun under `verification/boot/vm-guest-v1/` adds no suite and
+remains outside profile coverage, and owner stack-bound reconciliation,
+integration, and publication metadata remain open under `RC-BOOT-VM-01`.
+Structured introspection F1-F3/R1-R4
 implementation and scope rechecks are independently verified closed at host
 policy-model scope under `RC-COMP-INTRO-01`, while historical probes/reports
 remain preserved and superseded expectations are not claimed green. Evidence,
@@ -435,7 +462,9 @@ the mandatory gate (none were run for this update).
    `toolchain/guest-decoder-v1/` static overlay, independent
    `verification/toolchain/guest-decoder-v1/` static recheck, additive portable
    `boot/task-guest-v1/` task overlay, independent
-   `verification/boot/task-guest-v1/` static recheck, frozen evaluation
+   `verification/boot/task-guest-v1/` static recheck, additive mapping-plan
+   `boot/vm-guest-v1/` overlay, independent warm gated rerun
+   `verification/boot/vm-guest-v1/`, frozen evaluation
    results/V2+V3 handoffs/schema, and manifests). Do not stage `.bloodos/`,
    unrelated concurrent untracked overlays, ongoing cold-provisioning work, or
    superseded failed evaluation attempt directories; published `verification/serial`

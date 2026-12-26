@@ -1,0 +1,15 @@
+/// Freestanding guest entry for the bounded mapping-plan experiment.
+/// Pass returns 100 (QEMU isa-debug-exit 201); scenario failure returns 100 + code
+/// (101..126 -> QEMU exits 203..253), disjoint from v3 probe/fault/early-map exits.
+namespace guest.map;
+
+pub fn main() -> u8 {
+    let rc = run();
+    if rc == 0u8 {
+        return 100u8
+    }
+    if rc > 26u8 {
+        return 126u8
+    }
+    100u8 + rc
+}

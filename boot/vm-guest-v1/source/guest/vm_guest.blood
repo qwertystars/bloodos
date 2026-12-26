@@ -1,0 +1,1672 @@
+/// Pure no-heap guest mapping-plan scenario consuming published `vm`, `elf`,
+/// `elf.placement`, and `memory` sources staged byte-identically beside this file.
+///
+/// The caller-owned page, guard, and bitmap buffers are bounded fixed arrays. The
+/// experiment exercises real ELF validation and placement, mapping-plan preparation,
+/// permission ceilings/W^X, guard/window bounds, bounded-buffer atomic refusal,
+/// physical-frame allocation through `memory.Allocator`, and partial-allocation
+/// rollback after bitmap corruption. It does not install page tables, copy payload
+/// bytes, zero physical pages, or execute payload code.
+namespace guest.map;
+
+priv const IMAGE_FILE_LEN: u64 = 0x100u64;
+priv const WINDOW_START: u64 = 0x300000u64;
+priv const WINDOW_END: u64 = 0x500000u64;
+priv const IMAGE_MAP_START: u64 = 0x400000u64;
+priv const IMAGE_MAP_END: u64 = 0x402000u64;
+priv const IMAGE_ENTRY: u64 = 0x400000u64;
+priv const FRAME_BASE: u64 = 0x1000u64;
+priv const FRAME_WINDOW_BYTES: u64 = 0x5000u64;
+priv const FRAME_COUNT: u64 = 5u64;
+priv const SAFE_RES_START: u64 = 0x300000u64;
+priv const SAFE_RES_END: u64 = 0x301000u64;
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+priv const WORD_FRAME_COUNT: u64 = 36u64;
+priv const WORD_WINDOW_BYTES: u64 = 0x24000u64;
+
+priv struct GuestError {
+    code: u8,
+}
+
+priv fn need(ok: bool, code: u8) -> () fails { GuestError } {
+    if !ok {
+        fail GuestError { code }
+    }
+}
+
+priv fn put_u16_le(mut b: [u8], at: u64, v: u16) {
+    b[at] = (v & 0xffu16).to_u8()
+    b[at + 1u64] = ((v >> 8u16) & 0xffu16).to_u8()
+}
+
+priv fn put_u32_le(mut b: [u8], at: u64, v: u32) {
+    b[at] = (v & 0xffu32).to_u8()
+    b[at + 1u64] = ((v >> 8u32) & 0xffu32).to_u8()
+    b[at + 2u64] = ((v >> 16u32) & 0xffu32).to_u8()
+    b[at + 3u64] = ((v >> 24u32) & 0xffu32).to_u8()
+}
+
+priv fn put_u64_le(mut b: [u8], at: u64, v: u64) {
+    put_u32_le(mut b, at, (v & 0xffffffffu64).to_u32())
+    put_u32_le(mut b, at + 4u64, (v >> 32u64).to_u32())
+}
+
+priv fn make_header(mut b: [u8], e_type: u16, entry: u64, phnum: u64) {
+    put_u32_le(mut b, 0u64, 0x464c457fu32)
+    b[4] = 2u8
+    b[5] = 1u8
+    b[6] = 1u8
+    b[7] = 0u8
+    b[8] = 0u8
+    for i in 9..16u64 {
+        b[i] = 0u8
+    }
+    put_u16_le(mut b, 16u64, e_type)
+    put_u16_le(mut b, 18u64, 62u16)
+    put_u32_le(mut b, 20u64, 1u32)
+    put_u64_le(mut b, 24u64, entry)
+    put_u64_le(mut b, 32u64, 64u64)
+    put_u64_le(mut b, 40u64, 0u64)
+    put_u32_le(mut b, 48u64, 0u32)
+    put_u16_le(mut b, 52u64, 64u16)
+    put_u16_le(mut b, 54u64, 56u16)
+    put_u16_le(mut b, 56u64, phnum.to_u16())
+    put_u16_le(mut b, 58u64, 64u16)
+    put_u16_le(mut b, 60u64, 0u16)
+    put_u16_le(mut b, 62u64, 0u16)
+}
+
+priv fn put_phdr(
+    mut b: [u8],
+    index: u64,
+    flags: u32,
+    offset: u64,
+    vaddr: u64,
+    filesz: u64,
+    memsz: u64,
+    align: u64,
+) {
+    let at = 64u64 + index * 56u64
+    put_u32_le(mut b, at, elf.PT_LOAD)
+    put_u32_le(mut b, at + 4u64, flags)
+    put_u64_le(mut b, at + 8u64, offset)
+    put_u64_le(mut b, at + 16u64, vaddr)
+    put_u64_le(mut b, at + 24u64, 0u64)
+    put_u64_le(mut b, at + 32u64, filesz)
+    put_u64_le(mut b, at + 40u64, memsz)
+    put_u64_le(mut b, at + 48u64, align)
+}
+
+/// One tiny ET_EXEC image: one RX segment with a file-backed first page and a
+/// BSS/zero-tail second page. The ELF bytes live in a bounded 256-byte buffer.
+priv fn make_tiny_exec(mut b: [u8]) {
+    make_header(mut b, elf.ET_EXEC, IMAGE_ENTRY, 1u64)
+    put_phdr(
+        mut b, 0u64, elf.PF_R | elf.PF_X,
+        0u64, IMAGE_MAP_START, IMAGE_FILE_LEN, 0x1200u64, 0x1000u64,
+    )
+}
+
+/// One tiny ET_DYN image with a BSS-only executable segment (no entry).
+priv fn make_bss_exec(mut b: [u8]) {
+    make_header(mut b, elf.ET_DYN, 0u64, 1u64)
+    put_phdr(mut b, 0u64, elf.PF_X, 0u64, 0u64, 0u64, 0x100u64, 0x1000u64)
+}
+
+/// Tiny ET_EXEC image mapped over three pages (cross-word allocation fixture).
+priv fn make_three_page_exec(mut b: [u8]) {
+    make_header(mut b, elf.ET_EXEC, IMAGE_ENTRY, 1u64)
+    put_phdr(
+        mut b, 0u64, elf.PF_R | elf.PF_X,
+        0u64, IMAGE_MAP_START, IMAGE_FILE_LEN, 0x3000u64, 0x1000u64,
+    )
+}
+
+/// Tiny file-backed ET_DYN image with a non-zero entry and one RX segment.
+priv fn make_dyn_tiny(mut b: [u8]) {
+    make_header(mut b, elf.ET_DYN, 0x10u64, 1u64)
+    put_phdr(
+        mut b, 0u64, elf.PF_R | elf.PF_X,
+        0u64, 0u64, 0x100u64, 0x100u64, 0x1000u64,
+    )
+}
+
+/// ET_EXEC whose first page is unaligned: zero_prefix 0x123, file bytes 0x100.
+priv fn make_unaligned_exec(mut b: [u8]) {
+    make_header(mut b, elf.ET_EXEC, 0x400123u64, 1u64)
+    put_phdr(
+        mut b, 0u64, elf.PF_R | elf.PF_X,
+        0x123u64, 0x400123u64, 0x100u64, 0x200u64, 0x1000u64,
+    )
+}
+
+/// ET_EXEC file/BSS segment crossing three pages starting at offset 0x100.
+priv fn make_crosspage_exec(mut b: [u8]) {
+    make_header(mut b, elf.ET_EXEC, 0x400100u64, 1u64)
+    put_phdr(
+        mut b, 0u64, elf.PF_R | elf.PF_X,
+        0x100u64, 0x400100u64, 0x1200u64, 0x2400u64, 0x1000u64,
+    )
+}
+
+/// ET_EXEC with separate RX and RW pages for ceiling-denial fixtures.
+priv fn make_rx_rw_exec(mut b: [u8]) {
+    make_header(mut b, elf.ET_EXEC, 0x400000u64, 2u64)
+    put_phdr(
+        mut b, 0u64, elf.PF_R | elf.PF_X,
+        0u64, 0x400000u64, 0x100u64, 0x100u64, 0x1000u64,
+    )
+    put_phdr(
+        mut b, 1u64, elf.PF_R | elf.PF_W,
+        0x1000u64, 0x401000u64, 0x100u64, 0x100u64, 0x1000u64,
+    )
+}
+
+priv fn strict_policy(max_file: u64, max_mem: u64) -> elf.placement.PlacementPolicy {
+    elf.placement.PlacementPolicy {
+        max_file_bytes: max_file,
+        max_memory_bytes: max_mem,
+        executable: elf.placement.ExecutablePolicy.RequireFileBacked,
+    }
+}
+
+priv fn bss_policy(max_file: u64, max_mem: u64) -> elf.placement.PlacementPolicy {
+    elf.placement.PlacementPolicy {
+        max_file_bytes: max_file,
+        max_memory_bytes: max_mem,
+        executable: elf.placement.ExecutablePolicy.AllowBssOnlyExec,
+    }
+}
+
+priv fn mapping_policy(
+    allowed_flags: u32,
+    guard_before_pages: u64,
+    guard_after_pages: u64,
+    max_pages: u64,
+) -> vm.MappingPolicy {
+    vm.MappingPolicy {
+        allowed_flags,
+        max_pages,
+        guard_before_pages,
+        guard_after_pages,
+    }
+}
+
+priv fn map_window() -> elf.placement.AddressWindow {
+    elf.placement.AddressWindow { start: WINDOW_START, end: WINDOW_END }
+}
+
+priv fn tight_window() -> elf.placement.AddressWindow {
+    elf.placement.AddressWindow { start: IMAGE_MAP_START, end: WINDOW_END }
+}
+
+priv fn safe_reservations() -> [elf.placement.Reservation; 1] {
+    [elf.placement.Reservation { start: SAFE_RES_START, end: SAFE_RES_END }]
+}
+
+priv fn empty_segment() -> elf.LoadSegment {
+    elf.LoadSegment {
+        file_offset: 0u64,
+        vaddr: 0u64,
+        file_size: 0u64,
+        mem_size: 0u64,
+        align: 0u64,
+        flags: 0u32,
+    }
+}
+
+priv fn zero_placement() -> elf.placement.Placement {
+    elf.placement.Placement {
+        kind: elf.ElfKind.Dyn,
+        alignment: elf.PAGE_SIZE,
+        bias: 0u64,
+        entry: 0u64,
+        has_entry: false,
+        map_start: 0u64,
+        map_end: 0u64,
+        file_bytes: 0u64,
+        content_bytes: 0u64,
+        mapped_bytes: 0u64,
+        segment_count: 0u64,
+    }
+}
+
+priv fn forged_wx_plan() -> elf.LoadPlan {
+    let segments = [empty_segment(); 16]
+    segments[0] = elf.LoadSegment {
+        file_offset: 0u64,
+        vaddr: 0u64,
+        file_size: 0x100u64,
+        mem_size: 0x100u64,
+        align: 0x1000u64,
+        flags: elf.PF_R | elf.PF_W | elf.PF_X,
+    }
+    elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0u64, length: 0u64 },
+        segment_count: 1u64,
+        segments,
+        min_vaddr: 0u64,
+        max_vaddr: 0x100u64,
+        span_start: 0u64,
+        span_end: 0x1000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn with_map_end(
+    p: elf.placement.Placement,
+    value: u64,
+) -> elf.placement.Placement {
+    elf.placement.Placement {
+        kind: p.kind,
+        alignment: p.alignment,
+        bias: p.bias,
+        entry: p.entry,
+        has_entry: p.has_entry,
+        map_start: p.map_start,
+        map_end: value,
+        file_bytes: p.file_bytes,
+        content_bytes: p.content_bytes,
+        mapped_bytes: p.mapped_bytes,
+        segment_count: p.segment_count,
+    }
+}
+
+priv fn with_bias(
+    p: elf.placement.Placement,
+    value: u64,
+) -> elf.placement.Placement {
+    elf.placement.Placement {
+        kind: p.kind,
+        alignment: p.alignment,
+        bias: value,
+        entry: p.entry,
+        has_entry: p.has_entry,
+        map_start: p.map_start,
+        map_end: p.map_end,
+        file_bytes: p.file_bytes,
+        content_bytes: p.content_bytes,
+        mapped_bytes: p.mapped_bytes,
+        segment_count: p.segment_count,
+    }
+}
+
+priv fn with_map_start(
+    p: elf.placement.Placement,
+    value: u64,
+) -> elf.placement.Placement {
+    elf.placement.Placement {
+        kind: p.kind,
+        alignment: p.alignment,
+        bias: p.bias,
+        entry: p.entry,
+        has_entry: p.has_entry,
+        map_start: value,
+        map_end: p.map_end,
+        file_bytes: p.file_bytes,
+        content_bytes: p.content_bytes,
+        mapped_bytes: p.mapped_bytes,
+        segment_count: p.segment_count,
+    }
+}
+
+priv fn with_entry(
+    p: elf.placement.Placement,
+    value: u64,
+) -> elf.placement.Placement {
+    elf.placement.Placement {
+        kind: p.kind,
+        alignment: p.alignment,
+        bias: p.bias,
+        entry: value,
+        has_entry: p.has_entry,
+        map_start: p.map_start,
+        map_end: p.map_end,
+        file_bytes: p.file_bytes,
+        content_bytes: p.content_bytes,
+        mapped_bytes: p.mapped_bytes,
+        segment_count: p.segment_count,
+    }
+}
+
+priv fn with_kind(
+    p: elf.placement.Placement,
+    kind: elf.ElfKind,
+) -> elf.placement.Placement {
+    elf.placement.Placement {
+        kind: kind,
+        alignment: p.alignment,
+        bias: p.bias,
+        entry: p.entry,
+        has_entry: p.has_entry,
+        map_start: p.map_start,
+        map_end: p.map_end,
+        file_bytes: p.file_bytes,
+        content_bytes: p.content_bytes,
+        mapped_bytes: p.mapped_bytes,
+        segment_count: p.segment_count,
+    }
+}
+
+priv fn sentinel_page() -> vm.MapPage {
+    vm.MapPage {
+        vaddr: 0x1111000u64,
+        paddr: 0x2222000u64,
+        permissions: vm.Permissions { read: true, write: true, execute: false },
+        file_offset: 0x333u64,
+        file_bytes: 0x444u64,
+        zero_prefix: 0x555u64,
+        zero_suffix: 0x666u64,
+    }
+}
+
+priv fn sentinel_guard() -> vm.GuardRegion {
+    vm.GuardRegion { start: 0x7777000u64, end: 0x7788000u64, page_count: 3u64 }
+}
+
+priv fn need_page_sentinel(p: vm.MapPage, code: u8) -> () fails { GuestError } {
+    need(p.vaddr == 0x1111000u64 && p.paddr == 0x2222000u64
+        && p.permissions.read && p.permissions.write && !p.permissions.execute
+        && p.file_offset == 0x333u64 && p.file_bytes == 0x444u64
+        && p.zero_prefix == 0x555u64 && p.zero_suffix == 0x666u64, code)?
+}
+
+priv fn need_guard_sentinel(g: vm.GuardRegion, code: u8) -> () fails { GuestError } {
+    need(g.start == 0x7777000u64 && g.end == 0x7788000u64 && g.page_count == 3u64, code)?
+}
+
+priv fn forged_file_overflow_plan() -> elf.LoadPlan {
+    let segments = [empty_segment(); 16]
+    segments[0] = elf.LoadSegment {
+        file_offset: U64_MAX - 0x100u64,
+        vaddr: 0u64,
+        file_size: 0x200u64,
+        mem_size: 0x200u64,
+        align: 0x1000u64,
+        flags: elf.PF_R | elf.PF_X,
+    }
+    elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0u64, length: 0u64 },
+        segment_count: 1u64,
+        segments,
+        min_vaddr: 0u64,
+        max_vaddr: 0x200u64,
+        span_start: 0u64,
+        span_end: 0x1000u64,
+        total_mem_bytes: 0x200u64,
+    }
+}
+
+priv fn forged_addr_overflow_plan() -> elf.LoadPlan {
+    let segments = [empty_segment(); 16]
+    segments[0] = elf.LoadSegment {
+        file_offset: 0u64,
+        vaddr: 0xfffffffffffff000u64,
+        file_size: 0x100u64,
+        mem_size: 0x2000u64,
+        align: 0x1000u64,
+        flags: elf.PF_R | elf.PF_X,
+    }
+    elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0u64, length: 0u64 },
+        segment_count: 1u64,
+        segments,
+        min_vaddr: 0xfffffffffffff000u64,
+        max_vaddr: 0xffffffffffffffffu64,
+        span_start: 0xfffffffffffff000u64,
+        span_end: 0u64,
+        total_mem_bytes: 0x2000u64,
+    }
+}
+
+priv fn forged_span_plan() -> elf.LoadPlan {
+    let segments = [empty_segment(); 16]
+    segments[0] = elf.LoadSegment {
+        file_offset: 0u64,
+        vaddr: 0x1000u64,
+        file_size: 0x100u64,
+        mem_size: 0x1000u64,
+        align: 0x1000u64,
+        flags: elf.PF_R | elf.PF_X,
+    }
+    elf.LoadPlan {
+        kind: elf.ElfKind.Dyn,
+        osabi: 0u8,
+        entry: 0u64,
+        has_entry: false,
+        interpreter: elf.Interpreter { present: false, file_offset: 0u64, length: 0u64 },
+        segment_count: 1u64,
+        segments,
+        min_vaddr: 0x1000u64,
+        max_vaddr: 0x2000u64,
+        span_start: 0x1000u64,
+        span_end: 0x2000u64,
+        total_mem_bytes: 0x1000u64,
+    }
+}
+
+priv fn forged_span_placement() -> elf.placement.Placement {
+    elf.placement.Placement {
+        kind: elf.ElfKind.Dyn,
+        alignment: elf.PAGE_SIZE,
+        bias: 0xfffffffffffff000u64,
+        entry: 0u64,
+        has_entry: false,
+        map_start: 0x1000u64,
+        map_end: 0x2000u64,
+        file_bytes: 0x100u64,
+        content_bytes: 0x1000u64,
+        mapped_bytes: 0x1000u64,
+        segment_count: 1u64,
+    }
+}
+
+priv fn validate_tiny_exec() -> () fails { GuestError } {
+    let safe = safe_reservations()
+    let b = [0u8; 0x100]
+    make_tiny_exec(mut b)
+    let plan = match (try elf.LoadPlan.validate(b, IMAGE_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 1u8 },
+    }
+    let placed = match (try elf.placement.Placement.place(
+        plan,
+        IMAGE_FILE_LEN,
+        map_window(),
+        strict_policy(IMAGE_FILE_LEN, 0x2000u64),
+        safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 2u8 },
+    }
+    need(placed.kind is elf.ElfKind.Exec, 3u8)?
+    need(placed.bias == 0u64 && placed.entry == IMAGE_ENTRY, 3u8)?
+    need(placed.map_start == IMAGE_MAP_START && placed.map_end == IMAGE_MAP_END, 3u8)?
+    need(placed.mapped_bytes == 0x2000u64, 3u8)?
+    need(placed.content_bytes == 0x1200u64 && placed.segment_count == 1u64, 3u8)?
+    ()
+}
+
+/// Scenario 1: prepare page/guard descriptors from real ELF/placement contracts.
+priv fn scenario_prepare() -> () fails { GuestError } {
+    let safe = safe_reservations()
+    let b = [0u8; 0x100]
+    make_tiny_exec(mut b)
+    let plan = match (try elf.LoadPlan.validate(b, IMAGE_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 1u8 },
+    }
+    let placed = match (try elf.placement.Placement.place(
+        plan,
+        IMAGE_FILE_LEN,
+        map_window(),
+        strict_policy(IMAGE_FILE_LEN, 0x2000u64),
+        safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 2u8 },
+    }
+    let pages = [vm.MapPage.empty(); 4]
+    let guards = [vm.GuardRegion.empty(); 2]
+    let mp = match (try vm.MappingPlan.prepare(
+        plan,
+        placed,
+        IMAGE_FILE_LEN,
+        map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 1u64, 2u64, 4u64),
+        safe,
+        mut pages,
+        mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 3u8 },
+    }
+
+    need(mp.kind is elf.ElfKind.Exec, 4u8)?
+    need(mp.bias == 0u64 && mp.entry == IMAGE_ENTRY && mp.has_entry, 4u8)?
+    need(mp.map_start == IMAGE_MAP_START && mp.map_end == IMAGE_MAP_END, 4u8)?
+    need(mp.page_count == 2u64 && mp.guard_count == 2u64, 4u8)?
+
+    need(pages[0].vaddr == IMAGE_MAP_START, 5u8)?
+    need(pages[0].paddr == 0u64, 5u8)?
+    need(pages[0].permissions.read && pages[0].permissions.execute, 5u8)?
+    need(!pages[0].permissions.write && !pages[0].permissions.is_write_exec(), 5u8)?
+    need(pages[0].file_offset == 0u64 && pages[0].file_bytes == 0x100u64, 5u8)?
+    need(pages[0].zero_prefix == 0u64 && pages[0].zero_suffix == 0xf00u64, 5u8)?
+    need(pages[0].zero_bytes() == 0xf00u64 && pages[0].covers_page(), 5u8)?
+
+    need(pages[1].vaddr == IMAGE_MAP_START + elf.PAGE_SIZE, 6u8)?
+    need(pages[1].permissions.execute && !pages[1].permissions.write, 6u8)?
+    need(pages[1].file_bytes == 0u64 && pages[1].zero_prefix == 0u64, 6u8)?
+    need(pages[1].zero_suffix == elf.PAGE_SIZE, 6u8)?
+    need(pages[1].covers_page(), 6u8)?
+
+    need(guards[0].start == 0x3ff000u64 && guards[0].end == IMAGE_MAP_START, 7u8)?
+    need(guards[0].page_count == 1u64, 7u8)?
+    need(guards[1].start == IMAGE_MAP_END && guards[1].end == 0x404000u64, 7u8)?
+    need(guards[1].page_count == 2u64, 7u8)?
+    ()
+}
+
+/// Scenario 2: permission ceiling, W^X, and BSS-only executable controls.
+priv fn scenario_permissions() -> () fails { GuestError } {
+    let safe = safe_reservations()
+    let b = [0u8; 0x100]
+    make_tiny_exec(mut b)
+    let plan = match (try elf.LoadPlan.validate(b, IMAGE_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 1u8 },
+    }
+    let placed = match (try elf.placement.Placement.place(
+        plan,
+        IMAGE_FILE_LEN,
+        map_window(),
+        strict_policy(IMAGE_FILE_LEN, 0x2000u64),
+        safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 2u8 },
+    }
+
+    // Requested RX bits outside the explicit permission ceiling are refused, not dropped.
+    let denied_pages = [vm.MapPage.empty(); 4]
+    let denied_guards = [vm.GuardRegion.empty(); 2]
+    match (try vm.MappingPlan.prepare(
+        plan,
+        placed,
+        IMAGE_FILE_LEN,
+        map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W, 0u64, 0u64, 4u64),
+        safe,
+        mut denied_pages,
+        mut denied_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 3u8 },
+        .Err(e) => need(e is vm.VmError.PermissionDenied, 3u8)?,
+    }
+    need(denied_pages[0].vaddr == 0u64, 4u8)?
+    need(denied_guards[0].start == 0u64, 4u8)?
+
+    // Invalid policy flags and direct W+X permission construction fail typed checks.
+    let bad_pages = [vm.MapPage.empty(); 4]
+    let bad_guards = [vm.GuardRegion.empty(); 2]
+    match (try vm.MappingPlan.prepare(
+        plan,
+        placed,
+        IMAGE_FILE_LEN,
+        map_window(),
+        mapping_policy(8u32, 0u64, 0u64, 4u64),
+        safe,
+        mut bad_pages,
+        mut bad_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 5u8 },
+        .Err(e) => need(e is vm.VmError.InvalidPolicy, 5u8)?,
+    }
+    match (try vm.Permissions.from_flags(elf.PF_R | elf.PF_W | elf.PF_X)) {
+        .Ok(_) => fail GuestError { code: 6u8 },
+        .Err(e) => need(e is vm.VmError.WriteExecDenied, 6u8)?,
+    }
+    match (try vm.Permissions.from_flags(8u32)) {
+        .Ok(_) => fail GuestError { code: 7u8 },
+        .Err(e) => need(e is vm.VmError.InvalidPlan, 7u8)?,
+    }
+    let wx = match (try vm.Permissions.from_flags(elf.PF_R | elf.PF_X)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 8u8 },
+    }
+    need(wx.read && wx.execute && !wx.write && wx.is_wx_safe(), 8u8)?
+
+    // Forged W+X load plan is refused before any output write.
+    let forged_pages = [vm.MapPage.empty(); 4]
+    let forged_guards = [vm.GuardRegion.empty(); 2]
+    match (try vm.MappingPlan.prepare(
+        forged_wx_plan(),
+        zero_placement(),
+        0x1000u64,
+        map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe,
+        mut forged_pages,
+        mut forged_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 9u8 },
+        .Err(e) => need(e is vm.VmError.WriteExecDenied, 9u8)?,
+    }
+    need(forged_pages[0].vaddr == 0u64, 10u8)?
+
+    // BSS-only executable metadata: placement opts in, mapping layer still refuses it.
+    let bss = [0u8; 0x100]
+    make_bss_exec(mut bss)
+    let bss_plan = match (try elf.LoadPlan.validate(bss, IMAGE_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 11u8 },
+    }
+    let bss_placed = match (try elf.placement.Placement.place(
+        bss_plan,
+        IMAGE_FILE_LEN,
+        map_window(),
+        bss_policy(IMAGE_FILE_LEN, 0x1000u64),
+        safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 12u8 },
+    }
+    let bss_pages = [vm.MapPage.empty(); 4]
+    let bss_guards = [vm.GuardRegion.empty(); 2]
+    match (try vm.MappingPlan.prepare(
+        bss_plan,
+        bss_placed,
+        IMAGE_FILE_LEN,
+        map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe,
+        mut bss_pages,
+        mut bss_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 13u8 },
+        .Err(e) => need(e is vm.VmError.ExecutableNotFileBacked, 13u8)?,
+    }
+    need(bss_pages[0].vaddr == 0u64, 14u8)?
+    ()
+}
+
+/// Scenario 3: bounded buffers, guard/window bounds, and atomic output refusal.
+priv fn scenario_bounded() -> () fails { GuestError } {
+    let safe = safe_reservations()
+    let b = [0u8; 0x100]
+    make_tiny_exec(mut b)
+    let plan = match (try elf.LoadPlan.validate(b, IMAGE_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 1u8 },
+    }
+    let placed = match (try elf.placement.Placement.place(
+        plan,
+        IMAGE_FILE_LEN,
+        map_window(),
+        strict_policy(IMAGE_FILE_LEN, 0x2000u64),
+        safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 2u8 },
+    }
+
+    // Output page buffer too small: no descriptor or guard writes.
+    let tiny_pages = [vm.MapPage.empty(); 1]
+    let guard_scratch = [vm.GuardRegion.empty(); 2]
+    match (try vm.MappingPlan.prepare(
+        plan,
+        placed,
+        IMAGE_FILE_LEN,
+        map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 1u64, 2u64, 4u64),
+        safe,
+        mut tiny_pages,
+        mut guard_scratch,
+    )) {
+        .Ok(_) => fail GuestError { code: 3u8 },
+        .Err(e) => need(e is vm.VmError.OutputTooSmall, 3u8)?,
+    }
+    need(tiny_pages[0].vaddr == 0u64, 4u8)?
+    need(guard_scratch[0].start == 0u64, 4u8)?
+
+    // Guard buffer too small: page output also remains untouched.
+    let page_scratch = [vm.MapPage.empty(); 4]
+    let tiny_guards = [vm.GuardRegion.empty(); 1]
+    match (try vm.MappingPlan.prepare(
+        plan,
+        placed,
+        IMAGE_FILE_LEN,
+        map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 1u64, 2u64, 4u64),
+        safe,
+        mut page_scratch,
+        mut tiny_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 5u8 },
+        .Err(e) => need(e is vm.VmError.GuardBufferTooSmall, 5u8)?,
+    }
+    need(page_scratch[0].vaddr == 0u64, 6u8)?
+    need(tiny_guards[0].start == 0u64, 6u8)?
+
+    // Guard page limits, page budget, and window/guard placement checks.
+    let p_scratch = [vm.MapPage.empty(); 4]
+    let g_scratch = [vm.GuardRegion.empty(); 2]
+    match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 17u64, 0u64, 4u64),
+        safe, mut p_scratch, mut g_scratch,
+    )) {
+        .Ok(_) => fail GuestError { code: 7u8 },
+        .Err(e) => need(e is vm.VmError.GuardLimitExceeded, 7u8)?,
+    }
+    match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 9u64, 8u64, 4u64),
+        safe, mut p_scratch, mut g_scratch,
+    )) {
+        .Ok(_) => fail GuestError { code: 8u8 },
+        .Err(e) => need(e is vm.VmError.GuardLimitExceeded, 8u8)?,
+    }
+    match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 1u64),
+        safe, mut p_scratch, mut g_scratch,
+    )) {
+        .Ok(_) => fail GuestError { code: 9u8 },
+        .Err(e) => need(e is vm.VmError.PageBudgetExceeded, 9u8)?,
+    }
+    match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, tight_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 1u64, 0u64, 4u64),
+        safe, mut p_scratch, mut g_scratch,
+    )) {
+        .Ok(_) => fail GuestError { code: 10u8 },
+        .Err(e) => need(e is vm.VmError.GuardOutOfWindow, 10u8)?,
+    }
+
+    // Guard and reservation conflicts fail without output mutation.
+    let guard_res = [elf.placement.Reservation { start: 0x3ff000u64, end: 0x400000u64 }]
+    match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 1u64, 0u64, 4u64),
+        guard_res, mut p_scratch, mut g_scratch,
+    )) {
+        .Ok(_) => fail GuestError { code: 11u8 },
+        .Err(e) => need(e is vm.VmError.GuardConflict, 11u8)?,
+    }
+    let image_res = [elf.placement.Reservation { start: IMAGE_MAP_START, end: 0x401000u64 }]
+    match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        image_res, mut p_scratch, mut g_scratch,
+    )) {
+        .Ok(_) => fail GuestError { code: 12u8 },
+        .Err(e) => need(e is vm.VmError.ReservationConflict, 12u8)?,
+    }
+    need(p_scratch[0].vaddr == 0u64 && g_scratch[0].start == 0u64, 13u8)?
+
+    // Forged placement consistency is revalidated by prepare.
+    match (try vm.MappingPlan.prepare(
+        plan, with_map_end(placed, placed.map_end + elf.PAGE_SIZE),
+        IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut p_scratch, mut g_scratch,
+    )) {
+        .Ok(_) => fail GuestError { code: 14u8 },
+        .Err(e) => need(e is vm.VmError.PlacementMismatch, 14u8)?,
+    }
+    need(p_scratch[0].vaddr == 0u64 && g_scratch[0].start == 0u64, 15u8)?
+    ()
+}
+
+/// Scenario 4: bounded allocation, W^X page checks, OOM, and partial rollback.
+priv fn scenario_allocate() -> () fails { GuestError } {
+    let safe = safe_reservations()
+    let b = [0u8; 0x100]
+    make_tiny_exec(mut b)
+    let plan = match (try elf.LoadPlan.validate(b, IMAGE_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 1u8 },
+    }
+    let placed = match (try elf.placement.Placement.place(
+        plan,
+        IMAGE_FILE_LEN,
+        map_window(),
+        strict_policy(IMAGE_FILE_LEN, 0x2000u64),
+        safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 2u8 },
+    }
+    let pages = [vm.MapPage.empty(); 4]
+    let guards = [vm.GuardRegion.empty(); 2]
+    let mp = match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut pages, mut guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 3u8 },
+    }
+    need(mp.page_count == 2u64, 4u8)?
+    let entries = [memory.MmapEntry {
+        base: FRAME_BASE,
+        length: FRAME_WINDOW_BYTES,
+        kind: 1u32,
+    }]
+
+    // Normal allocation: two unique aligned frames, then double-allocation refusal.
+    let alloc1 = memory.Allocator.empty()
+    let state1 = [0u64; 1]
+    match (try alloc1.init_from_entries(mut state1, FRAME_BASE, FRAME_COUNT, entries)) {
+        .Ok(_) => {}
+        .Err(_) => fail GuestError { code: 5u8 },
+    }
+    need(alloc1.free_count() == FRAME_COUNT, 6u8)?
+    match (try mp.allocate(mut pages, mut alloc1, mut state1)) {
+        .Ok(_) => {}
+        .Err(_) => fail GuestError { code: 7u8 },
+    }
+    need(alloc1.allocated_count() == 2u64 && alloc1.free_count() == 3u64, 8u8)?
+    need(pages[0].paddr == 0x1000u64 && pages[1].paddr == 0x2000u64, 8u8)?
+    match (try alloc1.frame_state(state1, pages[0].paddr)) {
+        .Ok(s) => need(s is memory.FrameState.Allocated, 8u8)?,
+        .Err(_) => fail GuestError { code: 8u8 },
+    }
+    match (try alloc1.frame_state(state1, pages[1].paddr)) {
+        .Ok(s) => need(s is memory.FrameState.Allocated, 8u8)?,
+        .Err(_) => fail GuestError { code: 8u8 },
+    }
+    let free_before = alloc1.free_count()
+    let allocated_before = alloc1.allocated_count()
+    match (try mp.allocate(mut pages, mut alloc1, mut state1)) {
+        .Ok(_) => fail GuestError { code: 9u8 },
+        .Err(e) => need(e is vm.VmError.AlreadyMapped, 9u8)?,
+    }
+    need(alloc1.free_count() == free_before && alloc1.allocated_count() == allocated_before, 9u8)?
+
+    // Insufficient frames fail during precheck without bitmap/page mutation.
+    let pages2 = [vm.MapPage.empty(); 4]
+    let guards2 = [vm.GuardRegion.empty(); 2]
+    let mp2 = match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut pages2, mut guards2,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 10u8 },
+    }
+    let alloc2 = memory.Allocator.empty()
+    let state2 = [0u64; 1]
+    match (try alloc2.init_from_entries(mut state2, FRAME_BASE, 1u64, entries)) {
+        .Ok(_) => {}
+        .Err(_) => fail GuestError { code: 11u8 },
+    }
+    need(alloc2.free_count() == 1u64, 11u8)?
+    let state2_before = state2[0]
+    match (try mp2.allocate(mut pages2, mut alloc2, mut state2)) {
+        .Ok(_) => fail GuestError { code: 12u8 },
+        .Err(e) => need(e is vm.VmError.OutOfMemory, 12u8)?,
+    }
+    need(state2[0] == state2_before, 12u8)?
+    need(alloc2.allocated_count() == 0u64 && alloc2.free_count() == 1u64, 12u8)?
+    need(pages2[0].paddr == 0u64 && pages2[1].paddr == 0u64, 12u8)?
+
+    // Uninitialized allocator refuses without touching descriptors or state.
+    let uninit = memory.Allocator.empty()
+    let state_u = [0u64; 1]
+    let state_u_before = state_u[0]
+    match (try mp2.allocate(mut pages2, mut uninit, mut state_u)) {
+        .Ok(_) => fail GuestError { code: 13u8 },
+        .Err(e) => need(e is vm.VmError.AllocatorUninitialized, 13u8)?,
+    }
+    need(state_u[0] == state_u_before && pages2[0].paddr == 0u64, 13u8)?
+
+    // Bitmap-boundary fault: free_count claims 5, but only frame 0 is truly free.
+    // Allocation succeeds once, fails on the second frame, then rolls back.
+    let pages3 = [vm.MapPage.empty(); 4]
+    let guards3 = [vm.GuardRegion.empty(); 2]
+    let mp3 = match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut pages3, mut guards3,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 14u8 },
+    }
+    let alloc3 = memory.Allocator.empty()
+    let state3 = [0u64; 1]
+    match (try alloc3.init_from_entries(mut state3, FRAME_BASE, FRAME_COUNT, entries)) {
+        .Ok(_) => {}
+        .Err(_) => fail GuestError { code: 15u8 },
+    }
+    need(alloc3.free_count() == FRAME_COUNT, 15u8)?
+    state3[0] = state3[0] & (U64_MAX ^ 0x3fcu64)
+    let corrupted_word = state3[0]
+    need(corrupted_word == 1u64, 16u8)?
+    match (try mp3.allocate(mut pages3, mut alloc3, mut state3)) {
+        .Ok(_) => fail GuestError { code: 17u8 },
+        .Err(e) => need(e is vm.VmError.OutOfMemory, 17u8)?,
+    }
+    need(state3[0] == corrupted_word, 18u8)?
+    need(alloc3.allocated_count() == 0u64 && alloc3.free_count() == FRAME_COUNT, 18u8)?
+    need(pages3[0].paddr == 0u64 && pages3[1].paddr == 0u64, 18u8)?
+    match (try alloc3.frame_state(state3, FRAME_BASE)) {
+        .Ok(s) => need(s is memory.FrameState.Free, 19u8)?,
+        .Err(_) => fail GuestError { code: 19u8 },
+    }
+    for i in 1..FRAME_COUNT {
+        match (try alloc3.frame_state(state3, FRAME_BASE + i * memory.PAGE_SIZE)) {
+            .Ok(s) => need(s is memory.FrameState.Unavailable, 19u8)?,
+            .Err(_) => fail GuestError { code: 19u8 },
+        }
+    }
+
+    // Forged W+X page descriptors and forged zero-fill sums fail before allocation.
+    let pages4 = [vm.MapPage.empty(); 4]
+    let guards4 = [vm.GuardRegion.empty(); 2]
+    let mp4 = match (try vm.MappingPlan.prepare(
+        plan, placed, IMAGE_FILE_LEN, map_window(),
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut pages4, mut guards4,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 20u8 },
+    }
+    let alloc4 = memory.Allocator.empty()
+    let state4 = [0u64; 1]
+    match (try alloc4.init_from_entries(mut state4, FRAME_BASE, FRAME_COUNT, entries)) {
+        .Ok(_) => {}
+        .Err(_) => fail GuestError { code: 21u8 },
+    }
+    let state4_before = state4[0]
+    pages4[0] = vm.MapPage {
+        vaddr: IMAGE_MAP_START,
+        paddr: 0u64,
+        permissions: vm.Permissions { read: true, write: true, execute: true },
+        file_offset: 0u64,
+        file_bytes: 0x100u64,
+        zero_prefix: 0u64,
+        zero_suffix: 0xf00u64,
+    }
+    match (try mp4.allocate(mut pages4, mut alloc4, mut state4)) {
+        .Ok(_) => fail GuestError { code: 22u8 },
+        .Err(e) => need(e is vm.VmError.WriteExecDenied, 22u8)?,
+    }
+    need(alloc4.allocated_count() == 0u64 && state4[0] == state4_before, 22u8)?
+    need(pages4[0].paddr == 0u64, 22u8)?
+
+    pages4[0] = vm.MapPage {
+        vaddr: IMAGE_MAP_START,
+        paddr: 0u64,
+        permissions: vm.Permissions { read: true, write: false, execute: true },
+        file_offset: 0u64,
+        file_bytes: 0x100u64,
+        zero_prefix: 0u64,
+        zero_suffix: 0u64,
+    }
+    match (try mp4.allocate(mut pages4, mut alloc4, mut state4)) {
+        .Ok(_) => fail GuestError { code: 23u8 },
+        .Err(e) => need(e is vm.VmError.InvalidPlan, 23u8)?,
+    }
+    need(alloc4.allocated_count() == 0u64 && state4[0] == state4_before, 23u8)?
+
+    // Direct published memory.Allocator allocate/free round-trip restores state.
+    let direct_addr = match (try alloc4.allocate_frame(mut state4)) {
+        .Ok(addr) => addr,
+        .Err(_) => fail GuestError { code: 25u8 },
+    }
+    need(direct_addr == FRAME_BASE, 25u8)?
+    match (try alloc4.frame_state(state4, direct_addr)) {
+        .Ok(s) => need(s is memory.FrameState.Allocated, 25u8)?,
+        .Err(_) => fail GuestError { code: 25u8 },
+    }
+    match (try alloc4.free_frame(mut state4, direct_addr)) {
+        .Ok(_) => {}
+        .Err(_) => fail GuestError { code: 25u8 },
+    }
+    need(alloc4.allocated_count() == 0u64 && state4[0] == state4_before, 25u8)?
+
+    // Allocate-side bounded output buffer refusal leaves allocator untouched.
+    let tiny_alloc_pages = [vm.MapPage.empty(); 1]
+    match (try mp4.allocate(mut tiny_alloc_pages, mut alloc4, mut state4)) {
+        .Ok(_) => fail GuestError { code: 24u8 },
+        .Err(e) => need(e is vm.VmError.OutputTooSmall, 24u8)?,
+    }
+    need(alloc4.allocated_count() == 0u64 && state4[0] == state4_before, 24u8)?
+    ()
+}
+
+/// Scenario 6: deterministic negative fixtures for cross-word bitmap rollback, ET_DYN
+/// placement bias, guard collisions, checked overflow, unaligned zero-fill, and
+/// mixed-segment permission ceilings. Every refusal checks guest-visible poststate.
+/// Split into bounded-stack helpers so the freestanding 16 KiB boot stack is not
+/// exceeded while preserving every assertion and error code.
+priv fn negative_rollback() -> () fails { GuestError } {
+    let window = map_window()
+    let safe = safe_reservations()
+    let b_three = [0u8; 0x100]
+    make_three_page_exec(mut b_three)
+    let three_plan = match (try elf.LoadPlan.validate(b_three, IMAGE_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 1u8 },
+    }
+    let three_placed = match (try elf.placement.Placement.place(
+        three_plan, IMAGE_FILE_LEN, window, strict_policy(IMAGE_FILE_LEN, 0x3000u64), safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 2u8 },
+    }
+    let three_pages = [vm.MapPage.empty(); 4]
+    let three_guards = [vm.GuardRegion.empty(); 2]
+    let three_mp = match (try vm.MappingPlan.prepare(
+        three_plan, three_placed, IMAGE_FILE_LEN, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut three_pages, mut three_guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 3u8 },
+    }
+    need(three_mp.page_count == 3u64 && three_mp.map_start == IMAGE_MAP_START
+        && three_mp.map_end == 0x403000u64, 4u8)?
+
+    // Cross-word packed bitmap rollback: free_count claims 36 frames, but only frame
+    // 31 (word 0) and frame 32 (word 1) remain truly free. Allocation crosses the
+    // word boundary and must roll both frames back.
+    let word_entries = [memory.MmapEntry {
+        base: FRAME_BASE,
+        length: WORD_WINDOW_BYTES,
+        kind: 1u32,
+    }]
+    let alloc_w = memory.Allocator.empty()
+    let state_w = [0u64; 2]
+    match (try alloc_w.init_from_entries(mut state_w, FRAME_BASE, WORD_FRAME_COUNT, word_entries)) {
+        .Ok(_) => {}
+        .Err(_) => fail GuestError { code: 5u8 },
+    }
+    need(alloc_w.free_count() == WORD_FRAME_COUNT, 6u8)?
+    state_w[0] = 1u64 << 62u64
+    state_w[1] = 1u64
+    let corrupted_w0 = 1u64 << 62u64
+    let corrupted_w1 = 1u64
+    match (try three_mp.allocate(mut three_pages, mut alloc_w, mut state_w)) {
+        .Ok(_) => fail GuestError { code: 7u8 },
+        .Err(e) => need(e is vm.VmError.OutOfMemory, 7u8)?,
+    }
+    need(state_w[0] == corrupted_w0 && state_w[1] == corrupted_w1, 8u8)?
+    need(alloc_w.free_count() == WORD_FRAME_COUNT && alloc_w.allocated_count() == 0u64, 8u8)?
+    need(three_pages[0].paddr == 0u64 && three_pages[1].paddr == 0u64
+        && three_pages[2].paddr == 0u64 && three_pages[3].paddr == 0u64, 8u8)?
+    need(three_pages[1].vaddr == IMAGE_MAP_START + elf.PAGE_SIZE
+        && three_pages[2].vaddr == IMAGE_MAP_START + 2u64 * elf.PAGE_SIZE
+        && three_pages[3].vaddr == 0u64, 8u8)?
+    match (try alloc_w.frame_state(state_w, FRAME_BASE + 31u64 * memory.PAGE_SIZE)) {
+        .Ok(s) => need(s is memory.FrameState.Free, 9u8)?,
+        .Err(_) => fail GuestError { code: 9u8 },
+    }
+    match (try alloc_w.frame_state(state_w, FRAME_BASE + 32u64 * memory.PAGE_SIZE)) {
+        .Ok(s) => need(s is memory.FrameState.Free, 9u8)?,
+        .Err(_) => fail GuestError { code: 9u8 },
+    }
+    match (try alloc_w.frame_state(state_w, FRAME_BASE)) {
+        .Ok(s) => need(s is memory.FrameState.Unavailable, 9u8)?,
+        .Err(_) => fail GuestError { code: 9u8 },
+    }
+    match (try alloc_w.frame_state(state_w, FRAME_BASE + 33u64 * memory.PAGE_SIZE)) {
+        .Ok(s) => need(s is memory.FrameState.Unavailable, 9u8)?,
+        .Err(_) => fail GuestError { code: 9u8 },
+    }
+    ()
+}
+
+priv fn negative_dyn_bias() -> () fails { GuestError } {
+    let window = map_window()
+    let safe = safe_reservations()
+    // ET_DYN positive/reservation-skipped bias must reach page vaddrs and entry.
+    let b_dyn = [0u8; 0x100]
+    make_dyn_tiny(mut b_dyn)
+    let dyn_plan = match (try elf.LoadPlan.validate(b_dyn, 0x100u64)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 10u8 },
+    }
+    let dyn_placed = match (try elf.placement.Placement.place(
+        dyn_plan, 0x100u64, window, strict_policy(0x100u64, 0x1000u64), safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 10u8 },
+    }
+    need(dyn_placed.bias == 0x301000u64 && dyn_placed.map_start == 0x301000u64
+        && dyn_placed.map_end == 0x302000u64 && dyn_placed.entry == 0x301010u64, 10u8)?
+    let dyn_pages = [vm.MapPage.empty(); 4]
+    let dyn_guards = [vm.GuardRegion.empty(); 2]
+    let dyn_mp = match (try vm.MappingPlan.prepare(
+        dyn_plan, dyn_placed, 0x100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut dyn_pages, mut dyn_guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 11u8 },
+    }
+    need(dyn_mp.kind is elf.ElfKind.Dyn && dyn_mp.bias == 0x301000u64, 11u8)?
+    need(dyn_mp.has_entry && dyn_mp.entry == 0x301010u64, 11u8)?
+    need(dyn_mp.map_start == 0x301000u64 && dyn_mp.map_end == 0x302000u64, 11u8)?
+    need(dyn_pages[0].vaddr == 0x301000u64, 12u8)?
+    need(dyn_pages[0].paddr == 0u64 && dyn_pages[0].permissions.read
+        && dyn_pages[0].permissions.execute && !dyn_pages[0].permissions.write, 12u8)?
+    need(dyn_pages[0].file_bytes == 0x100u64 && dyn_pages[0].zero_prefix == 0u64
+        && dyn_pages[0].zero_suffix == 0xf00u64 && dyn_pages[0].zero_bytes() == 0xf00u64
+        && dyn_pages[0].covers_page(), 12u8)?
+    let bad_dyn_pages = [sentinel_page(); 4]
+    let bad_dyn_guards = [sentinel_guard(); 2]
+    match (try vm.MappingPlan.prepare(
+        dyn_plan, with_bias(dyn_placed, 0u64), 0x100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut bad_dyn_pages, mut bad_dyn_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 13u8 },
+        .Err(e) => need(e is vm.VmError.PlacementMismatch, 13u8)?,
+    }
+    need_page_sentinel(bad_dyn_pages[0], 14u8)?
+    need_guard_sentinel(bad_dyn_guards[0], 14u8)?
+    match (try vm.MappingPlan.prepare(
+        dyn_plan, with_bias(dyn_placed, 0x301001u64), 0x100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut bad_dyn_pages, mut bad_dyn_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 13u8 },
+        .Err(e) => need(e is vm.VmError.PlacementMismatch, 13u8)?,
+    }
+    need_page_sentinel(bad_dyn_pages[0], 14u8)?
+    need_guard_sentinel(bad_dyn_guards[0], 14u8)?
+    match (try vm.MappingPlan.prepare(
+        dyn_plan, with_map_start(dyn_placed, 0x302000u64), 0x100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut bad_dyn_pages, mut bad_dyn_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 13u8 },
+        .Err(e) => need(e is vm.VmError.PlacementMismatch, 13u8)?,
+    }
+    need_page_sentinel(bad_dyn_pages[0], 14u8)?
+    need_guard_sentinel(bad_dyn_guards[0], 14u8)?
+    match (try vm.MappingPlan.prepare(
+        dyn_plan, with_map_end(dyn_placed, 0x303000u64), 0x100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut bad_dyn_pages, mut bad_dyn_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 13u8 },
+        .Err(e) => need(e is vm.VmError.PlacementMismatch, 13u8)?,
+    }
+    need_page_sentinel(bad_dyn_pages[0], 14u8)?
+    need_guard_sentinel(bad_dyn_guards[0], 14u8)?
+    match (try vm.MappingPlan.prepare(
+        dyn_plan, with_entry(dyn_placed, dyn_placed.entry + 1u64), 0x100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut bad_dyn_pages, mut bad_dyn_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 13u8 },
+        .Err(e) => need(e is vm.VmError.PlacementMismatch, 13u8)?,
+    }
+    need_page_sentinel(bad_dyn_pages[0], 14u8)?
+    need_guard_sentinel(bad_dyn_guards[0], 14u8)?
+    match (try vm.MappingPlan.prepare(
+        dyn_plan, with_kind(dyn_placed, elf.ElfKind.Exec), 0x100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut bad_dyn_pages, mut bad_dyn_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 13u8 },
+        .Err(e) => need(e is vm.VmError.PlacementMismatch, 13u8)?,
+    }
+    need_page_sentinel(bad_dyn_pages[0], 14u8)?
+    need_guard_sentinel(bad_dyn_guards[0], 14u8)?
+    ()
+}
+
+priv fn negative_overflow() -> () fails { GuestError } {
+    let window = map_window()
+    let safe = safe_reservations()
+    let b_dyn = [0u8; 0x100]
+    make_dyn_tiny(mut b_dyn)
+    let dyn_plan = match (try elf.LoadPlan.validate(b_dyn, 0x100u64)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 10u8 },
+    }
+    let dyn_placed = match (try elf.placement.Placement.place(
+        dyn_plan, 0x100u64, window, strict_policy(0x100u64, 0x1000u64), safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 10u8 },
+    }
+    // Checked overflow: forged plan file range, vaddr+mem, and forged Dyn bias+span.
+    let o_pages = [sentinel_page(); 4]
+    let o_guards = [sentinel_guard(); 2]
+    match (try vm.MappingPlan.prepare(
+        forged_file_overflow_plan(), dyn_placed, 0x1000u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut o_pages, mut o_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 15u8 },
+        .Err(e) => need(e is vm.VmError.ArithmeticOverflow, 15u8)?,
+    }
+    need_page_sentinel(o_pages[0], 15u8)?
+    need_guard_sentinel(o_guards[0], 15u8)?
+    match (try vm.MappingPlan.prepare(
+        forged_addr_overflow_plan(), dyn_placed, 0x100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut o_pages, mut o_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 15u8 },
+        .Err(e) => need(e is vm.VmError.ArithmeticOverflow, 15u8)?,
+    }
+    need_page_sentinel(o_pages[0], 15u8)?
+    need_guard_sentinel(o_guards[0], 15u8)?
+    match (try vm.MappingPlan.prepare(
+        forged_span_plan(), forged_span_placement(), 0x100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut o_pages, mut o_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 15u8 },
+        .Err(e) => need(e is vm.VmError.ArithmeticOverflow, 15u8)?,
+    }
+    need_page_sentinel(o_pages[0], 15u8)?
+    need_guard_sentinel(o_guards[0], 15u8)?
+    ()
+}
+
+priv fn negative_zero_fill_sum() -> () fails { GuestError } {
+    let window = map_window()
+    let safe = safe_reservations()
+    // Prepare the tiny two-page plan used by allocation-side fixtures.
+    let b_tiny = [0u8; 0x100]
+    make_tiny_exec(mut b_tiny)
+    let tiny_plan = match (try elf.LoadPlan.validate(b_tiny, IMAGE_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 16u8 },
+    }
+    let tiny_placed = match (try elf.placement.Placement.place(
+        tiny_plan, IMAGE_FILE_LEN, window, strict_policy(IMAGE_FILE_LEN, 0x2000u64), safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 16u8 },
+    }
+
+    // Forged zero-fill sum overflow fails before any allocator mutation.
+    let sum_pages = [vm.MapPage.empty(); 4]
+    let sum_guards = [vm.GuardRegion.empty(); 2]
+    let sum_mp = match (try vm.MappingPlan.prepare(
+        tiny_plan, tiny_placed, IMAGE_FILE_LEN, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut sum_pages, mut sum_guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 16u8 },
+    }
+    let sum_entries = [memory.MmapEntry { base: FRAME_BASE, length: FRAME_WINDOW_BYTES, kind: 1u32 }]
+    let alloc_sum = memory.Allocator.empty()
+    let state_sum = [0u64; 1]
+    match (try alloc_sum.init_from_entries(mut state_sum, FRAME_BASE, FRAME_COUNT, sum_entries)) {
+        .Ok(_) => {}
+        .Err(_) => fail GuestError { code: 17u8 },
+    }
+    let state_sum_before = state_sum[0]
+    sum_pages[0] = vm.MapPage {
+        vaddr: IMAGE_MAP_START,
+        paddr: 0u64,
+        permissions: vm.Permissions { read: true, write: false, execute: true },
+        file_offset: 0u64,
+        file_bytes: U64_MAX,
+        zero_prefix: 1u64,
+        zero_suffix: 0u64,
+    }
+    match (try sum_mp.allocate(mut sum_pages, mut alloc_sum, mut state_sum)) {
+        .Ok(_) => fail GuestError { code: 17u8 },
+        .Err(e) => need(e is vm.VmError.ArithmeticOverflow, 17u8)?,
+    }
+    need(state_sum[0] == state_sum_before && alloc_sum.free_count() == FRAME_COUNT
+        && alloc_sum.allocated_count() == 0u64, 17u8)?
+    need(sum_pages[0].paddr == 0u64 && sum_pages[1].paddr == 0u64, 17u8)?
+    need(sum_pages[1].vaddr == IMAGE_MAP_START + elf.PAGE_SIZE
+        && sum_pages[1].file_bytes == 0u64 && sum_pages[1].zero_suffix == elf.PAGE_SIZE, 17u8)?
+    ()
+}
+
+priv fn negative_guard_bounds() -> () fails { GuestError } {
+    let window = map_window()
+    let safe = safe_reservations()
+    let b_three = [0u8; 0x100]
+    make_three_page_exec(mut b_three)
+    let three_plan = match (try elf.LoadPlan.validate(b_three, IMAGE_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 1u8 },
+    }
+    let three_placed = match (try elf.placement.Placement.place(
+        three_plan, IMAGE_FILE_LEN, window, strict_policy(IMAGE_FILE_LEN, 0x3000u64), safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 2u8 },
+    }
+    // Guard collisions: after-guard reservation, exact total 16 boundary, total 17.
+    let guard_pages = [sentinel_page(); 4]
+    let guard_guards = [sentinel_guard(); 2]
+    let after_res = [elf.placement.Reservation { start: 0x404000u64, end: 0x405000u64 }]
+    match (try vm.MappingPlan.prepare(
+        three_plan, three_placed, IMAGE_FILE_LEN, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 2u64, 4u64),
+        after_res, mut guard_pages, mut guard_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 18u8 },
+        .Err(e) => need(e is vm.VmError.GuardConflict, 18u8)?,
+    }
+    need_page_sentinel(guard_pages[0], 18u8)?
+    need_guard_sentinel(guard_guards[0], 18u8)?
+    let g16_pages = [vm.MapPage.empty(); 4]
+    let g16_guards = [vm.GuardRegion.empty(); 2]
+    let g16_mp = match (try vm.MappingPlan.prepare(
+        three_plan, three_placed, IMAGE_FILE_LEN, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 8u64, 8u64, 4u64),
+        safe, mut g16_pages, mut g16_guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 19u8 },
+    }
+    need(g16_mp.page_count == 3u64 && g16_mp.guard_count == 2u64, 19u8)?
+    need(g16_pages[0].vaddr == IMAGE_MAP_START && g16_pages[0].paddr == 0u64
+        && g16_pages[2].vaddr == IMAGE_MAP_START + 2u64 * elf.PAGE_SIZE, 19u8)?
+    need(g16_guards[0].start == 0x3f8000u64 && g16_guards[0].end == 0x400000u64
+        && g16_guards[0].page_count == 8u64
+        && g16_guards[1].start == 0x403000u64 && g16_guards[1].end == 0x40b000u64
+        && g16_guards[1].page_count == 8u64, 19u8)?
+    let g17_pages = [sentinel_page(); 4]
+    let g17_guards = [sentinel_guard(); 2]
+    match (try vm.MappingPlan.prepare(
+        three_plan, three_placed, IMAGE_FILE_LEN, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 9u64, 8u64, 4u64),
+        safe, mut g17_pages, mut g17_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 20u8 },
+        .Err(e) => need(e is vm.VmError.GuardLimitExceeded, 20u8)?,
+    }
+    need_page_sentinel(g17_pages[0], 20u8)?
+    need_guard_sentinel(g17_guards[0], 20u8)?
+
+    // After-guard window refusal and low-address before-guard underflow refusal.
+    let end_window = elf.placement.AddressWindow { start: WINDOW_START, end: 0x403000u64 }
+    let gow_pages = [sentinel_page(); 4]
+    let gow_guards = [sentinel_guard(); 2]
+    match (try vm.MappingPlan.prepare(
+        three_plan, three_placed, IMAGE_FILE_LEN, end_window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 1u64, 4u64),
+        safe, mut gow_pages, mut gow_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 20u8 },
+        .Err(e) => need(e is vm.VmError.GuardOutOfWindow, 20u8)?,
+    }
+    need_page_sentinel(gow_pages[0], 20u8)?
+    need_guard_sentinel(gow_guards[0], 20u8)?
+    ()
+}
+
+priv fn negative_low_guard() -> () fails { GuestError } {
+    let safe = safe_reservations()
+    let b_dyn = [0u8; 0x100]
+    make_dyn_tiny(mut b_dyn)
+    let dyn_plan = match (try elf.LoadPlan.validate(b_dyn, 0x100u64)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 10u8 },
+    }
+    // Low-address before-guard underflow refusal.
+    let low_window = elf.placement.AddressWindow { start: 0u64, end: 0x100000u64 }
+    let low_placed = match (try elf.placement.Placement.place(
+        dyn_plan, 0x100u64, low_window, strict_policy(0x100u64, 0x1000u64), safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 20u8 },
+    }
+    need(low_placed.bias == 0x1000u64 && low_placed.map_start == 0x1000u64
+        && low_placed.map_end == 0x2000u64, 20u8)?
+    let low_pages = [sentinel_page(); 4]
+    let low_guards = [sentinel_guard(); 2]
+    match (try vm.MappingPlan.prepare(
+        dyn_plan, low_placed, 0x100u64, low_window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 2u64, 0u64, 4u64),
+        safe, mut low_pages, mut low_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 20u8 },
+        .Err(e) => need(e is vm.VmError.GuardOutOfWindow, 20u8)?,
+    }
+    need_page_sentinel(low_pages[0], 20u8)?
+    need_guard_sentinel(low_guards[0], 20u8)?
+    ()
+}
+
+priv fn negative_unaligned_zero_fill() -> () fails { GuestError } {
+    let window = map_window()
+    let safe = safe_reservations()
+    // Zero-fill: unaligned first page prefix/file/suffix accounting.
+    let b_unaligned = [0u8; 0x100]
+    make_unaligned_exec(mut b_unaligned)
+    let u_plan = match (try elf.LoadPlan.validate(b_unaligned, 0x400u64)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 21u8 },
+    }
+    let u_placed = match (try elf.placement.Placement.place(
+        u_plan, 0x400u64, window, strict_policy(0x400u64, 0x1000u64), safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 21u8 },
+    }
+    let u_pages = [vm.MapPage.empty(); 4]
+    let u_guards = [vm.GuardRegion.empty(); 2]
+    let u_mp = match (try vm.MappingPlan.prepare(
+        u_plan, u_placed, 0x400u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut u_pages, mut u_guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 21u8 },
+    }
+    need(u_mp.page_count == 1u64 && u_mp.guard_count == 0u64, 21u8)?
+    need(u_pages[0].vaddr == IMAGE_MAP_START && u_pages[0].file_offset == 0x123u64, 22u8)?
+    need(u_pages[0].paddr == 0u64 && u_pages[0].permissions.read
+        && u_pages[0].permissions.execute && !u_pages[0].permissions.write, 22u8)?
+    need(u_pages[0].file_bytes == 0x100u64 && u_pages[0].zero_prefix == 0x123u64
+        && u_pages[0].zero_suffix == 0xdddu64, 22u8)?
+    need(u_pages[0].zero_bytes() == 0xf00u64 && u_pages[0].covers_page(), 22u8)?
+    need(u_pages[1].vaddr == 0u64 && u_pages[1].paddr == 0u64, 22u8)?
+    ()
+}
+
+priv fn negative_crosspage_zero_fill() -> () fails { GuestError } {
+    let window = map_window()
+    let safe = safe_reservations()
+    // Zero-fill: file bytes crossing three pages plus BSS tail.
+    let b_cross = [0u8; 0x100]
+    make_crosspage_exec(mut b_cross)
+    let c_plan = match (try elf.LoadPlan.validate(b_cross, 0x1300u64)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 23u8 },
+    }
+    let c_placed = match (try elf.placement.Placement.place(
+        c_plan, 0x1300u64, window, strict_policy(0x1300u64, 0x3000u64), safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 23u8 },
+    }
+    let c_pages = [vm.MapPage.empty(); 4]
+    let c_guards = [vm.GuardRegion.empty(); 2]
+    let c_mp = match (try vm.MappingPlan.prepare(
+        c_plan, c_placed, 0x1300u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut c_pages, mut c_guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 23u8 },
+    }
+    need(c_mp.page_count == 3u64 && c_mp.guard_count == 0u64, 23u8)?
+    need(c_pages[0].vaddr == IMAGE_MAP_START && c_pages[1].vaddr == IMAGE_MAP_START + elf.PAGE_SIZE
+        && c_pages[2].vaddr == IMAGE_MAP_START + 2u64 * elf.PAGE_SIZE, 24u8)?
+    need(c_pages[0].file_offset == 0x100u64 && c_pages[0].file_bytes == 0xf00u64
+        && c_pages[0].zero_prefix == 0x100u64 && c_pages[0].zero_suffix == 0u64, 24u8)?
+    need(c_pages[1].file_offset == 0x1000u64 && c_pages[1].file_bytes == 0x300u64
+        && c_pages[1].zero_prefix == 0u64 && c_pages[1].zero_suffix == 0xd00u64, 24u8)?
+    need(c_pages[2].file_offset == 0u64 && c_pages[2].file_bytes == 0u64
+        && c_pages[2].zero_prefix == 0u64 && c_pages[2].zero_suffix == elf.PAGE_SIZE, 24u8)?
+    need(c_pages[3].vaddr == 0u64 && c_pages[3].paddr == 0u64, 24u8)?
+    for i in 0..3u64 {
+        let cpg = c_pages[i]
+        need(cpg.paddr == 0u64 && cpg.permissions.read && cpg.permissions.execute
+            && !cpg.permissions.write, 24u8)?
+        need(cpg.covers_page() && cpg.zero_bytes() + cpg.file_bytes == elf.PAGE_SIZE, 24u8)?
+    }
+    ()
+}
+
+priv fn negative_permissions() -> () fails { GuestError } {
+    let window = map_window()
+    let safe = safe_reservations()
+    // Permission ceilings on a mixed RX+RW image: refuse, never silently drop.
+    let b_rw = [0u8; 0x100]
+    make_rx_rw_exec(mut b_rw)
+    let rw_plan = match (try elf.LoadPlan.validate(b_rw, 0x1100u64)) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 25u8 },
+    }
+    let rw_placed = match (try elf.placement.Placement.place(
+        rw_plan, 0x1100u64, window, strict_policy(0x1100u64, 0x2000u64), safe,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => fail GuestError { code: 25u8 },
+    }
+    let deny_pages = [sentinel_page(); 4]
+    let deny_guards = [sentinel_guard(); 2]
+    match (try vm.MappingPlan.prepare(
+        rw_plan, rw_placed, 0x1100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut deny_pages, mut deny_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 25u8 },
+        .Err(e) => need(e is vm.VmError.PermissionDenied, 25u8)?,
+    }
+    need_page_sentinel(deny_pages[0], 25u8)?
+    need_guard_sentinel(deny_guards[0], 25u8)?
+    match (try vm.MappingPlan.prepare(
+        rw_plan, rw_placed, 0x1100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W, 0u64, 0u64, 4u64),
+        safe, mut deny_pages, mut deny_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 25u8 },
+        .Err(e) => need(e is vm.VmError.PermissionDenied, 25u8)?,
+    }
+    need_page_sentinel(deny_pages[0], 25u8)?
+    need_guard_sentinel(deny_guards[0], 25u8)?
+    match (try vm.MappingPlan.prepare(
+        rw_plan, rw_placed, 0x1100u64, window,
+        mapping_policy(0u32, 0u64, 0u64, 4u64),
+        safe, mut deny_pages, mut deny_guards,
+    )) {
+        .Ok(_) => fail GuestError { code: 25u8 },
+        .Err(e) => need(e is vm.VmError.PermissionDenied, 25u8)?,
+    }
+    need_page_sentinel(deny_pages[0], 25u8)?
+    need_guard_sentinel(deny_guards[0], 25u8)?
+    let rw_pages = [vm.MapPage.empty(); 4]
+    let rw_guards = [vm.GuardRegion.empty(); 2]
+    let rw_mp = match (try vm.MappingPlan.prepare(
+        rw_plan, rw_placed, 0x1100u64, window,
+        mapping_policy(elf.PF_R | elf.PF_W | elf.PF_X, 0u64, 0u64, 4u64),
+        safe, mut rw_pages, mut rw_guards,
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail GuestError { code: 25u8 },
+    }
+    need(rw_mp.page_count == 2u64 && rw_mp.guard_count == 0u64, 25u8)?
+    need(rw_pages[0].vaddr == IMAGE_MAP_START && rw_pages[0].paddr == 0u64
+        && rw_pages[0].permissions.read && rw_pages[0].permissions.execute
+        && !rw_pages[0].permissions.write, 25u8)?
+    need(rw_pages[0].file_bytes == 0x100u64 && rw_pages[0].zero_prefix == 0u64
+        && rw_pages[0].zero_suffix == 0xf00u64 && rw_pages[0].covers_page(), 25u8)?
+    need(rw_pages[1].vaddr == IMAGE_MAP_START + elf.PAGE_SIZE
+        && rw_pages[1].paddr == 0u64
+        && rw_pages[1].permissions.read && rw_pages[1].permissions.write
+        && !rw_pages[1].permissions.execute, 25u8)?
+    need(rw_pages[1].file_offset == 0x1000u64 && rw_pages[1].file_bytes == 0x100u64
+        && rw_pages[1].zero_prefix == 0u64 && rw_pages[1].zero_suffix == 0xf00u64
+        && rw_pages[1].covers_page(), 25u8)?
+    need(rw_pages[2].vaddr == 0u64 && rw_pages[2].paddr == 0u64, 25u8)?
+    ()
+}
+
+priv fn scenario_negative_fixtures() -> () fails { GuestError } {
+    negative_rollback()?
+    negative_dyn_bias()?
+    negative_overflow()?
+    negative_zero_fill_sum()?
+    negative_guard_bounds()?
+    negative_low_guard()?
+    negative_unaligned_zero_fill()?
+    negative_crosspage_zero_fill()?
+    negative_permissions()?
+    ()
+}
+
+pub fn check_prepare() -> u8 {
+    try {
+        validate_tiny_exec()?
+        scenario_prepare()?
+        0u8
+    } catch {
+        GuestError { code } => code,
+    }
+}
+
+pub fn check_permissions() -> u8 {
+    try {
+        scenario_permissions()?
+        0u8
+    } catch {
+        GuestError { code } => code,
+    }
+}
+
+pub fn check_bounded() -> u8 {
+    try {
+        scenario_bounded()?
+        0u8
+    } catch {
+        GuestError { code } => code,
+    }
+}
+
+pub fn check_allocate() -> u8 {
+    try {
+        scenario_allocate()?
+        0u8
+    } catch {
+        GuestError { code } => code,
+    }
+}
+
+pub fn check_negative_fixtures() -> u8 {
+    try {
+        scenario_negative_fixtures()?
+        0u8
+    } catch {
+        GuestError { code } => code,
+    }
+}
+
+pub fn run() -> u8 {
+    let a = check_prepare()
+    if a != 0u8 {
+        return a
+    }
+    let b = check_permissions()
+    if b != 0u8 {
+        return b
+    }
+    let c = check_bounded()
+    if c != 0u8 {
+        return c
+    }
+    let d = check_allocate()
+    if d != 0u8 {
+        return d
+    }
+    let e = check_negative_fixtures()
+    if e != 0u8 {
+        return e
+    }
+    0u8
+}

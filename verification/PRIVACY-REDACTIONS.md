@@ -256,6 +256,22 @@ Architecture reconciled the updated lane-local transition manifests without rewr
 - `architecture/check_references.py` now verifies exact old/new hash and byte-size transitions for all 35 overlapping redacted evidence paths plus 10 explicitly enumerated authorized paths: compatibility `run.sh`, `tests/test_recheck.py`, `scripts/verify.py`, `scripts/run-historical.sh`, `scripts/recheck.py`; introspection `test_recheck.sh`, `test_r2.sh`, `test.sh`, `components/introspection/README.md`, and `components/introspection/AGENTS.md`. No directory-prefix bypass is accepted, historical old-hash claims remain valid only on exact transitions, and tampered/missing/reverted/unenumerated paths fail.
 - Architecture code/tests/docs were checked for external scratch roots; none were present. Lightweight tamper validation ran only under `.bloodos/tmp` inside the checkout and was cleaned afterward; public metadata-only and hydrated lightweight checks passed (42/42 and 43/43).
 
+## Pre-publication sanitization of `verification/boot/vm-guest-v1/evidence/preflight-runs.log` (2026-12-27)
+
+Before first publication of the new untracked `verification/boot/vm-guest-v1/`
+lane, the two fresh preflight blocks in `evidence/preflight-runs.log` were
+sanitized with the existing generic placeholders: `user-<numeric>.slice` ->
+`user-<uid>.slice`, `user@<numeric>.service` -> `user@<uid>.service`, and the
+raw transient `ptyxis-spawn-...scope` identifier ->
+`ptyxis-spawn-REDACTED.scope`.
+The command-generated `evidence/MANIFEST.sha256` entry for that file was
+updated to the sanitized SHA-256. Historical rerun/QEMU logs and JSON were not
+modified.
+
+| File | Old bytes | New bytes | Old SHA-256 | New SHA-256 |
+|---|---:|---:|---|---|
+| `verification/boot/vm-guest-v1/evidence/preflight-runs.log` | 1604 | 1562 | `feccfe10a43aa485fa98d11ec25e1b875045430a164e6b618ab32adda8c30f18` | `415978e829a21132fe004fcd9900191ca0cc2bf32304f0735e540f47413f5c69` |
+
 ### Final guard-fix transition identity reconciliation (append-only, 2026-12-26)
 
 Final guard fixes updated the pinned transition identities to `verification/compatibility/privacy-redaction-transitions.json` SHA-256 `74d922055470b8d8f55e79befb8874ea7cc57276715adf141cc38ddbbd630dc5` and `verification/introspection/privacy-redaction-transitions.json` SHA-256 `97433541422fd548c3c06a7d4a23d4c14cd3a7854caf0c0f1cc3d1c2751101b4`. Architecture updated the checker and documentation to those exact public hashes and re-verified exact old/new hashes and byte sizes for all 35 redacted evidence paths plus 10 explicitly enumerated authorized paths, including `components/introspection/{README.md,AGENTS.md}`, with no directory-prefix bypass and historical old-hash claims preserved. Checkout-local tamper rejection passed under `.bloodos/tmp`; lightweight public/hydrated checks passed (42/42 and 43/43).
