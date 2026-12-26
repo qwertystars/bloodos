@@ -15,15 +15,18 @@ not copy live inventory counts.
 ## Memory-safe heavy jobs
 
 Heavy builds/tests must run one at a time across agents through the opt-in
-[`scripts/heavy_job.py`](scripts/heavy_job.py) gate. It takes a user-wide
-nonblocking exclusive lock, reserves at least **5 GiB** of host `MemAvailable`
-and finite cgroup-v2 ancestor headroom, runs only the child command in a
-transient `systemd-run --user --scope --collect` unit with `MemoryHigh=3G`,
-`MemoryMax=4G`, `MemorySwapMax=0`, and `TasksMax=256`, verifies the actual
-child cgroup limits and serial build environment before exec, and fails closed
-if any gate or verification is unavailable. See root [`AGENTS.md`](../AGENTS.md)
-for invocation and deferred-validation guidance; no host configuration is
-changed.
+[`scripts/heavy_job.py`](scripts/heavy_job.py) gate. It uses a stable UID-based
+user-wide nonblocking exclusive lock independent of `HOME`/`XDG_RUNTIME_DIR`,
+requires at least **5 GiB remaining after the 4 GiB job budget** (`>= 9 GiB`
+host `MemAvailable` and finite cgroup-v2 ancestor headroom at admission), fails
+closed on invalid `memory.current`/missing non-root cgroup controls, and runs
+only the child command in a fixed per-user transient
+`systemd-run --user --scope --collect` unit (`bloodos-heavy-<uid>.scope`) with
+`MemoryHigh=3G`, `MemoryMax=4G`, `MemorySwapMax=0`, and `TasksMax=256`. The
+verified scope child holds the lock across exec/descendants so parent death
+cannot release exclusion while the child/scope lives. See root
+[`AGENTS.md`](../AGENTS.md) for invocation and deferred-validation guidance; no
+host configuration is changed.
 
 ## Start here
 

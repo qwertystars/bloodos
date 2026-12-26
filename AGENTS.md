@@ -79,11 +79,18 @@ performance without the evidence required by
   opt-in runner in [`coordination/scripts/heavy_job.py`](coordination/scripts/heavy_job.py)
   before any heavy build/test suite; do not start a second heavy job when the
   user-wide nonblocking lock is held.
-- The runner holds a user-wide exclusive lock (default
-  `$XDG_RUNTIME_DIR/bloodos-coordination-heavy-job.lock`, otherwise
-  `~/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock`), preflights host
-  `MemAvailable` and finite cgroup-v2 ancestor memory headroom with a minimum
-  **5 GiB** reserve, and refuses to proceed on insufficient memory/headroom.
+- The runner holds a stable UID-based user-wide exclusive lock independent of
+  `HOME`/`XDG_RUNTIME_DIR` (default `/run/user/<uid>/bloodos-coordination-heavy-job.lock`,
+  falling back to the passwd-home cache path; exact environment overrides cannot
+  redirect the default lock). A fixed per-user transient scope
+  (`bloodos-heavy-<uid>.scope`) plus a lock held by the verified scope child
+  and inherited across exec/descendants keeps exclusion active across parent
+  death and remaining child processes until all scope processes exit.
+- Preflight requires **at least 5 GiB remaining after the 4 GiB job budget**
+  (`>= 9 GiB` host `MemAvailable` and finite cgroup-v2 ancestor headroom at
+  admission). It fails closed on invalid/negative `memory.current` and on
+  missing non-root cgroup controls (root namespace omission is the only
+  exception), and refuses insufficient memory/headroom.
 - Only the child build/test command runs under transient
   `systemd-run --user --scope --collect` with `MemoryHigh=3G`, `MemoryMax=4G`,
   `MemorySwapMax=0`, and `TasksMax=256`. Never wrap the agent session, shell,

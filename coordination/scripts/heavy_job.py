@@ -6,12 +6,15 @@ engine. A heavy job:
 
 1. takes a user-wide nonblocking exclusive file lock;
 2. preflights host MemAvailable and finite cgroup-v2 ancestor memory headroom,
-   reserving at least 5 GiB;
-3. launches only the child command in a transient ``systemd-run --user --scope``
-   with MemoryHigh=3G, MemoryMax=4G, MemorySwapMax=0, TasksMax=256 (never the
-   agent session);
+   admitting only when at least 5 GiB remains after the 4 GiB job budget
+   (at least 9 GiB available/headroom at admission);
+3. launches only the child command in a fixed per-user transient
+   ``systemd-run --user --scope`` unit with MemoryHigh=3G, MemoryMax=4G,
+   MemorySwapMax=0, TasksMax=256 (never the agent session);
 4. verifies inside that child that the kernel-visible cgroup limits and serial
-   build environment are actually in effect before ``exec`` of the heavy command.
+   build environment are actually in effect before ``exec`` of the heavy command,
+   with the child (and inheriting descendants) holding the user-wide lock so
+   parent exit/death cannot release exclusion while the scope is alive.
 
 No host configuration is changed and the transient scope uses --collect so it
 does not persist. Failures are explicit and fail closed.
@@ -26,8 +29,8 @@ import errno
 import fcntl
 import json
 import os
+import pwd
 import re
-import secrets
 import shutil
 import subprocess
 import sys
@@ -88,11 +91,29 @@ def _gib(value: int | None) -> str:
 
 
 def default_lock_path() -> Path:
-    """Stable per-user lock path outside the repository."""
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if runtime and Path(runtime).is_dir():
-        return Path(runtime) / LOCK_BASENAME
-    return Path.home() / ".cache" / "tmp" / "opencode" / LOCK_BASENAME
+    """Stable UID-based per-user lock path independent of HOME/XDG environment."""
+    uid = os.getuid()
+    runtime = Path("/run/user") / str(uid)
+    if runtime.is_dir() and os.access(runtime, os.W_OK):
+        return runtime / LOCK_BASENAME
+    try:
+        passwd_home = Path(pwd.getpwuid(uid).pw_dir)
+    except KeyError as exc:
+        raise HeavyJobError(
+            f"cannot resolve stable passwd home for uid {uid}; refusing alternate lock path"
+        ) from exc
+    if not passwd_home.is_absolute():
+        raise HeavyJobError(
+            f"passwd home for uid {uid} is not absolute ({passwd_home!s}); refusing lock path"
+        )
+    return passwd_home / ".cache" / "tmp" / "opencode" / LOCK_BASENAME
+
+
+def scope_unit_name(unit_prefix: str = "bloodos-heavy") -> str:
+    """Fixed per-user transient scope unit name (no random/alternate scope bypass)."""
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", unit_prefix or ""):
+        raise HeavyJobError(f"invalid unit prefix: {unit_prefix!r}")
+    return f"{unit_prefix}-{os.getuid()}"
 
 
 def _read_text(path: Path, what: str) -> str:
@@ -133,6 +154,27 @@ def _host_mem_available_bytes(meminfo_path: Path) -> int:
     return int(match.group(1)) * 1024
 
 
+def _parse_cgroup_current(raw: str, path: Path) -> int:
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise MemoryPreflightError(f"unparseable memory.current at {path}: {raw!r}") from exc
+    if value < 0:
+        raise MemoryPreflightError(
+            f"negative memory.current at {path}: {raw!r}; refusing heavy job"
+        )
+    return value
+
+
+REQUIRED_NONROOT_CGROUP_CONTROLS = (
+    "memory.max",
+    "memory.current",
+    "memory.high",
+    "memory.swap.max",
+    "pids.max",
+)
+
+
 def preflight_memory(
     reserve_bytes: int = MIN_RESERVE_BYTES,
     *,
@@ -140,27 +182,32 @@ def preflight_memory(
     cgroup_root: Path = Path("/sys/fs/cgroup"),
     self_cgroup_path: Path = Path("/proc/self/cgroup"),
 ) -> dict[str, Any]:
-    """Fail closed unless host MemAvailable and cgroup ancestor headroom fit reserve."""
+    """Fail closed unless 5 GiB reserve remains after the 4 GiB heavy-job budget."""
     if reserve_bytes < MIN_RESERVE_BYTES:
         raise MemoryPreflightError(
             f"reserve must be at least {MIN_RESERVE_GIB} GiB host memory ({MIN_RESERVE_BYTES} bytes)"
         )
     available = _host_mem_available_bytes(meminfo_path)
-    if available < reserve_bytes:
+    budget = SCOPE_MEMORY_MAX_BYTES
+    admission_required = reserve_bytes + budget
+    if available < admission_required:
         raise MemoryPreflightError(
-            f"insufficient host MemAvailable: {_gib(available)} available < required reserve {_gib(reserve_bytes)}; "
-            "refusing heavy job"
+            f"insufficient host MemAvailable after {_gib(budget)} heavy-job budget: "
+            f"{_gib(available)} available < required {_gib(admission_required)} "
+            f"({_gib(budget)} budget + {_gib(reserve_bytes)} reserve remaining); refusing heavy job"
         )
     rel = _proc_self_cgroup_v2(self_cgroup_path)
+    cgroup_root = cgroup_root.resolve()
     current = cgroup_root / rel.lstrip("/")
     if not current.is_dir():
         raise MemoryPreflightError(f"current cgroup directory missing: {current}")
-    cgroup_root = cgroup_root.resolve()
     ancestors: list[dict[str, Any]] = []
     cursor = current
     while True:
+        non_root = cursor != cgroup_root
+        path_label = cursor.relative_to(cgroup_root).as_posix() if non_root else "."
         record: dict[str, Any] = {
-            "path": (cursor.relative_to(cgroup_root).as_posix() if cursor != cgroup_root else "."),
+            "path": path_label,
             "memory_max_bytes": None,
             "memory_current_bytes": None,
             "memory_high_bytes": None,
@@ -169,20 +216,23 @@ def preflight_memory(
             "finite_headroom": {},
         }
         raw_values: dict[str, str | None] = {}
-        for field in ("memory.max", "memory.current", "memory.high", "memory.swap.max", "pids.max"):
+        for field in REQUIRED_NONROOT_CGROUP_CONTROLS:
             fp = cursor / field
-            raw_values[field] = _read_text(fp, field) if fp.is_file() else None
+            if fp.is_file():
+                raw_values[field] = _read_text(fp, field)
+            else:
+                raw_values[field] = None
+                if non_root:
+                    raise MemoryPreflightError(
+                        f"missing cgroup control {field} at non-root ancestor {path_label}; "
+                        "refusing heavy job"
+                    )
         max_bytes = _parse_cgroup_limit(raw_values["memory.max"], cursor / "memory.max") if raw_values["memory.max"] is not None else None
         high_bytes = _parse_cgroup_limit(raw_values["memory.high"], cursor / "memory.high") if raw_values["memory.high"] is not None else None
-        swap_raw = raw_values["memory.swap.max"]
-        swap_bytes = _parse_cgroup_limit(swap_raw, cursor / "memory.swap.max") if swap_raw is not None else None
-        current_raw = raw_values["memory.current"]
+        swap_bytes = _parse_cgroup_limit(raw_values["memory.swap.max"], cursor / "memory.swap.max") if raw_values["memory.swap.max"] is not None else None
         current_bytes: int | None = None
-        if current_raw is not None:
-            try:
-                current_bytes = int(current_raw)
-            except ValueError as exc:
-                raise MemoryPreflightError(f"unparseable {cursor / 'memory.current'}={current_raw!r}") from exc
+        if raw_values["memory.current"] is not None:
+            current_bytes = _parse_cgroup_current(raw_values["memory.current"], cursor / "memory.current")
         record["memory_max_bytes"] = max_bytes
         record["memory_high_bytes"] = high_bytes
         record["memory_current_bytes"] = current_bytes
@@ -193,16 +243,17 @@ def preflight_memory(
                 continue
             if current_bytes is None:
                 raise MemoryPreflightError(
-                    f"cgroup ancestor {record['path']} has finite {field} but memory.current is unreadable; "
+                    f"cgroup ancestor {path_label} has finite {field} but memory.current is unreadable; "
                     "cannot verify headroom"
                 )
             headroom = limit - current_bytes
             record["finite_headroom"][field] = headroom
-            if headroom < reserve_bytes:
+            if headroom < admission_required:
                 raise MemoryPreflightError(
-                    f"insufficient cgroup ancestor headroom at {record['path']}: {field} "
-                    f"{_gib(limit)} - current {_gib(current_bytes)} = {_gib(headroom)} "
-                    f"< required reserve {_gib(reserve_bytes)}; refusing heavy job"
+                    f"insufficient cgroup ancestor headroom after {_gib(budget)} heavy-job budget at {path_label}: "
+                    f"{field} {_gib(limit)} - current {_gib(current_bytes)} = {_gib(headroom)} "
+                    f"< required {_gib(admission_required)} "
+                    f"({_gib(budget)} budget + {_gib(reserve_bytes)} reserve remaining); refusing heavy job"
                 )
         ancestors.append(record)
         if cursor == cgroup_root:
@@ -212,10 +263,11 @@ def preflight_memory(
         cursor = cursor.parent
     return {
         "reserve_bytes": reserve_bytes,
+        "scope_budget_bytes": budget,
+        "admission_required_bytes": admission_required,
         "mem_available_bytes": available,
         "cgroup_ancestors": ancestors,
     }
-
 
 def verify_child_limits(
     expected_scope: str,
@@ -274,12 +326,16 @@ def _write_lock_metadata(fd: int, metadata: dict[str, Any]) -> None:
         pass
 
 
-@contextlib.contextmanager
-def exclusive_job_lock(lock_path: Path, metadata: dict[str, Any]) -> Iterator[Path]:
+def _prepare_lock_path(lock_path: Path) -> Path:
     repo_root = Path(__file__).resolve().parents[2]
-    lock_path = lock_path.expanduser().resolve()
+    lock_path = Path(lock_path).expanduser().resolve()
     if lock_path == repo_root or repo_root in lock_path.parents:
         raise HeavyJobError(f"heavy job lock must be outside the repository: {lock_path}")
+    return lock_path
+
+
+def _open_locked_fd(lock_path: Path, metadata: dict[str, Any]) -> int:
+    lock_path = _prepare_lock_path(lock_path)
     try:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
@@ -296,7 +352,21 @@ def exclusive_job_lock(lock_path: Path, metadata: dict[str, Any]) -> Iterator[Pa
                 ) from exc
             raise HeavyJobError(f"cannot acquire heavy job lock {lock_path}: {exc}") from exc
         _write_lock_metadata(fd, metadata)
-        yield lock_path
+        return fd
+    except BaseException:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise
+
+
+@contextlib.contextmanager
+def exclusive_job_lock(lock_path: Path, metadata: dict[str, Any]) -> Iterator[Path]:
+    resolved = _prepare_lock_path(lock_path)
+    fd = _open_locked_fd(resolved, metadata)
+    try:
+        yield resolved
     finally:
         try:
             fcntl.flock(fd, fcntl.LOCK_UN)
@@ -307,6 +377,25 @@ def exclusive_job_lock(lock_path: Path, metadata: dict[str, Any]) -> Iterator[Pa
         except OSError:
             pass
 
+
+def acquire_child_held_lock(lock_path: Path, metadata: dict[str, Any]) -> Path:
+    """Acquire the lock in the scope child and keep the inheritable fd open across exec."""
+    resolved = _prepare_lock_path(lock_path)
+    fd = _open_locked_fd(resolved, metadata)
+    try:
+        os.set_inheritable(fd, True)
+    except OSError as exc:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
+        raise HeavyJobError(f"cannot make heavy job lock inheritable: {exc}") from exc
+    # Keep a module reference so linters/lifetimes do not obscure that fd stays open.
+    _HELD_LOCK_FDS.append(fd)
+    return resolved
+
+
+_HELD_LOCK_FDS: list[int] = []
 
 def check_systemd_user_scope() -> str:
     systemd_run = shutil.which("systemd-run")
@@ -339,8 +428,50 @@ def check_systemd_user_scope() -> str:
     return systemd_run
 
 
-def _run_inside_scope(scope_unit: str, command: list[str]) -> int:
+def check_fixed_scope_inactive(scope_unit: str) -> None:
+    systemctl = shutil.which("systemctl")
+    if not systemctl:
+        raise ScopeUnavailableError(
+            "systemctl not found on PATH; cannot verify fixed per-user scope; refusing heavy job"
+        )
+    try:
+        probe = subprocess.run(
+            [systemctl, "--user", "is-active", scope_unit],
+            capture_output=True,
+            text=True,
+            timeout=8,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ScopeUnavailableError(
+            f"cannot verify fixed per-user scope {scope_unit}: {type(exc).__name__}: {exc}; refusing heavy job"
+        ) from exc
+    state = (probe.stdout or "").strip()
+    if probe.returncode == 0 or state in {"active", "activating", "deactivating", "reloading", "refreshing"}:
+        raise LockBusyError(
+            f"heavy job lock busy: fixed per-user transient scope {scope_unit} is already active; "
+            "refusing to run concurrently"
+        )
+    if state in {"inactive", "failed", "unknown", ""} and probe.returncode in (0, 3, 4):
+        return
+    detail = (probe.stderr or probe.stdout).strip()
+    raise ScopeUnavailableError(
+        f"cannot verify fixed per-user scope {scope_unit} is inactive (rc={probe.returncode}): "
+        f"{detail}; refusing heavy job"
+    )
+
+
+def _run_inside_scope(lock_file: str, scope_unit: str, command: list[str]) -> int:
     verify_child_limits(scope_unit)
+    acquire_child_held_lock(
+        Path(lock_file),
+        {
+            "pid": os.getpid(),
+            "role": "scope_child",
+            "scope_unit": scope_unit,
+            "started_utc": _utc_now(),
+            "command": command,
+        },
+    )
     mismatched_env = {
         key: (os.environ.get(key), value)
         for key, value in SERIAL_ENV.items()
@@ -371,53 +502,58 @@ def run_heavy_job(
             f"--reserve-gib must be >= {MIN_RESERVE_GIB} GiB; refusing weaker reserve"
         )
     reserve_bytes = int(reserve_gib * 1024**3)
-    lock_path = lock_file if lock_file is not None else default_lock_path()
+    lock_path = _prepare_lock_path(lock_file if lock_file is not None else default_lock_path())
     metadata = {
         "pid": os.getpid(),
         "started_utc": _utc_now(),
         "command": command,
         "reserve_bytes": reserve_bytes,
+        "role": "runner_probe",
     }
+    # Probe lock/preflight/user-manager in the parent, then release so the scope
+    # child can acquire and hold the lock across exec and descendants.
     with exclusive_job_lock(lock_path, metadata):
-        preflight = preflight_memory(reserve_bytes)
+        preflight_memory(reserve_bytes)
         systemd_run = check_systemd_user_scope()
-        unit_base = f"{unit_prefix}-{os.getpid()}-{secrets.token_hex(4)}"
-        expected_scope = f"{unit_base}.scope"
-        scope_command = [
-            systemd_run,
-            "--user",
-            "--scope",
-            "--collect",
-            "--quiet",
-            f"--unit={unit_base}",
-            "-p",
-            "MemoryHigh=3G",
-            "-p",
-            "MemoryMax=4G",
-            "-p",
-            "MemorySwapMax=0",
-            "-p",
-            f"TasksMax={SCOPE_TASKS_MAX}",
-            "--",
-            sys.executable,
-            "-B",
-            str(Path(__file__).resolve()),
-            "__scope-exec",
-            "--scope-unit",
-            expected_scope,
-            "--",
-            *command,
-        ]
-        env = os.environ.copy()
-        env.update(SERIAL_ENV)
-        try:
-            proc = subprocess.run(scope_command, env=env)
-        except OSError as exc:
-            raise ScopeUnavailableError(
-                f"failed to launch transient user scope: {type(exc).__name__}: {exc}; refusing heavy job"
-            ) from exc
-        return proc.returncode
-
+    unit_base = scope_unit_name(unit_prefix)
+    expected_scope = f"{unit_base}.scope"
+    check_fixed_scope_inactive(expected_scope)
+    scope_command = [
+        systemd_run,
+        "--user",
+        "--scope",
+        "--collect",
+        "--quiet",
+        f"--unit={unit_base}",
+        "-p",
+        "MemoryHigh=3G",
+        "-p",
+        "MemoryMax=4G",
+        "-p",
+        "MemorySwapMax=0",
+        "-p",
+        f"TasksMax={SCOPE_TASKS_MAX}",
+        "--",
+        sys.executable,
+        "-B",
+        str(Path(__file__).resolve()),
+        "__scope-exec",
+        "--lock-file",
+        str(lock_path),
+        "--scope-unit",
+        expected_scope,
+        "--",
+        *command,
+    ]
+    env = os.environ.copy()
+    env.update(SERIAL_ENV)
+    try:
+        proc = subprocess.run(scope_command, env=env)
+    except OSError as exc:
+        raise ScopeUnavailableError(
+            f"failed to launch transient user scope: {type(exc).__name__}: {exc}; refusing heavy job"
+        ) from exc
+    return proc.returncode
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -434,6 +570,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("child", nargs=argparse.REMAINDER, help="-- <command> [args...]")
 
     p_scope = sub.add_parser("__scope-exec", help=argparse.SUPPRESS)
+    p_scope.add_argument("--lock-file", required=True)
     p_scope.add_argument("--scope-unit", required=True)
     p_scope.add_argument("child", nargs=argparse.REMAINDER)
     return parser
@@ -460,8 +597,11 @@ def main(argv: list[str] | None = None) -> int:
                 "timestamp_utc": _utc_now(),
                 "mem_available_bytes": preflight["mem_available_bytes"],
                 "reserve_bytes": preflight["reserve_bytes"],
+                "scope_budget_bytes": preflight["scope_budget_bytes"],
+                "admission_required_bytes": preflight["admission_required_bytes"],
                 "cgroup_ancestors": preflight["cgroup_ancestors"],
                 "systemd_run": systemd_run,
+                "fixed_scope_unit": scope_unit_name(),
                 "scope_limits": {
                     "MemoryHigh": SCOPE_MEMORY_HIGH_BYTES,
                     "MemoryMax": SCOPE_MEMORY_MAX_BYTES,
@@ -474,7 +614,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 print(
                     f"heavy-job preflight OK: MemAvailable={_gib(preflight['mem_available_bytes'])} "
-                    f"reserve={_gib(preflight['reserve_bytes'])} systemd-run={systemd_run}"
+                    f"admission_required={_gib(preflight['admission_required_bytes'])} "
+                    f"reserve_after_budget={_gib(preflight['reserve_bytes'])} systemd-run={systemd_run}"
                 )
                 for anc in preflight["cgroup_ancestors"]:
                     print(
@@ -491,7 +632,7 @@ def main(argv: list[str] | None = None) -> int:
                 unit_prefix=args.unit_prefix,
             )
         if args.command == "__scope-exec":
-            return _run_inside_scope(args.scope_unit, _strip_separator(args.child))
+            return _run_inside_scope(args.lock_file, args.scope_unit, _strip_separator(args.child))
     except HeavyJobError as exc:
         print(f"heavy-job: {exc}", file=sys.stderr)
         return exc.exit_code
