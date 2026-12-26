@@ -84,10 +84,22 @@
       "role": "Stdlib-only isolated build/test orchestration engine with fail-closed preserved-v2/current-v3/legacy-v1 role and pin anti-substitution checks and fault-injection self-test"
     },
     {
+      "id": "profile_generator",
+      "path": "coordination/scripts/generate_profiles.py",
+      "type": "profile_generator_script",
+      "role": "Stdlib-only public/hydrated profile matrix generator plus read-only explicit Git-tree public snapshot hashing and validation (contained Git object reads, SHA-256 object IDs, symlink/gitlink refusal, regular-file mode metadata, strict live-vs-snapshot scope separation)"
+    },
+    {
       "id": "orchestration_tests",
       "path": "coordination/tests/test_orchestration.py",
       "type": "orchestration_tests",
-      "role": "Tests for orchestration config, isolation, prerequisite statuses, bounded timeout, and boot artifact fail-closed checks"
+      "role": "Tests for orchestration config, isolation, prerequisite statuses, bounded timeout, public snapshot/live profile parity, explicit Git-tree snapshot checks, and boot artifact fail-closed checks"
+    },
+    {
+      "id": "profile_snapshot_review_tests",
+      "path": "coordination/tests/test_profile_snapshot_review.py",
+      "type": "validation_tests",
+      "role": "Lightweight regression tests for SHA-256/SHA-1 Git tree parity, symlink/path containment, mode metadata, atomic output writes, live/snapshot scope separation, and CLI misuse rejection"
     },
     {
       "id": "orchestration_evidence_readme",
@@ -171,7 +183,7 @@
       "id": "orchestration_input_profiles",
       "path": "coordination/evidence/orchestration/input-profiles.json",
       "type": "orchestration_input_profiles",
-      "role": "Generated reproducible public_checkout (clean deb-free candidate) and hydrated_inputs (real pinned hydrated compatibility/service-provider debs included) source-identity matrices from an isolated clean tree at published HEAD (including tracked decoder, vm, task, and serial lanes) plus the integrated journal-guest-v1 overlay only; concurrent untracked overlays and ignored .bloodos excluded; regenerate from a fresh isolated clean hydrated tree after decoder publication or other tracked-tree changes; original strict hydration tests retained"
+      "role": "Generated reproducible public_checkout (clean deb-free candidate with regular-file mode metadata) and hydrated_inputs (real pinned hydrated compatibility/service-provider debs included) source-identity matrices from an isolated clean tree at published HEAD (including tracked decoder, vm, task, and serial lanes) plus the integrated journal-guest-v1 overlay only; concurrent untracked overlays and ignored .bloodos excluded; explicit Git-tree snapshot validation is read-only and distinct from strict live profile checks; regenerate from a fresh isolated clean hydrated tree after decoder publication or other tracked-tree changes; original strict hydration tests retained"
     },
     {
       "id": "journal_guest_profiles_tests",

@@ -143,6 +143,18 @@ or silently skipped.
     `compatibility/primary/debs` and
     `compatibility/service-providers/primary/debs` payloads
     (`hydration=complete`); hydrated suites may run.
+  - The same generator exposes a read-only explicit Git-tree snapshot helper
+    (`--validate-public-snapshot --git-tree <treeish> [--snapshot <path>]`)
+    that hashes public preserve paths directly from Git objects with
+    SHA-256/SHA-1 tree-ID validation, path containment, symlink/gitlink
+    refusal, and regular-file mode metadata, without reading or copying the
+    live worktree. Snapshot validation reports `live_worktree_checked=false`
+    and never replaces live `profile_matrices`/`--check` drift checks; the
+    recorded `public_checkout` profile carries optional regular-file
+    `mode_inputs`/`combined_mode_sha256` metadata to detect executable-bit-only
+    drift strictly. Full regression coverage is in
+    `coordination/tests/test_profile_snapshot_review.py` plus the
+    `PublicSnapshotGitTreeTests` cases in `test_orchestration.py`.
   The generator records exact per-input and combined hashes for all configured
   preserve paths, published Git head/subject, immutable snapshot tree identity,
   and current config/orchestrator hashes. Staged/committed clean-export parity
@@ -435,10 +447,12 @@ after any later serial/VM integration):
    per-path/combined hashes equal fresh `profile_matrices` live results,
    while `public_checkout` equals fresh deb-free public results; keep the
    original strict `test_orchestration.py` hydration detector assertion
-   unchanged. `generate_profiles.py --check` and coordination tests run on
-   that hydrated isolated tree; the profile must not include concurrent
-   untracked overlays or `.bloodos` state. Do not label an absent-deb profile
-   as hydrated.
+   unchanged. `generate_profiles.py --check`, explicit Git-tree snapshot
+   validation of the recorded `public_checkout` matrix against the published
+   head (`--validate-public-snapshot --git-tree <published_head>`), and
+   coordination tests run on that hydrated isolated tree; the profile must not
+   include concurrent untracked overlays or `.bloodos` state. Do not label an
+   absent-deb profile as hydrated.
 3. After serial publication of a new tracked lane such as
    `toolchain/guest-decoder-v1/`, the tracked tree under preserve path
    `toolchain` changes even before any overlay is applied, so regenerate

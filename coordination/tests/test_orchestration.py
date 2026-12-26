@@ -368,6 +368,19 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
     def test_profiles_match_clean_git_export_parity(self) -> None:
         self.assertCleanGitExportParity()
 
+    def test_recorded_public_snapshot_matches_explicit_git_tree(self) -> None:
+        config = orch.load_config(ROOT)
+        profiles_doc = json.loads(
+            (ROOT / "coordination/evidence/orchestration/input-profiles.json").read_text(encoding="utf-8")
+        )
+        treeish = profiles_doc.get("published_git_head")
+        self.assertIsInstance(treeish, str)
+        self.assertTrue(treeish)
+        result = gp.validate_public_snapshot(ROOT, treeish, profiles_doc, config)
+        self.assertEqual(result["status"], "pass")
+        self.assertIs(result["mode_metadata_checked"], True)
+        self.assertEqual(result["tree"], gp.resolve_git_tree(ROOT, treeish))
+
     def test_tree_hash_detects_changes(self) -> None:
         with _scratch_dir() as td:
             root = Path(td)
@@ -386,6 +399,239 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             self.assertEqual(orch.tree_hash(root, ["a"])["sha256"], second["sha256"])
             with self.assertRaises(orch.OrchestrationError):
                 orch.tree_hash(root, ["a/.bloodos"])
+
+
+class PublicSnapshotGitTreeTests(unittest.TestCase):
+    @staticmethod
+    def _git(root: Path, *args: str) -> str:
+        proc = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise AssertionError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
+        return proc.stdout.strip()
+
+    def _repo(self, root: Path, files: dict[str, str]) -> str:
+        root.mkdir(parents=True, exist_ok=True)
+        self._git(root, "init", "-q")
+        for rel, content in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        self._git(root, "add", "-A")
+        return self._git(root, "write-tree")
+
+    @staticmethod
+    def _config(preserve_paths: list[str]) -> dict:
+        return {
+            "suites": [
+                {
+                    "id": "fixture",
+                    "default_enabled": True,
+                    "preserve_paths": list(preserve_paths),
+                }
+            ]
+        }
+
+    @staticmethod
+    def _profile_doc(snapshot: dict) -> dict:
+        return {
+            "schema": 1,
+            "type": "orchestration_input_profiles",
+            "profiles": {
+                "public_checkout": {
+                    "description": "fixture public snapshot",
+                    "hydration": "absent",
+                    "hydrated_inputs_present": False,
+                    "inputs": snapshot["inputs"],
+                    "combined_input_sha256": snapshot["combined_input_sha256"],
+                },
+                "hydrated_inputs": {
+                    "description": "fixture hydrated profile",
+                    "hydration": "complete",
+                    "hydrated_inputs_present": True,
+                    "inputs": dict(snapshot["inputs"]),
+                    "combined_input_sha256": snapshot["combined_input_sha256"],
+                },
+            },
+        }
+
+    def test_explicit_tree_snapshot_ignores_tracked_changes_and_untracked_overlays(self) -> None:
+        with _scratch_dir() as td:
+            root = Path(td) / "repo"
+            tree_oid = self._repo(
+                root, {"src/tracked.txt": "one\n", ".gitignore": ".bloodos/\n*.deb\n"}
+            )
+            cfg = self._config(["src"])
+            snapshot = gp.public_snapshot_from_git_tree(root, tree_oid, ["src"])
+            self.assertEqual(snapshot["missing"], [])
+            self.assertEqual(snapshot["bytes"], len(b"one\n"))
+            doc = self._profile_doc(snapshot)
+
+            # Hash parity with the existing clean candidate materialization path.
+            scratch = root / ".bloodos" / "tmp"
+            scratch.mkdir(parents=True, exist_ok=True)
+            candidate_files = gp.candidate_public_files(root, ["src"])
+            with tempfile.TemporaryDirectory(prefix="candidate-", dir=str(scratch)) as ctd:
+                candidate_dir = Path(ctd)
+                gp._materialize_public_candidate(root, candidate_dir, candidate_files)
+                expected_inputs, expected_combined = gp._hash_paths(candidate_dir, ["src"])
+            self.assertEqual(snapshot["inputs"], expected_inputs)
+            self.assertEqual(snapshot["combined_input_sha256"], expected_combined)
+
+            # Tracked edits, untracked overlays, ignored payloads, and private
+            # .bloodos state must not affect the explicit-tree snapshot.
+            (root / "src/tracked.txt").write_text("two\n", encoding="utf-8")
+            (root / "src/overlay.txt").write_text("concurrent overlay\n", encoding="utf-8")
+            (root / "src/payload.deb").write_bytes(b"ignored payload")
+            (root / ".bloodos/private").mkdir(parents=True, exist_ok=True)
+            (root / ".bloodos/private/secret.txt").write_text("private\n", encoding="utf-8")
+            status_before = self._git(root, "status", "--porcelain")
+            index_before = (root / ".git/index").read_bytes()
+
+            with mock.patch("generate_profiles.shutil.copy2", side_effect=AssertionError("copy called")):
+                with mock.patch("generate_profiles.os.link", side_effect=AssertionError("link called")):
+                    again = gp.public_snapshot_from_git_tree(root, tree_oid, ["src"])
+                    validated = gp.validate_public_snapshot(root, tree_oid, doc, cfg)
+            self.assertEqual(again, snapshot)
+            self.assertEqual(validated["status"], "pass")
+            self.assertEqual(self._git(root, "status", "--porcelain"), status_before)
+            self.assertEqual((root / ".git/index").read_bytes(), index_before)
+            self.assertTrue((root / ".bloodos/private/secret.txt").is_file())
+            self.assertNotIn("src/payload.deb", snapshot["inputs"])
+            self.assertTrue((root / "src/overlay.txt").is_file())
+
+            # Existing live-checkout drift detection remains strict and sees the
+            # tracked change plus untracked overlay.
+            matrices = gp.profile_matrices(root, cfg)
+            self.assertNotEqual(matrices["public_inputs"]["src"], snapshot["inputs"]["src"])
+            self.assertNotEqual(matrices["live_inputs"]["src"], snapshot["inputs"]["src"])
+            self.assertIn("src/overlay.txt", gap_files := gp.candidate_public_files(root, ["src"]))
+            self.assertNotIn("src/payload.deb", gap_files)
+
+            # Staging the tracked change changes the explicit tree and fails
+            # validation against the old snapshot; a new snapshot validates.
+            self._git(root, "add", "src/tracked.txt")
+            new_tree = self._git(root, "write-tree")
+            changed = gp.public_snapshot_from_git_tree(root, new_tree, ["src"])
+            self.assertNotEqual(changed["inputs"]["src"], snapshot["inputs"]["src"])
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.validate_public_snapshot(root, new_tree, doc, cfg)
+            self.assertIn("hash tamper/mismatch", str(ctx.exception))
+            new_doc = self._profile_doc(changed)
+            self.assertEqual(
+                gp.validate_public_snapshot(root, new_tree, new_doc, cfg)["status"],
+                "pass",
+            )
+
+    def test_escaping_symlinks_and_mode_tampering_rejected(self) -> None:
+        with _scratch_dir() as td:
+            root = Path(td) / "symlink"
+            self._repo(root, {"src/file.txt": "ok\n", "outside.txt": "secret\n"})
+            os.symlink("../../outside.txt", root / "src/escape")
+            self._git(root, "add", "src/escape")
+            tree_oid = self._git(root, "write-tree")
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.public_snapshot_from_git_tree(root, tree_oid, ["src"])
+            self.assertIn("escaping symlink rejected", str(ctx.exception))
+
+            inside = Path(td) / "inside"
+            self._repo(inside, {"src/file.txt": "ok\n"})
+            os.symlink("file.txt", inside / "src/inside")
+            self._git(inside, "add", "src/inside")
+            tree_oid = self._git(inside, "write-tree")
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.public_snapshot_from_git_tree(inside, tree_oid, ["src"])
+            self.assertIn("public snapshot symlink rejected", str(ctx.exception))
+
+            gitlink = Path(td) / "gitlink"
+            self._repo(gitlink, {"src/file.txt": "ok\n"})
+            blob_oid = self._git(gitlink, "rev-parse", ":src/file.txt")
+            self._git(
+                gitlink,
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                f"160000,{blob_oid},src/submodule",
+            )
+            tree_oid = self._git(gitlink, "write-tree")
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.public_snapshot_from_git_tree(gitlink, tree_oid, ["src"])
+            self.assertIn("gitlink mode rejected", str(ctx.exception))
+
+            # Changing a regular blob entry's tree mode to a symlink is rejected.
+            mode_tamper = Path(td) / "mode-tamper"
+            self._repo(mode_tamper, {"src/file.txt": "payload\n"})
+            blob_oid = self._git(mode_tamper, "rev-parse", ":src/file.txt")
+            self._git(
+                mode_tamper,
+                "update-index",
+                "--cacheinfo",
+                f"120000,{blob_oid},src/file.txt",
+            )
+            tree_oid = self._git(mode_tamper, "write-tree")
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.public_snapshot_from_git_tree(mode_tamper, tree_oid, ["src"])
+            self.assertIn("public snapshot symlink rejected", str(ctx.exception))
+
+    def test_absent_inputs_hash_tampering_and_metadata_rejected(self) -> None:
+        with _scratch_dir() as td:
+            root = Path(td) / "repo"
+            tree_oid = self._repo(root, {"src/a.txt": "a\n"})
+            cfg_missing = self._config(["src", "src/absent"])
+            missing_snapshot = gp.public_snapshot_from_git_tree(
+                root, tree_oid, ["src", "src/absent"]
+            )
+            self.assertEqual(missing_snapshot["missing"], ["src/absent"])
+            self.assertEqual(
+                missing_snapshot["inputs"]["src/absent"],
+                hashlib.sha256(b"src/absent\0missing\0\0").hexdigest(),
+            )
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.validate_public_snapshot(
+                    root,
+                    tree_oid,
+                    self._profile_doc(missing_snapshot),
+                    cfg_missing,
+                )
+            self.assertIn("absent preserve paths", str(ctx.exception))
+
+            for bad_tree in ("does-not-exist", "", "-bad"):
+                with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                    gp.public_snapshot_from_git_tree(root, bad_tree, ["src"])
+                self.assertIn("Git tree input", str(ctx.exception))
+
+            cfg = self._config(["src"])
+            snapshot = gp.public_snapshot_from_git_tree(root, tree_oid, ["src"])
+            doc = self._profile_doc(snapshot)
+            self.assertEqual(gp.validate_public_snapshot(root, tree_oid, doc, cfg)["status"], "pass")
+
+            tampered_input = json.loads(json.dumps(doc))
+            tampered_input["profiles"]["public_checkout"]["inputs"]["src"] = "0" * 64
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.validate_public_snapshot(root, tree_oid, tampered_input, cfg)
+            self.assertIn("hash tamper/mismatch", str(ctx.exception))
+
+            tampered_combined = json.loads(json.dumps(doc))
+            tampered_combined["profiles"]["public_checkout"]["combined_input_sha256"] = "f" * 64
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.validate_public_snapshot(root, tree_oid, tampered_combined, cfg)
+            self.assertIn("combined_input_sha256", str(ctx.exception))
+
+            wrong_hydration = json.loads(json.dumps(doc))
+            wrong_hydration["profiles"]["public_checkout"]["hydration"] = "complete"
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.validate_public_snapshot(root, tree_oid, wrong_hydration, cfg)
+            self.assertIn("hydration", str(ctx.exception))
+
+            (root / "src/a.txt").write_text("tampered\n", encoding="utf-8")
+            self._git(root, "add", "src/a.txt")
+            tampered_tree = self._git(root, "write-tree")
+            with self.assertRaises(gp.ProfileGenerationError) as ctx:
+                gp.validate_public_snapshot(root, tampered_tree, doc, cfg)
+            self.assertIn("hash tamper/mismatch", str(ctx.exception))
 
 
 class BootArtifactValidationTests(unittest.TestCase):

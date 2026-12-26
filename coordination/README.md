@@ -480,9 +480,11 @@ the mandatory gate (none were run for this update).
 ## Publication instructions
 
 1. Re-run `python3 -B coordination/scripts/generate_profiles.py --check`,
+   `python3 -B coordination/scripts/generate_profiles.py --validate-public-snapshot --git-tree <published_head>`,
    `python3 -B coordination/scripts/validate.py`, and the lightweight
    coordination test suite before staging; no heavy/live evaluation or serial
-   verification is part of this frozen publication.
+   verification is part of this frozen publication. Snapshot validation is
+   read-only and distinct from live profile freshness checks.
 2. Stage `coordination/` plus the root router docs (`README.md`, `AGENTS.md`)
    and the referenced frozen evidence (boot v2/v3 pins+review, serial component
    lane, standalone `boot/serial-guest-v1/` overlay, independent
