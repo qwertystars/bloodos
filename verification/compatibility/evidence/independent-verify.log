@@ -1,0 +1,38 @@
+== inputs, build locks, regenerated inventory, raw Packages metadata ==
+regenerated inventory: 13 outputs + 48 raw inputs (39879633 bytes) hash-verified
+compatibility outputs: 52 files byte/hash/record verified; no extra dist files
+44 selection records tie by canonical record hash, origin/source, pinned URL, and actual deb SHA-256/size
+raw Packages.xz scan: 16 binary indexes, 44/44 selected records matched; origin counts={1: 25, 2: 19}
+== control metadata, payload files, conffiles ==
+44 control records and 7234 payload entries verified against static extraction (hashes/modes/symlinks/hardlinks/conffile flags; 44 root entries excluded from directory counts)
+== headers enumeration ==
+1521 public /usr/include/*.h headers match extracted payload bytes/hashes
+== ELF metadata, readelf symbol cross-check, loader paths, nm samples ==
+readelf checked all 356 ELFs; metadata fields match: class/type/machine/entry/sections/interpreter/needed/soname/rpath/runpath
+dynamic symbols: 64612 non-local readelf symbols vs 64612 records; all fields match except 1633 defined VERNEED copy-relocation symbols in 247 ELFs/18 packages
+FINDING dynamic_flags_1 omissions vs readelf: {'FLAGS_1:PIE': 291} examples={'FLAGS_1:PIE': ('base-files|14ubuntu6.3|amd64', '/usr/bin/locale-check')}
+FINDING defined copy-reloc symbols lose VERNEED version/file: e.g. base-files|14ubuntu6.3|amd64 /usr/bin/locale-check custom=('stderr', None, False, None) readelf=('stderr', 'GLIBC_2.2.5', False, 'libc.so.6')
+readelf PIE/shared classification: PIE(DF_1_PIE)=291, shared-object DYN=56; PIE without PT_INTERP=[('libc-bin|2.43-2ubuntu2.9|amd64', '/usr/sbin/ldconfig')]; shared object with PT_INTERP=[('libc6|2.43-2ubuntu2.9|amd64', '/usr/lib/x86_64-linux-gnu/libc.so.6')]
+loader resolution: /lib64/ld-linux-x86-64.so.2 -> /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2; all 291 ELF PT_INTERP references use /lib64/ld-linux-x86-64.so.2; /sbin/init -> /usr/lib/systemd/systemd
+representative readelf/nm symbol checks passed for libc, libssl, libstdc++, zlib, libsystemd, libdbus, libcrypt, libselinux, libudev
+sample nm -D libc.so.6 lines: 000000000002a690 T __libc_start_main@@GLIBC_2.34 | 00000000000b8dc0 i memcpy@@GLIBC_2.14 | 00000000000640c0 T printf@@GLIBC_2.2.5
+sample readelf --dyn-syms libc.so.6 lines: 1839: 000000000002a690   336 FUNC    GLOBAL DEFAULT   15 __libc_start_main@@GLIBC_2.34 | 2639: 00000000000640c0   204 FUNC    GLOBAL DEFAULT   15 printf@@GLIBC_2.2.5 | 2856: 00000000000b8dc0   257 IFUNC   GLOBAL DEFAULT   15 memcpy@@GLIBC_2.14
+sample dash loader: [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2] | 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6] | /lib64/ld-linux-x86-64.so.2 -> /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+== license attribution ==
+licenses: 42 copyright payload files/stored copies hash-verified; 27 doc symlinks checked; 2 cross-package attributions resolved; all 44 packages attributed; 14 common-license references present
+FINDING freeform copyright_lines empty for 10/10 freeform copyright files (text has notices, e.g. xserver-common/xwayland)
+== services/config attribution and static content checks ==
+services: 534 records verified; kinds={'config-fragment': 32, 'dbus-interface': 9, 'dbus-policy': 9, 'dbus-service': 18, 'dbus-service-link': 1, 'desktop-entry': 7, 'gnome-session': 2, 'gsettings-schema': 9, 'polkit-policy': 12, 'systemd-drop-in': 14, 'systemd-enablement-link': 67, 'systemd-unit': 268, 'sysv-init-script': 1, 'udev-hwdb': 34, 'udev-rules': 50, 'xdg-portal': 1}
+FINDING udev rule_count overcounts logical rules in 19/50 files: recorded sum=955, logical=874; examples=[('/usr/lib/udev/rules.d/70-uaccess.rules', 45, 44), ('/usr/lib/udev/rules.d/71-seat.rules', 32, 24), ('/usr/lib/udev/rules.d/99-systemd.rules', 36, 35)]
+FINDING service omissions from selected payloads: systemd direct alias/mask symlinks=14 (e.g. gdm3.service -> gdm.service, default.target); polkit rules.d=5 (e.g. gdm3 20-gdm.rules); dbus main configs=2 (both contain <policy> blocks); gschema overrides=3; config-fragment symlinks=1
+== behavioral criteria references and static preconditions ==
+behavior criteria: 9 criteria / 79 refs validated; no execution (executed=false); dist copy semantically equal to source criteria
+static behavior preconditions verified: merged-/usr loader/shims, libc linker script, coreutils link targets, license paths, 4 portal activation Exec paths
+LIMITATION initial selected slice leaves 14 service Exec references unresolved (examples: [('gdm3', '/usr/lib/systemd/system/gdm.service', '/bin/kill', '/usr/bin/kill'), ('gnome-shell', '/usr/share/dbus-1/services/org.gnome.Extensions.service', '/usr/bin/gnome-extensions-app', '/usr/bin/gnome-extensions-app'), ('gnome-shell', '/usr/share/dbus-1/services/org.gnome.ScreenSaver.service', '/usr/bin/gjs', '/usr/bin/gjs'), ('gnome-shell', '/usr/share/dbus-1/services/org.gnome.Shell.Extensions.service', '/usr/bin/gjs', '/usr/bin/gjs')])
+== summary/coverage counts ==
+summary/coverage counts recomputed from records and matched; coverage gap ids/order matched to GAPS.md
+== no package-code execution / temporary artifacts ==
+AST/source scan: compatibility scripts/tests execute no subprocess/package code and contain no dpkg-deb/extractall; no __pycache__
+private scratch removed: /home/srijan/.cache/tmp/opencode/compat-verify-qmvlskqm
+
+RESULT: PASS (core integrity checks)

@@ -1,0 +1,868 @@
+/// Independent adversarial tests for `components/memory/`.
+///
+/// Written against the public API and documented semantics (not copied from
+/// `components/memory/memory_tests.blood`). Host-process Blood VM tests only;
+/// they do not claim booted-guest execution.
+namespace memory.verify;
+
+priv fn put_u32_le(mut b: [u8], at: u64, v: u32) {
+    b[at] = (v & 0xffu32).to_u8()
+    b[at + 1u64] = ((v >> 8u32) & 0xffu32).to_u8()
+    b[at + 2u64] = ((v >> 16u32) & 0xffu32).to_u8()
+    b[at + 3u64] = ((v >> 24u32) & 0xffu32).to_u8()
+}
+
+priv fn put_u64_le(mut b: [u8], at: u64, v: u64) {
+    put_u32_le(mut b, at, (v & 0xffffffffu64).to_u32())
+    put_u32_le(mut b, at + 4u64, (v >> 32u64).to_u32())
+}
+
+priv fn put_entry(
+    mut b: [u8],
+    at: u64,
+    extra: u32,
+    base: u64,
+    length: u64,
+    kind: u32,
+) -> u64 {
+    let size = 20u32 + extra
+    put_u32_le(mut b, at, size)
+    put_u64_le(mut b, at + 4u64, base)
+    put_u64_le(mut b, at + 12u64, length)
+    put_u32_le(mut b, at + 20u64, kind)
+    let i = 0u32
+    while i < extra {
+        b[at + 24u64 + i.to_u64()] = 0x5au8
+        i = i + 1u32
+    }
+    at + 4u64 + size.to_u64()
+}
+
+priv fn check_words(state: [u64], expected: [u64]) {
+    assert state.len() == expected.len()
+    for i in 0..expected.len() {
+        assert state[i] == expected[i]
+    }
+}
+
+priv fn check_state(
+    alloc: memory.Allocator,
+    state: [u64],
+    addr: u64,
+    code: u8,
+) -> () fails { memory.MemoryError } {
+    let s = alloc.frame_state(state, addr)?
+    if code == 0u8 {
+        assert s is memory.FrameState.Unavailable
+    } else if code == 1u8 {
+        assert s is memory.FrameState.Free
+    } else {
+        assert s is memory.FrameState.Allocated
+    }
+}
+
+test "raw map parser adversarial sizes, boundaries and malformed structure" {
+    let raw = [0u8; 512]
+    let o0 = put_entry(mut raw, 0u64, 0u32, 0x1000u64, 0x2000u64, 1u32)
+    let o1 = put_entry(mut raw, o0, 1u32, 0x3000u64, 0x1000u64, 2u32)
+    let o2 = put_entry(mut raw, o1, 4u32, 0x4000u64, 0x1000u64, 3u32)
+    let total = put_entry(mut raw, o2, 12u32, 0x5000u64, 0x1000u64, 1u32)
+    assert o0 == 24u64
+    assert o1 == 49u64
+    assert o2 == 77u64
+    assert total == 113u64
+
+    // Cursor uses declared entry size (4 + size) to skip extensions.
+    let c = memory.MmapCursor.start(total)
+    match c.next(raw) {
+        .Entry(e) => {
+            assert e.base == 0x1000u64
+            assert e.length == 0x2000u64
+            assert e.kind == 1u32
+        }
+        _ => assert false,
+    }
+    assert c.offset == 24u64
+    match c.next(raw) {
+        .Entry(e) => {
+            assert e.base == 0x3000u64
+            assert e.length == 0x1000u64
+            assert e.kind == 2u32
+        }
+        _ => assert false,
+    }
+    assert c.offset == 49u64
+    match c.next(raw) {
+        .Entry(e) => assert e.kind == 3u32,
+        _ => assert false,
+    }
+    assert c.offset == 77u64
+    match c.next(raw) {
+        .Entry(e) => {
+            assert e.base == 0x5000u64
+            assert e.kind == 1u32
+        }
+        _ => assert false,
+    }
+    assert c.offset == 113u64
+    assert c.next(raw) is memory.MmapStep.End
+
+    // Trailing short bytes / truncated entries are malformed.
+    let pad = [0u8; 160]
+    let o = put_entry(mut pad, 0u64, 0u32, 0x1000u64, 0x1000u64, 1u32)
+    assert o == 24u64
+    let trunc23 = memory.MmapCursor.start(23u64)
+    assert trunc23.next(pad) is memory.MmapStep.Malformed
+    // A complete first entry followed by 1 or 3 trailing bytes fails on the next read.
+    let trail1 = memory.MmapCursor.start(25u64)
+    match trail1.next(pad) {
+        .Entry(e) => assert e.base == 0x1000u64,
+        _ => assert false,
+    }
+    assert trail1.next(pad) is memory.MmapStep.Malformed
+    let trail3 = memory.MmapCursor.start(27u64)
+    match trail3.next(pad) {
+        .Entry(_) => assert true,
+        _ => assert false,
+    }
+    assert trail3.next(pad) is memory.MmapStep.Malformed
+    let over_cursor = memory.MmapCursor.start(161u64)
+    assert over_cursor.next(pad) is memory.MmapStep.Malformed
+    let bad_offset = memory.MmapCursor { offset: 5u64, length: 4u64 }
+    assert bad_offset.next(pad) is memory.MmapStep.Malformed
+    let not_at_end = memory.MmapCursor { offset: 4u64, length: 4u64 }
+    assert not_at_end.next(pad) is memory.MmapStep.End
+    let size19 = [0u8; 24]
+    put_u32_le(mut size19, 0u64, 19u32)
+    let cs19 = memory.MmapCursor.start(24u64)
+    assert cs19.next(size19) is memory.MmapStep.Malformed
+    let size0 = [0u8; 24]
+    put_u32_le(mut size0, 0u64, 0u32)
+    let cs0 = memory.MmapCursor.start(24u64)
+    assert cs0.next(size0) is memory.MmapStep.Malformed
+    let size_huge = [0u8; 24]
+    put_u32_le(mut size_huge, 0u64, 0xffffffffu32)
+    let csh = memory.MmapCursor.start(24u64)
+    assert csh.next(size_huge) is memory.MmapStep.Malformed
+    let offset_overflow = memory.MmapCursor {
+        offset: 0xffffffffffffffffu64,
+        length: 24u64,
+    }
+    assert offset_overflow.next(size19) is memory.MmapStep.Malformed
+
+    // checked_end exact boundary.
+    let exact = memory.MmapEntry {
+        base: 0xfffffffffffff000u64,
+        length: 0xfffu64,
+        kind: 1u32,
+    }
+    assert exact.checked_end() is .Some(0xffffffffffffffffu64)
+    let over = memory.MmapEntry {
+        base: 0xfffffffffffff000u64,
+        length: 0x1000u64,
+        kind: 1u32,
+    }
+    assert over.checked_end() is .None
+    let from_zero = memory.MmapEntry {
+        base: 0u64,
+        length: 0xffffffffffffffffu64,
+        kind: 1u32,
+    }
+    assert from_zero.checked_end() is .Some(0xffffffffffffffffu64)
+    let one_over = memory.MmapEntry {
+        base: 1u64,
+        length: 0xffffffffffffffffu64,
+        kind: 1u32,
+    }
+    assert one_over.checked_end() is .None
+
+    // Empty map is accepted fail-closed: no free frames, allocation refuses.
+    let alloc = memory.Allocator.empty()
+    let state = [0u64; 1]
+    match (try alloc.init_from_mmap(mut state, 0u64, 4u64, pad, 0u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 0u64
+    assert alloc.unavailable_count() == 4u64
+    check_state(alloc, state, 0u64, 0u8)?
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+    // map_length larger than the available slice is refused.
+    let alloc2 = memory.Allocator.empty()
+    let state2 = [0u64; 1]
+    match (try alloc2.init_from_mmap(mut state2, 0u64, 4u64, pad, 161u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.MalformedMap,
+    }
+}
+
+test "overlapping map conservatism with explicit per-frame expectations" {
+    // Window 0x100000..0x118000 = 24 frames.
+    let entries = [
+        memory.MmapEntry { base: 0x100000u64, length: 0x5000u64, kind: 1u32 },
+        memory.MmapEntry { base: 0x100000u64, length: 0x5000u64, kind: 1u32 },
+        memory.MmapEntry { base: 0x105100u64, length: 0x3e00u64, kind: 1u32 },
+        memory.MmapEntry { base: 0x102000u64, length: 0x1000u64, kind: 2u32 },
+        memory.MmapEntry { base: 0x104fffu64, length: 0x1002u64, kind: 2u32 },
+        memory.MmapEntry { base: 0x109000u64, length: 0x7000u64, kind: 1u32 },
+        memory.MmapEntry { base: 0x10a000u64, length: 0x1000u64, kind: 3u32 },
+        memory.MmapEntry { base: 0x10b800u64, length: 0x1u64, kind: 4u32 },
+        memory.MmapEntry { base: 0x10cfffu64, length: 0x1002u64, kind: 5u32 },
+        memory.MmapEntry { base: 0x10f000u64, length: 0x1u64, kind: 32u32 },
+        memory.MmapEntry { base: 0x10f000u64, length: 0x3000u64, kind: 1u32 },
+        memory.MmapEntry { base: 0x110000u64, length: 0x100u64, kind: 3u32 },
+        memory.MmapEntry { base: 0x113000u64, length: 0u64, kind: 1u32 },
+        memory.MmapEntry { base: 0x114000u64, length: 0u64, kind: 2u32 },
+        memory.MmapEntry { base: 0x115000u64, length: 0x2000u64, kind: 1u32 },
+        memory.MmapEntry { base: 0x116fffu64, length: 0x1002u64, kind: 7u32 },
+        memory.MmapEntry { base: 0x117000u64, length: 0x1000u64, kind: 1u32 },
+    ]
+    // Only indices 0,1,3,7,9,17,21 are free.
+    let expected_codes = [
+        1u8, 1u8, 0u8, 1u8, 0u8, 0u8, 0u8, 1u8,
+        0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
+        0u8, 1u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8,
+    ]
+    let alloc = memory.Allocator.empty()
+    let state = [0u64; 1]
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 24u64, entries)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 7u64
+    assert alloc.allocated_count() == 0u64
+    assert alloc.unavailable_count() == 17u64
+    check_words(state, [0x0000040400044045u64])
+    for i in 0..24u64 {
+        check_state(alloc, state, 0x100000u64 + i * 4096u64, expected_codes[i])?
+    }
+    // Raw map encoding of the same entries agrees with entry-list init.
+    let raw = [0u8; 512]
+    let at = 0u64
+    for i in 0..entries.len() {
+        let e = entries[i]
+        at = put_entry(mut raw, at, 0u32, e.base, e.length, e.kind)
+    }
+    assert at == entries.len() * 24u64
+    let alloc2 = memory.Allocator.empty()
+    let state2 = [0u64; 1]
+    match (try alloc2.init_from_mmap(mut state2, 0x100000u64, 24u64, raw, at)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state2, state)
+    assert alloc2.free_count() == 7u64
+
+    // Exhaustion returns exactly the seven free frames in ascending order,
+    // never a partial edge or reserved/unknown/gap frame.
+    let expected_addrs = [
+        0x100000u64, 0x101000u64, 0x103000u64, 0x107000u64,
+        0x109000u64, 0x111000u64, 0x115000u64,
+    ]
+    for i in 0..7u64 {
+        match (try alloc.allocate_frame(mut state)) {
+            .Ok(addr) => assert addr == expected_addrs[i],
+            .Err(_) => assert false,
+        }
+    }
+    assert alloc.free_count() == 0u64
+    assert alloc.allocated_count() == 7u64
+    check_words(state, [0x000008080008808au64])
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+    check_words(state, [0x000008080008808au64])
+}
+
+test "reservations clip, round outward, stay idempotent and fail atomically" {
+    let raw = [0u8; 32]
+    let total = put_entry(mut raw, 0u64, 0u32, 0x200000u64, 0x8000u64, 1u32)
+    assert total == 24u64
+    let alloc = memory.Allocator.empty()
+    let state = [0u64; 1]
+    match (try alloc.init_from_mmap(mut state, 0x200000u64, 8u64, raw, total)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0x0000000000005555u64])
+    assert alloc.free_count() == 8u64
+
+    // Reversed range fails; empty/outside-window ranges are no-ops.
+    match (try alloc.reserve_range(mut state, 0x201000u64, 0x200000u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.InvalidRange,
+    }
+    match (try alloc.reserve_range(mut state, 0x201000u64, 0x201000u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    match (try alloc.reserve_range(mut state, 0x0ff000u64, 0x100000u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    match (try alloc.reserve_range(mut state, 0x300000u64, 0x301000u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    match (try alloc.reserve_range(mut state, 0xfffffffffffff000u64, 0xffffffffffffffffu64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0x0000000000005555u64])
+
+    // Unaligned start near window end overlaps frame 7 (0x207000) only.
+    match (try alloc.reserve_range(mut state, 0x207800u64, 0x300000u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 7u64
+    check_words(state, [0x0000000000001555u64])
+    // Range starts below window and ends unaligned inside: overlaps frames 0,1.
+    match (try alloc.reserve_range(mut state, 0x1ff800u64, 0x201234u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 5u64
+    check_words(state, [0x0000000000001550u64])
+    check_state(alloc, state, 0x200000u64, 0u8)?
+    check_state(alloc, state, 0x201000u64, 0u8)?
+    check_state(alloc, state, 0x202000u64, 1u8)?
+
+    // Allocate two frames (indices 2,3) then try failures with free frames
+    // later in the same range: bitmap/counters must remain byte-identical.
+    match (try alloc.allocate_frames(mut state, 2u64, 4096u64)) {
+        .Ok(addr) => assert addr == 0x202000u64,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 3u64
+    assert alloc.allocated_count() == 2u64
+    assert alloc.unavailable_count() == 3u64
+    check_words(state, [0x00000000000015a0u64])
+    match (try alloc.reserve_range(mut state, 0x1fffffu64, 0x206000u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.AlreadyAllocated,
+    }
+    assert alloc.free_count() == 3u64
+    assert alloc.allocated_count() == 2u64
+    check_words(state, [0x00000000000015a0u64])
+    // Free the lower allocated frame; reservation still fails on the higher
+    // allocated frame and must NOT clear the newly freed frame either.
+    match (try alloc.free_frames(mut state, 0x202000u64, 1u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 4u64
+    assert alloc.allocated_count() == 1u64
+    check_words(state, [0x0000000000001590u64])
+    match (try alloc.reserve_range(mut state, 0x201000u64, 0x207000u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.AlreadyAllocated,
+    }
+    assert alloc.free_count() == 4u64
+    assert alloc.allocated_count() == 1u64
+    check_words(state, [0x0000000000001590u64])
+    check_state(alloc, state, 0x202000u64, 1u8)?
+    // Free remaining allocated frame; reservation now succeeds and is idempotent.
+    match (try alloc.free_frames(mut state, 0x203000u64, 1u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 5u64
+    check_words(state, [0x0000000000001550u64])
+    match (try alloc.reserve_range(mut state, 0x201000u64, 0x207000u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 0u64
+    assert alloc.unavailable_count() == 8u64
+    check_words(state, [0u64])
+    match (try alloc.reserve_range(mut state, 0x201000u64, 0x207000u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0u64])
+
+    // Stale free assumptions: freeing reserved, unavailable, unallocated,
+    // unaligned, out-of-window, or overflowing ranges fails without mutation.
+    let bad_frees = [
+        (0x202000u64, 1u64), // reserved
+        (0x200000u64, 1u64), // reserved
+        (0x202000u64, 1u64), // repeated stale free
+    ]
+    for i in 0..bad_frees.len() {
+        let (addr, count) = bad_frees[i]
+        match (try alloc.free_frames(mut state, addr, count)) {
+            .Ok(_) => assert false,
+            .Err(e) => assert e is memory.MemoryError.NotAllocated,
+        }
+        check_words(state, [0u64])
+    }
+    match (try alloc.free_frames(mut state, 0x202001u64, 1u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.UnalignedAddress,
+    }
+    match (try alloc.free_frames(mut state, 0x200000u64, 0u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.EmptyRequest,
+    }
+    match (try alloc.free_frames(mut state, 0x1ff000u64, 1u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfWindow,
+    }
+    match (try alloc.free_frames(mut state, 0x208000u64, 1u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfWindow,
+    }
+    match (try alloc.free_frames(mut state, 0x207000u64, 2u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfWindow,
+    }
+    match (try alloc.free_frames(mut state, 0x207000u64, 0xffffffffffffffffu64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfWindow,
+    }
+    check_words(state, [0u64])
+}
+
+test "extreme address arithmetic, window bounds and failed reinit atomicity" {
+    // Largest valid 1-frame window near U64_MAX.
+    let raw = [0u8; 32]
+    let total = put_entry(mut raw, 0u64, 0u32, 0xffffffffffffe000u64, 0x1000u64, 1u32)
+    assert total == 24u64
+    let alloc = memory.Allocator.empty()
+    let state = [0x1111111111111111u64; 1]
+    match (try alloc.init_from_mmap(mut state, 0xffffffffffffe000u64, 1u64, raw, total)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.limit() == 0xfffffffffffff000u64
+    check_words(state, [1u64])
+    let addr = match (try alloc.allocate_frame(mut state)) {
+        .Ok(v) => v,
+        .Err(_) => 0u64,
+    }
+    assert addr == 0xffffffffffffe000u64
+    check_words(state, [2u64])
+    match (try alloc.reserve_range(mut state, 0xffffffffffffd000u64, 0xfffffffffffff000u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.AlreadyAllocated,
+    }
+    check_words(state, [2u64])
+    match (try alloc.free_frame(mut state, addr)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [1u64])
+    match (try alloc.reserve_range(mut state, 0xffffffffffffe000u64, 0xffffffffffffffffu64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0u64])
+    assert alloc.frame_state(state, 0xffffffffffffe000u64)? is memory.FrameState.Unavailable
+
+    // Adjacent U64_MAX overflow cases and invalid windows/bitmaps leave state
+    // and allocator untouched.
+    let sentinel = [0x2222222222222222u64; 2]
+    let bad_alloc = memory.Allocator.empty()
+    match (try bad_alloc.init_from_mmap(mut sentinel, 0xfffffffffffff000u64, 1u64, raw, total)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.WindowOverflow,
+    }
+    assert !bad_alloc.is_initialized()
+    check_words(sentinel, [0x2222222222222222u64, 0x2222222222222222u64])
+    let s1 = [0x3333333333333333u64; 1]
+    match (try bad_alloc.init_from_mmap(mut s1, 0xffffffffffffe001u64, 1u64, raw, total)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadWindow,
+    }
+    let s2 = [0x4444444444444444u64; 1]
+    match (try bad_alloc.init_from_mmap(mut s2, 0xffffffffffffe000u64, 0u64, raw, total)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadWindow,
+    }
+    let s3 = [0x5555555555555555u64; 1]
+    match (try bad_alloc.init_from_mmap(mut s3, 0u64, 33u64, raw, total)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BitmapTooSmall,
+    }
+    check_words(s3, [0x5555555555555555u64])
+    // Map entry base+length wrap is rejected before touching the bitmap.
+    let over_raw = [0u8; 32]
+    let over_len = put_entry(mut over_raw, 0u64, 0u32, 0xfffffffffffff000u64, 0x1000u64, 1u32)
+    assert over_len == 24u64
+    let s4 = [0x6666666666666666u64; 2]
+    match (try bad_alloc.init_from_mmap(mut s4, 0u64, 4u64, over_raw, over_len)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.MapRangeOverflow,
+    }
+    check_words(s4, [0x6666666666666666u64, 0x6666666666666666u64])
+    let bad_entries = [
+        memory.MmapEntry { base: 0x1000u64, length: 0x1000u64, kind: 1u32 },
+        memory.MmapEntry { base: 0xfffffffffffff000u64, length: 0x2000u64, kind: 1u32 },
+    ]
+    let s5 = [0x7777777777777777u64; 2]
+    match (try bad_alloc.init_from_entries(mut s5, 0u64, 4u64, bad_entries)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.MapRangeOverflow,
+    }
+    check_words(s5, [0x7777777777777777u64, 0x7777777777777777u64])
+
+    // Failed reinitialization of an initialized allocator preserves its old
+    // counters and bitmap exactly.
+    let live = memory.Allocator.empty()
+    let live_state = [0u64; 2]
+    let entries35 = [
+        memory.MmapEntry { base: 0u64, length: 35u64 * 4096u64, kind: 1u32 },
+    ]
+    match (try live.init_from_entries(mut live_state, 0u64, 35u64, entries35)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    let first = match (try live.allocate_frames(mut live_state, 2u64, 4096u64)) {
+        .Ok(v) => v,
+        .Err(_) => 0xffffffffffffffffu64,
+    }
+    assert first == 0u64
+    assert live.free_count() == 33u64
+    assert live.allocated_count() == 2u64
+    let live_words = [live_state[0], live_state[1]]
+    // Malformed raw map after a valid first entry.
+    let malformed = [0u8; 64]
+    let m0 = put_entry(mut malformed, 0u64, 0u32, 0x1000u64, 0x1000u64, 1u32)
+    assert m0 == 24u64
+    put_u32_le(mut malformed, 24u64, 19u32)
+    match (try live.init_from_mmap(mut live_state, 0u64, 35u64, malformed, 48u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.MalformedMap,
+    }
+    assert live.is_initialized()
+    assert live.free_count() == 33u64
+    assert live.allocated_count() == 2u64
+    check_words(live_state, live_words)
+    match (try live.init_from_entries(mut live_state, 0xffffffffffffe000u64, 2u64, entries35)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.WindowOverflow,
+    }
+    assert live.free_count() == 33u64
+    check_words(live_state, live_words)
+    // Too-small alternate bitmap fails and neither allocator nor either bitmap changes.
+    let tiny = [0x8888888888888888u64; 1]
+    match (try live.init_from_entries(mut tiny, 0u64, 35u64, entries35)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BitmapTooSmall,
+    }
+    check_words(tiny, [0x8888888888888888u64])
+    assert live.free_count() == 33u64
+    check_words(live_state, live_words)
+    // Invalid operations on live allocator preserve state.
+    match (try live.allocate_frames(mut live_state, 1u64, 0u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadAlignment,
+    }
+    match (try live.allocate_frames(mut live_state, 1u64, 4095u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadAlignment,
+    }
+    match (try live.allocate_frames(mut live_state, 1u64, 6144u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadAlignment,
+    }
+    match (try live.allocate_frames(mut live_state, 0u64, 4096u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.EmptyRequest,
+    }
+    match (try live.allocate_frames(mut live_state, 0xffffffffffffffffu64, 4096u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+    match (try live.allocate_frames(mut live_state, 1u64, 0x8000000000000000u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+    check_words(live_state, live_words)
+    assert live.free_count() == 33u64
+    assert live.allocated_count() == 2u64
+    assert memory.bitmap_words(0u64) == 0u64
+    assert memory.bitmap_words(1u64) == 1u64
+    assert memory.bitmap_words(31u64) == 1u64
+    assert memory.bitmap_words(32u64) == 1u64
+    assert memory.bitmap_words(33u64) == 2u64
+    assert memory.bitmap_words(0xffffffffffffffffu64) == 0x0800000000000000u64
+}
+
+test "duplicate allocation prevention, alignment holes and partial-run free" {
+    // Window 0x1000..0xd000 = 12 frames; reserve frame 4 (0x5000..0x6000).
+    let raw = [0u8; 32]
+    let total = put_entry(mut raw, 0u64, 0u32, 0x1000u64, 0xc000u64, 1u32)
+    assert total == 24u64
+    let alloc = memory.Allocator.empty()
+    let state = [0u64; 1]
+    match (try alloc.init_from_mmap(mut state, 0x1000u64, 12u64, raw, total)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    match (try alloc.reserve_range(mut state, 0x5000u64, 0x6000u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 11u64
+
+    // 4 KiB-aligned base but 16 KiB alignment is physical, not frame-index.
+    match (try alloc.allocate_frames(mut state, 2u64, 0x4000u64)) {
+        .Ok(addr) => assert addr == 0x8000u64,
+        .Err(_) => assert false,
+    }
+    // Next 2-frame 16 KiB-aligned run cannot fit (0xc000 only has one frame left).
+    let before = state[0]
+    match (try alloc.allocate_frames(mut state, 2u64, 0x4000u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+    assert state[0] == before
+    assert alloc.free_count() == 9u64
+    // Single frame at 0xc000 is valid.
+    match (try alloc.allocate_frames(mut state, 1u64, 0x4000u64)) {
+        .Ok(addr) => assert addr == 0xc000u64,
+        .Err(_) => assert false,
+    }
+    // Sequential allocations return each remaining free frame once, in scan order.
+    let expected = [
+        0x1000u64, 0x2000u64, 0x3000u64, 0x4000u64,
+        0x6000u64, 0x7000u64, 0xa000u64, 0xb000u64,
+    ]
+    let seen = [false; 12]
+    // Initial allocations above consumed indices 7,8 (0x8000 run) and 11 (0xc000).
+    seen[7] = true
+    seen[8] = true
+    seen[11] = true
+    for i in 0..8u64 {
+        let addr = match (try alloc.allocate_frame(mut state)) {
+            .Ok(v) => v,
+            .Err(_) => 0xffffffffffffffffu64,
+        }
+        assert addr == expected[i]
+        let frame = (addr - 0x1000u64) / 4096u64
+        assert frame < 12u64
+        assert !seen[frame]
+        seen[frame] = true
+    }
+    assert alloc.free_count() == 0u64
+    assert alloc.allocated_count() == 11u64
+    assert alloc.unavailable_count() == 1u64
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+    // Reserve frame 4 was never allocated; all other 11 frames were returned once.
+    assert !seen[4]
+    for i in 0..12u64 {
+        if i != 4u64 {
+            assert seen[i]
+        }
+    }
+
+    // Free only one frame of the 2-frame run at 0x8000; the other stays allocated.
+    match (try alloc.free_frames(mut state, 0x8000u64, 1u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_state(alloc, state, 0x8000u64, 1u8)?
+    check_state(alloc, state, 0x9000u64, 2u8)?
+    assert alloc.free_count() == 1u64
+    // Mixed allocated/free range free fails atomically.
+    match (try alloc.free_frames(mut state, 0x8000u64, 2u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.NotAllocated,
+    }
+    check_state(alloc, state, 0x8000u64, 1u8)?
+    check_state(alloc, state, 0x9000u64, 2u8)?
+    assert alloc.free_count() == 1u64
+    assert alloc.allocated_count() == 10u64
+    // Double-free of the freed half is rejected and leaves it free for reuse.
+    match (try alloc.free_frames(mut state, 0x8000u64, 1u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.NotAllocated,
+    }
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(addr) => assert addr == 0x8000u64,
+        .Err(_) => assert false,
+    }
+    // Free all allocated frames using the seen map, restoring all 11 free frames.
+    for i in 0..12u64 {
+        if i != 4u64 {
+            let addr = 0x1000u64 + i * 4096u64
+            match (try alloc.free_frame(mut state, addr)) {
+                .Ok(_) => {}
+                .Err(e) => assert e is memory.MemoryError.NotAllocated,
+            }
+        }
+    }
+    assert alloc.free_count() == 11u64
+    assert alloc.allocated_count() == 0u64
+    assert alloc.unavailable_count() == 1u64
+}
+
+test "bitmap word packing across 31/32/33 frame boundaries" {
+    let raw = [0u8; 32]
+    let total = put_entry(mut raw, 0u64, 0u32, 0u64, 35u64 * 4096u64, 1u32)
+    assert total == 24u64
+    let alloc = memory.Allocator.empty()
+    let state = [0u64; 2]
+    match (try alloc.init_from_mmap(mut state, 0u64, 35u64, raw, total)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0x5555555555555555u64, 0x15u64])
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(addr) => assert addr == 0u64,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0x5555555555555556u64, 0x15u64])
+    for i in 1..35u64 {
+        match (try alloc.allocate_frame(mut state)) {
+            .Ok(addr) => assert addr == i * 4096u64,
+            .Err(_) => assert false,
+        }
+    }
+    check_words(state, [0xaaaaaaaaaaaaaaaau64, 0x2au64])
+    assert alloc.free_count() == 0u64
+    assert alloc.allocated_count() == 35u64
+    match (try alloc.free_frame(mut state, 31u64 * 4096u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0x6aaaaaaaaaaaaaaau64, 0x2au64])
+    match (try alloc.free_frame(mut state, 32u64 * 4096u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0x6aaaaaaaaaaaaaaau64, 0x29u64])
+    assert alloc.free_count() == 2u64
+    assert alloc.allocated_count() == 33u64
+    // Free the last frame too and verify partial-word high bits remain unavailable.
+    match (try alloc.free_frame(mut state, 34u64 * 4096u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0x6aaaaaaaaaaaaaaau64, 0x19u64])
+    // Word 0 has frame 31 free at the top pair; frames 32,34 free in word 1.
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(addr) => assert addr == 31u64 * 4096u64,
+        .Err(_) => assert false,
+    }
+    // Once 31 refilled, cursor is 32, so 32 then 34 are returned.
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(addr) => assert addr == 32u64 * 4096u64,
+        .Err(_) => assert false,
+    }
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(addr) => assert addr == 34u64 * 4096u64,
+        .Err(_) => assert false,
+    }
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+}
+
+test "stale window and stale bitmap assumptions are contained" {
+    let raw1 = [0u8; 32]
+    let t1 = put_entry(mut raw1, 0u64, 0u32, 0x100000u64, 0x4000u64, 1u32)
+    assert t1 == 24u64
+    let a1 = memory.Allocator.empty()
+    let s1 = [0u64; 1]
+    match (try a1.init_from_mmap(mut s1, 0x100000u64, 4u64, raw1, t1)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    let old1 = match (try a1.allocate_frames(mut s1, 2u64, 4096u64)) {
+        .Ok(v) => v,
+        .Err(_) => 0xffffffffffffffffu64,
+    }
+    assert old1 == 0x100000u64
+
+    let raw2 = [0u8; 32]
+    let t2 = put_entry(mut raw2, 0u64, 0u32, 0x200000u64, 0x4000u64, 1u32)
+    assert t2 == 24u64
+    let a2 = memory.Allocator.empty()
+    let s2 = [0u64; 1]
+    match (try a2.init_from_mmap(mut s2, 0x200000u64, 4u64, raw2, t2)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    // Addresses from another allocator/window are refused or harmless no-ops.
+    match (try a2.free_frames(mut s2, old1, 1u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfWindow,
+    }
+    match (try a2.frame_state(s2, old1)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfWindow,
+    }
+    match (try a2.reserve_range(mut s2, old1, old1 + 0x2000u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert a2.free_count() == 4u64
+    // Reinitializing an allocator does not touch the old bitmap; stale frees
+    // against a fresh bitmap fail rather than resurrecting old allocations.
+    let s1b = [0u64; 1]
+    match (try a1.init_from_mmap(mut s1b, 0x100000u64, 4u64, raw1, t1)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert a1.free_count() == 4u64
+    assert a1.allocated_count() == 0u64
+    // Old bitmap s1 still records the old allocations; new bitmap is fresh.
+    check_words(s1, [0x5au64])
+    check_words(s1b, [0x55u64])
+    match (try a1.free_frame(mut s1b, old1)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.NotAllocated,
+    }
+    check_words(s1b, [0x55u64])
+    // Using the wrong bitmap passed for the same allocator is fail-closed on
+    // allocation when its contents do not match allocator counters.
+    let wrong = [0u64; 1]
+    match (try a1.allocate_frame(mut wrong)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+    assert a1.free_count() == 4u64
+    assert a1.allocated_count() == 0u64
+}
+
+test "successful init zeroes every word of the supplied bitmap slice" {
+    // The API accepts a slice larger than bitmap_words(frame_count) (>= rule),
+    // and successful init clears the whole supplied slice, including extra words.
+    let entries = [
+        memory.MmapEntry { base: 0u64, length: 4u64 * 4096u64, kind: 1u32 },
+    ]
+    let alloc = memory.Allocator.empty()
+    let state = [0x1111111111111111u64, 0x2222222222222222u64, 0x3333333333333333u64]
+    match (try alloc.init_from_entries(mut state, 0u64, 4u64, entries)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0x55u64, 0u64, 0u64])
+    assert alloc.free_count() == 4u64
+    // Later operations only consult the needed words; extra words remain zero.
+    match (try alloc.allocate_frames(mut state, 2u64, 4096u64)) {
+        .Ok(addr) => assert addr == 0u64,
+        .Err(_) => assert false,
+    }
+    check_words(state, [0x5au64, 0u64, 0u64])
+    // Failed init on a fresh allocator also leaves every supplied word untouched.
+    let newer = memory.Allocator.empty()
+    let untouched = [0x4444444444444444u64, 0x5555555555555555u64, 0x6666666666666666u64]
+    match (try newer.init_from_entries(mut untouched, 0xffffffffffffe000u64, 2u64, entries)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.WindowOverflow,
+    }
+    check_words(untouched, [0x4444444444444444u64, 0x5555555555555555u64, 0x6666666666666666u64])
+    assert !newer.is_initialized()
+}

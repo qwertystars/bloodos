@@ -1,0 +1,446 @@
+/// Bounded, allocation-free placement policy consuming a validated `elf.LoadPlan`.
+///
+/// This is a separate pure Blood policy layer for a future confined loader: it does not
+/// map memory, load segments, resolve symbols, execute code, or modify the validated
+/// static plan. It chooses a fixed placement for ET_EXEC or an aligned positive load
+/// bias for ET_DYN inside an explicit user-address window, excluding caller-owned
+/// reservations, while enforcing bounded file/memory budgets and an explicit
+/// file-backed executable policy. Every arithmetic step is checked and failure is atomic
+/// (no output placement is returned and no input is mutated).
+namespace elf.placement;
+
+/// Maximum number of caller reservations consulted by one placement request.
+pub const MAX_RESERVATIONS: u64 = 64u64;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+priv const PAGE_MASK: u64 = 0xfffffffffffff000u64;
+priv const VALID_SEGMENT_FLAGS: u32 = 0x00000007u32;
+
+/// Half-open page-aligned user-address interval `[start, end)` in which an image may be
+/// placed. `end` must not exceed `elf.USER_ADDR_LIMIT` (the 47-bit lower canonical user
+/// range used by the static validator).
+@derive(Eq, Show, Copy)
+pub struct AddressWindow {
+    pub start: u64,
+    pub end: u64,
+}
+
+/// Caller-owned occupied half-open page interval `[start, end)`; a placed image span
+/// must not overlap any reservation, even if the reservation lies outside the window.
+@derive(Eq, Show, Copy)
+pub struct Reservation {
+    pub start: u64,
+    pub end: u64,
+}
+
+/// Explicit policy for executable PT_LOAD segments. `RequireFileBacked` rejects any
+/// `PF_X` segment with `file_size == 0` (BSS-only executable memory); `AllowBssOnlyExec`
+/// is available only when a caller deliberately accepts that shape.
+@derive(Eq, Show, Copy)
+pub enum ExecutablePolicy {
+    RequireFileBacked,
+    AllowBssOnlyExec,
+}
+
+/// Per-image placement budgets and executable policy.
+@derive(Eq, Show, Copy)
+pub struct PlacementPolicy {
+    pub max_file_bytes: u64,
+    pub max_memory_bytes: u64,
+    pub executable: ExecutablePolicy,
+}
+
+/// Structured placement refusal; no partial placement is returned.
+@derive(Eq, Show, Copy)
+pub enum PlacementError {
+    InvalidPlan,
+    FileLengthMismatch,
+    InvalidWindow,
+    InvalidReservation,
+    TooManyReservations,
+    ExecutableNotFileBacked,
+    FileBudgetExceeded,
+    MemoryBudgetExceeded,
+    WindowTooSmall,
+    OutOfWindow,
+    UnplaceableAlignment,
+    NoFeasibleBias,
+    FixedPlacementConflict,
+    ArithmeticOverflow,
+}
+
+/// Result of placing a validated plan. `bias` is 0 for fixed ET_EXEC placement and the
+/// chosen positive, segment-alignment-multiple base for ET_DYN. Mapped segment virtual
+/// addresses are `bias + plan.segments[i].vaddr`; mapped entry is `entry` (0 when
+/// `has_entry` is false). `content_bytes` is payload+BSS memory and `mapped_bytes` is
+/// the page-rounded sum of each mapped segment's virtual pages.
+@derive(Eq, Show)
+pub struct Placement {
+    pub kind: elf.ElfKind,
+    pub alignment: u64,
+    pub bias: u64,
+    pub entry: u64,
+    pub has_entry: bool,
+    pub map_start: u64,
+    pub map_end: u64,
+    pub file_bytes: u64,
+    pub content_bytes: u64,
+    pub mapped_bytes: u64,
+    pub segment_count: u64,
+}
+
+@derive(Eq, Show, Copy)
+priv struct PlanFacts {
+    alignment: u64,
+    span_start: u64,
+    span_end: u64,
+    span_bytes: u64,
+    content_bytes: u64,
+    mapped_bytes: u64,
+    all_exec_file_backed: bool,
+}
+
+priv fn page_down(x: u64) -> u64 {
+    x & PAGE_MASK
+}
+
+priv fn page_up(x: u64) -> Option<u64> {
+    if x > U64_MAX - (elf.PAGE_SIZE - 1u64) {
+        .None
+    } else {
+        .Some((x + elf.PAGE_SIZE - 1u64) & PAGE_MASK)
+    }
+}
+
+priv fn is_power_of_two(x: u64) -> bool {
+    x != 0u64 && (x & (x - 1u64)) == 0u64
+}
+
+priv fn checked_add(a: u64, b: u64) -> Option<u64> {
+    if b > U64_MAX - a {
+        .None
+    } else {
+        .Some(a + b)
+    }
+}
+
+priv fn align_up(x: u64, a: u64) -> Option<u64> {
+    if !is_power_of_two(a) {
+        return .None
+    }
+    let mask = a - 1u64
+    if x > U64_MAX - mask {
+        .None
+    } else {
+        .Some((x + mask) & (mask ^ U64_MAX))
+    }
+}
+
+priv fn ranges_overlap(a_start: u64, a_end: u64, b_start: u64, b_end: u64) -> bool {
+    a_start < b_end && b_start < a_end
+}
+
+priv fn analyze_plan(plan: elf.LoadPlan, file_len: u64) -> PlanFacts fails { PlacementError } {
+    if plan.segment_count == 0u64 || plan.segment_count > elf.MAX_LOAD_SEGMENTS {
+        fail PlacementError.InvalidPlan
+    }
+    if plan.kind is elf.ElfKind.Exec && !plan.has_entry {
+        fail PlacementError.InvalidPlan
+    }
+    let alignment = elf.PAGE_SIZE
+    let min_vaddr = U64_MAX
+    let max_vaddr = 0u64
+    let min_page = U64_MAX
+    let max_page = 0u64
+    let content_bytes = 0u64
+    let mapped_bytes = 0u64
+    let max_file_end = 0u64
+    let has_exec = false
+    let all_exec_file_backed = true
+
+    for i in 0..plan.segment_count {
+        let s = plan.segments[i]
+        if s.mem_size == 0u64 || s.file_size > s.mem_size {
+            fail PlacementError.InvalidPlan
+        }
+        if (s.flags & (VALID_SEGMENT_FLAGS ^ 0xffffffffu32)) != 0u32 {
+            fail PlacementError.InvalidPlan
+        }
+        if (s.flags & (elf.PF_W | elf.PF_X)) == (elf.PF_W | elf.PF_X) {
+            fail PlacementError.InvalidPlan
+        }
+        if i > 0u64 && plan.segments[i - 1u64].vaddr >= s.vaddr {
+            fail PlacementError.InvalidPlan
+        }
+        if s.file_offset > U64_MAX - s.file_size {
+            fail PlacementError.ArithmeticOverflow
+        }
+        let file_end = s.file_offset + s.file_size
+        if file_end > max_file_end {
+            max_file_end = file_end
+        }
+        if s.vaddr > U64_MAX - s.mem_size {
+            fail PlacementError.ArithmeticOverflow
+        }
+        let vend = s.vaddr + s.mem_size
+        if vend > elf.USER_ADDR_LIMIT {
+            fail PlacementError.InvalidPlan
+        }
+        if s.align != 0u64 && s.align != 1u64 {
+            if !is_power_of_two(s.align) {
+                fail PlacementError.InvalidPlan
+            }
+            if s.vaddr % s.align != s.file_offset % s.align {
+                fail PlacementError.InvalidPlan
+            }
+            if s.align > alignment {
+                alignment = s.align
+            }
+        }
+        if (s.vaddr & (elf.PAGE_SIZE - 1u64)) != (s.file_offset & (elf.PAGE_SIZE - 1u64)) {
+            fail PlacementError.InvalidPlan
+        }
+        let ps = page_down(s.vaddr)
+        let pe = match page_up(vend) {
+            .Some(v) => v,
+            .None => fail PlacementError.ArithmeticOverflow,
+        }
+        if ps < min_page {
+            min_page = ps
+        }
+        if pe > max_page {
+            max_page = pe
+        }
+        if s.vaddr < min_vaddr {
+            min_vaddr = s.vaddr
+        }
+        if vend > max_vaddr {
+            max_vaddr = vend
+        }
+        let seg_pages = pe - ps
+        if mapped_bytes > U64_MAX - seg_pages {
+            fail PlacementError.ArithmeticOverflow
+        }
+        mapped_bytes = mapped_bytes + seg_pages
+        if content_bytes > U64_MAX - s.mem_size {
+            fail PlacementError.ArithmeticOverflow
+        }
+        content_bytes = content_bytes + s.mem_size
+        if (s.flags & elf.PF_X) != 0u32 {
+            has_exec = true
+            if s.file_size == 0u64 {
+                all_exec_file_backed = false
+            }
+        }
+    }
+    if !has_exec {
+        fail PlacementError.InvalidPlan
+    }
+    if plan.span_start != min_page || plan.span_end != max_page || min_page >= max_page {
+        fail PlacementError.InvalidPlan
+    }
+    if plan.min_vaddr != min_vaddr || plan.max_vaddr != max_vaddr {
+        fail PlacementError.InvalidPlan
+    }
+    if content_bytes != plan.total_mem_bytes {
+        fail PlacementError.InvalidPlan
+    }
+    if file_len < max_file_end {
+        fail PlacementError.FileLengthMismatch
+    }
+    let span_bytes = max_page - min_page
+    PlanFacts {
+        alignment: alignment,
+        span_start: min_page,
+        span_end: max_page,
+        span_bytes: span_bytes,
+        content_bytes: content_bytes,
+        mapped_bytes: mapped_bytes,
+        all_exec_file_backed: all_exec_file_backed,
+    }
+}
+
+priv fn conflicts_with_reservations(start: u64, end: u64, reservations: [Reservation]) -> bool {
+    let conflict = false
+    for i in 0..reservations.len() {
+        let r = reservations[i]
+        if ranges_overlap(start, end, r.start, r.end) {
+            conflict = true
+        }
+    }
+    conflict
+}
+
+/// Validate placement policy inputs and place a validated load plan.
+///
+/// Failure order is deterministic and documented in README.md: plan consistency and
+/// checked arithmetic, file length sufficiency, explicit window/reservation syntax,
+/// executable policy, file/memory budgets, then fixed or aligned ET_DYN placement.
+/// ET_EXEC is placed at its link addresses (`bias == 0`) and refused if it falls outside
+/// the window or overlaps a reservation. ET_DYN chooses the first ascending positive
+/// bias aligned to the maximum segment `p_align` (at least `PAGE_SIZE`) whose entire
+/// page-rounded image span fits the window and overlaps no reservation.
+pub fn Placement.place(
+    plan: elf.LoadPlan,
+    file_len: u64,
+    window: AddressWindow,
+    policy: PlacementPolicy,
+    reservations: [Reservation],
+) -> Placement fails { PlacementError } {
+    let facts = analyze_plan(plan, file_len)?
+
+    if window.start >= window.end || (window.start & (elf.PAGE_SIZE - 1u64)) != 0u64
+        || (window.end & (elf.PAGE_SIZE - 1u64)) != 0u64 || window.end > elf.USER_ADDR_LIMIT {
+        fail PlacementError.InvalidWindow
+    }
+    if reservations.len() > MAX_RESERVATIONS {
+        fail PlacementError.TooManyReservations
+    }
+    for i in 0..reservations.len() {
+        let r = reservations[i]
+        if r.start >= r.end || (r.start & (elf.PAGE_SIZE - 1u64)) != 0u64
+            || (r.end & (elf.PAGE_SIZE - 1u64)) != 0u64 || r.end > elf.USER_ADDR_LIMIT {
+            fail PlacementError.InvalidReservation
+        }
+    }
+
+    if policy.executable is ExecutablePolicy.RequireFileBacked && !facts.all_exec_file_backed {
+        fail PlacementError.ExecutableNotFileBacked
+    }
+    if file_len > policy.max_file_bytes {
+        fail PlacementError.FileBudgetExceeded
+    }
+    if facts.content_bytes > policy.max_memory_bytes || facts.mapped_bytes > policy.max_memory_bytes {
+        fail PlacementError.MemoryBudgetExceeded
+    }
+
+    if plan.kind is elf.ElfKind.Exec {
+        let map_start = plan.span_start
+        let map_end = plan.span_end
+        if map_start < window.start || map_end > window.end {
+            fail PlacementError.OutOfWindow
+        }
+        if conflicts_with_reservations(map_start, map_end, reservations) {
+            fail PlacementError.FixedPlacementConflict
+        }
+        let entry = if plan.has_entry { plan.entry } else { 0u64 }
+        if plan.has_entry && (entry < map_start || entry >= map_end) {
+            fail PlacementError.InvalidPlan
+        }
+        Placement {
+            kind: plan.kind,
+            alignment: facts.alignment,
+            bias: 0u64,
+            entry: entry,
+            has_entry: plan.has_entry,
+            map_start: map_start,
+            map_end: map_end,
+            file_bytes: file_len,
+            content_bytes: facts.content_bytes,
+            mapped_bytes: facts.mapped_bytes,
+            segment_count: plan.segment_count,
+        }
+    } else {
+        // The load bias itself must lie in the explicit window, and the whole mapped
+        // image (`bias + span_start .. bias + span_end`) must fit inside that window.
+        if plan.span_end > window.end - window.start {
+            fail PlacementError.WindowTooSmall
+        }
+        let min_bias = window.start
+        let max_bias = window.end - plan.span_end
+        if min_bias > max_bias {
+            fail PlacementError.WindowTooSmall
+        }
+        let aligned_opt = align_up(min_bias, facts.alignment)
+        let candidate = match aligned_opt {
+            .Some(v) => if v == 0u64 { facts.alignment } else { v },
+            .None => fail PlacementError.UnplaceableAlignment,
+        }
+        let had_candidate = false
+        let placed = false
+        let chosen = 0u64
+        let candidate_value = candidate
+        while candidate_value <= max_bias && !placed {
+            had_candidate = true
+            let map_start = match checked_add(candidate_value, facts.span_start) {
+                .Some(v) => v,
+                .None => fail PlacementError.ArithmeticOverflow,
+            }
+            let map_end = match checked_add(candidate_value, facts.span_end) {
+                .Some(v) => v,
+                .None => fail PlacementError.ArithmeticOverflow,
+            }
+            if map_start < window.start || map_end > window.end {
+                fail PlacementError.ArithmeticOverflow
+            }
+            let blocked = false
+            let jump_target = 0u64
+            for j in 0..reservations.len() {
+                let r = reservations[j]
+                if ranges_overlap(map_start, map_end, r.start, r.end) {
+                    blocked = true
+                    // Overlap implies r.end > map_start >= facts.span_start.
+                    let target = r.end - facts.span_start
+                    if target > jump_target {
+                        jump_target = target
+                    }
+                }
+            }
+            if !blocked {
+                chosen = candidate_value
+                placed = true
+            } else {
+                match align_up(jump_target, facts.alignment) {
+                    .Some(next) => {
+                        if next <= candidate_value {
+                            fail PlacementError.ArithmeticOverflow
+                        }
+                        candidate_value = next
+                    }
+                    .None => {
+                        candidate_value = max_bias + 1u64
+                    }
+                }
+            }
+        }
+        if !placed {
+            if had_candidate {
+                fail PlacementError.NoFeasibleBias
+            }
+            fail PlacementError.UnplaceableAlignment
+        }
+        let map_start = match checked_add(chosen, plan.span_start) {
+            .Some(v) => v,
+            .None => fail PlacementError.ArithmeticOverflow,
+        }
+        let map_end = match checked_add(chosen, plan.span_end) {
+            .Some(v) => v,
+            .None => fail PlacementError.ArithmeticOverflow,
+        }
+        let entry = if plan.has_entry {
+            let e = match checked_add(chosen, plan.entry) {
+                .Some(v) => v,
+                .None => fail PlacementError.ArithmeticOverflow,
+            }
+            if e < map_start || e >= map_end {
+                fail PlacementError.ArithmeticOverflow
+            }
+            e
+        } else {
+            0u64
+        }
+        Placement {
+            kind: plan.kind,
+            alignment: facts.alignment,
+            bias: chosen,
+            entry: entry,
+            has_entry: plan.has_entry,
+            map_start: map_start,
+            map_end: map_end,
+            file_bytes: file_len,
+            content_bytes: facts.content_bytes,
+            mapped_bytes: facts.mapped_bytes,
+            segment_count: plan.segment_count,
+        }
+    }
+}

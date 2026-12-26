@@ -1,0 +1,42 @@
+== artifact and toolchain hash record ==
+2026-12-26T08:12:25Z
+
+checked-in boot/out:
+7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c  boot/out/boot-image.elf
+56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea  boot/out/kernel-payload.elf
+256035dab7cb90b61c3c1b737889ca8ea66822187672cee11cfe79fc111474db  boot/out/SHA256SUMS
+boot-image.elf: OK
+kernel-payload.elf: OK
+
+isolated clean-cache rebuild 1 (/home/srijan/.cache/tmp/opencode/verify-boot-20261226/scratch):
+7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c  /home/srijan/.cache/tmp/opencode/verify-boot-20261226/scratch/boot/out/boot-image.elf
+56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea  /home/srijan/.cache/tmp/opencode/verify-boot-20261226/scratch/boot/out/kernel-payload.elf
+9e3aaf5af047274deddb9ac234374c2e94f2c7213648048774a967b6b8b61105  /home/srijan/.cache/tmp/opencode/verify-boot-20261226/work/boot-emit
+
+isolated clean-cache rebuild 2 (/home/srijan/.cache/tmp/opencode/verify-boot-20261226/scratch2):
+7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c  /home/srijan/.cache/tmp/opencode/verify-boot-20261226/scratch2/boot/out/boot-image.elf
+56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea  /home/srijan/.cache/tmp/opencode/verify-boot-20261226/scratch2/boot/out/kernel-payload.elf
+9e3aaf5af047274deddb9ac234374c2e94f2c7213648048774a967b6b8b61105  /home/srijan/.cache/tmp/opencode/verify-boot-20261226/work2/boot-emit
+
+byte comparisons:
+checked-in boot-image == rebuild 2
+checked-in kernel-payload == rebuild 2
+rebuild 1 boot-image == rebuild 2
+rebuild 1 kernel-payload == rebuild 2
+rebuild 1 boot-emit == rebuild 2
+
+negative-control artifact hashes (rebuild 2):
+93bc6a9867991454886720f22a02307afbe0dd86eeeee9e9f246363249a97314  /home/srijan/.cache/tmp/opencode/verify-boot-20261226/work2/negative-payload.elf
+b5f88e96cacd6c476a3152353081d7c3ee0d2a6b5d0814f6efb62ff8418ed5f3  /home/srijan/.cache/tmp/opencode/verify-boot-20261226/work2/negative-image.elf
+8c8182f9991459894e3f09bb246b4a11431bc1c2552fbfb176063b972f765f69  /home/srijan/.cache/tmp/opencode/verify-boot-20261226/work2/skip-image.elf
+
+pinned toolchain:
+d965c3a2bda6e0432a0f1c9ae6f3ba60e8fb78b40e55a0b8165fdea031d7f860  /home/srijan/.cache/tmp/opencode/bloodos-toolchain/env.sh
+22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  /home/srijan/.cache/tmp/opencode/bloodos-toolchain/blood-0.0.23-linux-x86_64.tar.gz
+94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654  /home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood
+ad40bb4701d2a8f39b617bc6ad3d074dda4bccdd106417029eada04da055d583  /home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood-dev
+archive member blood: 94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654  -
+archive member blood-dev: ad40bb4701d2a8f39b617bc6ad3d074dda4bccdd106417029eada04da055d583  -
+22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a  blood-0.0.23-linux-x86_64.tar.gz
+
+cache isolation note: verification builds overrode BLOOD_CACHE_DIR to the isolated scratch cache; scratch cache workspace origins point under verify-boot-20261226/scratch. Shared cache files newer than 2026-12-26 13:37 local appeared at 13:42:47-13:43:11 under origins /home/srijan/.cache/tmp/opencode/bloodos-memory-lane/probe{1,2,3} (concurrent other lane), not from this verification.

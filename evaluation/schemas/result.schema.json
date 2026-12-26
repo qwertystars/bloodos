@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodos-eval result record",
+  "type": "object",
+  "required": ["schema_version", "run_id", "result_id", "plan_sha256", "instance_id", "family", "split", "params_hash", "status", "assertions", "metrics", "dimension_scores", "target_id", "evidence_scope", "labels", "profile"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "status": {"enum": ["pass", "fail", "skipped", "error", "timeout"]},
+    "skip_reason": {"type": ["string", "null"]},
+    "error": {"type": ["object", "null"]},
+    "scored": {"type": "boolean"},
+    "labels": {
+      "type": "object",
+      "required": ["evidence_scope", "os_boot_measured", "comparative_claim_allowed"],
+      "properties": {
+        "evidence_scope": {"type": "string"},
+        "os_boot_measured": {"type": "boolean"},
+        "comparative_claim_allowed": {"type": "boolean"}
+      }
+    },
+    "assertions": {"type": "array", "items": {"type": "object", "required": ["name", "ok"]}},
+    "metrics": {"type": "object"},
+    "dimension_scores": {"type": "object", "additionalProperties": {"type": "number"}},
+    "agent": {
+      "type": "object",
+      "properties": {
+        "harness": {"type": "object"},
+        "result": {"type": "object", "required": ["present", "usage", "calls", "missing_accounting_fields"]},
+        "verified_completion": {"type": "number"},
+        "tokens": {"type": "object"},
+        "calls": {"type": "object"},
+        "human_minutes": {"type": ["number", "null"]}
+      }
+    },
+    "evidence": {"type": "object", "required": ["raw"], "properties": {"raw": {"type": "array", "items": {"type": "object", "required": ["kind", "sha256"]}}}},
+    "cleanup": {"type": "object", "required": ["performed"]}
+  }
+}

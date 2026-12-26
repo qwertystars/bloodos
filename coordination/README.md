@@ -1,0 +1,207 @@
+# BloodOS central coordination
+
+This directory is the single machine-readable coordination layer for the
+BloodOS effort: an independent, all-Blood, Ubuntu 26.04.1 LTS equivalent OS for
+desktop, server, and headless-agent use, with native Blood compiler/runtime
+self-hosting, Blood drivers and applications, no foreign wrappers, measured
+usability, and independent security verification.
+
+It records **root causes, evidence references, tests, dependencies, actual
+versus proposed repositories, implementation/compatibility status, temporary
+dependency removal, and release criteria**. It does not choose an architecture
+(that is owned by a separate lane), does not claim the target exists, and does
+not copy live inventory counts.
+
+## Start here
+
+| Artifact | What it answers | Schema/type |
+|---|---|---|
+| [`manifest.json`](manifest.json) | What coordination artifacts exist and where authoritative evidence lives | `coordination_manifest` |
+| [`root-causes.json`](root-causes.json) | What is broken or blocking, what evidence proves it, which tests cover it or are required, and what closure means | `root_cause_register` |
+| [`dependency-graph.json`](dependency-graph.json) | Which workstreams/gates depend on which, and the current path to release readiness | `dependency_graph` |
+| [`repositories.json`](repositories.json) | Which repositories/directories are actual (with paths/pins) versus proposed (no code yet) | `repository_registry` |
+| [`status.json`](status.json) | Current implementation maturity, compatibility contract questions, and non-claims | `implementation_and_compatibility_status` |
+| [`temporary-dependencies.json`](temporary-dependencies.json) | Temporary/bootstrap/host dependencies and their exact removal and verification criteria | `temporary_dependency_removal` |
+| [`release-criteria.json`](release-criteria.json) | Machine-readable gates for Ubuntu equivalence, all-Blood scope, independence, toolchain, usability, security, and evidence | `release_criteria` |
+
+## Validate
+
+```sh
+python3 -B coordination/scripts/validate.py
+python3 -B -m unittest discover -s coordination/tests -v
+```
+
+The validator is stdlib-only, offline, and read-only. It checks:
+
+- JSON schema/type fields, IDs, required properties, and cross-references;
+- every evidence path, Markdown heading, JSON pointer/contains selector, and test
+  symbol/selector referenced by the registers;
+- that every coverage gap ID published in
+  [`inventory/dist/coverage.json`](../inventory/dist/coverage.json) is indexed
+  by the root cause register;
+- that independently closed inventory findings are marked closed while the
+  residual trust-anchor caveat (`G-TRUST-01` / `RC-INV-08`) and remaining gaps
+  stay open;
+- that the dependency graph is acyclic and all edge/node references resolve;
+- that repository registry `actual_local` paths exist, `actual_external` entries
+  have pins and evidence, and `proposed` entries carry no claimed path or
+  implementation;
+- that each temporary dependency has removal triggers, criteria, verification,
+  and evidence;
+- that component model entries in `status.json` declare source path, implemented
+  scope, verification scope, remaining verification gaps, evidence/tests, and
+  root causes;
+- that every required release dimension is covered by a gate and gate
+  dependencies resolve;
+- that relative Markdown links in owned documentation resolve to existing files
+  or directories;
+- that no snapshot count/observed-value blocks are duplicated into coordination
+  JSON files.
+
+## Known baseline state
+
+- The inventory is a reproducible **metadata** baseline. Historical findings are
+  recorded in
+  [`verification/inventory/REPORT.md`](../verification/inventory/REPORT.md) and
+  independent re-verification in
+  [`verification/inventory/RECHECK.md`](../verification/inventory/RECHECK.md)
+  confirms findings `RC-INV-01` through `RC-INV-07` closed on the regenerated
+  baseline (including independent payload recomputation and `recheck-test-run.log`).
+  The residual trust-anchor caveat remains open: `G-TRUST-01` / `RC-INV-08`
+  (explicit offline external-anchor verification command/tests now exist using
+  host `ubuntu-keyring`/dpkg provenance, but that is not a cryptographically
+  signed offline root, the default fetch/build flow still uses repo-local
+  keyring/lock with the `external_trust_source_verified_in_suite=false` sentinel,
+  removed-key/expiry refresh is limited to packaged files, and manifest/list
+  side files remain unsigned/lock-only), alongside published architectural gaps.
+  The register references live metrics through evidence pointers; do not paste
+  new counts into this directory. Regression tests cover current selectors
+  without weakening pointer checks.
+- Actual component models:
+  [`components/sessions/`](../components/sessions/README.md) is a runnable
+  native Blood session ownership/delegation/capability policy model (not
+  enforcement or a booted OS),
+  [`components/recovery/`](../components/recovery/README.md) is a runnable pure
+  Blood deterministic 104-byte transactional recovery record model (not durable
+  storage, guest recovery, or G4 evidence), and
+  [`components/memory/`](../components/memory/README.md) is a pure Blood no-heap
+  physical-frame allocator model (host VM/native tests and standalone x64 probe
+  only; not a booted guest allocator), and
+  [`components/elf/`](../components/elf/README.md) is a pure Blood bounded static
+  ELF64/amd64 load-plan metadata validator (hash-pinned Ubuntu metadata-prefix
+  fixtures, VM/extractor tests, and host standalone demo only; no mapping,
+  execution, dynamic linking, symbol resolution, syscalls, isolation, loader
+  conformance, or independent verification report yet). Their implemented scope,
+  test evidence, and remaining verification/integration gaps are indexed in
+  [`status.json`](status.json) `component_models`, `repositories.json`,
+  `dependency-graph.json`, and `RC-COMP-SESS-01` / `RC-COMP-REC-01` /
+  `RC-COMP-MEM-01` / `RC-COMP-ELF-01`.
+  Independent verification of sessions is under
+  [`verification/sessions/REPORT.md`](../verification/sessions/REPORT.md), and
+  [`verification/sessions/RECHECK.md`](../verification/sessions/RECHECK.md)
+  confirms its two policy-model findings fixed/closed at verified policy-model
+  scope (`RC-COMP-SESS-02` closed — failed display start capability/audit leak;
+  `RC-COMP-SESS-03` closed — typed clock/expiry overflow without mutation) while
+  the original report/evidence remain preserved and enforcement/OS gaps remain
+  open under `RC-COMP-SESS-01`. Independent recovery verification
+  [`verification/recovery/REPORT.md`](../verification/recovery/REPORT.md),
+  [`RECHECK.md`](../verification/recovery/RECHECK.md), and
+  [`D2-RECHECK.md`](../verification/recovery/D2-RECHECK.md) confirm
+  `RC-COMP-REC-02` (D1 equal-sequence replay ambiguity) and
+  `RC-COMP-REC-03` (D2 explicit recovery marker gating) closed at verified
+  deterministic model scope with historical reports/probes preserved.
+  `D2-RECHECK.md` explicitly leaves journal sequence ownership /
+  superseded-transaction ordering unmodeled and preserves durability/guest/G4
+  gaps under `RC-COMP-REC-01`. Independent memory verification
+  [`verification/memory/REPORT.md`](../verification/memory/REPORT.md) found no
+  functional defect in the tested allocator API but records handoff risks under
+  `RC-COMP-MEM-01` (bitmap workspace/stack mismatch, slice-length side effects,
+  absent guest multiboot bridge, fail-closed/reservation cautions), pending
+  fix/recheck. Recovery and memory evidence remain host Blood VM/native/standalone
+  model evidence, not durability, power-cut, booted-guest, or G4 evidence.
+- Research lanes are input evidence, not implementations:
+  [`research/blood/`](../research/blood/REPORT.md),
+  [`research/t3os/`](../research/t3os/REPORT.md), and
+  [`research/systems/`](../research/systems/README.md).
+- [`architecture/`](../architecture/README.md) is owned by a separate lane and currently
+  contains a provisional synthesis/gates/ADRs, not a final selected architecture or
+  implementation claim.
+- [`components/`](../components/sessions/sessions.blood) contains pure Blood
+  prototype component models (sessions, recovery, memory); they are not
+  booted/integrated OS enforcement, durability, or guest-memory evidence.
+- [`boot/`](../boot/test.sh) and [`toolchain/boot_emit/`](../toolchain/boot_emit/main.blood)
+  are the **historical** boot milestone (independently verified narrow QEMU
+  multiboot/debug-exit fixture), not a kernel/userland desktop or next-iteration
+  implementation. Independent verification in
+  [`verification/boot/REPORT.md`](../verification/boot/REPORT.md) confirms the
+  narrow fixture and records findings (`RC-BOOT-01` through `RC-BOOT-04`) tracked
+  for `boot-next-iteration`; they remain marked `open_next_iteration`. The
+  historical milestone relies on the temporary Blood seed/host toolchain tracked
+  in [`temporary-dependencies.json`](temporary-dependencies.json).
+- [`evaluation/`](../evaluation/README.md) is a validated host-process framework
+  baseline only; no booted BloodOS/T3OS/Ubuntu OS-image comparison exists yet.
+- [`compatibility/`](../compatibility/selection.json) currently contains initial
+  package selection and static parser/fetch scripts; it does not yet prove any
+  Ubuntu package/ABI/runtime compatibility.
+- Architecture selection is pending a separate lane; proposed repositories in
+  [`repositories.json`](repositories.json) are placeholders and must not be cited
+  as existing code.
+
+## Bound build/test orchestration
+
+```sh
+# List configured suites/bounds/prerequisites
+python3 -B coordination/scripts/orchestrate.py list --json
+
+# Stable component/validation subset in isolated private scratch copies/caches
+python3 -B coordination/scripts/orchestrate.py run \
+  --out coordination/evidence/orchestration/stable-subset.json \
+  --log coordination/evidence/orchestration/stable-subset.log
+
+# Optional suites (all configured):
+python3 -B coordination/scripts/orchestrate.py run --all --timeout 180
+
+# Fault-injected status/isolation/timeout/boot-mismatch self-test
+python3 -B coordination/scripts/orchestrate.py self-test \
+  --out coordination/evidence/orchestration/fault-injection.json \
+  --log coordination/evidence/orchestration/fault-injection.log
+
+# Fail-closed pinned boot artifact verification
+python3 -B coordination/scripts/orchestrate.py verify-boot --json
+```
+
+[`orchestration.json`](orchestration.json) is the versioned suite/prerequisite/
+bounds config (current `config_version=2`, `orchestrator_version=1.1.0`). Every
+suite runs on private scratch copies under
+`~/.cache/tmp/opencode/bloodos-coordination-orch` with isolated cache/db/tmp/HOME,
+a single cumulative run/suite deadline, live bounded output capture, bounded
+diagnostic excerpts, source/input hash checks, and verified scratch cleanup.
+Preexisting scratch roots are preserved unchanged (never chmodded/deleted).
+Statuses distinguish `pass`, `failure`, `blocked` (required prerequisite
+missing), and `skipped` (optional prerequisite missing). History is precise:
+`boot-artifacts` verifies only pinned historical `boot/out` + `legacy-v1`
+artifacts and rejects extra/unlisted entries; opt-in `boot-milestone-current`
+tests current mutable boot/toolchain sources separately and is never counted as
+historical artifact proof. Evidence, opt-in residuals, and temporary host
+tooling removal are documented in
+[`evidence/orchestration/README.md`](evidence/orchestration/README.md) and
+[`temporary-dependencies.json`](temporary-dependencies.json) (`TD-11`).
+
+## Maintenance rules
+
+1. One central writer edits `coordination/` at a time and runs the validator and
+   tests after changes.
+2. Evidence entries use repository-relative paths plus one of: `heading` for
+   Markdown headings, `json_pointer` (optionally with `json_contains`), `contains`
+   for text substrings, or path-only for binaries/logs.
+3. Test entries use `state: "present"` for existing test symbols/strings and
+   `state: "required"` for tests that must be added. If a required test later
+   appears, update its state in the register; the validator flags stale entries.
+4. When an evidence lane changes, update the affected register/status/graph and
+   rerun validation. Do not delete evidence references without replacing them
+   with the new authoritative artifact.
+5. If a root cause closes, change its status and closure evidence rather than
+   deleting the history; add the closure test reference and update release gates
+   and the dependency graph.
+6. Never copy generated inventory totals or other measured metrics into this
+   directory. Link to the artifact and selector so counts cannot go stale here.

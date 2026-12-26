@@ -1,0 +1,38 @@
+observed multiboot header:
+  EAX=0x2badb002 EBX=0x00009500 flags=0x24f mem_lower=639KiB mem_upper=129920KiB
+  mmap_addr=0x9000 mmap_length=0xa8 cmdline=0x1004000 boot_loader_name=0x100403a mods_count=0 mods_addr=0x1004000
+observed memory map:
+  0x000000000000 len=0x9fc00 end=0x00000009fc00 type=1
+  0x00000009fc00 len=0x400 end=0x0000000a0000 type=2
+  0x0000000f0000 len=0x10000 end=0x000000100000 type=2
+  0x000000100000 len=0x7ee0000 end=0x000007fe0000 type=1
+  0x000007fe0000 len=0x20000 end=0x000008000000 type=2
+  0x0000fffc0000 len=0x40000 end=0x000100000000 type=2
+  0x00fd00000000 len=0x300000000 end=0x010000000000 type=2
+  mem_lower check: type1 low length=0x9fc00 vs mem_lower*1024=0x9fc00
+  mem_upper check: type1 high length=0x7ee0000 vs mem_upper*1024=0x7ee0000
+  cmdline='/home/srijan/development/bloodos/boot/out/boot-image.elf ' boot_loader_name='qemu'
+boot image check:
+  sha256=7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c (transcript=7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c) type=2 machine=3 entry=0x100010
+  multiboot magic=0x1badb002 flags=0x0 checksum_sum=0x0
+  PT_LOAD vaddr=0x100000 memsz=0x1000 flags=0x5 pages=[0x100000, 0x101000)
+  PT_LOAD vaddr=0x1000000 memsz=0x4000 flags=0x6 pages=[0x1000000, 0x1004000)
+  PT_LOAD vaddr=0x400000 memsz=0x310 flags=0x4 pages=[0x400000, 0x401000)
+  PT_LOAD vaddr=0x401000 memsz=0x339 flags=0x5 pages=[0x401000, 0x402000)
+required reserved pages (observed fixture, coalesced ranges):
+  [0x00000000, 0x00101000)
+  [0x00400000, 0x00402000)
+  [0x01000000, 0x01005000)
+fixture ranges page coverage: missing=[] extra_bitmap=['0x1800000']
+bitmap workspace check (documented 128 MiB window):
+  frames=32768 words=1024 bytes=8192 pages_needed=2 fixture_reserved_pages=1 fixture_bytes=4096
+  WARN: documented fixture reserves one 4 KiB page for bitmap storage, but needs 8192 bytes (2 pages); a single page holds only 512 u64 words = 16384 frames = 64 MiB window.
+  fixture bitmap page 0x1800000 inside type-1 high RAM [0x100000,0x7fe0000): True
+guest stack check (planned boot layout):
+  PT_VADDR=0x1000000 PT_SIZE=0x4000 STACK_TOP=0x1003ff0 (mov rsp immediate present in image: True)
+  stack page [0x1003000,0x1004000) downward capacity=4080 bytes; next lower page 0x1002000 is inside page-table segment=True
+  WARN: local [u64; 1024] bitmap (8192 bytes) cannot fit in the 4080-byte guest stack page and would overwrite the page-table page.
+handoff summary:
+  metadata strings share cmdline page: True
+  mods_addr=0x1004000 with mods_count=0 (pointer shares cmdline page: True)
+  required fixture omission vs README table: bitmap needs 2 pages, not 1; local-array handoff example exceeds guest stack by >= 4112 bytes

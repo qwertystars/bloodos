@@ -1,0 +1,23 @@
+metadata: multiboot magic/mmap/flag fields and boot image hash match
+  EBX=0x9500 mmap=0x9000/0xa8 cmdline=0x1004000 name=0x100403a mods_count=0 mods_addr=0x1004000
+observed-artifact fixture coverage: missing_required_pages=[]
+updated storage contract docs/fixture:
+  README documents 1024 words = 8192 bytes = 2 pages at 0x01800000..0x01802000
+  memory_tests fixture derives two pages via BitmapStorage.for_window
+  old stack-local [u64; 1024] handoff snippet is gone
+observed boot/out artifact layout (sha256 7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c):
+  PT_LOAD [0x100000, 0x101000)
+  PT_LOAD [0x1000000, 0x1004000)
+  PT_LOAD [0x400000, 0x400310)
+  PT_LOAD [0x401000, 0x401339)
+  stack immediate in artifact: 0x1003ff0
+toolchain/boot_emit/main.blood planned v2 layout (source newer than artifact):
+  boot [0x100000,0x102000) PT [0x1000000,0x1005000) stack [0x2001000,0x2008000) guard=0x2000000 handoff=0x2005000 STACK_TOP=0x2004ff0
+  v2 handoff/bitmap layout: stack guard+pages [0x2000000,0x2005000), handoff page [0x2005000,0x2006000), bitmap [0x2006000,0x2008000) = 1024 words / 8192 bytes / 2 pages (matches storage contract)
+  v2 multiboot header flags=2 (memory info), handoff stores EAX/EBX at 0x2005000; boot/MEMORY-HANDOFF.md present=False
+  STALE-ARTIFACT-WARNING: True (boot/out artifact and boot/README/evidence not rebuilt for v2 source)
+  memory README still cites v1 stack top 0x1003ff0: True; mentions old 0x1004000 literal: False
+  v2 stack space from STACK_TOP to stack segment base = 16368 bytes; standalone [u64;1024] probe prologue needs 0x4070=16496 bytes -> reaches guard page 0x2000000
+  v2 physical regions needing boot-owner reservation/handoff: boot [0x100000,0x102000), PT [0x1000000,0x1005000), guard+stack+handoff+bitmap segment [0x2001000,0x2008000) (guard page 0x2000000 explicitly listed absent from PT_STACK)
+boot/kernel/main.blood memory-map integration pending: True
+scope: host tests + preserved QEMU metadata/artifact; no booted-guest allocator proof

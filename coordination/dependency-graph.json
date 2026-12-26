@@ -1,0 +1,1224 @@
+{
+  "schema": 1,
+  "type": "dependency_graph",
+  "updated": "2026-12-26",
+  "direction": "Edges point from prerequisite to dependent. A node cannot become complete before all incoming prerequisites are complete.",
+  "state_legend": {
+    "actual": "Evidence or implementation exists for the stated scope.",
+    "partial": "Artifact exists but is incomplete, prototype-only, or has pending defects/regeneration.",
+    "pending": "Known work item with evidence, not complete.",
+    "proposed": "Planned component or gate with no implementation claim.",
+    "external_pending": "Owned by a separate lane or external process; this register does not decide it."
+  },
+  "nodes": [
+    {
+      "id": "coordination-register",
+      "title": "Central coordination register and validator",
+      "kind": "workstream",
+      "state": "actual",
+      "summary": "Machine-readable root cause/evidence/test index, graph, registry, status, temporary dependency plan, release criteria, and offline validator.",
+      "evidence": [
+        {
+          "path": "coordination/manifest.json"
+        }
+      ],
+      "root_causes": []
+    },
+    {
+      "id": "research-blood",
+      "title": "Blood language/compiler/runtime research and probes",
+      "kind": "workstream",
+      "state": "actual",
+      "summary": "Pinned source inspection and compiler probes; not an implementation of a Blood OS or libc-free native toolchain.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "1. What was inspected and pinned"
+        },
+        {
+          "path": "research/blood/evidence/pins.txt"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-01",
+        "RC-BLOOD-02",
+        "RC-BLOOD-03",
+        "RC-BLOOD-04",
+        "RC-BLOOD-05",
+        "RC-BLOOD-06"
+      ]
+    },
+    {
+      "id": "research-t3os",
+      "title": "Ubuntu T3OS reference research and verification",
+      "kind": "workstream",
+      "state": "actual",
+      "summary": "Pinned T3OS reference audit, independent mechanism checks, and catalog; reference evidence only, not a BloodOS implementation or validated marketing benchmark.",
+      "evidence": [
+        {
+          "path": "research/t3os/REPORT.md",
+          "heading": "1. Executive findings"
+        },
+        {
+          "path": "research/t3os/catalog.json"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-EVAL-01",
+        "RC-CROSS-SUPPLY-01"
+      ]
+    },
+    {
+      "id": "research-systems",
+      "title": "Systems literature, pain points, and architecture alternatives",
+      "kind": "workstream",
+      "state": "actual",
+      "summary": "Annotated systems evidence and unranked alternatives; architecture decision inputs only.",
+      "evidence": [
+        {
+          "path": "research/systems/README.md",
+          "heading": "What \"the target\" means in this report"
+        },
+        {
+          "path": "research/systems/pain-points.md"
+        },
+        {
+          "path": "research/systems/architecture-comparison.md"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-DRIVERS-01",
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
+      "id": "inventory-baseline",
+      "title": "Pinned Ubuntu 26.04.1 amd64 metadata inventory baseline",
+      "kind": "artifact",
+      "state": "partial",
+      "summary": "Reproducible package metadata/relation baseline independently rechecked: seven prior findings closed; residual trust-anchor caveat G-TRUST-01/RC-INV-08 and architectural gaps remain open.",
+      "evidence": [
+        {
+          "path": "inventory/README.md",
+          "heading": "Machine-readable outputs (`inventory/dist/`)"
+        },
+        {
+          "path": "inventory/dist/build.lock.json"
+        },
+        {
+          "path": "inventory/dist/coverage.json"
+        },
+        {
+          "path": "verification/inventory/RECHECK.md",
+          "heading": "Disposition of the seven prior findings"
+        },
+        {
+          "path": "verification/inventory/recheck-independent.json"
+        }
+      ],
+      "root_causes": [
+        "RC-INV-01",
+        "RC-INV-02",
+        "RC-INV-03",
+        "RC-INV-04",
+        "RC-INV-05",
+        "RC-INV-06",
+        "RC-INV-07",
+        "RC-INV-08",
+        "RC-GAP-LICENSE",
+        "RC-GAP-INTERFACE",
+        "RC-GAP-FUNCTIONALITY",
+        "RC-GAP-SOLVER",
+        "RC-GAP-ARCHIVE",
+        "RC-GAP-SCOPE",
+        "RC-GAP-AUTHENTICITY",
+        "RC-GAP-SNAP",
+        "RC-GAP-DATA"
+      ]
+    },
+    {
+      "id": "inventory-verification",
+      "title": "Independent inventory verification",
+      "kind": "workstream",
+      "state": "actual",
+      "summary": "Independent historical verification plus RECHECK.md evidence confirming the seven prior findings closed, residual trust-anchor caveat G-TRUST-01/RC-INV-08 open, and independent payload recomputation/regression tests pass.",
+      "evidence": [
+        {
+          "path": "verification/inventory/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/inventory/test-run.log"
+        },
+        {
+          "path": "verification/inventory/RECHECK.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/inventory/recheck-test-run.log"
+        }
+      ],
+      "root_causes": [
+        "RC-INV-01",
+        "RC-INV-02",
+        "RC-INV-03",
+        "RC-INV-04",
+        "RC-INV-05",
+        "RC-INV-06",
+        "RC-INV-07",
+        "RC-INV-08"
+      ]
+    },
+    {
+      "id": "inventory-regeneration",
+      "title": "Inventory regeneration, regression tests, and independent recheck",
+      "kind": "workstream",
+      "state": "actual",
+      "summary": "Regenerated outputs/docs/tests and independent recheck completed: seven prior findings closed; residual trust-anchor caveat G-TRUST-01/RC-INV-08 and architectural gaps remain for their own closures.",
+      "evidence": [
+        {
+          "path": "verification/inventory/REPORT.md",
+          "heading": "Concrete defects and misleading claims"
+        },
+        {
+          "path": "inventory/GAPS.md"
+        },
+        {
+          "path": "verification/inventory/RECHECK.md",
+          "heading": "Disposition of the seven prior findings"
+        },
+        {
+          "path": "verification/inventory/recheck-test-run.log"
+        }
+      ],
+      "root_causes": [
+        "RC-INV-01",
+        "RC-INV-02",
+        "RC-INV-03",
+        "RC-INV-04",
+        "RC-INV-05",
+        "RC-INV-06",
+        "RC-INV-07",
+        "RC-INV-08"
+      ]
+    },
+    {
+      "id": "compatibility-selection",
+      "title": "Compatibility selection and static package parser groundwork",
+      "kind": "artifact",
+      "state": "partial",
+      "summary": "Initial selected package categories plus deterministic static .deb/ELF/header/service/license extraction and static behavior criteria. Independent compatibility verification confirms static integrity/reproducibility and records pending fixes RC-COMPAT-01..07; no runtime/ABI/behavior compatibility claim.",
+      "evidence": [
+        {
+          "path": "compatibility/selection.json"
+        },
+        {
+          "path": "compatibility/scripts/fetch_debs.py"
+        },
+        {
+          "path": "compatibility/scripts/debstatic.py"
+        },
+        {
+          "path": "verification/compatibility/REPORT.md",
+          "heading": "Concrete defects and counterexamples"
+        },
+        {
+          "path": "verification/compatibility/evidence/independent-verify.log"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-COMPAT-01",
+        "RC-COMPAT-01",
+        "RC-COMPAT-02",
+        "RC-COMPAT-03",
+        "RC-COMPAT-04",
+        "RC-COMPAT-05",
+        "RC-COMPAT-06",
+        "RC-COMPAT-07"
+      ]
+    },
+    {
+      "id": "compatibility-extraction",
+      "title": "Signed Contents and .deb payload/interface extraction",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Fetch authenticated payloads and extract file ownership, ELF/API interfaces, services, desktop entries, kernel modules, licenses, and declared contracts without executing package code.",
+      "evidence": [
+        {
+          "path": "coordination/root-causes.json",
+          "json_pointer": "/entries"
+        },
+        {
+          "path": "research/systems/architecture-comparison.md",
+          "heading": "Ubuntu-equivalent acceptance surface (candidate checklist)"
+        }
+      ],
+      "root_causes": [
+        "RC-GAP-INTERFACE",
+        "RC-GAP-LICENSE",
+        "RC-GAP-FUNCTIONALITY"
+      ]
+    },
+    {
+      "id": "compatibility-contract-decision",
+      "title": "Compatibility contract decision and validation planning",
+      "kind": "decision",
+      "state": "external_pending",
+      "summary": "Choose native-only, POSIX source, Linux binary ABI, or bounded VM/container compatibility with explicit independence/security tradeoffs; owned by the architecture/selection lane.",
+      "evidence": [
+        {
+          "path": "research/systems/README.md",
+          "heading": "What remains open (for the selection lane)"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-COMPAT-01"
+      ]
+    },
+    {
+      "id": "compatibility-validation",
+      "title": "Compatibility surface implementation and booted-target verification",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Implement the chosen compatibility surface and verify selected package/interface/runtime behavior on booted targets against hidden verifiers.",
+      "evidence": [
+        {
+          "path": "evaluation/ADAPTERS.md",
+          "heading": "Requirements for an OS-image target adapter"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-COMPAT-01",
+        "RC-GAP-FUNCTIONALITY"
+      ]
+    },
+    {
+      "id": "boot-emitter",
+      "title": "Historical Blood multiboot image emitter prototype",
+      "kind": "artifact",
+      "state": "partial",
+      "summary": "Historical milestone emitter: Blood-written wrapper formats a restricted static x64 ELF payload into a deterministic multiboot1 image for QEMU smoke tests. Independently verified for the narrow fixture; parser hardening findings belong to boot-next-iteration, not a general kernel/toolchain.",
+      "evidence": [
+        {
+          "path": "toolchain/boot_emit/main.blood"
+        },
+        {
+          "path": "toolchain/boot_emit/package.blood"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "2. Artifact structure and purity (confirmed)"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-04",
+        "RC-BLOOD-05",
+        "RC-BOOT-03"
+      ]
+    },
+    {
+      "id": "boot-milestone",
+      "title": "Historical Blood boot milestone (narrow QEMU fixture)",
+      "kind": "artifact",
+      "state": "partial",
+      "summary": "Historical milestone only: small Blood payload and emitter boot in QEMU with positive/negative controls and independent reproducibility confirmation. It proves a narrow debug-exit fixture, not a kernel/OS or next iteration; uses temporary seed/host toolchain.",
+      "evidence": [
+        {
+          "path": "boot/test.sh",
+          "contains": "boot/test:",
+          "state": "present"
+        },
+        {
+          "path": "boot/out/SHA256SUMS"
+        },
+        {
+          "path": "boot/kernel/main.blood"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "What this milestone proves — and what it does not"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-03",
+        "RC-BLOOD-04",
+        "RC-BLOOD-05"
+      ]
+    },
+    {
+      "id": "boot-next-iteration",
+      "title": "Next boot iteration addressing independent verification findings",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Not started. Must resolve boot verification findings before extending the historical milestone: claim/doc precision, guest safety/exception/memory contracts, emitter hardening, and hermetic deterministic tests.",
+      "evidence": [
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "Findings and risks before the next boot iteration"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "What this milestone proves — and what it does not"
+        }
+      ],
+      "root_causes": [
+        "RC-BOOT-01",
+        "RC-BOOT-02",
+        "RC-BOOT-03",
+        "RC-BOOT-04"
+      ]
+    },
+    {
+      "id": "architecture-decision",
+      "title": "BloodOS architecture selection",
+      "kind": "decision",
+      "state": "partial",
+      "summary": "Assigned to a separate lane. A provisional architecture proposal, gates, experiments, interfaces, and ADRs exist under architecture/, but this is not a final selected architecture; this coordination layer does not choose one.",
+      "evidence": [
+        {
+          "path": "architecture/README.md"
+        },
+        {
+          "path": "architecture/GATES.md"
+        },
+        {
+          "path": "research/systems/architecture-comparison.md",
+          "heading": "1. Why a single \"architecture\" label is misleading"
+        },
+        {
+          "path": "coordination/release-criteria.json"
+        }
+      ],
+      "root_causes": []
+    },
+    {
+      "id": "sessions-component-prototype",
+      "title": "Actual session ownership/capability policy model (native Blood prototype)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Actual deterministic Blood Realm policy model. Independent REPORT.md recorded Defect 1 (failed display start capability/audit leak) and Limit 2 (clock overflow trap); RECHECK.md confirms both fixed/closed at policy-model scope with original report/evidence preserved. Still model-only: not booted/enforced/integrated; enforcement gaps remain RC-COMP-SESS-01.",
+      "evidence": [
+        {
+          "path": "components/sessions/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/sessions/README.md",
+          "heading": "Gaps (explicit)"
+        },
+        {
+          "path": "components/sessions/sessions.blood"
+        },
+        {
+          "path": "verification/sessions/REPORT.md",
+          "heading": "Independent verification of `components/sessions/`"
+        },
+        {
+          "path": "verification/sessions/tests/adversarial_tests.blood"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 1 recheck — failed display start invalidation and stale descendants"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 2 recheck — typed overflow and mutation-free rejection"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Residual limits and non-claims"
+        },
+        {
+          "path": "verification/sessions/evidence-recheck/summary.txt"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-SESS-01",
+        "RC-COMP-SESS-02",
+        "RC-COMP-SESS-03",
+        "RC-CROSS-AGENT-01",
+        "RC-BLOOD-05"
+      ]
+    },
+    {
+      "id": "recovery-component-prototype",
+      "title": "Actual transactional recovery record model (native Blood prototype)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Actual pure Blood deterministic byte/record model. Independent REPORT/RECHECK/D2-RECHECK confirm D1/D2 fixed/closed at verified model scope with historical reports/probes preserved; journal sequence ownership/superseded-transaction ordering remains unmodeled and durability/guest/G4 gaps remain open.",
+      "evidence": [
+        {
+          "path": "components/recovery/README.md",
+          "heading": "What is implemented"
+        },
+        {
+          "path": "components/recovery/README.md",
+          "heading": "Model vs durable device guarantees"
+        },
+        {
+          "path": "components/recovery/README.md",
+          "heading": "Remaining integration gaps"
+        },
+        {
+          "path": "components/recovery/evidence/test-run.log"
+        },
+        {
+          "path": "verification/recovery/REPORT.md",
+          "heading": "Confirmed defect"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D1 recheck — closed"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D2 — explicit recovery marker bypassed by fresh/replay operations"
+        },
+        {
+          "path": "verification/recovery/evidence/d2-recheck-test-run.log",
+          "contains": "d2_conformance_probe_exit=0"
+        },
+        {
+          "path": "components/recovery/evidence/d2-probe.log"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "D2 recheck verdict: `components/recovery/` explicit recovery marker gating"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "I3-aware observations / limits (not D2 blockers)"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-REC-01",
+        "RC-COMP-REC-02",
+        "RC-COMP-REC-03",
+        "RC-CROSS-UPDATE-01",
+        "RC-BLOOD-05"
+      ]
+    },
+    {
+      "id": "blood-native-backend",
+      "title": "Complete Blood-native compiler backend and linker/runtime emission",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Extend direct x64/other native lowering to writable data/BSS, relocations, type glue, runtime imports, and link self-sufficiency without LLVM/Clang/LLD or shipped GCC-built runtime objects.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "B4. Blood-native x64 backend exists, but is a narrow seed, not yet an OS toolchain"
+        },
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "Wave 2: use and extend the Blood-native backend to remove LLVM/Clang"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-01",
+        "RC-BLOOD-04"
+      ]
+    },
+    {
+      "id": "blood-native-freestanding-runtime",
+      "title": "Native freestanding target and syscall-only runtime/std",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Add native kernel/freestanding target, 64-bit runtime/page allocator, OS syscall ABI, and libc-free std.rt/std.os layers.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "Wave 1: native freestanding target and bootable kernel seed"
+        },
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "Wave 3: OS runtime and Blood-only userland"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-02",
+        "RC-BLOOD-03"
+      ]
+    },
+    {
+      "id": "blood-selfhost-bootstrap",
+      "title": "Seed-independent Blood self-hosting compiler bootstrap",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Build compiler with Blood backend/runtime, verify second self-build, document audited bootstrap, and remove seed dependence from standard builds.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "B6. Self-hosting is seed- and bootstrap-dependent; spec is early pre-alpha"
+        },
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "Wave 2: use and extend the Blood-native backend to remove LLVM/Clang"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-01",
+        "RC-BLOOD-06"
+      ]
+    },
+    {
+      "id": "os-kernel-core",
+      "title": "Blood kernel, boot chain, init, filesystem, process and service core",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Implement the selected OS architecture in Blood with boot, memory, scheduling, syscall boundary, init/PID 1, filesystem, process/session, and core services; no implementation exists today.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "B5. No OS stack; userland has native C dependencies"
+        },
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "Wave 3: OS runtime and Blood-only userland"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-02",
+        "RC-BLOOD-03",
+        "RC-BLOOD-05"
+      ]
+    },
+    {
+      "id": "drivers-hardware",
+      "title": "Blood drivers, firmware/power/device stack, and hardware qualification",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Implement or explicitly bound device drivers and hardware support; qualify real hardware including GPU, network, audio, storage, input, printing, and suspend/resume.",
+      "evidence": [
+        {
+          "path": "research/systems/pain-points.md",
+          "heading": "PP-7 — Hardware, firmware, and driver qualification gap"
+        },
+        {
+          "path": "research/systems/pain-points.md",
+          "heading": "PP-14 — Driver isolation versus recovery and compatibility"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-DRIVERS-01",
+        "RC-BLOOD-05"
+      ]
+    },
+    {
+      "id": "desktop-server-userland",
+      "title": "Desktop, server, and application userland in Blood",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Blood compositor/shell/settings/apps, server services, accessibility/localization, terminal/editor/browser class applications, session services, and no C/foreign wrappers in core userland.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "B5. No OS stack; userland has native C dependencies"
+        },
+        {
+          "path": "research/systems/architecture-comparison.md",
+          "heading": "Ubuntu-equivalent acceptance surface (candidate checklist)"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-05",
+        "RC-CROSS-DRIVERS-01"
+      ]
+    },
+    {
+      "id": "agent-runtime-control-plane",
+      "title": "Headless agent runtime, scoped capabilities, session/display separation, and audit",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "First-class headless sessions, scoped per-agent authority and secrets, job/session lifecycle, display/input/computer-use API, observability, and revocation/audit; fixes the reference model's ambient root/prompt-injection risk.",
+      "evidence": [
+        {
+          "path": "research/t3os/REPORT.md",
+          "heading": "5. Security and validity assessment"
+        },
+        {
+          "path": "research/systems/pain-points.md",
+          "heading": "PP-10 — Agent authority and indirect prompt injection"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-AGENT-01"
+      ]
+    },
+    {
+      "id": "evaluation-framework",
+      "title": "Independent evaluation framework (host-process baseline)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Stdlib evaluation harness, plans, holdout, sandbox/rlimit, mock/external/human protocols, reports and comparisons validated on host processes only.",
+      "evidence": [
+        {
+          "path": "evaluation/README.md",
+          "heading": "What is included"
+        },
+        {
+          "path": "evaluation/results/README.md"
+        },
+        {
+          "path": "evaluation/tests/test_framework.py"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-EVAL-01",
+        "RC-GAP-FUNCTIONALITY"
+      ]
+    },
+    {
+      "id": "evaluation-vm-adapters",
+      "title": "Real OS-image VM/SSH target adapters with boot and guest hardware evidence",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Bounded QEMU boot-evidence module/fixture exists in evaluation (explicitly qemu-boot-fixture-not-os, not a target-OS result); real BloodOS/T3OS/Ubuntu image VM and SSH target adapters, guest readiness/hardware profile, read-only runner deployment, cleanup, and honest target-os-boot labels remain required.",
+      "evidence": [
+        {
+          "path": "evaluation/ADAPTERS.md",
+          "heading": "Implemented and remaining QEMU boot work"
+        },
+        {
+          "path": "evaluation/README.md",
+          "heading": "QEMU boot evidence adapter"
+        },
+        {
+          "path": "evaluation/config/targets.json"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-EVAL-01"
+      ]
+    },
+    {
+      "id": "evaluation-campaign",
+      "title": "Controlled paired booted-OS evaluation campaign",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Run identical sealed-holdout plans across booted BloodOS and reference targets on matching hardware with real harnesses/models/humans, boot metrics, recovery, security, and usability tasks.",
+      "evidence": [
+        {
+          "path": "evaluation/DESIGN.md",
+          "heading": "Evidence ladder (what is needed before choosing BloodOS vs Ubuntu T3OS)"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-EVAL-01",
+        "RC-GAP-FUNCTIONALITY"
+      ]
+    },
+    {
+      "id": "security-threat-model",
+      "title": "Threat model, TCB boundaries, and security verification plan",
+      "kind": "workstream",
+      "state": "proposed",
+      "summary": "Define assets, trust boundaries, unsafe/FFI/compiler/firmware assumptions, agent/supply-chain update threats, and independent verification scope before implementation freeze.",
+      "evidence": [
+        {
+          "path": "research/systems/pain-points.md",
+          "heading": "PP-13 — Verification scope and composition"
+        },
+        {
+          "path": "research/systems/architecture-comparison.md",
+          "heading": "7. What would change the comparisons (evidence to demand)"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-VERIFY-01",
+        "RC-BLOOD-06"
+      ]
+    },
+    {
+      "id": "independent-security-verification",
+      "title": "Independent security verification of release candidate",
+      "kind": "gate",
+      "state": "proposed",
+      "summary": "External/independent reviewers test kernel/compiler/runtime/drivers/services, permissions/agent isolation, crypto, supply chain, update recovery, and compile findings into the register.",
+      "evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-VERIFY-01",
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-SUPPLY-01"
+      ]
+    },
+    {
+      "id": "temporary-dependency-removal",
+      "title": "Temporary/bootstrap/host dependency removal and verification",
+      "kind": "gate",
+      "state": "pending",
+      "summary": "Remove temporary Clang/LLD extraction, seed dependence from standard builds, host LLVM/libc/linker runtime dependencies, and scratch artifacts per tracked criteria.",
+      "evidence": [
+        {
+          "path": "coordination/temporary-dependencies.json"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-01",
+        "RC-BLOOD-02",
+        "RC-BLOOD-06"
+      ]
+    },
+    {
+      "id": "hardware-qualification",
+      "title": "Named-hardware qualification matrix",
+      "kind": "gate",
+      "state": "proposed",
+      "summary": "Run boot, driver, power/suspend, peripheral, GPU, wireless, printing, audio, and accessibility checks on named physical hardware plus VM prefilter.",
+      "evidence": [
+        {
+          "path": "research/systems/pain-points.md",
+          "heading": "PP-7 — Hardware, firmware, and driver qualification gap"
+        },
+        {
+          "path": "coordination/release-criteria.json"
+        }
+      ],
+      "root_causes": [
+        "RC-CROSS-DRIVERS-01"
+      ]
+    },
+    {
+      "id": "release-readiness",
+      "title": "BloodOS release criteria gate",
+      "kind": "gate",
+      "state": "proposed",
+      "summary": "Final go/no-go gate covering architecture record, Ubuntu equivalence contract, all-Blood provenance, independence, native toolchain self-host, no wrappers, desktop/server/agents, compatibility, measured usability, independent security, updates, hardware, temp removal, and reproducible evidence.",
+      "evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        }
+      ],
+      "root_causes": [
+        "RC-BLOOD-05",
+        "RC-CROSS-COMPAT-01",
+        "RC-CROSS-DRIVERS-01",
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-EVAL-01",
+        "RC-CROSS-SUPPLY-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
+      "id": "memory-component-prototype",
+      "title": "Actual no-heap physical-frame allocator model (native Blood prototype)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Actual pure Blood allocator/multiboot-map model with independent oracle/adversarial verification; tested allocator API matched oracle, but handoff risks (two-page bitmap vs one-page fixture, stack-local [u64;1024] overflow vs page tables/no guard, full-slice zeroing, absent EBX/mmap guest bridge) remain pending fix/recheck. Not booted-guest/kernel/SMP-safe evidence.",
+      "evidence": [
+        {
+          "path": "components/memory/README.md",
+          "heading": "Handoff to boot owner"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "Handoff findings and risks"
+        },
+        {
+          "path": "verification/memory/evidence/stack-probe.log"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-MEM-01",
+        "RC-BOOT-02",
+        "RC-BOOT-03"
+      ]
+    },
+    {
+      "id": "elf-load-plan-prototype",
+      "title": "Actual bounded ELF64 load-plan static validator (native Blood prototype)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Actual pure Blood static ELF64/amd64 load-plan validator with pinned real metadata prefixes, malformed controls, VM tests, fixture tests, and standalone demo. Metadata validation only: no mapping/execution/relocations/dynamic linking/symbol resolution/interpreter execution/isolation/loader conformance or booted-guest/Ubuntu-equivalence/security evidence; no independent report yet.",
+      "evidence": [
+        {
+          "path": "components/elf/README.md",
+          "heading": "What the validator checks"
+        },
+        {
+          "path": "components/elf/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/elf/evidence/test-run.txt"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-ELF-01",
+        "RC-CROSS-COMPAT-01",
+        "RC-GAP-INTERFACE"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "inventory-baseline",
+      "to": "inventory-verification",
+      "relation": "requires",
+      "reason": "Independent verification reads the generated inventory baseline."
+    },
+    {
+      "from": "inventory-verification",
+      "to": "inventory-regeneration",
+      "relation": "requires",
+      "reason": "Recorded verification defects define fixes and tests needed for regeneration."
+    },
+    {
+      "from": "inventory-regeneration",
+      "to": "compatibility-extraction",
+      "relation": "requires",
+      "reason": "Payload extraction should consume regenerated inventory records and metrics with stable semantics."
+    },
+    {
+      "from": "compatibility-selection",
+      "to": "compatibility-extraction",
+      "relation": "requires",
+      "reason": "Extraction targets the selected compatibility packages."
+    },
+    {
+      "from": "compatibility-extraction",
+      "to": "compatibility-validation",
+      "relation": "requires",
+      "reason": "Validation needs extracted files/interfaces and package provenance."
+    },
+    {
+      "from": "compatibility-contract-decision",
+      "to": "compatibility-validation",
+      "relation": "requires",
+      "reason": "Validation tests the selected compatibility contract."
+    },
+    {
+      "from": "research-blood",
+      "to": "architecture-decision",
+      "relation": "requires",
+      "reason": "Architecture selection needs Blood language/toolchain feasibility and blockers."
+    },
+    {
+      "from": "research-t3os",
+      "to": "architecture-decision",
+      "relation": "requires",
+      "reason": "Architecture selection needs reference-agent/OS strengths, defects, and verification limits."
+    },
+    {
+      "from": "research-systems",
+      "to": "architecture-decision",
+      "relation": "requires",
+      "reason": "Architecture selection needs comparative literature, pain points, and open criteria."
+    },
+    {
+      "from": "evaluation-framework",
+      "to": "architecture-decision",
+      "relation": "requires",
+      "reason": "Evaluation design supplies the evidence ladder required before architecture commitment."
+    },
+    {
+      "from": "architecture-decision",
+      "to": "compatibility-contract-decision",
+      "relation": "requires",
+      "reason": "Compatibility surface is constrained by the architecture decision."
+    },
+    {
+      "from": "research-blood",
+      "to": "blood-native-backend",
+      "relation": "requires",
+      "reason": "Backend work starts from the inspected compiler/backend root causes and probes."
+    },
+    {
+      "from": "research-blood",
+      "to": "blood-native-freestanding-runtime",
+      "relation": "requires",
+      "reason": "Native target/runtime work starts from the freestanding/runtime blockers."
+    },
+    {
+      "from": "boot-emitter",
+      "to": "boot-milestone",
+      "relation": "requires",
+      "reason": "The historical boot smoke image depends on the Blood image emitter prototype (independently verified for the narrow fixture)."
+    },
+    {
+      "from": "boot-milestone",
+      "to": "boot-next-iteration",
+      "relation": "requires",
+      "reason": "The historical milestone is the baseline for the next boot iteration; independent verification findings define the next iteration work."
+    },
+    {
+      "from": "boot-next-iteration",
+      "to": "blood-native-freestanding-runtime",
+      "relation": "requires",
+      "reason": "Native boot target/runtime extends the historical milestone only after next-iteration safety/parser/test findings are addressed."
+    },
+    {
+      "from": "blood-native-backend",
+      "to": "blood-selfhost-bootstrap",
+      "relation": "requires",
+      "reason": "Seed-independent self-hosting needs the native backend/linker."
+    },
+    {
+      "from": "blood-native-freestanding-runtime",
+      "to": "blood-selfhost-bootstrap",
+      "relation": "requires",
+      "reason": "Self-hosted compiler/runtime must run without foreign libc/toolchain dependencies."
+    },
+    {
+      "from": "architecture-decision",
+      "to": "os-kernel-core",
+      "relation": "requires",
+      "reason": "Kernel/core implementation follows the separately owned architecture decision."
+    },
+    {
+      "from": "blood-native-backend",
+      "to": "os-kernel-core",
+      "relation": "requires",
+      "reason": "Building the kernel in Blood requires the native backend."
+    },
+    {
+      "from": "blood-native-freestanding-runtime",
+      "to": "os-kernel-core",
+      "relation": "requires",
+      "reason": "Kernel/init need the native freestanding runtime and ABI."
+    },
+    {
+      "from": "boot-next-iteration",
+      "to": "os-kernel-core",
+      "relation": "requires",
+      "reason": "Kernel work follows resolution of next boot iteration safety/contract findings; the historical QEMU fixture alone is not kernel readiness."
+    },
+    {
+      "from": "os-kernel-core",
+      "to": "drivers-hardware",
+      "relation": "requires",
+      "reason": "Drivers depend on kernel interfaces, memory/DMA/device models, and boot services."
+    },
+    {
+      "from": "os-kernel-core",
+      "to": "desktop-server-userland",
+      "relation": "requires",
+      "reason": "Userland depends on kernel/init/process/filesystem/service core."
+    },
+    {
+      "from": "drivers-hardware",
+      "to": "desktop-server-userland",
+      "relation": "requires",
+      "reason": "Desktop/server applications need graphics/input/network/audio/storage device support."
+    },
+    {
+      "from": "compatibility-contract-decision",
+      "to": "desktop-server-userland",
+      "relation": "requires",
+      "reason": "Userland application model depends on the compatibility contract decision."
+    },
+    {
+      "from": "os-kernel-core",
+      "to": "agent-runtime-control-plane",
+      "relation": "requires",
+      "reason": "Agent isolation, sessions, and auditing depend on OS process/capability primitives."
+    },
+    {
+      "from": "sessions-component-prototype",
+      "to": "agent-runtime-control-plane",
+      "relation": "requires",
+      "reason": "Agent control plane enforces/integrates the session ownership, delegation, revocation, and display-generation policy; the model alone is not enforcement."
+    },
+    {
+      "from": "recovery-component-prototype",
+      "to": "os-kernel-core",
+      "relation": "validates",
+      "reason": "Recovery record model validates the I3 generation/state pairing and recovery-selection contract; kernel/service durability and runtime integration remain required."
+    },
+    {
+      "from": "architecture-decision",
+      "to": "agent-runtime-control-plane",
+      "relation": "requires",
+      "reason": "Agent authority model depends on the selected OS architecture."
+    },
+    {
+      "from": "evaluation-framework",
+      "to": "evaluation-vm-adapters",
+      "relation": "requires",
+      "reason": "VM/SSH adapters extend the validated evaluation framework while keeping plans and labels."
+    },
+    {
+      "from": "os-kernel-core",
+      "to": "evaluation-vm-adapters",
+      "relation": "requires",
+      "reason": "Booted target adapter testing needs at least a bootable BloodOS image."
+    },
+    {
+      "from": "evaluation-vm-adapters",
+      "to": "evaluation-campaign",
+      "relation": "requires",
+      "reason": "Campaign runs inside booted target adapters with boot/hardware evidence."
+    },
+    {
+      "from": "desktop-server-userland",
+      "to": "evaluation-campaign",
+      "relation": "requires",
+      "reason": "Human/agent usability workloads need the target desktop/server/headless surface."
+    },
+    {
+      "from": "agent-runtime-control-plane",
+      "to": "evaluation-campaign",
+      "relation": "requires",
+      "reason": "Agent completion/isolation workloads need the agent runtime surface."
+    },
+    {
+      "from": "compatibility-validation",
+      "to": "evaluation-campaign",
+      "relation": "requires",
+      "reason": "Compatibility checks must be integrated into the controlled evaluation plan."
+    },
+    {
+      "from": "architecture-decision",
+      "to": "security-threat-model",
+      "relation": "requires",
+      "reason": "Threat model depends on selected architecture and trust boundaries."
+    },
+    {
+      "from": "security-threat-model",
+      "to": "independent-security-verification",
+      "relation": "requires",
+      "reason": "Independent verification tests the defined threat model and TCB."
+    },
+    {
+      "from": "os-kernel-core",
+      "to": "independent-security-verification",
+      "relation": "requires",
+      "reason": "Independent review needs the kernel/core implementation."
+    },
+    {
+      "from": "drivers-hardware",
+      "to": "independent-security-verification",
+      "relation": "requires",
+      "reason": "Driver/DMA/firmware containment is part of the security boundary."
+    },
+    {
+      "from": "desktop-server-userland",
+      "to": "independent-security-verification",
+      "relation": "requires",
+      "reason": "Services, apps, and userland security are in scope."
+    },
+    {
+      "from": "agent-runtime-control-plane",
+      "to": "independent-security-verification",
+      "relation": "requires",
+      "reason": "Agent capability isolation and prompt-injection containment need independent testing."
+    },
+    {
+      "from": "blood-selfhost-bootstrap",
+      "to": "temporary-dependency-removal",
+      "relation": "requires",
+      "reason": "The seed dependency can be removed from standard builds only after reproducible self-hosting."
+    },
+    {
+      "from": "blood-native-backend",
+      "to": "temporary-dependency-removal",
+      "relation": "requires",
+      "reason": "Clang/LLD/LLVM temporary dependencies are removable only when the native backend/linker works."
+    },
+    {
+      "from": "blood-native-freestanding-runtime",
+      "to": "temporary-dependency-removal",
+      "relation": "requires",
+      "reason": "Host libc/runtime dependencies are removable only with syscall-only native runtime/std."
+    },
+    {
+      "from": "drivers-hardware",
+      "to": "hardware-qualification",
+      "relation": "requires",
+      "reason": "Hardware qualification validates implemented drivers and device stacks on named devices."
+    },
+    {
+      "from": "desktop-server-userland",
+      "to": "hardware-qualification",
+      "relation": "requires",
+      "reason": "Desktop/server usability on hardware needs the userland/desktop stack."
+    },
+    {
+      "from": "inventory-regeneration",
+      "to": "release-readiness",
+      "relation": "requires",
+      "reason": "Release evidence must account for rechecked inventory scope, residual trust-anchor caveat G-TRUST-01/RC-INV-08, and architectural gaps."
+    },
+    {
+      "from": "compatibility-validation",
+      "to": "release-readiness",
+      "relation": "requires",
+      "reason": "Release equivalence claims depend on verified compatibility surface."
+    },
+    {
+      "from": "desktop-server-userland",
+      "to": "release-readiness",
+      "relation": "requires",
+      "reason": "Release requires the desktop/server/application userland."
+    },
+    {
+      "from": "agent-runtime-control-plane",
+      "to": "release-readiness",
+      "relation": "requires",
+      "reason": "Release requires first-class headless agent behavior and isolation."
+    },
+    {
+      "from": "evaluation-campaign",
+      "to": "release-readiness",
+      "relation": "requires",
+      "reason": "Measured usability/compatibility evidence must come from booted paired campaigns."
+    },
+    {
+      "from": "independent-security-verification",
+      "to": "release-readiness",
+      "relation": "requires",
+      "reason": "Independent security verification is a release gate."
+    },
+    {
+      "from": "hardware-qualification",
+      "to": "release-readiness",
+      "relation": "requires",
+      "reason": "Real-hardware qualification is required for Ubuntu-equivalence claims."
+    },
+    {
+      "from": "temporary-dependency-removal",
+      "to": "release-readiness",
+      "relation": "requires",
+      "reason": "Temporary/host dependencies must be removed or explicitly bounded before release."
+    },
+    {
+      "from": "architecture-decision",
+      "to": "release-readiness",
+      "relation": "requires",
+      "reason": "A recorded architecture decision is required; this lane does not make it."
+    },
+    {
+      "from": "memory-component-prototype",
+      "to": "os-kernel-core",
+      "relation": "validates",
+      "reason": "Memory allocator model and handoff checks validate kernel memory-management assumptions; guest integration, stack/bitmap layout, and MAP/remap contracts remain required."
+    },
+    {
+      "from": "boot-next-iteration",
+      "to": "memory-component-prototype",
+      "relation": "requires",
+      "reason": "Next boot iteration must consume multiboot mmap via guest bridge, reserve bitmap pages safely, and fix stack/guard assumptions with the memory component."
+    },
+    {
+      "from": "elf-load-plan-prototype",
+      "to": "compatibility-validation",
+      "relation": "validates",
+      "reason": "Static ELF load-plan validation informs future confined Linux compatibility loader; mapping/execution and independent loader conformance remain absent."
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+image sha256 7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c
+payload sha256 56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea
+ELF32 ET_EXEC EM_386 entry=0x100010 phoff=52 phent=32 phnum=4
+PH0: type=1 off=0x1000 vaddr=0x100000 paddr=0x100000 filesz=0x1000 memsz=0x1000 flags=5 align=0x1000
+PH1: type=1 off=0x2000 vaddr=0x1000000 paddr=0x1000000 filesz=0x4000 memsz=0x4000 flags=6 align=0x1000
+PH2: type=1 off=0x6000 vaddr=0x400000 paddr=0x400000 filesz=0x310 memsz=0x310 flags=4 align=0x1000
+PH3: type=1 off=0x7000 vaddr=0x401000 paddr=0x401000 filesz=0x339 memsz=0x339 flags=5 align=0x1000
+multiboot header at file offset 0x1000 (=boot vaddr 0x100000): magic=0x1badb002 flags=0x0 checksum=0xe4524ffe sum=0x0
+boot setup code at 0x100010..0x100053: matches emitter source bytes (67 bytes)
+GDT at 0x100200: null + 64-bit code (access 0x9a, flags 0xaf) + flat data (0x92, 0xcf) matches
+lgdt descriptor at 0x1002f0: limit=23 base=0x100200
+trampoline at 0x100300..0x100321: 33 bytes matches emitter source; main=0x401020, debug port=0x501
+page tables at 0x1000000..0x1003fff: PML4[0]->0x1001000, PDPT[0]->0x1002000, 512x 2MiB identity map present+RW; stack top 0x1003ff0 in final 4KiB page (no guard page)
+PH2: payload segment vaddr=0x400000 flags=4 size=0x310 copied byte-for-byte from payload PT_LOAD file off 0x0
+PH3: payload segment vaddr=0x401000 flags=5 size=0x339 copied byte-for-byte from payload PT_LOAD file off 0x1000
+output PT_LOAD file ranges are page-aligned and non-overlapping; image file size 29497 == max segment end 29497
+payload has .rodata/.got + .text only; .got[0]=0x401200 (sum_to), .got[1]=0x401310 (trap helper)
+structure verification PASS

@@ -1,0 +1,153 @@
+{
+  "bounds": {
+    "max_output_bytes": 2000000,
+    "max_timeout_s": 180,
+    "max_total_duration_s": 300.0,
+    "total_duration_ms": 26001.88
+  },
+  "config_version": 1,
+  "invocation": [
+    "/usr/bin/python3",
+    "-B",
+    "coordination/scripts/orchestrate.py",
+    "run",
+    "--suite",
+    "verification-compatibility",
+    "--scratch-root",
+    "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-verification-compatibility",
+    "--out",
+    "verification/orchestration/evidence/opt-in/verification-compatibility.json",
+    "--log",
+    "verification/orchestration/evidence/opt-in/verification-compatibility.log"
+  ],
+  "mode": "run",
+  "orchestrator_version": "1.0.0",
+  "overall_status": "failure",
+  "results": [
+    {
+      "copied_paths": [
+        {
+          "kind": "directory",
+          "path": "verification/compatibility"
+        },
+        {
+          "kind": "directory",
+          "path": "compatibility"
+        },
+        {
+          "kind": "directory",
+          "path": "inventory"
+        }
+      ],
+      "duration_ms": 26001.69,
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/bash",
+          "name": "tool:bash",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/python3",
+          "name": "tool:python3",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/dpkg-deb",
+          "name": "tool:dpkg-deb",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/readelf",
+          "name": "tool:readelf",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/nm",
+          "name": "tool:nm",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/gpgv",
+          "name": "tool:gpgv",
+          "required": true
+        }
+      ],
+      "reason": "step_failed:compatibility-verification-run:exit=1",
+      "scratch_removed": true,
+      "source_integrity": {
+        "after_sha256": "5e0e3948f0da70cb9763cc5cac4f78a44ec7b98e411584cffcab668cd57f9ee0",
+        "before_sha256": "5e0e3948f0da70cb9763cc5cac4f78a44ec7b98e411584cffcab668cd57f9ee0",
+        "bytes": 165247997,
+        "paths": [
+          "verification/compatibility",
+          "compatibility",
+          "inventory"
+        ],
+        "unchanged": true
+      },
+      "status": "failure",
+      "steps": [
+        {
+          "argv": [
+            "bash",
+            "./verification/compatibility/run.sh"
+          ],
+          "cwd": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-verification-compatibility/run-j24y28gc/verification-compatibility/repo",
+          "duration_ms": 25662.59,
+          "exit_code": 1,
+          "launch_error": null,
+          "log_tail": "fatal: not a git repository (or any of the parent directories): .git\n== compatibility lane tests ==\n----------------------------------------------------------------------\nRan 27 tests in 9.464s\n\nOK\n== offline deb/lock verification ==\nverified 44 debs (29295784 bytes); lock=debs.lock.json\n== deterministic rebuild into private scratch ==\nbyte-identical rebuild: 53 files\n== regenerate-inventory signature/checksum chain (read-only) ==\ninventory signature chain verified (48 files; snapshot 2026-12-26T07:15:00Z)\n== independent static verification ==\nFAIL independent verification\n== inputs, build locks, regenerated inventory, raw Packages metadata ==\nregenerated inventory: 13 outputs + 48 raw inputs (39879633 bytes) hash-verified\ncompatibility outputs: 52 files byte/hash/record verified; no extra dist files\n44 selection records tie by canonical record hash, origin/source, pinned URL, and actual deb SHA-256/size\nraw Packages.xz scan: 16 binary indexes, 44/44 selected records matched; origin counts={1: 25, 2: 19}\n== control metadata, payload files, conffiles ==\n44 control records and 7234 payload entries verified against static extraction (hashes/modes/symlinks/hardlinks/conffile flags; 44 root entries excluded from directory counts)\n== headers enumeration ==\n1521 public /usr/include/*.h headers match extracted payload bytes/hashes\n== ELF metadata, readelf symbol cross-check, loader paths, nm samples ==\nreadelf checked all 356 ELFs; metadata fields match: class/type/machine/entry/sections/interpreter/needed/soname/rpath/runpath\ndynamic symbols: 64612 non-local readelf symbols vs 64612 records; all fields match except 0 defined VERNEED copy-relocation symbols in 0 ELFs/0 packages\nFINDING dynamic_flags_1 omissions vs readelf: {} examples={}\nreadelf PIE/shared classification: PIE(DF_1_PIE)=291, shared-object DYN=56; PIE without PT_INTERP=[('libc-bin|2.43-2ubuntu2.9|amd64', '/usr/sbin/ldconfig')]; shared object with PT_INTERP=[('libc6|2.43-2ubuntu2.9|amd64', '/usr/lib/x86_64-linux-gnu/libc.so.6')]\nloader resolution: /lib64/ld-linux-x86-64.so.2 -> /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2; all 291 ELF PT_INTERP references use /lib64/ld-linux-x86-64.so.2; /sbin/init -> /usr/lib/systemd/systemd\nrepresentative readelf/nm symbol checks passed for libc, libssl, libstdc++, zlib, libsystemd, libdbus, libcrypt, libselinux, libudev\nsample nm -D libc.so.6 lines: 000000000002a690 T __libc_start_main@@GLIBC_2.34 | 00000000000b8dc0 i memcpy@@GLIBC_2.14 | 00000000000640c0 T printf@@GLIBC_2.2.5\nsample readelf --dyn-syms libc.so.6 lines: 1839: 000000000002a690   336 FUNC    GLOBAL DEFAULT   15 __libc_start_main@@GLIBC_2.34 | 2639: 00000000000640c0   204 FUNC    GLOBAL DEFAULT   15 printf@@GLIBC_2.2.5 | 2856: 00000000000b8dc0   257 IFUNC   GLOBAL DEFAULT   15 memcpy@@GLIBC_2.14\nsample dash loader: [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2] | 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6] | /lib64/ld-linux-x86-64.so.2 -> /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2\n== license attribution ==\nFAIL: DEP5 copyright_lines mismatch gcc-16-base|16-20260322-1ubuntu1.1|amd64 /usr/share/doc/gcc-16-base/copyright\nFAIL: DEP5 copyright_lines mismatch gdm3|50.3-0ubuntu0.2|amd64 /usr/share/doc/gdm3/copyright\nFAIL: DEP5 copyright_lines mismatch gnome-session-bin|50.1-0ubuntu0.2|amd64 /usr/share/doc/gnome-session-bin/copyright\nFAIL: DEP5 copyright_lines mismatch gnome-session|50.1-0ubuntu0.2|all /usr/share/doc/gnome-session/copyright\nFAIL: DEP5 copyright_lines mismatch gnome-shell-common|50.1-0ubuntu1.5|all /usr/share/doc/gnome-shell-common/copyright\nFAIL: DEP5 copyright_lines mismatch gnome-shell|50.1-0ubuntu1.5|amd64 /usr/share/doc/gnome-shell/copyright\nFAIL: DEP5 copyright_lines mismatch libcrypt1|1:4.5.1-1|amd64 /usr/share/doc/libcrypt1/copyright\nFAIL: DEP5 copyright_lines mismatch linux-libc-dev|7.0.0-56.56|amd64 /usr/share/doc/linux-libc-dev/copyright\nFAIL: DEP5 copyright_lines mismatch xserver-common|2:21.1.22-1ubuntu1.3|all /usr/share/doc/xserver-common/copyright\nFAIL: DEP5 copyright_lines mismatch xwayland|2:24.1.10-1ubuntu0.1|amd64 /usr/share/doc/xwayland/copyright\nlicenses: 42 copyright payload files/stored copies hash-verified; 27 doc symlinks checked; 2 cross-package attributions resolved; all 44 packages attributed; 14 common-license references present\nFINDING freeform copyright_lines empty for 0/10 freeform copyright files (text has notices, e.g. xserver-common/xwayland)\n== services/config attribution and static content checks ==\nservices: 559 records verified; kinds={'config-fragment': 32, 'dbus-interface': 9, 'dbus-policy': 9, 'dbus-service': 18, 'dbus-service-link': 1, 'desktop-entry': 7, 'gnome-session': 2, 'gsettings-schema': 9, 'polkit-policy': 12, 'systemd-drop-in': 14, 'systemd-enablement-link': 67, 'systemd-unit': 268, 'sysv-init-script': 1, 'udev-hwdb': 34, 'udev-rules': 50, 'xdg-portal': 1}\nFINDING udev rule_count overcounts logical rules in 0/50 files: recorded sum=874, logical=874; examples=[]\nFINDING service omissions from selected payloads: systemd direct alias/mask symlinks=14 (e.g. gdm3.service -> gdm.service, default.target); polkit rules.d=5 (e.g. gdm3 20-gdm.rules); dbus main configs=2 (both contain <policy> blocks); gschema overrides=3; config-fragment symlinks=1\n== behavioral criteria references and static preconditions ==\nbehavior criteria: 9 criteria / 79 refs validated; no execution (executed=false); dist copy semantically equal to source criteria\nstatic behavior preconditions verified: merged-/usr loader/shims, libc linker script, coreutils link targets, license paths, 4 portal activation Exec paths\nLIMITATION initial selected slice leaves 14 service Exec references unresolved (examples: [('gdm3', '/usr/lib/systemd/system/gdm.service', '/bin/kill', '/usr/bin/kill'), ('gnome-shell', '/usr/share/dbus-1/services/org.gnome.Extensions.service', '/usr/bin/gnome-extensions-app', '/usr/bin/gnome-extensions-app'), ('gnome-shell', '/usr/share/dbus-1/services/org.gnome.ScreenSaver.service', '/usr/bin/gjs', '/usr/bin/gjs'), ('gnome-shell', '/usr/share/dbus-1/services/org.gnome.Shell.Extensions.service', '/usr/bin/gjs', '/usr/bin/gjs')])\n== summary/coverage counts ==\nsummary/coverage counts recomputed from records and matched; coverage gap ids/order matched to GAPS.md\n== no package-code execution / temporary artifacts ==\nAST/source scan: compatibility scripts/tests execute no subprocess/package code and contain no dpkg-deb/extractall; no __pycache__\nprivate scratch removed: /home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-verification-compatibility/run-j24y28gc/verification-compatibility/home/.cache/tmp/opencode/compat-verify-zw4hget3\n\nRESULT: FAIL (10 errors)\ncompatibility/ unchanged: 108 files hash-identical\nRESULT: FAIL (see evidence logs)\n",
+          "name": "compatibility-verification-run",
+          "output_bytes": 6810,
+          "output_limit_bytes": 2000000,
+          "output_limit_exceeded": false,
+          "output_sha256": "2ee5ef29a4b9d7466ba9c02f23a9b3ee5a70c0fb2534288b9a27c97c07b3e322",
+          "output_truncated": false,
+          "status": "failure",
+          "timed_out": false,
+          "timeout_s": 150.0
+        }
+      ],
+      "suite_id": "verification-compatibility",
+      "timeout_s": 150.0,
+      "title": "Independent compatibility verification suite (isolated copy)"
+    }
+  ],
+  "root": "/home/srijan/development/bloodos",
+  "schema": 1,
+  "scratch": {
+    "error": null,
+    "private_mode": "0700",
+    "root": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-verification-compatibility",
+    "run_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-verification-compatibility/run-j24y28gc",
+    "run_dir_removed": true,
+    "scratch_root_existed_before": false,
+    "scratch_root_removed_if_created": true
+  },
+  "selection": [
+    "verification-compatibility"
+  ],
+  "source_tree_preserved": true,
+  "summary": {
+    "blocked": 0,
+    "failure": 1,
+    "pass": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "timestamp_utc": "2026-12-26T09:10:21Z",
+  "type": "orchestration_summary"
+}

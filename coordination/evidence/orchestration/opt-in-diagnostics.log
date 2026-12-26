@@ -1,0 +1,115 @@
+orchestration mode=run overall=failure orchestrator=1.1.0 schema=1
+timestamp=2026-12-26T09:26:53Z
+scratch_existed=False scratch_created=True run_dir_removed=True scratch_error=None
+config_sha256=6391288e7dbb8bf305a0326cf4eb8c0aceff38899c37aa54bf46cd6334d37747 orchestrator_sha256=8eaa0a8ef6c38690da8269d3e4413c44d5a8c2f985c8068a3c0b326553c084b2 git_head=a2c6bd6c0581f8af81d094597b25fb0744c9d6fe8ff63b88aed04dbc24eaac59
+summary pass=4 failure=5 blocked=0 skipped=0 total=9
+[FAILURE] elf-model (3545.82ms) scope=static_elf_load_plan_metadata_only_not_mapping_execution_or_runtime_equivalence step_failed:component-test-sh:exit=1
+  - component-test-sh: failure exit=1 timeout=False output_limit=False duration_ms=3460.12
+    diagnostic_excerpt:
+      verified zlib1g: deb=10084666f747247550c3e82f9a12cbfd9184c19241a42eb34d8893ecb8e03b35 elf=27fa6c6cb94fb5b099ead61758a300dbc392d1dbf307fff6c16a9b8e57fdc9de prefix=736
+      verified libstdcxx6: deb=c5ec55659cb6ec16583cc929ec4fe4b2ef179708788120d98f0991745382a0a1 elf=131f4348936e57fe0dbc4aa5ea3cf6299795bee082349be9d5bd5adf595ca768 prefix=792
+      extract_fixtures: hash-pinned fixtures verified
+      PASS fixture verification
+      == fixture extractor tests (Python stdlib, private byte handling) ==
+      PASS fixture tests
+      == Blood check (pinned blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)) ==
+      ok: check
+      PASS blood check
+      == Blood lint ==
+      ok: 0 lint findings
+      PASS blood lint
+      == Blood tests (VM engine, pure package caps: []) ==
+      ok listed=0 picked=10 executed=10 passed=10 failed=0 skipped=0 refused=0
+      PASS blood test
+      == Standalone direct-x64 build without Clang on PATH ==
+      
+      === stderr ===
+      test_ar_reader_rejects_malformed_archives (test_extract_fixtures.ExtractFixturesTests.test_ar_reader_rejects_malformed_archives) ... ok
+      test_manifest_pins_extract_real_prefixes (test_extract_fixtures.ExtractFixturesTests.test_manifest_pins_extract_real_prefixes) ... ok
+      test_source_has_no_package_code_execution_primitives (test_extract_fixtures.ExtractFixturesTests.test_source_has_no_package_code_execution_primitives) ... ok
+      test_tampered_manifest_pins_are_rejected (test_extract_fixtures.ExtractFixturesTests.test_tampered_manifest_pins_are_rejected) ... ok
+      
+      ----------------------------------------------------------------------
+      Ran 4 tests in 0.037s
+      
+      OK
+      error: native link failed for elf.demo.main -> /home/srijan/.cache/tmp/opencode/bloodos-coordination-orch/run-ihx1dc2d/elf-model/elf-work/work/elf-demo-x64
+      link /home/srijan/.cache/tmp/opencode/bloodos-coordination-orch/run-ihx1dc2d/elf-model/elf-work/work/.b2-link-161651-9020791040366736353/out/elf-demo-x64: could not start clang
+      hint: `clang` was not found. Blood requires Clang 16+: install via `sudo apt install clang lld` (Debian/Ubuntu; if your distro ships Clang older than 16, install a newer release from https://apt.llvm.org), `sudo dnf install clang lld` (Fedora), or `sudo pacman -S clang lld` (Arch), or set `BLOOD_CC=/path/to/clang`. To run tests without Clang, try `blood test --engine vm`.
+  source_integrity unchanged=True sha256=956dc3609ca1f2bd
+[PASS] compatibility-tests (10095.96ms) scope=static_compatibility_slice_validation_only_not_runtime_compatibility all_steps_passed
+  - compatibility-unittest: pass exit=0 timeout=False output_limit=False duration_ms=9744.73
+  source_integrity unchanged=True sha256=35cebf968762397e
+[FAILURE] evaluation-tests (5597.69ms) scope=host_evaluation_framework_validation_only_not_booted_os_result step_failed:evaluation-unittest:exit=1
+  - evaluation-unittest: failure exit=1 timeout=False output_limit=False duration_ms=5461.22
+    diagnostic_excerpt:
+      FAILED (failures=1)
+      --- tail ---
+      eout_are_distinct (test_framework.QemuBootTests.test_qemu_fixture_failure_and_timeout_are_distinct) ... ok
+      test_qemu_fixture_success_evidence_limits_and_reproducibility (test_framework.QemuBootTests.test_qemu_fixture_success_evidence_limits_and_reproducibility) ... ok
+      test_harness_normalization_null_policy (test_framework.SafetyAndUtilTests.test_harness_normalization_null_policy) ... ok
+      test_registry_risk_classes_safe (test_framework.SafetyAndUtilTests.test_registry_risk_classes_safe) ... ok
+      test_sanitized_env_blocks_secrets_and_unsafe_keys (test_framework.SafetyAndUtilTests.test_sanitized_env_blocks_secrets_and_unsafe_keys) ... ok
+      test_temp_tooling_registry_cleanup_and_outside_block (test_framework.SafetyAndUtilTests.test_temp_tooling_registry_cleanup_and_outside_block) ... ok
+      test_wait_for_completion_virtual_clock (test_framework.SafetyAndUtilTests.test_wait_for_completion_virtual_clock) ... ok
+      test_actual_minimal_sandbox_denies_host_secret_and_hidden_verifier (test_framework.SandboxDisclosureTests.test_actual_minimal_sandbox_denies_host_secret_and_hidden_verifier) ... ok
+      test_build_command_uses_minimal_root_not_host_root (test_framework.SandboxDisclosureTests.test_build_command_uses_minimal_root_not_host_root) ... ok
+      
+      ======================================================================
+      FAIL: test_blood_smoke_full_controls_isolated_rebuild_and_version_match (test_framework.BloodPayloadSmokeTests.test_blood_smoke_full_controls_isolated_rebuild_and_version_match)
+      ----------------------------------------------------------------------
+      Traceback (most recent call last):
+        File "/home/srijan/.cache/tmp/opencode/bloodos-coordination-orch/run-ihx1dc2d/evaluation-tests/repo/evaluation/tests/test_framework.py", line 949, in test_blood_smoke_full_controls_isolated_rebuild_and_version_match
+          self.assertEqual(ev["status"], "blood_smoke_pass", msg=json.dumps(ev.get("failure_reason"), sort_keys=True))
+          ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      AssertionError: 'blood_smoke_failure' != 'blood_smoke_pass'
+      - blood_smoke_failure
+      ?             ^ ^^^^^
+      + blood_smoke_pass
+      ?             ^ ^^
+       : "rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure"
+      
+      ----------------------------------------------------------------------
+      Ran 27 tests in 5.338s
+      
+      FAILED (failures=1)
+  source_integrity unchanged=True sha256=5204871159119d6b
+[FAILURE] boot-milestone-current (731.84ms) scope=current_source_rebuild_not_historical_artifact_proof step_failed:boot-test-sh:exit=1
+  - boot-test-sh: failure exit=1 timeout=False output_limit=False duration_ms=720.28
+    diagnostic_excerpt:
+      === stdout ===
+      FAIL build Blood kernel payload
+      
+      === stderr ===
+      [load] rejected unbound_name: std.PhysRegion (main.blood) at main.blood:63:29
+        --> main.blood:63:29
+         |
+      63 |     let cstr_region = match std.PhysRegion.new(addr, scan_len) {
+      [load] rejected unbound_name: std.PhysRegion (main.blood) at main.blood:94:30
+        --> main.blood:94:30
+         |
+      94 |         let handoff_region = std.PhysRegion.new(HANDOFF_VADDR, HANDOFF_BYTES) ?? return 11u8
+      [load] rejected unbound_name: std.PhysRegion (main.blood) at main.blood:63:29
+        --> main.blood:63:29
+         |
+      63 |     let cstr_region = match std.PhysRegion.new(addr, scan_len) {
+      [load] rejected unbound_name: std.PhysRegion (main.blood) at main.blood:94:30
+        --> main.blood:94:30
+         |
+      94 |         let handoff_region = std.PhysRegion.new(HANDOFF_VADDR, HANDOFF_BYTES) ?? return 11u8
+  source_integrity unchanged=True sha256=5ace770b49918a4b
+[PASS] verification-memory (7910.75ms) scope=independent_memory_model_verification_only_not_booted_guest_evidence all_steps_passed
+  - memory-verification-run: pass exit=0 timeout=False output_limit=False duration_ms=7884.66
+  source_integrity unchanged=True sha256=9eb21571ccccb5ca
+[PASS] verification-sessions-recheck (12728.04ms) scope=independent_sessions_policy_model_recheck_only_not_enforcement all_steps_passed
+  - sessions-recheck-run: pass exit=0 timeout=False output_limit=False duration_ms=12712.52
+  source_integrity unchanged=True sha256=3a55adee26b43a02
+[PASS] verification-recovery (9840.6ms) scope=independent_recovery_model_recheck_only_not_durability_or_g4 all_steps_passed
+  - recovery-verification-run: pass exit=0 timeout=False output_limit=False duration_ms=9828.13
+  source_integrity unchanged=True sha256=bd0bc0a7fbc0fa18
+[FAILURE] verification-compatibility (25749.99ms) scope=independent_static_compatibility_recheck_only_not_runtime_equivalence all_steps_passed;source_tree_modified
+  - compatibility-verification-run: pass exit=0 timeout=False output_limit=False duration_ms=25366.6
+  source_integrity unchanged=False sha256=3c879c16aa7bc530
+[FAILURE] inventory-tests (96902.14ms) scope=metadata_inventory_regression_only_not_installed_state_or_closure all_steps_passed;source_tree_modified
+  - inventory-unittest: pass exit=0 timeout=False output_limit=False duration_ms=96611.99
+  source_integrity unchanged=False sha256=cda8321ea668abdf

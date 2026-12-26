@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodos-eval Blood payload smoke evidence",
+  "type": "object",
+  "required": ["schema_version", "run_id", "generated_utc", "kind", "status", "labels", "pins", "image_layout", "version_mismatch", "positive_control", "blood_boot_image_structure", "blood_payload_structure", "controls_executed", "negative_controls", "classification_controls", "artifacts", "resource_limits_and_sandbox", "reproducibility", "temporary_tooling", "gaps"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "blood_payload_smoke_evidence"},
+    "status": {"enum": ["blood_smoke_pass", "blood_smoke_failure", "blood_smoke_timeout"]},
+    "failure_reason": {"type": ["string", "null"]},
+    "labels": {
+      "type": "object",
+      "required": ["evidence_scope", "is_blood_payload_smoke", "is_evaluation_boot_fixture", "is_qemu_boot_fixture", "serial_readiness_verified", "serial_readiness_claimed", "os_boot_measured", "os_image_booted", "guest_os_claim", "host_process_baseline", "comparative_claim_allowed", "observation_channel"],
+      "properties": {
+        "evidence_scope": {"const": "blood-payload-smoke-not-os"},
+        "is_blood_payload_smoke": {"const": true},
+        "is_evaluation_boot_fixture": {"const": false},
+        "is_qemu_boot_fixture": {"const": false},
+        "serial_readiness_verified": {"const": false},
+        "serial_readiness_claimed": {"const": false},
+        "os_boot_measured": {"const": false},
+        "os_image_booted": {"const": false},
+        "guest_os_claim": {"const": false},
+        "host_process_baseline": {"const": false},
+        "comparative_claim_allowed": {"const": false}
+      }
+    },
+    "pins": {
+      "type": "object",
+      "required": ["expected_image_sha256", "observed_image_sha256", "image_pin_matches", "expected_payload_sha256", "observed_payload_sha256", "payload_pin_matches", "both_pins_match"]
+    },
+    "version_mismatch": {
+      "type": "object",
+      "required": ["present", "notes", "layout", "layout_variants"]
+    },
+    "positive_control": {
+      "type": "object",
+      "required": ["case_id", "status", "expected_exit", "observed_exit", "exit_matches_expected", "timed_out", "qemu_launched"]
+    },
+    "blood_boot_image_structure": {
+      "type": "object",
+      "required": ["valid_header", "issues"]
+    },
+    "blood_payload_structure": {
+      "type": "object",
+      "required": ["valid_header", "issues"]
+    },
+    "negative_controls": {"type": "array", "items": {"type": "object", "required": ["case_id", "status", "expected_exit", "observed_exit", "exit_matches_expected"]}},
+    "classification_controls": {"type": "array", "items": {"type": "object", "required": ["case_id", "status", "control_pass", "timed_out"]}},
+    "artifacts": {
+      "type": "object",
+      "required": ["files", "hash_pin_anchor"],
+      "properties": {
+        "files": {"type": "array", "items": {"type": "object", "required": ["path", "sha256", "bytes"]}}
+      }
+    },
+    "temporary_tooling": {
+      "type": "object",
+      "required": ["ledger_path", "outside_repo_scratch_removed", "all_removed", "leftovers", "shared_blood_cache_untouched_by_env"]
+    }
+  }
+}

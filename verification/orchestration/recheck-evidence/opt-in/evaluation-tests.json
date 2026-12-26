@@ -1,0 +1,168 @@
+{
+  "bounds": {
+    "max_output_bytes": 2000000,
+    "max_timeout_s": 180,
+    "max_total_duration_s": 300.0,
+    "total_duration_ms": 4627.48
+  },
+  "config_version": 2,
+  "input_freshness": {
+    "config_sha256": "6391288e7dbb8bf305a0326cf4eb8c0aceff38899c37aa54bf46cd6334d37747",
+    "git_head": "a2c6bd6c0581f8af81d094597b25fb0744c9d6fe8ff63b88aed04dbc24eaac59",
+    "orchestrator_sha256": "8eaa0a8ef6c38690da8269d3e4413c44d5a8c2f985c8068a3c0b326553c084b2"
+  },
+  "invocation": [
+    "/usr/bin/python3",
+    "-B",
+    "coordination/scripts/orchestrate.py",
+    "--root",
+    "/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/snapshot",
+    "run",
+    "--suite",
+    "evaluation-tests",
+    "--scratch-root",
+    "/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests",
+    "--out",
+    "/home/srijan/development/bloodos/verification/orchestration/recheck-evidence/opt-in/evaluation-tests.json",
+    "--log",
+    "/home/srijan/development/bloodos/verification/orchestration/recheck-evidence/opt-in/evaluation-tests.log"
+  ],
+  "mode": "run",
+  "orchestrator_version": "1.1.0",
+  "overall_status": "failure",
+  "results": [
+    {
+      "copied_paths": [
+        {
+          "kind": "directory",
+          "path": "evaluation"
+        },
+        {
+          "kind": "directory",
+          "path": "boot"
+        },
+        {
+          "kind": "directory",
+          "path": "toolchain"
+        }
+      ],
+      "duration_ms": 4627.26,
+      "effective_timeout_s": 120.0,
+      "input_freshness": {
+        "config_sha256": "6391288e7dbb8bf305a0326cf4eb8c0aceff38899c37aa54bf46cd6334d37747",
+        "git_head": "a2c6bd6c0581f8af81d094597b25fb0744c9d6fe8ff63b88aed04dbc24eaac59",
+        "orchestrator_sha256": "8eaa0a8ef6c38690da8269d3e4413c44d5a8c2f985c8068a3c0b326553c084b2",
+        "preserve_paths": [
+          "evaluation",
+          "boot",
+          "toolchain"
+        ],
+        "source_after_sha256": "41324a1f47d9c946acbd3498245ac38c1369c160defae5b4d1e728713dc5d77f",
+        "source_before_sha256": "41324a1f47d9c946acbd3498245ac38c1369c160defae5b4d1e728713dc5d77f",
+        "source_bytes": 3279632,
+        "source_unchanged": true
+      },
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "detail": "/usr/bin/python3",
+          "name": "tool:python3",
+          "required": true
+        },
+        {
+          "available": true,
+          "detail": "/usr/bin/qemu-system-x86_64",
+          "name": "tool:qemu-system-x86_64",
+          "required": true
+        },
+        {
+          "available": true,
+          "detail": "/usr/bin/bwrap",
+          "name": "tool:bwrap",
+          "required": false
+        }
+      ],
+      "reason": "step_failed:evaluation-unittest:exit=1",
+      "scope": "host_evaluation_framework_validation_only_not_booted_os_result",
+      "scratch_removed": true,
+      "source_integrity": {
+        "after_sha256": "41324a1f47d9c946acbd3498245ac38c1369c160defae5b4d1e728713dc5d77f",
+        "before_sha256": "41324a1f47d9c946acbd3498245ac38c1369c160defae5b4d1e728713dc5d77f",
+        "bytes": 3279632,
+        "paths": [
+          "evaluation",
+          "boot",
+          "toolchain"
+        ],
+        "unchanged": true
+      },
+      "status": "failure",
+      "steps": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "evaluation/tests",
+            "-v"
+          ],
+          "captured_bytes": 49486,
+          "cwd": "/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests/run-dc_x1td6/evaluation-tests/repo",
+          "diagnostic_excerpt": "=== stdout ===\n{\n  \"classification_controls\": [\n    {\n      \"case_id\": \"classification_hash_pin_mismatch_control\",\n      \"control_pass\": true,\n      \"expected_exit\": 85,\n      \"failure_reason\": null,\n      \"observed_exit\": null,\n      \"status\": \"failure\",\n      \"timed_out\": false\n    }\n  ],\n  \"failure_reason\": \"rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure\",\n  \"labels\": {\n    \"comparative_claim_allowed\": false,\n    \"evidence_scope\": \"blood-payload-smoke-not-os\",\n    \"guest_os_claim\": false,\n    \"host_process_baseline\": false,\n    \"interpretation\": \"Actual Blood-emitted multiboot ELF payload smoke test: QEMU -kernel runs compiled Blood main returning 42 -> exact exit 85. Separate from the evaluation boot fixture, serial readiness, and any OS/kernel/userland boot or equivalence claim.\",\n    \"is_blood_payload_smoke\": true,\n    \"is_evaluation_boot_fixture\": false,\n    \"is_qemu_boot_fixture\": false,\n    \"observation_channel\": \"exact QEMU isa-debug-exit code on port 0x501 (no serial output)\",\n    \"os_boot_measured\": false,\n    \"os_image_booted\": false,\n    \"serial_readiness_claimed\": false,\n    \"serial_readiness_verified\": false\n  },\n  \"negative_controls\": [\n    {\n      \"case_id\": \"negative_blood_payload_41\",\n      \"exit_matches_expected\": null,\n      \"expected_exit\": null,\n      \"failure_reason\": \"blocked_by_rebuild_failure\",\n      \"observed_exit\": null,\n      \"status\": \"failure\",\n      \"timed_out\": null\n    },\n    {\n      \"case_id\": \"skip_call_control\",\n      \"exit_matches_expected\": null,\n      \"expected_exit\": null,\n      \"failure_reason\": \"blocked_by_rebuild_failure\",\n      \"observed_exit\": null,\n      \"status\": \"failure\",\n      \"timed_out\": null\n    },\n    {\n      \"case_id\": \"raw_elf64_payload_rejected\",\n      \"exit_matches_expected\": null,\n      \"expected_exit\": null,\n      \"failure_reason\": \"blocked_by_rebuild_failure\",\n      \"observed_exit\": null,\n      \"status\": \"failure\",\n      \"timed_out\": null\n    }\n  ],\n  \"out_dir\": \"/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests/run-dc_x1td6/evaluation-tests/home/.cache/tmp/opencode/bloodos-eval/tests/blood-smoke-tests-173583-1798277656807709178/full\",\n  \"pins\": {\n    \"both_pins_match\": true,\n    \"expected_image_sha256\": \"7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c\",\n    \"expected_payload_sha256\": \"56c9\n...[bounded diagnostic excerpt; output truncated]...\n--- diagnostic lines ---\n  \"failure_reason\": \"rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure\",\n      \"case_id\": \"raw_elf64_payload_rejected\",\n    \"status\": \"pass\",\n    \"failure_reason\": \"build_command_failed:blood_check_kernel:rc=1:timeout=False\",\n      \"error\": null,\n    \"documented_requirement\": \"Any layout/pin/source rebuild hash mismatch must be documented and prevents pass until pins/artifacts are reconciled.\",\n    \"status\": \"pass\",\n    \"documented_requirement\": \"Any layout/pin/source rebuild hash mismatch must be documented and prevents pass until pins/artifacts are reconciled.\",\n    \"documented_requirement\": \"Any layout/pin/source rebuild hash mismatch must be documented and prevents pass until pins/artifacts are reconciled.\",\nresults: total=1 pass=0 fail=0 skipped=1 error=0 timeout=0\nscored pass rate: None\nresults: total=9 pass=9 fail=0 skipped=0 error=0 timeout=0\nscored pass rate: 1.0\nresults: total=9 pass=9 fail=0 skipped=0 error=0 timeout=0\nscored pass rate: 1.0\nresults: total=2 pass=2 fail=0 skipped=0 error=0 timeout=0\nscored pass rate: 1.0\n  \"failure_reason\": \"readiness_verification_failed:checksum_mismatch\",\n  \"failure_reason\": \"readiness_verification_failed:nonce_mismatch\",\n  \"out_dir\": \"/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests/run-dc_x1td6/evaluation-tests/home/.cache/tmp/opencode/bloodos-eval/tests/qemu-tests-173583-1798277660215573973/fail\",\ntest_blood_smoke_full_controls_isolated_rebuild_and_version_match (test_framework.BloodPayloadSmokeTests.test_blood_smoke_full_controls_isolated_rebuild_and_version_match) ... FAIL\ntest_qemu_configured_image_not_mislabeled_and_bounds (test_framework.QemuBootTests.test_qemu_configured_image_not_mislabeled_and_bounds) ... error: EvalError: refusing to label the evaluation boot fixture as an OS image (fixture markers found in image)\nok\nFAIL: test_blood_smoke_full_controls_isolated_rebuild_and_version_match (test_framework.BloodPayloadSmokeTests.test_blood_smoke_full_controls_isolated_rebuild_and_version_match)\nTraceback (most recent call last):\nAssertionError: 'blood_smoke_failure' != 'blood_smoke_pass'\n : \"rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure\"\nRan 27 tests in 4.334s\nFAILED (failures=1)\n--- tail ---\nrk.QemuBootTests.test_qemu_fixture_failure_and_timeout_are_distinct) ... ok\ntest_qemu_fixture_success_evidence_limits_and_reproducibility (test_framework.QemuBootTests.test_qemu_fixture_success_evidence_limits_and_reproducibility) ... ok\ntest_harness_normalization_null_policy (test_framework.SafetyAndUtilTests.test_harness_normalization_null_policy) ... ok\ntest_registry_risk_classes_safe (test_framework.SafetyAndUtilTests.test_registry_risk_classes_safe) ... ok\ntest_sanitized_env_blocks_secrets_and_unsafe_keys (test_framework.SafetyAndUtilTests.test_sanitized_env_blocks_secrets_and_unsafe_keys) ... ok\ntest_temp_tooling_registry_cleanup_and_outside_block (test_framework.SafetyAndUtilTests.test_temp_tooling_registry_cleanup_and_outside_block) ... ok\ntest_wait_for_completion_virtual_clock (test_framework.SafetyAndUtilTests.test_wait_for_completion_virtual_clock) ... ok\ntest_actual_minimal_sandbox_denies_host_secret_and_hidden_verifier (test_framework.SandboxDisclosureTests.test_actual_minimal_sandbox_denies_host_secret_and_hidden_verifier) ... ok\ntest_build_command_uses_minimal_root_not_host_root (test_framework.SandboxDisclosureTests.test_build_command_uses_minimal_root_not_host_root) ... ok\n\n======================================================================\nFAIL: test_blood_smoke_full_controls_isolated_rebuild_and_version_match (test_framework.BloodPayloadSmokeTests.test_blood_smoke_full_controls_isolated_rebuild_and_version_match)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests/run-dc_x1td6/evaluation-tests/repo/evaluation/tests/test_framework.py\", line 949, in test_blood_smoke_full_controls_isolated_rebuild_and_version_match\n    self.assertEqual(ev[\"status\"], \"blood_smoke_pass\", msg=json.dumps(ev.get(\"failure_reason\"), sort_keys=True))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'blood_smoke_failure' != 'blood_smoke_pass'\n- blood_smoke_failure\n?             ^ ^^^^^\n+ blood_smoke_pass\n?             ^ ^^\n : \"rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure\"\n\n----------------------------------------------------------------------\nRan 27 tests in 4.334s\n\nFAILED (failures=1)\n",
+          "duration_ms": 4450.09,
+          "exit_code": 1,
+          "launch_error": null,
+          "log_bytes": 49518,
+          "log_tail": "=== stdout ===\n{\n  \"classification_controls\": [\n    {\n      \"case_id\": \"classification_hash_pin_mismatch_control\",\n      \"control_pass\": true,\n      \"expected_exit\": 85,\n      \"failure_reason\": null,\n      \"observed_exit\": null,\n      \"status\": \"failure\",\n      \"timed_out\": false\n    }\n  ],\n  \"failure_reason\": \"rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure\",\n  \"labels\": {\n    \"comparative_claim_allowed\": false,\n    \"evidence_scope\": \"blood-payload-smoke-not-os\",\n    \"guest_os_claim\": false,\n    \"host_process_baseline\": false,\n    \"interpretation\": \"Actual Blood-emitted multiboot ELF payload smoke test: QEMU -kernel runs compiled Blood main returning 42 -> exact exit 85. Separate from the evaluation boot fixture, serial readiness, and any OS/kernel/userland boot or equivalence claim.\",\n    \"is_blood_payload_smoke\": true,\n    \"is_evaluation_boot_fixture\": false,\n    \"is_qemu_boot_fixture\": false,\n    \"observation_channel\": \"exact QEMU isa-debug-exit code on port 0x501 (no serial output)\",\n    \"os_boot_measured\": false,\n    \"os_image_booted\": false,\n    \"serial_readiness_claimed\": false,\n    \"serial_readiness_verified\": false\n  },\n  \"negative_controls\": [\n    {\n      \"case_id\": \"negative_blood_payload_41\",\n      \"exit_matches_expected\": null,\n      \"expected_exit\": null,\n      \"failure_reason\": \"blocked_by_rebuild_failure\",\n      \"observed_exit\": null,\n      \"status\": \"failure\",\n      \"timed_out\": null\n    },\n    {\n      \"case_id\": \"skip_call_control\",\n      \"exit_matches_expected\": null,\n      \"expected_exit\": null,\n      \"failure_reason\": \"blocked_by_rebuild_failure\",\n      \"observed_exit\": null,\n      \"status\": \"failure\",\n      \"timed_out\": null\n    },\n    {\n      \"case_id\": \"raw_elf64_payload_rejected\",\n      \"exit_matches_expected\": null,\n      \"expected_exit\": null,\n      \"failure_reason\": \"blocked_by_rebuild_failure\",\n      \"observed_exit\": null,\n      \"status\": \"failure\",\n      \"timed_out\": null\n    }\n  ],\n  \"out_dir\": \"/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests/run-dc_x1td6/evaluation-tests/home/.cache/tmp/opencode/bloodos-eval/tests/blood-smoke-tests-173583-1798277656807709178/full\",\n  \"pins\": {\n    \"both_pins_match\": true,\n    \"expected_image_sha256\": \"7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c\",\n    \"expected_payload_sha256\": \"56c9\n...[bounded diagnostic excerpt; output truncated]...\n--- diagnostic lines ---\n  \"failure_reason\": \"rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure\",\n      \"case_id\": \"raw_elf64_payload_rejected\",\n    \"status\": \"pass\",\n    \"failure_reason\": \"build_command_failed:blood_check_kernel:rc=1:timeout=False\",\n      \"error\": null,\n    \"documented_requirement\": \"Any layout/pin/source rebuild hash mismatch must be documented and prevents pass until pins/artifacts are reconciled.\",\n    \"status\": \"pass\",\n    \"documented_requirement\": \"Any layout/pin/source rebuild hash mismatch must be documented and prevents pass until pins/artifacts are reconciled.\",\n    \"documented_requirement\": \"Any layout/pin/source rebuild hash mismatch must be documented and prevents pass until pins/artifacts are reconciled.\",\nresults: total=1 pass=0 fail=0 skipped=1 error=0 timeout=0\nscored pass rate: None\nresults: total=9 pass=9 fail=0 skipped=0 error=0 timeout=0\nscored pass rate: 1.0\nresults: total=9 pass=9 fail=0 skipped=0 error=0 timeout=0\nscored pass rate: 1.0\nresults: total=2 pass=2 fail=0 skipped=0 error=0 timeout=0\nscored pass rate: 1.0\n  \"failure_reason\": \"readiness_verification_failed:checksum_mismatch\",\n  \"failure_reason\": \"readiness_verification_failed:nonce_mismatch\",\n  \"out_dir\": \"/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests/run-dc_x1td6/evaluation-tests/home/.cache/tmp/opencode/bloodos-eval/tests/qemu-tests-173583-1798277660215573973/fail\",\ntest_blood_smoke_full_controls_isolated_rebuild_and_version_match (test_framework.BloodPayloadSmokeTests.test_blood_smoke_full_controls_isolated_rebuild_and_version_match) ... FAIL\ntest_qemu_configured_image_not_mislabeled_and_bounds (test_framework.QemuBootTests.test_qemu_configured_image_not_mislabeled_and_bounds) ... error: EvalError: refusing to label the evaluation boot fixture as an OS image (fixture markers found in image)\nok\nFAIL: test_blood_smoke_full_controls_isolated_rebuild_and_version_match (test_framework.BloodPayloadSmokeTests.test_blood_smoke_full_controls_isolated_rebuild_and_version_match)\nTraceback (most recent call last):\nAssertionError: 'blood_smoke_failure' != 'blood_smoke_pass'\n : \"rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure\"\nRan 27 tests in 4.334s\nFAILED (failures=1)\n--- tail ---\nrk.QemuBootTests.test_qemu_fixture_failure_and_timeout_are_distinct) ... ok\ntest_qemu_fixture_success_evidence_limits_and_reproducibility (test_framework.QemuBootTests.test_qemu_fixture_success_evidence_limits_and_reproducibility) ... ok\ntest_harness_normalization_null_policy (test_framework.SafetyAndUtilTests.test_harness_normalization_null_policy) ... ok\ntest_registry_risk_classes_safe (test_framework.SafetyAndUtilTests.test_registry_risk_classes_safe) ... ok\ntest_sanitized_env_blocks_secrets_and_unsafe_keys (test_framework.SafetyAndUtilTests.test_sanitized_env_blocks_secrets_and_unsafe_keys) ... ok\ntest_temp_tooling_registry_cleanup_and_outside_block (test_framework.SafetyAndUtilTests.test_temp_tooling_registry_cleanup_and_outside_block) ... ok\ntest_wait_for_completion_virtual_clock (test_framework.SafetyAndUtilTests.test_wait_for_completion_virtual_clock) ... ok\ntest_actual_minimal_sandbox_denies_host_secret_and_hidden_verifier (test_framework.SandboxDisclosureTests.test_actual_minimal_sandbox_denies_host_secret_and_hidden_verifier) ... ok\ntest_build_command_uses_minimal_root_not_host_root (test_framework.SandboxDisclosureTests.test_build_command_uses_minimal_root_not_host_root) ... ok\n\n======================================================================\nFAIL: test_blood_smoke_full_controls_isolated_rebuild_and_version_match (test_framework.BloodPayloadSmokeTests.test_blood_smoke_full_controls_isolated_rebuild_and_version_match)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests/run-dc_x1td6/evaluation-tests/repo/evaluation/tests/test_framework.py\", line 949, in test_blood_smoke_full_controls_isolated_rebuild_and_version_match\n    self.assertEqual(ev[\"status\"], \"blood_smoke_pass\", msg=json.dumps(ev.get(\"failure_reason\"), sort_keys=True))\n    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: 'blood_smoke_failure' != 'blood_smoke_pass'\n- blood_smoke_failure\n?             ^ ^^^^^\n+ blood_smoke_pass\n?             ^ ^^\n : \"rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure\"\n\n----------------------------------------------------------------------\nRan 27 tests in 4.334s\n\nFAILED (failures=1)\n",
+          "name": "evaluation-unittest",
+          "output_bytes": 49486,
+          "output_limit_bytes": 2000000,
+          "output_limit_exceeded": false,
+          "output_sha256": "7da80253792ea24954efb30b3ade4a676efe6b48062cb8fc0f16f5c369330c99",
+          "output_truncated": false,
+          "status": "failure",
+          "stderr_bytes": 5113,
+          "stdout_bytes": 44373,
+          "timed_out": false,
+          "timeout_s": 119.86806257100034
+        }
+      ],
+      "suite_id": "evaluation-tests",
+      "timeout_s": 120.0,
+      "title": "Independent evaluation framework validation suite (isolated copy)"
+    }
+  ],
+  "root": "/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/snapshot",
+  "schema": 1,
+  "scratch": {
+    "error": null,
+    "root": "/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests",
+    "run_dir": "/home/srijan/.cache/tmp/opencode/orch-recheck-20261226/scratch-evaluation-tests/run-dc_x1td6",
+    "run_dir_removed": true,
+    "scratch_root_chmod_applied": true,
+    "scratch_root_created_by_run": true,
+    "scratch_root_existed_before": false,
+    "scratch_root_exists_after": false,
+    "scratch_root_mode_after": null,
+    "scratch_root_mode_before": null,
+    "scratch_root_preserved_existing": false,
+    "scratch_root_removed_by_run": true
+  },
+  "selection": [
+    "evaluation-tests"
+  ],
+  "source_tree_preserved": true,
+  "summary": {
+    "blocked": 0,
+    "failure": 1,
+    "pass": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "timestamp_utc": "2026-12-26T09:34:21Z",
+  "type": "orchestration_summary"
+}

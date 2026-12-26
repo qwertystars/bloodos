@@ -1,0 +1,214 @@
+file:
+boot/out/boot-image.elf: ELF 32-bit LSB executable, Intel i386, version 1 (SYSV), statically linked, no section header
+readelf -h -l:
+ELF Header:
+  Magic:   7f 45 4c 46 01 01 01 00 00 00 00 00 00 00 00 00 
+  Class:                             ELF32
+  Data:                              2's complement, little endian
+  Version:                           1 (current)
+  OS/ABI:                            UNIX - System V
+  ABI Version:                       0
+  Type:                              EXEC (Executable file)
+  Machine:                           Intel 80386
+  Version:                           0x1
+  Entry point address:               0x100010
+  Start of program headers:          52 (bytes into file)
+  Start of section headers:          0 (bytes into file)
+  Flags:                             0x0
+  Size of this header:               52 (bytes)
+  Size of program headers:           32 (bytes)
+  Number of program headers:         4
+  Size of section headers:           0 (bytes)
+  Number of section headers:         0
+  Section header string table index: 0
+
+Program Headers:
+  Type           Offset   VirtAddr   PhysAddr   FileSiz MemSiz  Flg Align
+  LOAD           0x001000 0x00100000 0x00100000 0x01000 0x01000 R E 0x1000
+  LOAD           0x002000 0x01000000 0x01000000 0x04000 0x04000 RW  0x1000
+  LOAD           0x006000 0x00400000 0x00400000 0x00310 0x00310 R   0x1000
+  LOAD           0x007000 0x00401000 0x00401000 0x00339 0x00339 R E 0x1000
+sha256:
+7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c  boot-image.elf
+56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea  kernel-payload.elf
+payload disassembly (main/helpers):
+
+boot/out/kernel-payload.elf:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000401000 <.text>:
+  401000:	31 ed                	xor    %ebp,%ebp
+  401002:	48 83 e4 f0          	and    $0xfffffffffffffff0,%rsp
+  401006:	e8 15 00 00 00       	call   0x401020
+  40100b:	0f b6 f8             	movzbl %al,%edi
+  40100e:	b8 e7 00 00 00       	mov    $0xe7,%eax
+  401013:	0f 05                	syscall
+  401015:	0f 0b                	ud2
+  401017:	cc                   	int3
+  401018:	cc                   	int3
+  401019:	cc                   	int3
+  40101a:	cc                   	int3
+  40101b:	cc                   	int3
+  40101c:	cc                   	int3
+  40101d:	cc                   	int3
+  40101e:	cc                   	int3
+  40101f:	cc                   	int3
+  401020:	55                   	push   %rbp
+  401021:	48 89 e5             	mov    %rsp,%rbp
+  401024:	48 83 ec 60          	sub    $0x60,%rsp
+  401028:	48 b8 05 00 00 00 00 	movabs $0x5,%rax
+  40102f:	00 00 00 
+  401032:	48 89 45 f8          	mov    %rax,-0x8(%rbp)
+  401036:	48 83 ec 10          	sub    $0x10,%rsp
+  40103a:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  40103e:	49 8b 03             	mov    (%r11),%rax
+  401041:	48 89 04 24          	mov    %rax,(%rsp)
+  401045:	48 8b 3c 24          	mov    (%rsp),%rdi
+  401049:	ff 15 b1 f2 ff ff    	call   *-0xd4f(%rip)        # 0x400300
+  40104f:	48 83 c4 10          	add    $0x10,%rsp
+  401053:	48 89 45 f0          	mov    %rax,-0x10(%rbp)
+  401057:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  40105b:	4c 8b 55 f0          	mov    -0x10(%rbp),%r10
+  40105f:	4d 89 13             	mov    %r10,(%r11)
+  401062:	48 b8 02 00 00 00 00 	movabs $0x2,%rax
+  401069:	00 00 00 
+  40106c:	48 89 c7             	mov    %rax,%rdi
+  40106f:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  401073:	4d 8b 13             	mov    (%r11),%r10
+  401076:	4c 89 55 e8          	mov    %r10,-0x18(%rbp)
+  40107a:	48 8b 45 e8          	mov    -0x18(%rbp),%rax
+  40107e:	48 89 f9             	mov    %rdi,%rcx
+  401081:	48 29 c8             	sub    %rcx,%rax
+  401084:	0f 82 c9 00 00 00    	jb     0x401153
+  40108a:	48 89 45 f8          	mov    %rax,-0x8(%rbp)
+  40108e:	48 b8 03 00 00 00 00 	movabs $0x3,%rax
+  401095:	00 00 00 
+  401098:	48 89 45 f0          	mov    %rax,-0x10(%rbp)
+  40109c:	4c 8d 5d e8          	lea    -0x18(%rbp),%r11
+  4010a0:	4c 8b 55 f8          	mov    -0x8(%rbp),%r10
+  4010a4:	4d 89 13             	mov    %r10,(%r11)
+  4010a7:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  4010ab:	4c 8b 55 f0          	mov    -0x10(%rbp),%r10
+  4010af:	4d 89 13             	mov    %r10,(%r11)
+  4010b2:	48 b8 03 00 00 00 00 	movabs $0x3,%rax
+  4010b9:	00 00 00 
+  4010bc:	48 89 c7             	mov    %rax,%rdi
+  4010bf:	4c 8d 5d e8          	lea    -0x18(%rbp),%r11
+  4010c3:	4d 8b 13             	mov    (%r11),%r10
+  4010c6:	4c 89 55 e0          	mov    %r10,-0x20(%rbp)
+  4010ca:	48 8b 45 e0          	mov    -0x20(%rbp),%rax
+  4010ce:	48 89 f9             	mov    %rdi,%rcx
+  4010d1:	48 f7 e1             	mul    %rcx
+  4010d4:	0f 80 6a 00 00 00    	jo     0x401144
+  4010da:	48 89 c6             	mov    %rax,%rsi
+  4010dd:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  4010e1:	4d 8b 13             	mov    (%r11),%r10
+  4010e4:	4c 89 55 f0          	mov    %r10,-0x10(%rbp)
+  4010e8:	48 89 f0             	mov    %rsi,%rax
+  4010eb:	48 8b 4d f0          	mov    -0x10(%rbp),%rcx
+  4010ef:	48 01 c8             	add    %rcx,%rax
+  4010f2:	0f 82 3d 00 00 00    	jb     0x401135
+  4010f8:	48 89 45 f8          	mov    %rax,-0x8(%rbp)
+  4010fc:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  401100:	4d 8b 13             	mov    (%r11),%r10
+  401103:	4c 89 55 f0          	mov    %r10,-0x10(%rbp)
+  401107:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  40110b:	4c 8b 55 f0          	mov    -0x10(%rbp),%r10
+  40110f:	4d 89 13             	mov    %r10,(%r11)
+  401112:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  401116:	4d 8b 13             	mov    (%r11),%r10
+  401119:	4c 89 55 f0          	mov    %r10,-0x10(%rbp)
+  40111d:	48 8b 45 f0          	mov    -0x10(%rbp),%rax
+  401121:	88 45 ff             	mov    %al,-0x1(%rbp)
+  401124:	0f b6 45 ff          	movzbl -0x1(%rbp),%eax
+  401128:	81 e0 ff 00 00 00    	and    $0xff,%eax
+  40112e:	48 89 ec             	mov    %rbp,%rsp
+  401131:	5d                   	pop    %rbp
+  401132:	c3                   	ret
+  401133:	0f 0b                	ud2
+  401135:	48 8d 3d b4 ef ff ff 	lea    -0x104c(%rip),%rdi        # 0x4000f0
+  40113c:	ff 15 c6 f1 ff ff    	call   *-0xe3a(%rip)        # 0x400308
+  401142:	0f 0b                	ud2
+  401144:	48 8d 3d e9 ef ff ff 	lea    -0x1017(%rip),%rdi        # 0x400134
+  40114b:	ff 15 b7 f1 ff ff    	call   *-0xe49(%rip)        # 0x400308
+  401151:	0f 0b                	ud2
+  401153:	48 8d 3d 1e f0 ff ff 	lea    -0xfe2(%rip),%rdi        # 0x400178
+  40115a:	ff 15 a8 f1 ff ff    	call   *-0xe58(%rip)        # 0x400308
+  401160:	0f 0b                	ud2
+  401162:	cc                   	int3
+  401163:	cc                   	int3
+  401164:	cc                   	int3
+  401165:	cc                   	int3
+  401166:	cc                   	int3
+  401167:	cc                   	int3
+  401168:	cc                   	int3
+  401169:	cc                   	int3
+  40116a:	cc                   	int3
+  40116b:	cc                   	int3
+  40116c:	cc                   	int3
+  40116d:	cc                   	int3
+  40116e:	cc                   	int3
+  40116f:	cc                   	int3
+  401170:	55                   	push   %rbp
+  401171:	48 89 e5             	mov    %rsp,%rbp
+  401174:	48 83 ec 70          	sub    $0x70,%rsp
+  401178:	48 89 7d f8          	mov    %rdi,-0x8(%rbp)
+  40117c:	48 89 75 f0          	mov    %rsi,-0x10(%rbp)
+  401180:	48 b8 03 00 00 00 00 	movabs $0x3,%rax
+  401187:	00 00 00 
+  40118a:	48 89 c7             	mov    %rax,%rdi
+  40118d:	4c 8d 5d f8          	lea    -0x8(%rbp),%r11
+  401191:	4d 8b 13             	mov    (%r11),%r10
+  401194:	4c 89 55 e0          	mov    %r10,-0x20(%rbp)
+  401198:	48 8b 45 e0          	mov    -0x20(%rbp),%rax
+  40119c:	48 89 f9             	mov    %rdi,%rcx
+  40119f:	48 f7 e1             	mul    %rcx
+  4011a2:	0f 80 3c 00 00 00    	jo     0x4011e4
+  4011a8:	48 89 c6             	mov    %rax,%rsi
+  4011ab:	4c 8d 5d f0          	lea    -0x10(%rbp),%r11
+  4011af:	4d 8b 13             	mov    (%r11),%r10
+  4011b2:	4c 89 55 e8          	mov    %r10,-0x18(%rbp)
+  4011b6:	48 89 f0             	mov    %rsi,%rax
+  4011b9:	48 8b 4d e8          	mov    -0x18(%rbp),%rcx
+  4011bd:	48 01 c8             	add    %rcx,%rax
+  4011c0:	0f 82 0f 00 00 00    	jb     0x4011d5
+  4011c6:	48 89 45 e0          	mov    %rax,-0x20(%rbp)
+  4011ca:	48 8b 45 e0          	mov    -0x20(%rbp),%rax
+  4011ce:	48 89 ec             	mov    %rbp,%rsp
+  4011d1:	5d                   	pop    %rbp
+  4011d2:	c3                   	ret
+  4011d3:	0f 0b                	ud2
+  4011d5:	48 8d 3d e4 ef ff ff 	lea    -0x101c(%rip),%rdi        # 0x4001c0
+  4011dc:	ff 15 26 f1 ff ff    	call   *-0xeda(%rip)        # 0x400308
+  4011e2:	0f 0b                	ud2
+  4011e4:	48 8d 3d 19 f0 ff ff 	lea    -0xfe7(%rip),%rdi        # 0x400204
+  4011eb:	ff 15 17 f1 ff ff    	call   *-0xee9(%rip)        # 0x400308
+  4011f1:	0f 0b                	ud2
+  4011f3:	cc                   	int3
+  4011f4:	cc                   	int3
+  4011f5:	cc                   	int3
+  4011f6:	cc                   	int3
+  4011f7:	cc                   	int3
+  4011f8:	cc                   	int3
+  4011f9:	cc                   	int3
+  4011fa:	cc                   	int3
+  4011fb:	cc                   	int3
+  4011fc:	cc                   	int3
+  4011fd:	cc                   	int3
+  4011fe:	cc                   	int3
+  4011ff:	cc                   	int3
+  401200:	55                   	push   %rbp
+  401201:	48 89 e5             	mov    %rsp,%rbp
+  401204:	48 81 ec a0 00 00 00 	sub    $0xa0,%rsp
+  40120b:	48 89 9d 68 ff ff ff 	mov    %rbx,-0x98(%rbp)
+  401212:	4c 89 a5 70 ff ff ff 	mov    %r12,-0x90(%rbp)
+  401219:	4c 89 ad 78 ff ff ff 	mov    %r13,-0x88(%rbp)
+  401220:	48 89 7d f8          	mov    %rdi,-0x8(%rbp)
+  401224:	4c 8b 6d f8          	mov    -0x8(%rbp),%r13
+  401228:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  40122f:	00 00 00 
+  401232:	48 89 c7             	mov    %rax,%rdi
+  401235:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  40123c:	00 00 00 

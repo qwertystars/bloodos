@@ -1,0 +1,44 @@
+command: blood build --dev probe.hello.main --emit-ir -o /home/srijan/.cache/tmp/opencode/bloodos-toolchain/probes/hello/out-ir-evidence
+emit-ir: 31 shards -> /home/srijan/.cache/tmp/opencode/bloodos-toolchain/probes/hello/out-ir-evidence
+exit=0
+--- bootstrap cc/cflags ---
+entry: probe.hello.main
+target: x86_64-unknown-linux-gnu
+cc-path: clang-21
+cflags: -O3 -march=x86-64-v3 -ffp-contract=off -Wno-override-module -ffunction-sections -fdata-sections -faddrsig -Werror=frame-larger-than -fPIC --target=x86_64-unknown-linux-gnu
+--- bootstrap.sh linker line ---
+# Rebuild blood0 from these NNNN-<shard>.ll (and native C) files: clang alone, no blood.
+CC=${CC:-$(sed -n 's/^cc-path: //p' MANIFEST.txt)}
+[ -n "$CC" ] && command -v "$CC" >/dev/null 2>&1 || CC=clang
+sed -n 's/^\([0-9][0-9][0-9][0-9]-[^ ]*\.ll\) [0-9].*/\1/p' MANIFEST.txt | xargs -P "$J" -I {} sh -c 'exec "$CC" -c $CFLAGS "$1" -o ".obj/$1.o"' _ {}
+                "$CC" -c $cur_flags "$c" -o "$out"
+"$CC" ${LINK_TARGET:+"$LINK_TARGET"} -o blood0 .obj/*.o -lm
+--- 0021-rt.ll libc declarations (head) ---
+6:declare i32 @close(i32) nounwind nonlazybind
+7:declare i32 @dprintf(i32, ptr nocapture readonly, ...) nounwind nonlazybind
+8:declare i32 @dup2(i32, i32) nounwind nonlazybind
+9:declare i32 @fflush(ptr) nounwind nonlazybind
+10:declare i32 @fstat(i32, ptr) nounwind nonlazybind
+11:declare i32 @munmap(i64, i64) nounwind nonlazybind
+12:declare i32 @open(ptr nocapture readonly, i32, ...) nounwind nonlazybind
+13:declare i32 @posix_memalign(ptr, i64, i64) nounwind nonlazybind
+14:declare i32 @printf(ptr nocapture readonly, ...) nounwind nonlazybind
+15:declare i32 @raise(i32) nounwind nonlazybind
+16:declare i32 @sigaction(i32, ptr, ptr) nounwind nonlazybind
+17:declare i32 @sigaltstack(ptr, ptr) nounwind nonlazybind
+18:declare i32 @sigprocmask(i32, ptr, ptr) nounwind nonlazybind
+19:declare i32 @snprintf(ptr, i64, ptr nocapture readonly, ...) nounwind nonlazybind
+20:declare i64 @getauxval(i64) nounwind nonlazybind
+21:declare i64 @mmap(i64, i64, i32, i32, i32, i64) nounwind nonlazybind
+22:declare i64 @write(i32, ptr, i64) nounwind nonlazybind
+23:declare noalias ptr @malloc(i64) nounwind nonlazybind
+24:declare ptr @__errno_location() nounwind nonlazybind
+25:declare ptr @getenv(ptr nocapture readonly) nounwind nonlazybind
+26:declare ptr @llvm.frameaddress.p0(i32 immarg)
+27:declare void @_exit(i32) noreturn nounwind nonlazybind
+28:declare void @_longjmp(ptr, i32) noreturn nounwind nonlazybind
+29:declare void @free(ptr) nounwind nonlazybind
+30:declare void @llvm.memset.p0.i64(ptr nocapture writeonly, i8, i64, i1 immarg)
+31:declare { i64, i1 } @llvm.uadd.with.overflow.i64(i64, i64) nounwind readnone
+33:declare void @llvm.assume(i1 noundef)
+41:declare void @llvm.memcpy.p0.p0.i64(ptr noalias nocapture writeonly, ptr noalias nocapture readonly, i64, i1 immarg)

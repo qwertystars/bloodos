@@ -1,0 +1,56 @@
+orchestration mode=self-test overall=pass orchestrator=1.1.0 schema=1
+timestamp=2026-12-26T09:28:52Z
+scratch_existed=False scratch_created=True run_dir_removed=True scratch_error=None
+config_sha256=6391288e7dbb8bf305a0326cf4eb8c0aceff38899c37aa54bf46cd6334d37747 orchestrator_sha256=8eaa0a8ef6c38690da8269d3e4413c44d5a8c2f985c8068a3c0b326553c084b2 git_head=a2c6bd6c0581f8af81d094597b25fb0744c9d6fe8ff63b88aed04dbc24eaac59
+assertions pass=21 failure=0 total=21
+[PASS] self-pass (22.8ms) scope=synthetic_test_only all_steps_passed
+  - print-pass: pass exit=0 timeout=False output_limit=False duration_ms=20.09
+  source_integrity unchanged=True sha256=df871cb3963fa90f
+[FAILURE] self-failure (22.15ms) scope=synthetic_test_only step_failed:exit-7:exit=7
+  - exit-7: failure exit=7 timeout=False output_limit=False duration_ms=19.39
+    diagnostic_excerpt:
+      === stdout ===
+      
+      === stderr ===
+  source_integrity unchanged=True sha256=86cf6e7ccb2a1e92
+[BLOCKED] self-blocked (0.12ms) scope=synthetic_test_only required_prerequisite_missing:tool:__bloodos_missing_required_tool__
+[SKIPPED] self-skipped (0.12ms) scope=synthetic_test_only optional_prerequisite_missing:tool:__bloodos_missing_optional_tool__
+[FAILURE] self-timeout (252.99ms) scope=synthetic_test_only step_timeout:sleep-past-bound
+  - sleep-past-bound: failure exit=-9 timeout=True output_limit=False duration_ms=250.07
+    diagnostic_excerpt:
+      === stdout ===
+      
+      === stderr ===
+  source_integrity unchanged=True sha256=df871cb3963fa90f
+[PASS] self-source-preserved (44.43ms) scope=synthetic_test_only all_steps_passed
+  - mutate-copy-only: pass exit=0 timeout=False output_limit=False duration_ms=40.67
+  source_integrity unchanged=True sha256=433355c638850716
+[FAILURE] self-budget-overrun (407.81ms) scope=synthetic_test_only step_timeout:step-b
+  - step-a: pass exit=0 timeout=False output_limit=False duration_ms=275.47
+  - step-b: failure exit=-9 timeout=True output_limit=False duration_ms=127.98
+    diagnostic_excerpt:
+      === stdout ===
+      
+      === stderr ===
+  source_integrity unchanged=True sha256=df871cb3963fa90f
+PASS self-pass: expected=pass observed=pass reason=all_steps_passed
+PASS self-failure: expected=failure observed=failure reason=step_failed:exit-7:exit=7
+PASS self-blocked: expected=blocked observed=blocked reason=required_prerequisite_missing:tool:__bloodos_missing_required_tool__
+PASS self-skipped: expected=skipped observed=skipped reason=optional_prerequisite_missing:tool:__bloodos_missing_optional_tool__
+PASS self-timeout: expected=failure observed=failure reason=step_timeout:sleep-past-bound
+PASS self-source-preserved: expected=pass observed=pass reason=all_steps_passed
+PASS cumulative-deadline-fails-closed: expected=failure observed=failure reason=step_timeout:step-b
+PASS live-output-limit-fails-closed: expected=failure observed=failure reason=output_limit_exceeded
+PASS bounded-diagnostics-preserve-failure-summary: expected=present observed=present reason=
+PASS preexisting-scratch-preserved: expected=preserved observed=0o755 reason=
+PASS boot-fixture-valid-pass: expected=pass observed=pass reason=
+PASS boot-artifact-tamper-fail-closed: expected=failure observed=failure reason=boot/out:artifact_pin_mismatch:boot-image.elf;boot/out:artifact_manifest_mismatch:boot-image.elf
+PASS boot-pin-stale-fail-closed: expected=failure observed=failure reason=boot/out:manifest_pin_mismatch:boot-image.elf;boot/out:artifact_pin_mismatch:boot-image.elf
+PASS boot-manifest-hash-fail-closed: expected=failure observed=failure reason=boot/out:manifest_sha256_mismatch;boot/out:blank_manifest_line:3
+PASS boot-unlisted-entry-fail-closed: expected=failure observed=failure reason=unexpected_boot_entry:extra-unlisted.elf
+PASS boot-legacy-archive-tamper-fail-closed: expected=failure observed=failure reason=legacy-v1:artifact_pin_mismatch:kernel-payload.elf;legacy-v1:artifact_manifest_mismatch:kernel-payload.elf
+PASS boot-missing-artifact-fail-closed: expected=failure observed=failure reason=boot/out:missing_or_symlink_artifact:kernel-payload.elf
+PASS current-historical-boot-artifacts-pinned-pass: expected=pass observed=pass reason=verified
+PASS boot-historical-scope-separated-from-current-rebuild: expected=separated observed=separated reason=
+PASS copied-suite-did-not-mutate-original: expected=original observed=original reason=
+PASS timeout-bounded: expected=<=2s observed=0.34s reason=

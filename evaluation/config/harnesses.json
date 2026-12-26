@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "harnesses": {
+    "mock-scripted": {
+      "schema_version": 1,
+      "kind": "scripted",
+      "enabled": true,
+      "label": "Deterministic scripted mock harness (framework validation only; NOT a real model)",
+      "model": "mock-deterministic-v1",
+      "evidence_scope": "mock"
+    },
+    "external-template": {
+      "schema_version": 1,
+      "kind": "external_command",
+      "enabled": false,
+      "label": "External multi-model harness template (configure before use)",
+      "model": "configure-me",
+      "evidence_scope": "external-model",
+      "argv": [
+        "echo",
+        "configure argv to invoke your agent CLI; placeholders: {prompt_file} {workdir} {result_file} {model}"
+      ],
+      "env_inherit": [],
+      "extra_binds": [],
+      "timeout_s": 120.0,
+      "protocol": {
+        "invocation": "Runner executes argv inside the agent sandbox. The agent process must not see hidden verifier scripts.",
+        "placeholders": {
+          "{prompt_file}": "sandbox path of .prompt.md",
+          "{workdir}": "sandbox workdir /tmp/work",
+          "{result_file}": "sandbox path where harness must write JSON result",
+          "{model}": "model field from this harness config",
+          "{prompt}": "prompt text (optional; prefer prompt_file)"
+        },
+        "result_json_required_fields": [
+          "schema_version",
+          "completed_claim",
+          "usage.input_tokens",
+          "usage.output_tokens",
+          "usage.total_tokens",
+          "calls.model",
+          "calls.tool",
+          "calls.total"
+        ],
+        "null_policy": "If provider does not report a field, write null; never fabricate zero.",
+        "env_inherit_policy": "List provider key variable names here; values are inherited from parent env into the sandbox environment and never written to results/logs.",
+        "multi_model": "Define one harness entry per (model,harness) pair with identical kind/protocol; select all with --harness id1,id2 to plan/run a multi-model harness campaign. Compare pairs by group with compare.py."
+      }
+    },
+    "human-manual": {
+      "schema_version": 1,
+      "kind": "human",
+      "enabled": false,
+      "label": "Human operator protocol (use human-packet / human-ingest commands)",
+      "model": "human-person",
+      "evidence_scope": "human"
+    }
+  }
+}

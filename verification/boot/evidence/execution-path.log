@@ -1,0 +1,48 @@
+== QEMU in_asm execution trace summary (positive image, QEMU 10.2.1) ==
+Source raw log: verification/boot/evidence/qemu-inasm.log
+QEMU exit code: 85
+
+Executed guest translation blocks (address lines in 0x10xxxx / 0x40xxxx range):
+15875:0x00100010:  
+15880:0x0010001e:  
+15885:0x00100020:  
+15890:0x00100022:  
+15895:0x00100025:  
+15900:0x0010002b:  
+15905:0x00100033:  
+15910:0x00100041:  
+15915:0x0010004c:  
+15920:0x00100300:  
+15925:0x00401020:  
+15931:0x00401200:  
+15938:0x0040125d:  
+15943:0x004012bb:  
+15948:0x00401262:  
+15953:0x00401281:  
+15958:0x00401299:  
+15963:0x00401248:  
+15968:0x004012a7:  
+15973:0x004012c0:  
+15979:0x0040104f:  
+15985:0x0040108a:  
+15992:0x004010da:  
+15997:0x004010f8:  
+16003:0x00100316:  
+16008:0x0010031e:  
+
+Absence checks (count of block address lines):
+  0x00401000: 0
+  0x0040100b: 0
+  0x00401013: 0
+  0x00401015: 0
+  0x00401020: 1
+  0x00401170: 0
+  0x004011d2: 0
+  0x00401200: 1
+  0x00401310: 0
+  0x00401329: 0
+  0x00401335: 0
+
+Note: 0x401000/0x40100b/0x401013 are the compiler startup stub and Linux exit_group tail.
+0x401310/0x401329/0x401335 are the compiler trap helper and its Linux write/exit_group syscalls.
+None of those blocks appear; the trampoline calls 0x401020 directly and returns to 0x100316.

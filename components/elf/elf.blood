@@ -1,0 +1,536 @@
+/// Bounded, no-heap ELF64 little-endian x86-64 load-plan validation for a future
+/// confined compatibility loader (architecture I4).
+///
+/// This is pure integer/array/slice logic: it allocates no heap objects, calls no host
+/// service, uses no libc or foreign tooling, and has no writable static data. It reads
+/// only the ELF header, the bounded program-header table, and the PT_LOAD/PT_INTERP
+/// metadata fields. It never executes guest code and never reads segment payload bytes.
+///
+/// `validate(bytes, file_len)` treats `bytes` as the file prefix starting at offset 0
+/// and `file_len` as the authenticated total image length. `bytes` must cover the header,
+/// the whole program-header table, and (when present) the interpreter path bytes; it may
+/// be the whole file (`bytes.len() == file_len`) or a bounded metadata prefix
+/// (`bytes.len() <= file_len`). Segment file ranges are validated against `file_len`.
+namespace elf;
+
+/// Size of the ELF64 file header (`Elf64_Ehdr`).
+pub const ELF_HEADER_BYTES: u64 = 64u64;
+/// Size of one ELF64 program header (`Elf64_Phdr`).
+pub const PROGRAM_HEADER_BYTES: u64 = 56u64;
+/// Mapping/page congruence size enforced for PT_LOAD segments on x86-64.
+pub const PAGE_SIZE: u64 = 4096u64;
+/// Maximum program headers accepted (all bounded stack storage).
+pub const MAX_PROGRAM_HEADERS: u64 = 64u64;
+/// Maximum PT_LOAD segments retained in one load plan.
+pub const MAX_LOAD_SEGMENTS: u64 = 16u64;
+/// Maximum PT_INTERP file size including its terminating NUL.
+pub const MAX_INTERPRETER_BYTES: u64 = 256u64;
+
+/// ELF identification/header constants (System V gABI 4.1, ELF64).
+pub const ELFCLASS64: u8 = 2u8;
+pub const ELFDATA2LSB: u8 = 1u8;
+pub const EV_CURRENT: u8 = 1u8;
+pub const ET_EXEC: u16 = 2u16;
+pub const ET_DYN: u16 = 3u16;
+pub const EM_X86_64: u16 = 62u16;
+pub const PT_LOAD: u32 = 1u32;
+pub const PT_INTERP: u32 = 3u32;
+pub const PF_X: u32 = 1u32;
+pub const PF_W: u32 = 2u32;
+pub const PF_R: u32 = 4u32;
+pub const OSABI_SYSV: u8 = 0u8;
+pub const OSABI_GNU: u8 = 3u8;
+
+/// Exclusive upper bound of the 47-bit lower canonical user range on 4-level x86-64.
+pub const USER_ADDR_LIMIT: u64 = 0x0000800000000000u64;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+priv const PAGE_MASK: u64 = 0xfffffffffffff000u64;
+priv const VALID_SEGMENT_FLAGS: u32 = 0x00000007u32;
+
+/// Distinguished ELF container type. `Exec` is fixed at link addresses (load bias 0);
+/// `Dyn` is position independent (PIE executable or shared object) and requires a
+/// loader-chosen base. Whether an ET_DYN has an entry and/or interpreter is in the plan.
+@derive(Eq, Show, Copy)
+pub enum ElfKind {
+    Exec,
+    Dyn,
+}
+
+/// Why a load-plan validation was refused. Every error is a structured refusal; no
+/// partially valid plan is returned.
+@derive(Eq, Show, Copy)
+pub enum ElfError {
+    TruncatedHeader,
+    BadMagic,
+    BadIdentVersion,
+    NotElf64LittleEndian,
+    UnsupportedOsAbi,
+    UnsupportedType,
+    UnsupportedMachine,
+    UnsupportedVersion,
+    UnsupportedFlags,
+    BadHeaderSize,
+    BadProgramHeaderSize,
+    TooManyProgramHeaders,
+    BadProgramHeaderRange,
+    InvalidFileLength,
+    MetadataTruncated,
+    NoLoadSegments,
+    TooManyLoadSegments,
+    BadSegmentPermissions,
+    WritableExecutableSegment,
+    EmptySegment,
+    BadSegmentSizes,
+    SegmentFileRange,
+    SegmentAddressOverflow,
+    SegmentAddressLimit,
+    BadSegmentAlignment,
+    MisalignedSegment,
+    UnsortedSegments,
+    OverlappingSegments,
+    NoExecutableSegment,
+    DuplicateInterpreter,
+    BadInterpreterSize,
+    InterpreterRange,
+    BadInterpreterPath,
+    MissingEntry,
+    EntryOutsideSegment,
+}
+
+/// One validated PT_LOAD descriptor. `file_size` is `< 0`, zero, or positive file-backed
+/// bytes; `mem_size >= file_size` includes zero-filled BSS. `align` is the on-disk
+/// `p_align` (0/1 mean no configured alignment, otherwise a power of two).
+@derive(Eq, Show, Copy)
+pub struct LoadSegment {
+    pub file_offset: u64,
+    pub vaddr: u64,
+    pub file_size: u64,
+    pub mem_size: u64,
+    pub align: u64,
+    pub flags: u32,
+}
+
+/// One validated PT_INTERP reference. `length` excludes the trailing NUL and
+/// `file_offset` points at the first byte of the interpreter path in the image.
+@derive(Eq, Show, Copy)
+pub struct Interpreter {
+    pub present: bool,
+    pub file_offset: u64,
+    pub length: u64,
+}
+
+/// A bounded load plan returned by validation. No heap allocation is performed; the
+/// fixed `segments` array holds at most `MAX_LOAD_SEGMENTS` entries and entries
+/// `segment_count..MAX_LOAD_SEGMENTS` are zeroed placeholders.
+@derive(Eq, Show)
+pub struct LoadPlan {
+    pub kind: ElfKind,
+    pub osabi: u8,
+    pub entry: u64,
+    pub has_entry: bool,
+    pub interpreter: Interpreter,
+    pub segment_count: u64,
+    pub segments: [LoadSegment; 16],
+    pub min_vaddr: u64,
+    pub max_vaddr: u64,
+    pub span_start: u64,
+    pub span_end: u64,
+    pub total_mem_bytes: u64,
+}
+
+priv fn load_u16_le(bytes: [u8], at: u64) -> u16 {
+    bytes[at].to_u16() | (bytes[at + 1u64].to_u16() << 8u16)
+}
+
+priv fn load_u32_le(bytes: [u8], at: u64) -> u32 {
+    bytes[at].to_u32()
+        | (bytes[at + 1u64].to_u32() << 8u32)
+        | (bytes[at + 2u64].to_u32() << 16u32)
+        | (bytes[at + 3u64].to_u32() << 24u32)
+}
+
+priv fn load_u64_le(bytes: [u8], at: u64) -> u64 {
+    load_u32_le(bytes, at).to_u64() | (load_u32_le(bytes, at + 4u64).to_u64() << 32u64)
+}
+
+priv fn empty_segment() -> LoadSegment {
+    LoadSegment {
+        file_offset: 0u64,
+        vaddr: 0u64,
+        file_size: 0u64,
+        mem_size: 0u64,
+        align: 0u64,
+        flags: 0u32,
+    }
+}
+
+priv fn empty_plan() -> LoadPlan {
+    LoadPlan {
+        kind: ElfKind.Exec,
+        osabi: 0u8,
+        entry: 0u64,
+        has_entry: false,
+        interpreter: Interpreter { present: false, file_offset: 0u64, length: 0u64 },
+        segment_count: 0u64,
+        segments: [empty_segment(); 16],
+        min_vaddr: 0u64,
+        max_vaddr: 0u64,
+        span_start: 0u64,
+        span_end: 0u64,
+        total_mem_bytes: 0u64,
+    }
+}
+
+priv fn page_down(x: u64) -> u64 {
+    x & PAGE_MASK
+}
+
+priv fn page_up(x: u64) -> Option<u64> {
+    if x > U64_MAX - (PAGE_SIZE - 1u64) {
+        .None
+    } else {
+        .Some((x + PAGE_SIZE - 1u64) & PAGE_MASK)
+    }
+}
+
+priv fn is_power_of_two(x: u64) -> bool {
+    x != 0u64 && (x & (x - 1u64)) == 0u64
+}
+
+priv fn interp_char_ok(c: u8) -> bool {
+    c >= 0x21u8 && c <= 0x7eu8 && c != 0x5cu8
+}
+
+priv fn interp_component_dot(bytes: [u8], start: u64, end: u64) -> bool {
+    let len = end - start
+    if len == 0u64 {
+        return true
+    }
+    if len == 1u64 && bytes[start] == 0x2eu8 {
+        return true
+    }
+    if len == 2u64 && bytes[start] == 0x2eu8 && bytes[start + 1u64] == 0x2eu8 {
+        return true
+    }
+    false
+}
+
+priv fn valid_interp_path(bytes: [u8], off: u64, path_len: u64) -> bool {
+    if path_len == 0u64 || bytes[off] != 0x2fu8 {
+        return false
+    }
+    let comp_start = 1u64
+    let i = 1u64
+    while i < path_len {
+        let c = bytes[off + i]
+        if c == 0x2fu8 {
+            if interp_component_dot(bytes, off + comp_start, off + i) {
+                return false
+            }
+            comp_start = i + 1u64
+        } else {
+            if !interp_char_ok(c) {
+                return false
+            }
+        }
+        i = i + 1u64
+    }
+    if interp_component_dot(bytes, off + comp_start, off + path_len) {
+        return false
+    }
+    true
+}
+
+priv fn entry_in_exec_file_segment(
+    entry: u64,
+    segments: [LoadSegment],
+    count: u64,
+) -> bool {
+    let found = false
+    for i in 0..count {
+        let s = segments[i]
+        if (s.flags & PF_X) != 0u32 && s.file_size > 0u64
+            && entry >= s.vaddr && entry < s.vaddr + s.file_size {
+            found = true
+        }
+    }
+    found
+}
+
+/// Validate an ELF64 little-endian x86-64 image header, bounded program-header table,
+/// PT_LOAD load plan, and optional PT_INTERP into a fixed-size `LoadPlan`.
+///
+/// `bytes` must start at file offset 0 and contain the ELF header, the complete
+/// program-header table, and the PT_INTERP path bytes (if any); it may be a bounded
+/// metadata prefix no longer than `file_len`. Segment payload bytes are not read.
+/// Every arithmetic addition/rounding used for ranges, page spans, and entry checks is
+/// overflow-checked. All failures return a typed `ElfError` and no partial plan.
+pub fn LoadPlan.validate(bytes: [u8], file_len: u64) -> LoadPlan fails { ElfError } {
+    if file_len < ELF_HEADER_BYTES {
+        fail ElfError.TruncatedHeader
+    }
+    if bytes.len() > file_len {
+        fail ElfError.InvalidFileLength
+    }
+    if bytes.len() < ELF_HEADER_BYTES {
+        fail ElfError.MetadataTruncated
+    }
+    if !(bytes[0] == 0x7fu8 && bytes[1] == 0x45u8 && bytes[2] == 0x4cu8 && bytes[3] == 0x46u8) {
+        fail ElfError.BadMagic
+    }
+    if bytes[4] != ELFCLASS64 || bytes[5] != ELFDATA2LSB {
+        fail ElfError.NotElf64LittleEndian
+    }
+    if bytes[6] != EV_CURRENT {
+        fail ElfError.BadIdentVersion
+    }
+    let osabi = bytes[7]
+    if osabi != OSABI_SYSV && osabi != OSABI_GNU {
+        fail ElfError.UnsupportedOsAbi
+    }
+    if bytes[8] != 0u8 {
+        fail ElfError.UnsupportedOsAbi
+    }
+    for i in 9..16u64 {
+        if bytes[i] != 0u8 {
+            fail ElfError.BadIdentVersion
+        }
+    }
+    let e_type = load_u16_le(bytes, 16u64)
+    if e_type != ET_EXEC && e_type != ET_DYN {
+        fail ElfError.UnsupportedType
+    }
+    if load_u16_le(bytes, 18u64) != EM_X86_64 {
+        fail ElfError.UnsupportedMachine
+    }
+    if load_u32_le(bytes, 20u64) != EV_CURRENT.to_u32() {
+        fail ElfError.UnsupportedVersion
+    }
+    let entry = load_u64_le(bytes, 24u64)
+    let phoff = load_u64_le(bytes, 32u64)
+    let flags = load_u32_le(bytes, 48u64)
+    if flags != 0u32 {
+        fail ElfError.UnsupportedFlags
+    }
+    if load_u16_le(bytes, 52u64) != ELF_HEADER_BYTES.to_u16() {
+        fail ElfError.BadHeaderSize
+    }
+    if load_u16_le(bytes, 54u64) != PROGRAM_HEADER_BYTES.to_u16() {
+        fail ElfError.BadProgramHeaderSize
+    }
+    let phnum = load_u16_le(bytes, 56u64).to_u64()
+    if phnum == 0u64 {
+        fail ElfError.NoLoadSegments
+    }
+    if phnum > MAX_PROGRAM_HEADERS {
+        fail ElfError.TooManyProgramHeaders
+    }
+    if phoff < ELF_HEADER_BYTES {
+        fail ElfError.BadProgramHeaderRange
+    }
+    if phoff > file_len {
+        fail ElfError.BadProgramHeaderRange
+    }
+    let ph_bytes = phnum * PROGRAM_HEADER_BYTES
+    if ph_bytes > file_len - phoff {
+        fail ElfError.BadProgramHeaderRange
+    }
+    let ph_end = phoff + ph_bytes
+    if ph_end > bytes.len() {
+        fail ElfError.MetadataTruncated
+    }
+
+    let segments: [LoadSegment; 16] = [empty_segment(); 16]
+    let segment_count = 0u64
+    let interp = Interpreter { present: false, file_offset: 0u64, length: 0u64 }
+
+    for i in 0..phnum {
+        let at = phoff + i * PROGRAM_HEADER_BYTES
+        let p_type = load_u32_le(bytes, at)
+        let p_flags = load_u32_le(bytes, at + 4u64)
+        let p_offset = load_u64_le(bytes, at + 8u64)
+        let p_vaddr = load_u64_le(bytes, at + 16u64)
+        let p_filesz = load_u64_le(bytes, at + 32u64)
+        let p_memsz = load_u64_le(bytes, at + 40u64)
+        let p_align = load_u64_le(bytes, at + 48u64)
+
+        if p_type == PT_LOAD {
+            if segment_count >= MAX_LOAD_SEGMENTS {
+                fail ElfError.TooManyLoadSegments
+            }
+            if (p_flags & (VALID_SEGMENT_FLAGS ^ 0xffffffffu32)) != 0u32 {
+                fail ElfError.BadSegmentPermissions
+            }
+            if (p_flags & PF_W) != 0u32 && (p_flags & PF_X) != 0u32 {
+                fail ElfError.WritableExecutableSegment
+            }
+            if p_memsz == 0u64 {
+                fail ElfError.EmptySegment
+            }
+            if p_filesz > p_memsz {
+                fail ElfError.BadSegmentSizes
+            }
+            if p_offset > U64_MAX - p_filesz {
+                fail ElfError.SegmentFileRange
+            }
+            if p_offset + p_filesz > file_len {
+                fail ElfError.SegmentFileRange
+            }
+            if p_vaddr > U64_MAX - p_memsz {
+                fail ElfError.SegmentAddressOverflow
+            }
+            let vend = p_vaddr + p_memsz
+            if vend > USER_ADDR_LIMIT {
+                fail ElfError.SegmentAddressLimit
+            }
+            if p_align != 0u64 && p_align != 1u64 {
+                if !is_power_of_two(p_align) {
+                    fail ElfError.BadSegmentAlignment
+                }
+                if p_vaddr % p_align != p_offset % p_align {
+                    fail ElfError.MisalignedSegment
+                }
+            }
+            if (p_vaddr & (PAGE_SIZE - 1u64)) != (p_offset & (PAGE_SIZE - 1u64)) {
+                fail ElfError.MisalignedSegment
+            }
+            if segment_count > 0u64 && segments[segment_count - 1u64].vaddr >= p_vaddr {
+                fail ElfError.UnsortedSegments
+            }
+            segments[segment_count] = LoadSegment {
+                file_offset: p_offset,
+                vaddr: p_vaddr,
+                file_size: p_filesz,
+                mem_size: p_memsz,
+                align: p_align,
+                flags: p_flags,
+            }
+            segment_count = segment_count + 1u64
+        } else if p_type == PT_INTERP {
+            if interp.present {
+                fail ElfError.DuplicateInterpreter
+            }
+            if (p_flags & (VALID_SEGMENT_FLAGS ^ 0xffffffffu32)) != 0u32 {
+                fail ElfError.BadSegmentPermissions
+            }
+            if (p_flags & PF_R) == 0u32 {
+                fail ElfError.BadSegmentPermissions
+            }
+            if p_filesz < 2u64 || p_filesz > MAX_INTERPRETER_BYTES || p_memsz != p_filesz {
+                fail ElfError.BadInterpreterSize
+            }
+            if p_offset > U64_MAX - p_filesz {
+                fail ElfError.InterpreterRange
+            }
+            let iend = p_offset + p_filesz
+            if iend > file_len {
+                fail ElfError.InterpreterRange
+            }
+            if iend > bytes.len() {
+                fail ElfError.MetadataTruncated
+            }
+            if bytes[p_offset + p_filesz - 1u64] != 0u8 {
+                fail ElfError.BadInterpreterPath
+            }
+            let path_len = p_filesz - 1u64
+            if !valid_interp_path(bytes, p_offset, path_len) {
+                fail ElfError.BadInterpreterPath
+            }
+            interp.present = true
+            interp.file_offset = p_offset
+            interp.length = path_len
+        }
+    }
+
+    if segment_count == 0u64 {
+        fail ElfError.NoLoadSegments
+    }
+
+    let any_exec = false
+    let min_vaddr = segments[0].vaddr
+    let max_vaddr = segments[0].vaddr + segments[0].mem_size
+    let total_mem = 0u64
+    for i in 0..segment_count {
+        let s = segments[i]
+        if (s.flags & PF_X) != 0u32 {
+            any_exec = true
+        }
+        if s.vaddr < min_vaddr {
+            min_vaddr = s.vaddr
+        }
+        if s.vaddr + s.mem_size > max_vaddr {
+            max_vaddr = s.vaddr + s.mem_size
+        }
+        if s.mem_size > U64_MAX - total_mem {
+            fail ElfError.SegmentAddressOverflow
+        }
+        total_mem = total_mem + s.mem_size
+    }
+    if !any_exec {
+        fail ElfError.NoExecutableSegment
+    }
+
+    // Page-rounded PT_LOAD intervals must not overlap: a loader cannot give one page
+    // two different permissions, and overlapping mappings are a malformed plan.
+    for i in 0..segment_count {
+        let si = segments[i]
+        let si_start = page_down(si.vaddr)
+        let si_end_opt = page_up(si.vaddr + si.mem_size)
+        let si_end = match si_end_opt {
+            .Some(v) => v,
+            .None => fail ElfError.SegmentAddressOverflow,
+        }
+        for j in i + 1u64..segment_count {
+            let sj = segments[j]
+            let sj_start = page_down(sj.vaddr)
+            let sj_end_opt = page_up(sj.vaddr + sj.mem_size)
+            let sj_end = match sj_end_opt {
+                .Some(v) => v,
+                .None => fail ElfError.SegmentAddressOverflow,
+            }
+            if si_start < sj_end && sj_start < si_end {
+                fail ElfError.OverlappingSegments
+            }
+        }
+    }
+
+    let has_entry = entry != 0u64
+    if e_type == ET_EXEC {
+        if !has_entry {
+            fail ElfError.MissingEntry
+        }
+        if !entry_in_exec_file_segment(entry, segments, segment_count) {
+            fail ElfError.EntryOutsideSegment
+        }
+    } else {
+        if interp.present && !has_entry {
+            fail ElfError.MissingEntry
+        }
+        if has_entry && !entry_in_exec_file_segment(entry, segments, segment_count) {
+            fail ElfError.EntryOutsideSegment
+        }
+    }
+
+    let span_start = page_down(min_vaddr)
+    let span_end_opt = page_up(max_vaddr)
+    let span_end = match span_end_opt {
+        .Some(v) => v,
+        .None => fail ElfError.SegmentAddressOverflow,
+    }
+
+    LoadPlan {
+        kind: if e_type == ET_DYN { ElfKind.Dyn } else { ElfKind.Exec },
+        osabi: osabi,
+        entry: entry,
+        has_entry: has_entry,
+        interpreter: interp,
+        segment_count: segment_count,
+        segments: segments,
+        min_vaddr: min_vaddr,
+        max_vaddr: max_vaddr,
+        span_start: span_start,
+        span_end: span_end,
+        total_mem_bytes: total_mem,
+    }
+}

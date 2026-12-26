@@ -1,0 +1,206 @@
+{
+  "bounds": {
+    "default_timeout_s": 60,
+    "max_log_tail_chars": 8000,
+    "max_output_bytes": 2000000,
+    "max_timeout_s": 180,
+    "max_total_duration_s": 300
+  },
+  "config_version": 1,
+  "orchestrator_version": "1.0.0",
+  "schema": 1,
+  "suites": [
+    {
+      "default_enabled": true,
+      "id": "sessions-model",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [],
+      "required_prerequisites": [
+        "tool:python3",
+        "blood"
+      ],
+      "timeout_s": 45,
+      "title": "Session ownership/delegation policy model (VM checks)"
+    },
+    {
+      "default_enabled": true,
+      "id": "recovery-model",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "required_prerequisites": [
+        "tool:bash",
+        "blood"
+      ],
+      "timeout_s": 45,
+      "title": "Transactional recovery record model (isolated component harness)"
+    },
+    {
+      "default_enabled": true,
+      "id": "memory-model",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [],
+      "required_prerequisites": [
+        "tool:bash",
+        "blood",
+        "tool:file",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:strings",
+        "tool:sha256sum"
+      ],
+      "timeout_s": 45,
+      "title": "No-heap physical-frame allocator model (isolated component harness)"
+    },
+    {
+      "default_enabled": true,
+      "id": "boot-artifacts",
+      "kind": "boot_artifact_integrity",
+      "optional_prerequisites": [],
+      "required_prerequisites": [],
+      "timeout_s": 10,
+      "title": "Pinned boot artifact integrity (fail closed on stale/mismatch)"
+    },
+    {
+      "default_enabled": true,
+      "id": "elf-model",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:file",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:strings"
+      ],
+      "timeout_s": 45,
+      "title": "ELF64 load-plan static validator model (isolated component harness)"
+    },
+    {
+      "default_enabled": false,
+      "id": "compatibility-tests",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [],
+      "required_prerequisites": [
+        "tool:python3",
+        "tool:dpkg-deb",
+        "tool:readelf",
+        "tool:nm",
+        "tool:gpgv"
+      ],
+      "timeout_s": 90,
+      "title": "Compatibility static-slice validation suite (isolated copy + inventory; opt-in while lane updates)"
+    },
+    {
+      "default_enabled": false,
+      "id": "evaluation-tests",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [
+        "tool:bwrap",
+        "tool:qemu-system-x86_64"
+      ],
+      "required_prerequisites": [
+        "tool:python3"
+      ],
+      "timeout_s": 120,
+      "title": "Independent evaluation framework validation suite (isolated copy)"
+    },
+    {
+      "default_enabled": false,
+      "id": "inventory-tests",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [],
+      "required_prerequisites": [
+        "tool:python3",
+        "tool:gpgv"
+      ],
+      "timeout_s": 180,
+      "title": "Inventory regression suite (isolated copy; bounded rebuild)"
+    },
+    {
+      "default_enabled": false,
+      "id": "boot-milestone",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [
+        "tool:qemu-system-x86_64",
+        "llvm-bin"
+      ],
+      "required_prerequisites": [
+        "tool:bash",
+        "blood",
+        "tool:timeout",
+        "tool:readelf",
+        "tool:strings"
+      ],
+      "timeout_s": 75,
+      "title": "Historical boot milestone QEMU fixture (isolated copy; optional QEMU prerequisite)"
+    },
+    {
+      "default_enabled": false,
+      "id": "verification-compatibility",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [],
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "tool:dpkg-deb",
+        "tool:readelf",
+        "tool:nm",
+        "tool:gpgv"
+      ],
+      "timeout_s": 150,
+      "title": "Independent compatibility verification suite (isolated copy)"
+    },
+    {
+      "default_enabled": false,
+      "id": "verification-memory",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:readelf",
+        "tool:ldd"
+      ],
+      "timeout_s": 120,
+      "title": "Independent memory verification suite (isolated copy)"
+    },
+    {
+      "default_enabled": false,
+      "id": "verification-sessions-recheck",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "required_prerequisites": [
+        "tool:bash",
+        "blood"
+      ],
+      "timeout_s": 120,
+      "title": "Independent sessions recheck suite (isolated copy; preserves copied historical artifacts)"
+    },
+    {
+      "default_enabled": false,
+      "id": "verification-recovery",
+      "kind": "isolated_copy_commands",
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "required_prerequisites": [
+        "tool:bash",
+        "blood"
+      ],
+      "timeout_s": 120,
+      "title": "Independent recovery verification/recheck suite (isolated copy; preserves copied historical artifacts)"
+    }
+  ],
+  "type": "orchestration_listing"
+}

@@ -1,0 +1,103 @@
+/// Small runnable smoke path for the structured query prototype over the real sessions model.
+/// Exit 0 means scoped discovery, authorization/revocation, generation checks, and audit held;
+/// detailed negative/conformance cases live in introspection_tests.blood.
+namespace introspection.demo;
+
+priv fn require(ok: bool) -> () fails { sessions.Failure } {
+    if !ok {
+        fail sessions.Failure.InvalidConfig
+    }
+}
+
+priv fn q(
+    scope: introspection.Scope,
+    selector: introspection.Selector,
+) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope,
+        selector,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+priv fn run() -> () fails { sessions.Failure } {
+    let cfg = sessions.Config {
+        max_displays: 2u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 8u64,
+    }
+    let manifest = introspection.Manifest.from_config(
+        introspection.GenerationId.from_raw(1u64), cfg,
+    )
+    let s = introspection.Service.new(cfg, manifest)?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let agent = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _private = s.open_display(agent)?
+    let hc = match (try s.bind(human)) {
+        .Ok(c) => c,
+        .Err(_) => fail sessions.Failure.InvalidConfig,
+    }
+    let ac = match (try s.bind(agent)) {
+        .Ok(c) => c,
+        .Err(_) => fail sessions.Failure.InvalidConfig,
+    }
+    let human_snap = match (try s.query(
+        hc, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail sessions.Failure.InvalidConfig,
+    }
+    require(human_snap.running.len() == 2u64)?
+    let agent_denied = match (try s.query(
+        ac, q(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    )) {
+        .Ok(_) => false,
+        .Err(err) => err.code == introspection.FailureCode.ScopeDenied,
+    }
+    require(agent_denied)?
+    let main = match s.display_of(human) {
+        .Some(d) => d,
+        .None => fail sessions.Failure.DisplayNotFound,
+    }
+    let cap = s.grant(human, agent, main, sessions.Rights.view_only(), 4u64)?
+    let shared = match (try s.query(
+        ac, q(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    )) {
+        .Ok(v) => v,
+        .Err(_) => fail sessions.Failure.InvalidConfig,
+    }
+    require(shared.running.len() == 1u64)?
+    require(s.revoke(human, cap)? == 1u64)?
+    let revoked = match (try s.query(
+        ac, q(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    )) {
+        .Ok(_) => false,
+        .Err(err) => err.code == introspection.FailureCode.AuthorityRevoked,
+    }
+    require(revoked)?
+    s.advance_generation(introspection.GenerationId.from_raw(2u64))
+    let stale = match (try s.query(
+        ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    )) {
+        .Ok(_) => false,
+        .Err(err) => err.code == introspection.FailureCode.SessionStale,
+    }
+    require(stale)?
+    let audit = s.audit_records()
+    require(audit.len() == 5u64)?
+    let last = audit[audit.len() - 1u64]
+    require(last.outcome is introspection.AuditOutcome.Denied)?
+    ()
+}
+
+pub fn main() -> u8 {
+    match (try run()) {
+        .Ok(_) => 0u8,
+        .Err(_) => 1u8,
+    }
+}

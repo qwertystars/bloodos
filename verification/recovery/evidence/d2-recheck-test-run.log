@@ -1,0 +1,114 @@
+== pinned compiler ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== component source hashes ==
+82e8b1563df991658c912a1641da99f57bc7522b5f1c2affb051ba91d3338fce  /home/srijan/development/bloodos/components/recovery/recovery.blood
+ce60ae90f42a40a809ff2e83e715afe53d254fb0cff4f7e7acdc9f08c0006a6e  /home/srijan/development/bloodos/components/recovery/recovery_tests.blood
+86c25eedfaaf3fc2e0f256916e89f75d7a30a767fb8e0ad3d856b60dfd4a9515  /home/srijan/development/bloodos/components/recovery/demo.blood
+fadba07fe735b4e25d53cea0986970af0096e64501f50801c5216d78b57415c0  /home/srijan/development/bloodos/components/recovery/package.blood
+e65813257c186b7c65fddb7d2fb13251cfc9c0bc38657df819623945c559af1e  /home/srijan/development/bloodos/components/recovery/evidence/test-run.log
+fd243757f20ceb77456b437f51794cbd224a42953eb2c9957288b4c4382510b4  /home/srijan/development/bloodos/components/recovery/evidence/independent-probe.log
+== preserved historical verification artifacts ==
+6aef439036f695407ab7d769ff2b09c93632a215248b19791cd97f8232b634ba  /home/srijan/development/bloodos/verification/recovery/REPORT.md
+f14df15f58375aeac4f275cc5ac6b1c2b53e5d810d1606285e3d9d08b9861ca1  /home/srijan/development/bloodos/verification/recovery/evidence/test-run.log
+95c86eb3fad80eb20cf93e17dfbdd6e41293968e30aa5b5132b7049c7d221788  /home/srijan/development/bloodos/verification/recovery/RECHECK.md
+0a42331616b6e02737605f9fb6aaa5fb3ff6a98ab116de514e3480d3402c0c5e  /home/srijan/development/bloodos/verification/recovery/evidence/recheck-test-run.log
+e2653b7ddae5a4249dc9cbfaa623d274cb8a605dfcd3a6e45fd7118d4349d6da  /home/srijan/development/bloodos/verification/recovery/probes/check_replay_ambiguous_conformance.blood
+ba8502e4b9e36641f94805be9144e42eba039442e514d6a2af810e509deb37a5  /home/srijan/development/bloodos/verification/recovery/probes/explicit_recovery_conformance.blood
+== verification probe hashes ==
+e2653b7ddae5a4249dc9cbfaa623d274cb8a605dfcd3a6e45fd7118d4349d6da  /home/srijan/development/bloodos/verification/recovery/probes/check_replay_ambiguous_conformance.blood
+ba8502e4b9e36641f94805be9144e42eba039442e514d6a2af810e509deb37a5  /home/srijan/development/bloodos/verification/recovery/probes/explicit_recovery_conformance.blood
+== static boundary scan ==
+3:/// (`caps: []`): it encodes/decodes fixed-size records, selects the newest valid committed
+11:    caps: [],
+== baseline component harness (private scratch override) ==
+== pinned compiler ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== blood check . ==
+ok: check
+== blood test --engine vm . ==
+ok listed=0 picked=15 executed=15 passed=15 failed=0 skipped=0 refused=0
+== build and run demo ==
+ok: built recovery.demo.main -> /home/srijan/.cache/tmp/opencode/bloodos-recovery-verify/run/baseline/work/recovery-demo
+demo_exit=0
+== recorded evidence ==
+scope: host Blood VM/native model test; not a device/power-cut/guest result
+record_bytes=104 format_version=1
+cache=/home/srijan/.cache/tmp/opencode/bloodos-recovery-verify/run/baseline/cache
+== independent adversarial package (component sources + verification tests only) ==
+ok: check
+query-v2 test scope=reaching
+recovery.verify.independent D2 recheck: active explicit recovery marker blocks fresh and older replay in both orders (depth 0, Direct) native
+recovery.verify.independent D2 recheck: superseded recovery marker with newer terminal/nonterminal in both orders (depth 0, Direct) native
+recovery.verify.independent recheck: check_replay fails closed on equal-sequence ambiguous stores (depth 0, Direct) native
+recovery.verify.independent: additional interrupted transitions and selection precedence in both directions (depth 0, Direct) native
+recovery.verify.independent: ambiguous equal sequences, corrupt slots, and missing baseline classification (depth 0, Direct) native
+recovery.verify.independent: interrupted rollback, completed rollback, re-upgrade, and schema range checks (depth 0, Direct) native
+recovery.verify.independent: non-prefix window integrity (partition 0 of 4) (depth 0, Direct) native
+recovery.verify.independent: non-prefix window integrity (partition 1 of 4) (depth 0, Direct) native
+recovery.verify.independent: non-prefix window integrity (partition 2 of 4) (depth 0, Direct) native
+recovery.verify.independent: non-prefix window integrity (partition 3 of 4) (depth 0, Direct) native
+recovery.verify.independent: nonzero pair halves, schema boundaries, and valid nonterminal verified flags (depth 0, Direct) native
+recovery.verify.independent: rejects malformed lengths, fields, flags, reserved bits, checksum and semantics (depth 0, Direct) native
+recovery.verify.independent: replay outcomes, identity conflicts, finalization, malformed stores, and candidate errors (depth 0, Direct) native
+recovery.verify.independent: sparse splices, zeroed fields, reordered sectors, and truncated installs fail closed (depth 0, Direct) native
+recovery.verify.independent: version-1 frame layout, FNV reference checksum, and deterministic encoding (depth 0, Direct) native
+ok listed=15 picked=15 executed=0 passed=0 failed=0 skipped=0 refused=0
+ok listed=0 picked=15 executed=15 passed=15 failed=0 skipped=0 refused=0
+ok: built recovery.demo.main -> /home/srijan/.cache/tmp/opencode/bloodos-recovery-verify/run/work/independent-demo
+independent_demo_exit=0
+== independent conformance probe D1 (must pass) ==
+ok: check
+ok listed=0 picked=1 executed=1 passed=1 failed=0 skipped=0 refused=0
+d1_conformance_probe_exit=0
+== independent conformance probe D2 (must pass) ==
+ok: check
+ok listed=0 picked=4 executed=4 passed=4 failed=0 skipped=0 refused=0
+d2_conformance_probe_exit=0
+== public I3-facing surface (grep from source) ==
+25:pub const MAGIC: [u8; 4] = b"BTRC";
+28:pub const FORMAT_VERSION: u16 = 1u16;
+31:pub const RECORD_BYTES: u64 = 104u64;
+34:pub const CHECKSUM_BYTES: u64 = 8u64;
+37:pub const BODY_BYTES: u64 = RECORD_BYTES - CHECKSUM_BYTES;
+40:pub const VERIFIED_FLAG: u8 = 0x01u8;
+44:pub struct GenerationId {
+50:pub fn GenerationId.from_parts(lo: u64, hi: u64) -> GenerationId {
+55:pub fn GenerationId.is_zero(g: GenerationId) -> bool {
+62:pub struct SchemaVersion {
+68:pub fn SchemaVersion.new(major: u16, minor: u16) -> SchemaVersion {
+73:pub fn SchemaVersion.at_least(a: SchemaVersion, b: SchemaVersion) -> bool {
+82:pub fn SchemaVersion.at_most(a: SchemaVersion, b: SchemaVersion) -> bool {
+93:pub struct StateRef {
+101:pub fn StateRef.new(
+111:pub fn StateRef.is_zero(state: StateRef) -> bool {
+117:pub struct Pair {
+123:pub fn Pair.new(generation: GenerationId, state: StateRef) -> Pair {
+129:pub enum TxStatus {
+141:pub fn TxStatus.is_terminal(s: TxStatus) -> bool {
+149:pub fn TxStatus.requires_verified(s: TxStatus) -> bool {
+158:pub enum RecordError {
+186:pub struct Record {
+200:pub fn Record.pair(r: Record) -> Pair {
+234:pub fn frame_checksum(data: [u8]) -> u64 requires data.len == BODY_BYTES {
+248:pub fn Record.validate(r: Record) -> () fails { RecordError } {
+285:pub fn encode(r: Record) -> Vec<u8> fails { RecordError } {
+316:pub fn decode(raw: [u8]) -> Record fails { RecordError } {
+377:pub enum Slot {
+384:pub enum SlotHealth {
+392:pub enum RecoveryReason {
+402:pub struct IgnoredRecord {
+411:pub enum RecoveryDiagnosis {
+420:pub enum RecoveryDecision {
+437:pub struct RecoveryReport {
+444:pub fn RecoveryReport.selected_pair(report: RecoveryReport) -> Option<Pair> {
+522:pub fn classify_slot(raw: [u8]) -> SlotHealth {
+687:pub fn recover(slot_a: [u8], slot_b: [u8]) -> RecoveryReport {
+701:pub fn simulate_torn_write(old: [u8], new: [u8], written: u64) -> Vec<u8>
+721:pub enum ReplayConflict {
+731:pub enum ReplayCheck {
+855:pub fn check_replay(
+== recorded evidence ==
+scope: deterministic host Blood VM/native model over serialized bytes
+not_claimed: block device/filesystem/journal/fsync, QEMU/guest boot, hardware power cut, G4
+record_bytes=104 format_version=1
+private_cache=/home/srijan/.cache/tmp/opencode/bloodos-recovery-verify/run/cache (removed on exit)

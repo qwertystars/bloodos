@@ -1,0 +1,1885 @@
+/// Independent adversarial verification tests for `components/recovery/`.
+///
+/// These tests exercise the public API only and are intentionally distinct from the
+/// component's own `recovery_tests.blood`. They cover the version-1 frame/checksum
+/// layout, malformed-field rejection, additional interrupted transitions, interrupted
+/// and completed rollback/re-upgrade paths, replay conflicts, ambiguous stores, pair
+/// validation boundaries, and non-prefix/pale writes that the component's prefix-only
+/// `simulate_torn_write` helper does not model.
+///
+/// Scope: deterministic host Blood VM tests over byte vectors. They are not a block
+/// device, filesystem/journal, flush-ordering, QEMU guest, or hardware power-cut test.
+namespace recovery.verify;
+
+priv fn schema(major: u16, minor: u16) -> recovery.SchemaVersion {
+    recovery.SchemaVersion { major, minor }
+}
+
+priv fn p1() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId { lo: 0x0101_0101_0101_0101u64, hi: 0x0202_0202_0202_0202u64 },
+        state: recovery.StateRef {
+            schema: schema(1u16, 0u16),
+            epoch: 1u64,
+            digest_lo: 0x0303_0303_0303_0303u64,
+            digest_hi: 0x0404_0404_0404_0404u64,
+        },
+    }
+}
+
+priv fn p2() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId { lo: 0x0505_0505_0505_0505u64, hi: 0x0606_0606_0606_0606u64 },
+        state: recovery.StateRef {
+            schema: schema(2u16, 0u16),
+            epoch: 2u64,
+            digest_lo: 0x0707_0707_0707_0707u64,
+            digest_hi: 0x0808_0808_0808_0808u64,
+        },
+    }
+}
+
+priv fn pair_from(
+    gen_lo: u64,
+    gen_hi: u64,
+    schema_major: u16,
+    schema_minor: u16,
+    epoch: u64,
+    digest_lo: u64,
+    digest_hi: u64,
+) -> recovery.Pair {
+    recovery.Pair.new(
+        recovery.GenerationId.from_parts(gen_lo, gen_hi),
+        recovery.StateRef.new(
+            schema(schema_major, schema_minor),
+            epoch,
+            digest_lo,
+            digest_hi,
+        ),
+    )
+}
+
+priv fn rec(
+    sequence: u64,
+    status: recovery.TxStatus,
+    verified: bool,
+    transaction: u64,
+    idempotency: u64,
+    pair: recovery.Pair,
+    tick: u64,
+) -> recovery.Record {
+    rec_range(
+        sequence,
+        status,
+        verified,
+        transaction,
+        idempotency,
+        pair,
+        schema(1u16, 0u16),
+        schema(2u16, 9u16),
+        tick,
+    )
+}
+
+priv fn rec_range(
+    sequence: u64,
+    status: recovery.TxStatus,
+    verified: bool,
+    transaction: u64,
+    idempotency: u64,
+    pair: recovery.Pair,
+    min_schema: recovery.SchemaVersion,
+    max_schema: recovery.SchemaVersion,
+    tick: u64,
+) -> recovery.Record {
+    recovery.Record {
+        sequence,
+        status,
+        verified,
+        transaction,
+        idempotency,
+        generation: pair.generation,
+        state: pair.state,
+        min_schema,
+        max_schema,
+        tick,
+    }
+}
+
+priv fn encode_or_empty(r: recovery.Record) -> Vec<u8> {
+    match (try recovery.encode(r)) {
+        .Ok(raw) => raw,
+        .Err(_) => Vec.new<u8>(),
+    }
+}
+
+priv fn decode_rejected(raw: [u8]) -> bool {
+    match (try recovery.decode(raw)) {
+        .Ok(_) => false,
+        .Err(_) => true,
+    }
+}
+
+priv fn decode_error_is(raw: [u8], want: recovery.RecordError) -> bool {
+    match (try recovery.decode(raw)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn encode_error_is(r: recovery.Record, want: recovery.RecordError) -> bool {
+    match (try recovery.encode(r)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn check_replay_error_is(
+    slot_a: [u8],
+    slot_b: [u8],
+    candidate: recovery.Record,
+    want: recovery.RecordError,
+) -> bool {
+    match (try recovery.check_replay(slot_a, slot_b, candidate)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn replay_conflict_is(
+    slot_a: [u8],
+    slot_b: [u8],
+    candidate: recovery.Record,
+    want: recovery.ReplayConflict,
+) -> bool {
+    match (try recovery.check_replay(slot_a, slot_b, candidate)) {
+        .Ok(value) => match value {
+            .Conflict { reason } => reason == want,
+            _ => false,
+        },
+        .Err(_) => false,
+    }
+}
+
+priv fn selected_pair(report: recovery.RecoveryReport) -> Option<recovery.Pair> {
+    match report.decision {
+        .BootSelected { pair, .. } => Option.Some(pair),
+        .RecoveryRequired { .. } => Option.None,
+    }
+}
+
+priv fn reason_is(report: recovery.RecoveryReport, want: recovery.RecoveryReason) -> bool {
+    match report.decision {
+        .BootSelected { .. } => false,
+        .RecoveryRequired { reason } => reason == want,
+    }
+}
+
+priv fn boot_selected_matches(
+    report: recovery.RecoveryReport,
+    want_slot: recovery.Slot,
+    want_record: recovery.Record,
+    want_diagnosis: recovery.RecoveryDiagnosis,
+) -> bool {
+    match report.decision {
+        .BootSelected {
+            slot,
+            pair,
+            status,
+            sequence,
+            transaction,
+            idempotency,
+            tick,
+            diagnosis,
+        } => {
+            slot == want_slot
+                && pair == want_record.pair()
+                && status == want_record.status
+                && sequence == want_record.sequence
+                && transaction == want_record.transaction
+                && idempotency == want_record.idempotency
+                && tick == want_record.tick
+                && diagnosis == want_diagnosis
+        }
+        .RecoveryRequired { .. } => false,
+    }
+}
+
+priv fn copy_bytes(raw: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(raw.len)
+    for i in 0..raw.len {
+        out.push(raw[i])
+    }
+    out
+}
+
+priv fn bytes_from(raw: [u8]) -> std.bytes.Bytes {
+    std.bytes.Bytes.from_vec(copy_bytes(raw))
+}
+
+priv fn seal(move b: std.bytes.Bytes) -> Vec<u8> {
+    let checksum = recovery.frame_checksum(b.view_of()[0..recovery.BODY_BYTES])
+    b.put_u64_le(recovery.BODY_BYTES, checksum)
+    b.into_vec()
+}
+
+priv fn craft_u8(raw: [u8], at: u64, value: u8) -> Vec<u8> {
+    let b = bytes_from(raw)
+    b.set(at, value)
+    seal(b)
+}
+
+priv fn craft_u16(raw: [u8], at: u64, value: u16) -> Vec<u8> {
+    let b = bytes_from(raw)
+    b.put_u16_le(at, value)
+    seal(b)
+}
+
+priv fn craft_u32(raw: [u8], at: u64, value: u32) -> Vec<u8> {
+    let b = bytes_from(raw)
+    b.put_u32_le(at, value)
+    seal(b)
+}
+
+priv fn craft_u64(raw: [u8], at: u64, value: u64) -> Vec<u8> {
+    let b = bytes_from(raw)
+    b.put_u64_le(at, value)
+    seal(b)
+}
+
+priv fn flip_bit(raw: [u8], at: u64, mask: u8) -> Vec<u8> {
+    let b = bytes_from(raw)
+    let old = raw[at]
+    b.set(at, old ^ mask)
+    b.into_vec()
+}
+
+priv fn truncate_bytes(raw: [u8], length: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(length)
+    for i in 0..length {
+        out.push(raw[i])
+    }
+    out
+}
+
+priv fn append_byte(raw: [u8], extra: u8) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(raw.len + 1u64)
+    for i in 0..raw.len {
+        out.push(raw[i])
+    }
+    out.push(extra)
+    out
+}
+
+priv fn fnv1a_reference(data: [u8]) -> u64 {
+    loop (i: u64 = 0u64, h: u64 = 14695981039346656037u64) {
+        if i >= data.len {
+            break h
+        } else {
+            continue(
+                i + 1u64,
+                (h ^ data[i].to_u64()).wrapping_mul(1099511628211u64),
+            )
+        }
+    }
+}
+
+priv fn mix_window(
+    old: [u8],
+    new: [u8],
+    start: u64,
+    end: u64,
+) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(old.len)
+    for i in 0..old.len {
+        if i >= start && i < end && i < new.len {
+            out.push(new[i])
+        } else {
+            out.push(old[i])
+        }
+    }
+    out
+}
+
+priv fn zero_window(old: [u8], start: u64, end: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(old.len)
+    for i in 0..old.len {
+        if i >= start && i < end {
+            out.push(0u8)
+        } else {
+            out.push(old[i])
+        }
+    }
+    out
+}
+
+priv fn torn_selection_matrix(
+    old_a: [u8],
+    old_b: [u8],
+    target: recovery.Slot,
+    candidate_raw: [u8],
+    expected_before: recovery.Pair,
+    expected_full: recovery.Pair,
+) -> bool {
+    for written in 0..=recovery.RECORD_BYTES {
+        let old_slot = if target is recovery.Slot.A { old_a } else { old_b }
+        let torn = recovery.simulate_torn_write(old_slot, candidate_raw, written)
+        let report = if target is recovery.Slot.A {
+            recovery.recover(torn, old_b)
+        } else {
+            recovery.recover(old_a, torn)
+        }
+        let selected = selected_pair(report)
+        if written == recovery.RECORD_BYTES {
+            if selected != Option.Some(expected_full) {
+                return false
+            }
+        } else {
+            if selected != Option.Some(expected_before) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn check_reverse_sector_partials(
+    old: [u8],
+    new: [u8],
+    sector_size: u64,
+    old_pair: recovery.Pair,
+    new_pair: recovery.Pair,
+) -> bool {
+    let sectors = recovery.RECORD_BYTES / sector_size
+    let old_record = match (try recovery.decode(old)) {
+        .Ok(record) => record,
+        .Err(_) => return false,
+    }
+    for k in 1..sectors {
+        let out: Vec<u8> = Vec.with_capacity(recovery.RECORD_BYTES)
+        for i in 0..recovery.RECORD_BYTES {
+            let sector = i / sector_size
+            if sector >= sectors - k {
+                out.push(new[i])
+            } else {
+                out.push(old[i])
+            }
+        }
+        let same_old = std.bytes.eq(out, old)
+        let same_new = std.bytes.eq(out, new)
+        if !same_old && !same_new {
+            if !decode_rejected(out) {
+                return false
+            }
+            let report = recovery.recover(old, out)
+            if selected_pair(report) != Option.Some(old_pair) {
+                return false
+            }
+            if !boot_selected_matches(
+                report,
+                recovery.Slot.A,
+                old_record,
+                recovery.RecoveryDiagnosis.DamagedSlotIgnored { slot: recovery.Slot.B },
+            ) {
+                return false
+            }
+        } else if same_old {
+            let report = recovery.recover(old, out)
+            if selected_pair(report) != Option.Some(old_pair) {
+                return false
+            }
+        } else {
+            let report = recovery.recover(old, out)
+            if selected_pair(report) != Option.Some(new_pair) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn check_window_integrity(
+    old: [u8],
+    new: [u8],
+    old_rec: recovery.Record,
+    new_rec: recovery.Record,
+    start: u64,
+    end: u64,
+) -> bool {
+    let mixed = mix_window(old, new, start, end)
+    if std.bytes.eq(mixed, old) {
+        match (try recovery.decode(mixed)) {
+            .Ok(record) => return record == old_rec,
+            .Err(_) => return false,
+        }
+    }
+    if std.bytes.eq(mixed, new) {
+        let report = recovery.recover(old, mixed)
+        return boot_selected_matches(
+            report,
+            recovery.Slot.B,
+            new_rec,
+            recovery.RecoveryDiagnosis.Clean,
+        )
+    }
+    match (try recovery.decode(mixed)) {
+        .Ok(_) => return false,
+        .Err(_) => {}
+    }
+    // Check selection on every boundary window and a deterministic middle sample.
+    if start == 0u64
+        || end == recovery.RECORD_BYTES
+        || end == start + 1u64
+        || (start + end) % 29u64 == 0u64
+    {
+        let report = recovery.recover(old, mixed)
+        if !boot_selected_matches(
+            report,
+            recovery.Slot.A,
+            old_rec,
+            recovery.RecoveryDiagnosis.DamagedSlotIgnored { slot: recovery.Slot.B },
+        ) {
+            return false
+        }
+        let empty: Vec<u8> = Vec.new<u8>()
+        if selected_pair(recovery.recover(mixed, empty)) is .Some(_) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn check_window_partition(
+    old: [u8],
+    new: [u8],
+    old_rec: recovery.Record,
+    new_rec: recovery.Record,
+    modulus: u64,
+    residue: u64,
+) -> bool {
+    for start in 0..recovery.RECORD_BYTES {
+        if start % modulus == residue {
+            for end in (start + 1u64)..(recovery.RECORD_BYTES + 1u64) {
+                if !check_window_integrity(old, new, old_rec, new_rec, start, end) {
+                    return false
+                }
+            }
+        }
+    }
+    true
+}
+
+test "independent: version-1 frame layout, FNV reference checksum, and deterministic encoding" {
+    let statuses: [recovery.TxStatus; 8] = [
+        recovery.TxStatus.Prepared,
+        recovery.TxStatus.Staged,
+        recovery.TxStatus.Activating,
+        recovery.TxStatus.Ready,
+        recovery.TxStatus.Committed,
+        recovery.TxStatus.RolledBack,
+        recovery.TxStatus.Failed,
+        recovery.TxStatus.Recovery,
+    ]
+    let codes: [u8; 8] = [1u8, 2u8, 3u8, 4u8, 5u8, 6u8, 7u8, 8u8]
+    let p = p1()
+    for i in 0..statuses.len() {
+        let status = statuses[i]
+        let verified = recovery.TxStatus.requires_verified(status)
+        let r = rec(
+            0x0102_0304_0506_0708u64,
+            status,
+            verified,
+            0x1112_1314_1516_1718u64,
+            0x2122_2324_2526_2728u64,
+            p,
+            0x3132_3334_3536_3738u64,
+        )
+        let raw = recovery.encode(r)?
+        assert raw.len() == 104u64
+        assert raw[0u64] == 0x42u8
+        assert raw[1u64] == 0x54u8
+        assert raw[2u64] == 0x52u8
+        assert raw[3u64] == 0x43u8
+        assert std.bytes.load_u16_le(raw, 4u64) == 1u16
+        assert raw[6u64] == codes[i]
+        let expected_flag = if verified { 1u8 } else { 0u8 }
+        assert raw[7u64] == expected_flag
+        assert std.bytes.load_u64_le(raw, 8u64) == r.sequence
+        assert std.bytes.load_u64_le(raw, 16u64) == r.transaction
+        assert std.bytes.load_u64_le(raw, 24u64) == r.idempotency
+        assert std.bytes.load_u64_le(raw, 32u64) == p.generation.lo
+        assert std.bytes.load_u64_le(raw, 40u64) == p.generation.hi
+        assert std.bytes.load_u16_le(raw, 48u64) == p.state.schema.major
+        assert std.bytes.load_u16_le(raw, 50u64) == p.state.schema.minor
+        assert std.bytes.load_u16_le(raw, 52u64) == r.min_schema.major
+        assert std.bytes.load_u16_le(raw, 54u64) == r.min_schema.minor
+        assert std.bytes.load_u16_le(raw, 56u64) == r.max_schema.major
+        assert std.bytes.load_u16_le(raw, 58u64) == r.max_schema.minor
+        assert std.bytes.load_u64_le(raw, 60u64) == p.state.epoch
+        assert std.bytes.load_u64_le(raw, 68u64) == p.state.digest_lo
+        assert std.bytes.load_u64_le(raw, 76u64) == p.state.digest_hi
+        assert std.bytes.load_u64_le(raw, 84u64) == r.tick
+        assert std.bytes.load_u32_le(raw, 92u64) == 0u32
+        let local_checksum = fnv1a_reference(raw[0..96u64])
+        assert recovery.frame_checksum(raw[0..recovery.BODY_BYTES]) == local_checksum
+        assert std.bytes.load_u64_le(raw, 96u64) == local_checksum
+        let decoded = recovery.decode(raw)?
+        assert decoded == r
+        let raw_again = recovery.encode(r)?
+        assert std.bytes.eq(raw, raw_again)
+        let reencoded = recovery.encode(decoded)?
+        assert std.bytes.eq(reencoded, raw)
+    }
+}
+
+test "independent: rejects malformed lengths, fields, flags, reserved bits, checksum and semantics" {
+    let base_rec = rec(7u64, recovery.TxStatus.Committed, true, 8u64, 9u64, p1(), 4u64)
+    let base = recovery.encode(base_rec)?
+
+    for n in 0..recovery.RECORD_BYTES {
+        assert decode_error_is(truncate_bytes(base, n), recovery.RecordError.Truncated)
+    }
+    assert decode_error_is(append_byte(base, 0u8), recovery.RecordError.Oversized)
+    assert decode_error_is(append_byte(base, 0xaau8), recovery.RecordError.Oversized)
+    let huge = Vec.filled(1025u64, 0u8)
+    assert decode_error_is(huge, recovery.RecordError.Oversized)
+
+    assert decode_error_is(craft_u8(base, 0u64, 0x58u8), recovery.RecordError.BadMagic)
+    assert decode_error_is(craft_u8(base, 1u64, 0u8), recovery.RecordError.BadMagic)
+    assert decode_error_is(craft_u8(base, 2u64, 0u8), recovery.RecordError.BadMagic)
+    assert decode_error_is(craft_u8(base, 3u64, 0u8), recovery.RecordError.BadMagic)
+    let bad_versions: [u16; 3] = [0u16, 2u16, 65535u16]
+    for i in 0..bad_versions.len() {
+        assert decode_error_is(
+            craft_u16(base, 4u64, bad_versions[i]),
+            recovery.RecordError.UnsupportedVersion,
+        )
+    }
+    let bad_statuses: [u8; 5] = [0u8, 9u8, 10u8, 127u8, 255u8]
+    for i in 0..bad_statuses.len() {
+        assert decode_error_is(
+            craft_u8(base, 6u64, bad_statuses[i]),
+            recovery.RecordError.InvalidStatus,
+        )
+    }
+    let flag_bits: [u8; 7] = [0x02u8, 0x04u8, 0x08u8, 0x10u8, 0x20u8, 0x40u8, 0x80u8]
+    for i in 0..flag_bits.len() {
+        assert decode_error_is(
+            craft_u8(base, 7u64, flag_bits[i] | 0x01u8),
+            recovery.RecordError.InvalidFlags,
+        )
+        assert decode_error_is(
+            craft_u8(base, 7u64, flag_bits[i]),
+            recovery.RecordError.InvalidFlags,
+        )
+    }
+    for at in 92..96u64 {
+        assert decode_error_is(
+            craft_u8(base, at, 1u8),
+            recovery.RecordError.ReservedNonZero,
+        )
+        assert decode_error_is(
+            craft_u8(base, at, 0x80u8),
+            recovery.RecordError.ReservedNonZero,
+        )
+    }
+    let masks: [u8; 8] = [0x01u8, 0x02u8, 0x04u8, 0x08u8, 0x10u8, 0x20u8, 0x40u8, 0x80u8]
+    for at in 96..104u64 {
+        for m in 0..masks.len() {
+            assert decode_error_is(
+                flip_bit(base, at, masks[m]),
+                recovery.RecordError.BadChecksum,
+            )
+        }
+    }
+    for m in 0..masks.len() {
+        assert decode_error_is(
+            flip_bit(base, 8u64, masks[m]),
+            recovery.RecordError.BadChecksum,
+        )
+    }
+
+    assert decode_error_is(craft_u64(base, 8u64, 0u64), recovery.RecordError.InvalidSequence)
+    assert decode_error_is(craft_u64(base, 16u64, 0u64), recovery.RecordError.InvalidTransaction)
+    assert decode_error_is(craft_u64(base, 24u64, 0u64), recovery.RecordError.InvalidIdempotency)
+
+    let gen_lo_zero = craft_u64(base, 32u64, 0u64)
+    let gen_hi_zero = craft_u64(gen_lo_zero, 40u64, 0u64)
+    assert decode_error_is(gen_hi_zero, recovery.RecordError.InvalidGeneration)
+    let digest_lo_zero = craft_u64(base, 68u64, 0u64)
+    let digest_hi_zero = craft_u64(digest_lo_zero, 76u64, 0u64)
+    assert decode_error_is(digest_hi_zero, recovery.RecordError.InvalidStateDigest)
+
+    assert decode_error_is(craft_u16(base, 48u64, 0u16), recovery.RecordError.InvalidSchemaVersion)
+    assert decode_error_is(craft_u16(base, 52u64, 0u16), recovery.RecordError.InvalidSchemaVersion)
+    assert decode_error_is(craft_u16(base, 56u64, 0u16), recovery.RecordError.InvalidSchemaVersion)
+    assert decode_error_is(craft_u16(base, 48u64, 0u16), recovery.RecordError.InvalidSchemaVersion)
+    assert decode_error_is(craft_u16(base, 48u64, 3u16), recovery.RecordError.InvalidSchemaRange)
+    assert decode_error_is(craft_u16(base, 52u64, 3u16), recovery.RecordError.InvalidSchemaRange)
+    let state_minor_high = craft_u16(base, 50u64, 3u16)
+    let min_minor_high = craft_u16(state_minor_high, 54u64, 4u16)
+    let max_minor_low = craft_u16(min_minor_high, 58u64, 2u16)
+    assert decode_error_is(max_minor_low, recovery.RecordError.InvalidSchemaRange)
+
+    let unverified_base = craft_u8(base, 7u64, 0u8)
+    assert decode_error_is(unverified_base, recovery.RecordError.UnverifiedCommit)
+    let ready_unverified = craft_u8(craft_u8(base, 6u64, 4u8), 7u64, 0u8)
+    assert decode_error_is(ready_unverified, recovery.RecordError.UnverifiedCommit)
+
+    assert encode_error_is(
+        rec(1u64, recovery.TxStatus.Ready, false, 1u64, 1u64, p1(), 1u64),
+        recovery.RecordError.UnverifiedCommit,
+    )
+    assert encode_error_is(
+        rec(1u64, recovery.TxStatus.Committed, false, 1u64, 1u64, p1(), 1u64),
+        recovery.RecordError.UnverifiedCommit,
+    )
+    assert encode_error_is(
+        rec(0u64, recovery.TxStatus.Prepared, false, 1u64, 1u64, p1(), 1u64),
+        recovery.RecordError.InvalidSequence,
+    )
+    assert encode_error_is(
+        rec(1u64, recovery.TxStatus.Prepared, false, 0u64, 1u64, p1(), 1u64),
+        recovery.RecordError.InvalidTransaction,
+    )
+    assert encode_error_is(
+        rec(1u64, recovery.TxStatus.Prepared, false, 1u64, 0u64, p1(), 1u64),
+        recovery.RecordError.InvalidIdempotency,
+    )
+    let zero_gen = recovery.Pair.new(
+        recovery.GenerationId.from_parts(0u64, 0u64),
+        p1().state,
+    )
+    assert encode_error_is(
+        rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, zero_gen, 1u64),
+        recovery.RecordError.InvalidGeneration,
+    )
+    let zero_state = recovery.Pair.new(
+        p1().generation,
+        recovery.StateRef.new(schema(1u16, 0u16), 1u64, 0u64, 0u64),
+    )
+    assert encode_error_is(
+        rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, zero_state, 1u64),
+        recovery.RecordError.InvalidStateDigest,
+    )
+}
+
+test "independent: nonzero pair halves, schema boundaries, and valid nonterminal verified flags" {
+    let half_gen_lo = pair_from(
+        0u64,
+        0x2222u64,
+        1u16,
+        0u16,
+        1u64,
+        0x3333u64,
+        0u64,
+    )
+    let r1 = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, half_gen_lo, 1u64)
+    let raw1 = recovery.encode(r1)?
+    assert recovery.decode(raw1)? == r1
+    let half_gen_hi = pair_from(
+        0x1111u64,
+        0u64,
+        1u16,
+        0u16,
+        1u64,
+        0u64,
+        0x4444u64,
+    )
+    let r2 = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, half_gen_hi, 1u64)
+    let raw2 = recovery.encode(r2)?
+    assert recovery.decode(raw2)? == r2
+
+    let boundary_pair = pair_from(1u64, 2u64, 1u16, 5u16, 9u64, 3u64, 4u64)
+    let exact_min = rec_range(
+        1u64,
+        recovery.TxStatus.Committed,
+        true,
+        1u64,
+        1u64,
+        boundary_pair,
+        schema(1u16, 5u16),
+        schema(2u16, 5u16),
+        1u64,
+    )
+    let exact_min_raw = recovery.encode(exact_min)?
+    assert recovery.decode(exact_min_raw)? == exact_min
+    let exact_max = rec_range(
+        1u64,
+        recovery.TxStatus.Committed,
+        true,
+        1u64,
+        1u64,
+        pair_from(1u64, 2u64, 2u16, 5u16, 9u64, 3u64, 4u64),
+        schema(1u16, 5u16),
+        schema(2u16, 5u16),
+        1u64,
+    )
+    let exact_max_raw = recovery.encode(exact_max)?
+    assert recovery.decode(exact_max_raw)? == exact_max
+    let cross_major_high_minor = rec_range(
+        1u64,
+        recovery.TxStatus.Committed,
+        true,
+        1u64,
+        1u64,
+        pair_from(1u64, 2u64, 1u16, 65535u16, 9u64, 3u64, 4u64),
+        schema(1u16, 0u16),
+        schema(2u16, 0u16),
+        1u64,
+    )
+    let cross_raw = recovery.encode(cross_major_high_minor)?
+    assert recovery.decode(cross_raw)? == cross_major_high_minor
+
+    assert encode_error_is(
+        rec_range(
+            1u64,
+            recovery.TxStatus.Committed,
+            true,
+            1u64,
+            1u64,
+            boundary_pair,
+            schema(1u16, 6u16),
+            schema(2u16, 0u16),
+            1u64,
+        ),
+        recovery.RecordError.InvalidSchemaRange,
+    )
+    assert encode_error_is(
+        rec_range(
+            1u64,
+            recovery.TxStatus.Committed,
+            true,
+            1u64,
+            1u64,
+            boundary_pair,
+            schema(2u16, 0u16),
+            schema(1u16, 9u16),
+            1u64,
+        ),
+        recovery.RecordError.InvalidSchemaRange,
+    )
+    assert encode_error_is(
+        rec_range(
+            1u64,
+            recovery.TxStatus.Committed,
+            true,
+            1u64,
+            1u64,
+            boundary_pair,
+            schema(1u16, 0u16),
+            schema(1u16, 4u16),
+            1u64,
+        ),
+        recovery.RecordError.InvalidSchemaRange,
+    )
+
+    let nonterminal_statuses: [recovery.TxStatus; 6] = [
+        recovery.TxStatus.Prepared,
+        recovery.TxStatus.Staged,
+        recovery.TxStatus.Activating,
+        recovery.TxStatus.Ready,
+        recovery.TxStatus.Failed,
+        recovery.TxStatus.Recovery,
+    ]
+    for i in 0..nonterminal_statuses.len() {
+        let status = nonterminal_statuses[i]
+        let verified = recovery.TxStatus.requires_verified(status)
+        let unverified_ok = status is recovery.TxStatus.Prepared
+            || status is recovery.TxStatus.Staged
+            || status is recovery.TxStatus.Activating
+            || status is recovery.TxStatus.RolledBack
+            || status is recovery.TxStatus.Failed
+            || status is recovery.TxStatus.Recovery
+        if unverified_ok {
+            let u = rec(1u64, status, false, 1u64, 1u64, p1(), 1u64)
+            let raw = recovery.encode(u)?
+            assert recovery.decode(raw)? == u
+        }
+        let v = rec(1u64, status, true, 1u64, 1u64, p1(), 1u64)
+        let raw_v = recovery.encode(v)?
+        assert recovery.decode(raw_v)? == v
+    }
+}
+
+test "independent: additional interrupted transitions and selection precedence in both directions" {
+    let base = rec(1u64, recovery.TxStatus.Committed, true, 11u64, 12u64, p1(), 13u64)
+    let base_raw = recovery.encode(base)?
+    let rolled = rec(1u64, recovery.TxStatus.RolledBack, false, 21u64, 22u64, p1(), 23u64)
+    let rolled_raw = recovery.encode(rolled)?
+    let statuses: [recovery.TxStatus; 5] = [
+        recovery.TxStatus.Prepared,
+        recovery.TxStatus.Staged,
+        recovery.TxStatus.Activating,
+        recovery.TxStatus.Ready,
+        recovery.TxStatus.Failed,
+    ]
+    for i in 0..statuses.len() {
+        let status = statuses[i]
+        let high = rec(
+            10u64 + i,
+            status,
+            recovery.TxStatus.requires_verified(status),
+            31u64 + i,
+            41u64 + i,
+            p2(),
+            51u64 + i,
+        )
+        let high_raw = recovery.encode(high)?
+        let ignored_b = recovery.IgnoredRecord {
+            slot: recovery.Slot.B,
+            status,
+            sequence: high.sequence,
+            transaction: high.transaction,
+        }
+        let report_ab = recovery.recover(base_raw, high_raw)
+        assert selected_pair(report_ab) == Option.Some(p1())
+        assert boot_selected_matches(
+            report_ab,
+            recovery.Slot.A,
+            base,
+            recovery.RecoveryDiagnosis.FallbackAfterInterruptedUpdate { ignored: ignored_b },
+        )
+        let ignored_a = recovery.IgnoredRecord {
+            slot: recovery.Slot.A,
+            status,
+            sequence: high.sequence,
+            transaction: high.transaction,
+        }
+        let report_ba = recovery.recover(high_raw, base_raw)
+        assert boot_selected_matches(
+            report_ba,
+            recovery.Slot.B,
+            base,
+            recovery.RecoveryDiagnosis.FallbackAfterInterruptedUpdate { ignored: ignored_a },
+        )
+
+        let report_rolled_ab = recovery.recover(rolled_raw, high_raw)
+        assert boot_selected_matches(
+            report_rolled_ab,
+            recovery.Slot.A,
+            rolled,
+            recovery.RecoveryDiagnosis.FallbackAfterInterruptedUpdate { ignored: ignored_b },
+        )
+        let report_rolled_ba = recovery.recover(high_raw, rolled_raw)
+        assert boot_selected_matches(
+            report_rolled_ba,
+            recovery.Slot.B,
+            rolled,
+            recovery.RecoveryDiagnosis.FallbackAfterInterruptedUpdate { ignored: ignored_a },
+        )
+    }
+
+    let low_prepared = rec(2u64, recovery.TxStatus.Prepared, false, 1u64, 1u64, p1(), 1u64)
+    let high_staged = rec(3u64, recovery.TxStatus.Staged, false, 2u64, 2u64, p2(), 2u64)
+    let low_prepared_raw = recovery.encode(low_prepared)?
+    let high_staged_raw = recovery.encode(high_staged)?
+    assert reason_is(
+        recovery.recover(low_prepared_raw, high_staged_raw),
+        recovery.RecoveryReason.NoCommittedRecord,
+    )
+    assert reason_is(
+        recovery.recover(high_staged_raw, low_prepared_raw),
+        recovery.RecoveryReason.NoCommittedRecord,
+    )
+    let failed_high = rec(5u64, recovery.TxStatus.Failed, false, 2u64, 2u64, p2(), 2u64)
+    let failed_high_raw = recovery.encode(failed_high)?
+    assert reason_is(
+        recovery.recover(failed_high_raw, high_staged_raw),
+        recovery.RecoveryReason.NoCommittedRecord,
+    )
+
+    let recovery_rec = rec(9u64, recovery.TxStatus.Recovery, false, 7u64, 8u64, p2(), 9u64)
+    let recovery_raw = recovery.encode(recovery_rec)?
+    assert reason_is(
+        recovery.recover(base_raw, recovery_raw),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    assert reason_is(
+        recovery.recover(recovery_raw, base_raw),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    let empty: Vec<u8> = Vec.new<u8>()
+    assert reason_is(
+        recovery.recover(recovery_raw, empty),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    let corrupt = truncate_bytes(base_raw, 13u64)
+    assert reason_is(
+        recovery.recover(recovery_raw, corrupt),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    // Selection precedence: an older explicit recovery record is superseded by a newer
+    // valid terminal record; a newer non-terminal record does not surface it explicitly.
+    let older_recovery = rec(1u64, recovery.TxStatus.Recovery, false, 7u64, 8u64, p1(), 1u64)
+    let older_recovery_raw = recovery.encode(older_recovery)?
+    let newer_committed = rec(2u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p2(), 2u64)
+    let newer_committed_raw = recovery.encode(newer_committed)?
+    assert boot_selected_matches(
+        recovery.recover(older_recovery_raw, newer_committed_raw),
+        recovery.Slot.B,
+        newer_committed,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    let newer_prepared = rec(2u64, recovery.TxStatus.Prepared, false, 1u64, 1u64, p2(), 2u64)
+    let newer_prepared_raw = recovery.encode(newer_prepared)?
+    assert reason_is(
+        recovery.recover(older_recovery_raw, newer_prepared_raw),
+        recovery.RecoveryReason.NoCommittedRecord,
+    )
+}
+
+test "independent: ambiguous equal sequences, corrupt slots, and missing baseline classification" {
+    let a = rec(5u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 5u64)
+    let b = rec(5u64, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 5u64)
+    let a_raw = recovery.encode(a)?
+    let b_raw = recovery.encode(b)?
+    let reason = recovery.RecoveryReason.AmbiguousSequence
+    let cases: [Vec<u8>; 5] = [
+        b_raw.clone(),
+        a_raw.clone(),
+        recovery.encode(rec(5u64, recovery.TxStatus.RolledBack, false, 2u64, 2u64, p2(), 5u64))?,
+        recovery.encode(rec(5u64, recovery.TxStatus.Prepared, false, 2u64, 2u64, p2(), 5u64))?,
+        recovery.encode(rec(5u64, recovery.TxStatus.Recovery, false, 2u64, 2u64, p2(), 5u64))?,
+    ]
+    for i in 0..cases.len() {
+        let report_ab = recovery.recover(a_raw, cases[i])
+        assert selected_pair(report_ab) is .None
+        assert reason_is(report_ab, reason)
+        let report_ba = recovery.recover(cases[i], a_raw)
+        assert selected_pair(report_ba) is .None
+        assert reason_is(report_ba, reason)
+        assert report_ab.slot_a == recovery.SlotHealth.Valid {
+            status: recovery.TxStatus.Committed,
+            sequence: 5u64,
+        }
+    }
+    let duplicate = recovery.recover(a_raw, a_raw)
+    assert reason_is(duplicate, reason)
+    assert duplicate.slot_a == duplicate.slot_b
+
+    let nonterm_high = rec(9u64, recovery.TxStatus.Failed, false, 3u64, 3u64, p2(), 9u64)
+    let nonterm_high_raw = recovery.encode(nonterm_high)?
+    let low_terminal_same_seq = rec(9u64, recovery.TxStatus.Committed, true, 4u64, 4u64, p1(), 9u64)
+    let low_terminal_same_seq_raw = recovery.encode(low_terminal_same_seq)?
+    assert reason_is(
+        recovery.recover(low_terminal_same_seq_raw, nonterm_high_raw),
+        reason,
+    )
+
+    let max_seq = 0xffff_ffff_ffff_ffffu64
+    let low_max = rec(max_seq - 1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 1u64)
+    let high_max = rec(max_seq, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 2u64)
+    let low_max_raw = recovery.encode(low_max)?
+    let high_max_raw = recovery.encode(high_max)?
+    assert boot_selected_matches(
+        recovery.recover(low_max_raw, high_max_raw),
+        recovery.Slot.B,
+        high_max,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    let high_max_prepared = rec(max_seq, recovery.TxStatus.Prepared, false, 2u64, 2u64, p2(), 2u64)
+    let high_max_prepared_raw = recovery.encode(high_max_prepared)?
+    assert boot_selected_matches(
+        recovery.recover(low_max_raw, high_max_prepared_raw),
+        recovery.Slot.A,
+        low_max,
+        recovery.RecoveryDiagnosis.FallbackAfterInterruptedUpdate {
+            ignored: recovery.IgnoredRecord {
+                slot: recovery.Slot.B,
+                status: recovery.TxStatus.Prepared,
+                sequence: max_seq,
+                transaction: 2u64,
+            },
+        },
+    )
+
+    let terminal = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 1u64)
+    let terminal_raw = recovery.encode(terminal)?
+    let empty: Vec<u8> = Vec.new<u8>()
+    assert boot_selected_matches(
+        recovery.recover(terminal_raw, empty),
+        recovery.Slot.A,
+        terminal,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    assert boot_selected_matches(
+        recovery.recover(empty, terminal_raw),
+        recovery.Slot.B,
+        terminal,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    assert reason_is(recovery.recover(empty, empty), recovery.RecoveryReason.EmptyStore)
+
+    let malformed_base = terminal_raw
+    let malformed: [Vec<u8>; 8] = [
+        truncate_bytes(malformed_base, 37u64),
+        append_byte(malformed_base, 0u8),
+        craft_u16(malformed_base, 4u64, 2u16),
+        craft_u8(malformed_base, 6u64, 9u8),
+        craft_u8(malformed_base, 7u64, 0x82u8),
+        craft_u32(malformed_base, 92u64, 1u32),
+        flip_bit(malformed_base, 96u64, 0x01u8),
+        craft_u8(craft_u8(malformed_base, 6u64, 5u8), 7u64, 0u8),
+    ]
+    for i in 0..malformed.len() {
+        let bad = malformed[i]
+        let report_right = recovery.recover(terminal_raw, bad)
+        assert boot_selected_matches(
+            report_right,
+            recovery.Slot.A,
+            terminal,
+            recovery.RecoveryDiagnosis.DamagedSlotIgnored { slot: recovery.Slot.B },
+        )
+        let report_left = recovery.recover(bad, terminal_raw)
+        assert boot_selected_matches(
+            report_left,
+            recovery.Slot.B,
+            terminal,
+            recovery.RecoveryDiagnosis.DamagedSlotIgnored { slot: recovery.Slot.A },
+        )
+        assert reason_is(
+            recovery.recover(nonterm_high_raw, bad),
+            recovery.RecoveryReason.CorruptStore,
+        )
+        assert reason_is(
+            recovery.recover(bad, nonterm_high_raw),
+            recovery.RecoveryReason.CorruptStore,
+        )
+        assert reason_is(
+            recovery.recover(bad, bad),
+            recovery.RecoveryReason.CorruptStore,
+        )
+        assert reason_is(
+            recovery.recover(empty, bad),
+            recovery.RecoveryReason.CorruptStore,
+        )
+        assert reason_is(
+            recovery.recover(bad, empty),
+            recovery.RecoveryReason.CorruptStore,
+        )
+    }
+    assert reason_is(
+        recovery.recover(nonterm_high_raw, empty),
+        recovery.RecoveryReason.NoCommittedRecord,
+    )
+    assert reason_is(
+        recovery.recover(empty, nonterm_high_raw),
+        recovery.RecoveryReason.NoCommittedRecord,
+    )
+}
+
+test "independent: interrupted rollback, completed rollback, re-upgrade, and schema range checks" {
+    let initial = rec_range(
+        1u64,
+        recovery.TxStatus.Committed,
+        true,
+        1u64,
+        1u64,
+        p1(),
+        schema(1u16, 0u16),
+        schema(2u16, 9u16),
+        1u64,
+    )
+    let committed2 = rec_range(
+        2u64,
+        recovery.TxStatus.Committed,
+        true,
+        2u64,
+        2u64,
+        p2(),
+        schema(1u16, 0u16),
+        schema(2u16, 9u16),
+        2u64,
+    )
+    let initial_raw = recovery.encode(initial)?
+    let committed2_raw = recovery.encode(committed2)?
+
+    assert boot_selected_matches(
+        recovery.recover(initial_raw, committed2_raw),
+        recovery.Slot.B,
+        committed2,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    assert boot_selected_matches(
+        recovery.recover(committed2_raw, initial_raw),
+        recovery.Slot.A,
+        committed2,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+
+    let rollback_record = rec_range(
+        8u64,
+        recovery.TxStatus.RolledBack,
+        false,
+        4u64,
+        4u64,
+        p1(),
+        schema(1u16, 0u16),
+        schema(2u16, 9u16),
+        8u64,
+    )
+    let rollback_raw = recovery.encode(rollback_record)?
+    assert boot_selected_matches(
+        recovery.recover(rollback_raw, committed2_raw),
+        recovery.Slot.A,
+        rollback_record,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    assert boot_selected_matches(
+        recovery.recover(committed2_raw, rollback_raw),
+        recovery.Slot.B,
+        rollback_record,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+
+    let rollback_statuses: [recovery.TxStatus; 5] = [
+        recovery.TxStatus.Prepared,
+        recovery.TxStatus.Staged,
+        recovery.TxStatus.Activating,
+        recovery.TxStatus.Ready,
+        recovery.TxStatus.Failed,
+    ]
+    for i in 0..rollback_statuses.len() {
+        let status = rollback_statuses[i]
+        let phase = rec_range(
+            3u64 + i,
+            status,
+            recovery.TxStatus.requires_verified(status),
+            4u64,
+            4u64,
+            p1(),
+            schema(1u16, 0u16),
+            schema(2u16, 9u16),
+            3u64 + i,
+        )
+        let phase_raw = recovery.encode(phase)?
+        assert boot_selected_matches(
+            recovery.recover(phase_raw, committed2_raw),
+            recovery.Slot.B,
+            committed2,
+            recovery.RecoveryDiagnosis.FallbackAfterInterruptedUpdate {
+                ignored: recovery.IgnoredRecord {
+                    slot: recovery.Slot.A,
+                    status,
+                    sequence: phase.sequence,
+                    transaction: phase.transaction,
+                },
+            },
+        )
+        assert boot_selected_matches(
+            recovery.recover(committed2_raw, phase_raw),
+            recovery.Slot.A,
+            committed2,
+            recovery.RecoveryDiagnosis.FallbackAfterInterruptedUpdate {
+                ignored: recovery.IgnoredRecord {
+                    slot: recovery.Slot.B,
+                    status,
+                    sequence: phase.sequence,
+                    transaction: phase.transaction,
+                },
+            },
+        )
+        // Prefix-torn rollback phase writes never select the rollback target early.
+        assert torn_selection_matrix(
+            initial_raw,
+            committed2_raw,
+            recovery.Slot.A,
+            phase_raw,
+            p2(),
+            p2(),
+        )
+        assert torn_selection_matrix(
+            committed2_raw,
+            initial_raw,
+            recovery.Slot.B,
+            phase_raw,
+            p2(),
+            p2(),
+        )
+    }
+
+    // Full prefix-torn rollback in both slot directions.
+    assert torn_selection_matrix(
+        initial_raw,
+        committed2_raw,
+        recovery.Slot.A,
+        rollback_raw,
+        p2(),
+        p1(),
+    )
+    assert torn_selection_matrix(
+        committed2_raw,
+        initial_raw,
+        recovery.Slot.B,
+        rollback_raw,
+        p2(),
+        p1(),
+    )
+
+    // Attempt re-upgrade after rollback: interrupted writes keep the rolled-back pair;
+    // only a full verified commit selects the newer generation/state pair again.
+    let reupgrade_phase = rec_range(
+        9u64,
+        recovery.TxStatus.Ready,
+        true,
+        5u64,
+        5u64,
+        p2(),
+        schema(1u16, 0u16),
+        schema(2u16, 9u16),
+        9u64,
+    )
+    let reupgrade_phase_raw = recovery.encode(reupgrade_phase)?
+    assert boot_selected_matches(
+        recovery.recover(rollback_raw, reupgrade_phase_raw),
+        recovery.Slot.A,
+        rollback_record,
+        recovery.RecoveryDiagnosis.FallbackAfterInterruptedUpdate {
+            ignored: recovery.IgnoredRecord {
+                slot: recovery.Slot.B,
+                status: recovery.TxStatus.Ready,
+                sequence: 9u64,
+                transaction: 5u64,
+            },
+        },
+    )
+    assert torn_selection_matrix(
+        rollback_raw,
+        committed2_raw,
+        recovery.Slot.B,
+        reupgrade_phase_raw,
+        p1(),
+        p1(),
+    )
+    let reupgrade_commit = rec_range(
+        10u64,
+        recovery.TxStatus.Committed,
+        true,
+        5u64,
+        5u64,
+        p2(),
+        schema(1u16, 0u16),
+        schema(2u16, 9u16),
+        10u64,
+    )
+    let reupgrade_commit_raw = recovery.encode(reupgrade_commit)?
+    assert torn_selection_matrix(
+        rollback_raw,
+        committed2_raw,
+        recovery.Slot.B,
+        reupgrade_commit_raw,
+        p1(),
+        p2(),
+    )
+    assert boot_selected_matches(
+        recovery.recover(rollback_raw, reupgrade_commit_raw),
+        recovery.Slot.B,
+        reupgrade_commit,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+
+    assert encode_error_is(
+        rec_range(
+            8u64,
+            recovery.TxStatus.RolledBack,
+            false,
+            4u64,
+            4u64,
+            p2(),
+            schema(1u16, 0u16),
+            schema(1u16, 9u16),
+            8u64,
+        ),
+        recovery.RecordError.InvalidSchemaRange,
+    )
+    assert encode_error_is(
+        rec_range(
+            8u64,
+            recovery.TxStatus.RolledBack,
+            false,
+            4u64,
+            4u64,
+            p1(),
+            schema(2u16, 0u16),
+            schema(2u16, 9u16),
+            8u64,
+        ),
+        recovery.RecordError.InvalidSchemaRange,
+    )
+}
+
+test "independent: replay outcomes, identity conflicts, finalization, malformed stores, and candidate errors" {
+    let empty: Vec<u8> = Vec.new<u8>()
+    let existing = rec(1u64, recovery.TxStatus.Committed, true, 10u64, 20u64, p1(), 30u64)
+    let existing_raw = recovery.encode(existing)?
+
+    let replay_same = rec(99u64, recovery.TxStatus.Committed, true, 10u64, 20u64, p1(), 99u64)
+    let got_replay = recovery.check_replay(existing_raw, empty, replay_same)?
+    assert got_replay == recovery.ReplayCheck.Replay { record: existing }
+
+    let changed_outcome = rec(99u64, recovery.TxStatus.RolledBack, false, 10u64, 20u64, p1(), 99u64)
+    assert recovery.check_replay(existing_raw, empty, changed_outcome)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.TransactionAlreadyFinalized,
+    }
+    let changed_idem = rec(3u64, recovery.TxStatus.Committed, true, 10u64, 21u64, p1(), 3u64)
+    assert recovery.check_replay(existing_raw, empty, changed_idem)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.TransactionIdentityMismatch,
+    }
+    let changed_pair_gen = rec(3u64, recovery.TxStatus.Committed, true, 10u64, 20u64, p2(), 3u64)
+    assert recovery.check_replay(existing_raw, empty, changed_pair_gen)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.TransactionIdentityMismatch,
+    }
+    let changed_state_schema = rec(
+        3u64,
+        recovery.TxStatus.Committed,
+        true,
+        10u64,
+        20u64,
+        pair_from(
+            p1().generation.lo,
+            p1().generation.hi,
+            1u16,
+            1u16,
+            1u64,
+            0x0303_0303_0303_0303u64,
+            0x0404_0404_0404_0404u64,
+        ),
+        3u64,
+    )
+    assert recovery.check_replay(existing_raw, empty, changed_state_schema)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.TransactionIdentityMismatch,
+    }
+    let changed_range = rec_range(
+        3u64,
+        recovery.TxStatus.Committed,
+        true,
+        10u64,
+        20u64,
+        p1(),
+        schema(1u16, 0u16),
+        schema(2u16, 8u16),
+        3u64,
+    )
+    assert recovery.check_replay(existing_raw, empty, changed_range)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.TransactionIdentityMismatch,
+    }
+    let reused_key = rec(3u64, recovery.TxStatus.Committed, true, 11u64, 20u64, p2(), 3u64)
+    assert recovery.check_replay(existing_raw, empty, reused_key)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.IdempotencyReused,
+    }
+    let fresh = rec(3u64, recovery.TxStatus.Committed, true, 11u64, 21u64, p2(), 3u64)
+    assert recovery.check_replay(existing_raw, empty, fresh)? == recovery.ReplayCheck.Fresh
+
+    let rolled = rec(1u64, recovery.TxStatus.RolledBack, false, 10u64, 20u64, p1(), 30u64)
+    let rolled_raw = recovery.encode(rolled)?
+    let replay_rolled = rec(99u64, recovery.TxStatus.RolledBack, false, 10u64, 20u64, p1(), 99u64)
+    assert recovery.check_replay(rolled_raw, empty, replay_rolled)? == recovery.ReplayCheck.Replay {
+        record: rolled,
+    }
+    let rolled_to_committed = rec(99u64, recovery.TxStatus.Committed, true, 10u64, 20u64, p1(), 99u64)
+    assert recovery.check_replay(rolled_raw, empty, rolled_to_committed)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.TransactionAlreadyFinalized,
+    }
+
+    let prepared = rec(1u64, recovery.TxStatus.Prepared, false, 30u64, 40u64, p2(), 50u64)
+    let prepared_raw = recovery.encode(prepared)?
+    let continue_commit = rec(2u64, recovery.TxStatus.Committed, true, 30u64, 40u64, p2(), 2u64)
+    assert recovery.check_replay(prepared_raw, empty, continue_commit)? == recovery.ReplayCheck.Fresh
+    let continue_staged = rec(2u64, recovery.TxStatus.Staged, false, 30u64, 40u64, p2(), 2u64)
+    assert recovery.check_replay(prepared_raw, empty, continue_staged)? == recovery.ReplayCheck.Fresh
+    let nonterminal_bad_pair = rec(2u64, recovery.TxStatus.Committed, true, 30u64, 40u64, p1(), 2u64)
+    assert recovery.check_replay(prepared_raw, empty, nonterminal_bad_pair)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.TransactionIdentityMismatch,
+    }
+    let nonterminal_bad_idem = rec(2u64, recovery.TxStatus.Committed, true, 30u64, 41u64, p2(), 2u64)
+    assert recovery.check_replay(prepared_raw, empty, nonterminal_bad_idem)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.TransactionIdentityMismatch,
+    }
+    let nonterminal_reused = rec(2u64, recovery.TxStatus.Committed, true, 31u64, 40u64, p2(), 2u64)
+    assert recovery.check_replay(prepared_raw, empty, nonterminal_reused)? == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.IdempotencyReused,
+    }
+
+    let other = rec(2u64, recovery.TxStatus.Committed, true, 11u64, 21u64, p2(), 2u64)
+    let other_raw = recovery.encode(other)?
+    assert recovery.check_replay(existing_raw, other_raw, replay_same)? == recovery.ReplayCheck.Replay {
+        record: existing,
+    }
+    let matching_other = rec(3u64, recovery.TxStatus.Committed, true, 11u64, 21u64, p2(), 3u64)
+    assert recovery.check_replay(existing_raw, other_raw, matching_other)? == recovery.ReplayCheck.Replay {
+        record: other,
+    }
+
+    let malformed: [Vec<u8>; 4] = [
+        truncate_bytes(existing_raw, 21u64),
+        append_byte(existing_raw, 0u8),
+        craft_u16(existing_raw, 4u64, 2u16),
+        flip_bit(existing_raw, 96u64, 0x01u8),
+    ]
+    for i in 0..malformed.len() {
+        let bad = malformed[i]
+        assert recovery.check_replay(bad, empty, fresh)? == recovery.ReplayCheck.Conflict {
+            reason: recovery.ReplayConflict.CorruptStore,
+        }
+        assert recovery.check_replay(existing_raw, bad, replay_same)? == recovery.ReplayCheck.Conflict {
+            reason: recovery.ReplayConflict.CorruptStore,
+        }
+        assert recovery.check_replay(empty, bad, fresh)? == recovery.ReplayCheck.Conflict {
+            reason: recovery.ReplayConflict.CorruptStore,
+        }
+    }
+
+    let invalid_candidate_zero_seq = rec(0u64, recovery.TxStatus.Committed, true, 99u64, 100u64, p1(), 1u64)
+    assert check_replay_error_is(
+        existing_raw,
+        empty,
+        invalid_candidate_zero_seq,
+        recovery.RecordError.InvalidSequence,
+    )
+    let invalid_candidate_unverified = rec(1u64, recovery.TxStatus.Committed, false, 99u64, 100u64, p1(), 1u64)
+    assert check_replay_error_is(
+        existing_raw,
+        empty,
+        invalid_candidate_unverified,
+        recovery.RecordError.UnverifiedCommit,
+    )
+    let invalid_candidate_range = rec_range(
+        1u64,
+        recovery.TxStatus.Committed,
+        true,
+        99u64,
+        100u64,
+        p1(),
+        schema(2u16, 0u16),
+        schema(1u16, 0u16),
+        1u64,
+    )
+    assert check_replay_error_is(
+        existing_raw,
+        empty,
+        invalid_candidate_range,
+        recovery.RecordError.InvalidSchemaRange,
+    )
+}
+
+test "independent recheck: check_replay fails closed on equal-sequence ambiguous stores" {
+    let a = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 1u64)
+    let b = rec(1u64, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 2u64)
+    let a_raw = recovery.encode(a)?
+    let b_raw = recovery.encode(b)?
+    let candidate_unrelated = rec(9u64, recovery.TxStatus.Committed, true, 9u64, 9u64, p1(), 9u64)
+    let candidate_matching_a = rec(9u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 9u64)
+    let candidate_matching_b = rec(9u64, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 9u64)
+    let expected: recovery.ReplayCheck = recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.CorruptStore,
+    }
+
+    // `recover` and `check_replay` must agree that equal-sequence stores are blocked.
+    assert reason_is(
+        recovery.recover(a_raw, b_raw),
+        recovery.RecoveryReason.AmbiguousSequence,
+    )
+    assert reason_is(
+        recovery.recover(a_raw, a_raw),
+        recovery.RecoveryReason.AmbiguousSequence,
+    )
+    assert recovery.check_replay(a_raw, b_raw, candidate_unrelated)? == expected
+    assert recovery.check_replay(b_raw, a_raw, candidate_unrelated)? == expected
+    assert recovery.check_replay(a_raw, b_raw, candidate_matching_a)? == expected
+    assert recovery.check_replay(a_raw, b_raw, candidate_matching_b)? == expected
+    assert recovery.check_replay(b_raw, a_raw, candidate_matching_a)? == expected
+    assert recovery.check_replay(a_raw, a_raw, candidate_matching_a)? == expected
+    assert recovery.check_replay(b_raw, b_raw, candidate_matching_b)? == expected
+
+    // Even an equal-sequence duplicate non-terminal pair is a blocked store, not a fresh
+    // continuation; a Recovery marker duplicate is likewise blocked before replay decisions.
+    let prepared = rec(1u64, recovery.TxStatus.Prepared, false, 7u64, 7u64, p2(), 1u64)
+    let prepared_raw = recovery.encode(prepared)?
+    let continuation = rec(4u64, recovery.TxStatus.Committed, true, 7u64, 7u64, p2(), 4u64)
+    assert recovery.check_replay(prepared_raw, prepared_raw, continuation)? == expected
+    let marker = rec(1u64, recovery.TxStatus.Recovery, false, 8u64, 8u64, p2(), 1u64)
+    let marker_raw = recovery.encode(marker)?
+    assert recovery.check_replay(marker_raw, marker_raw, candidate_unrelated)? == expected
+    assert recovery.check_replay(a_raw, prepared_raw, candidate_unrelated)? == expected
+
+    // Preserve the valid pristine first-install store behavior and typed validation priority.
+    let empty: Vec<u8> = Vec.new<u8>()
+    assert recovery.check_replay(empty, empty, candidate_unrelated)? == recovery.ReplayCheck.Fresh
+    let invalid = rec(0u64, recovery.TxStatus.Committed, true, 9u64, 9u64, p1(), 9u64)
+    assert check_replay_error_is(
+        a_raw,
+        b_raw,
+        invalid,
+        recovery.RecordError.InvalidSequence,
+    )
+}
+
+// Historical selector retained for coordination references while the owning lane
+// updates its D2 entry: the prior
+// "independent characterization: explicit recovery markers vs fresh and replay operations (defect D2)"
+// test was replaced by the two intended-behavior D2 recheck tests below after D2 closure.
+test "independent D2 recheck: active explicit recovery marker blocks fresh and older replay in both orders" {
+    let empty: Vec<u8> = Vec.new<u8>()
+    let older_terminal = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 1u64)
+    let older_terminal_raw = recovery.encode(older_terminal)?
+    let older_prepared = rec(1u64, recovery.TxStatus.Prepared, false, 3u64, 3u64, p1(), 1u64)
+    let older_prepared_raw = recovery.encode(older_prepared)?
+    let marker = rec(2u64, recovery.TxStatus.Recovery, false, 2u64, 2u64, p2(), 2u64)
+    let marker_raw = recovery.encode(marker)?
+    let fresh = rec(9u64, recovery.TxStatus.Committed, true, 9u64, 9u64, p2(), 9u64)
+    let replay_old = rec(9u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 9u64)
+    let marker_continuation = rec(3u64, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 3u64)
+    let malformed = truncate_bytes(older_terminal_raw, 13u64)
+    let invalid = rec(0u64, recovery.TxStatus.Committed, true, 9u64, 9u64, p2(), 9u64)
+
+    // Sole explicit recovery marker blocks recovery and replay in both slot orders.
+    assert reason_is(
+        recovery.recover(marker_raw, empty),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    assert reason_is(
+        recovery.recover(empty, marker_raw),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    assert replay_conflict_is(marker_raw, empty, fresh, recovery.ReplayConflict.ExplicitRecovery)
+    assert replay_conflict_is(empty, marker_raw, fresh, recovery.ReplayConflict.ExplicitRecovery)
+    assert replay_conflict_is(marker_raw, empty, replay_old, recovery.ReplayConflict.ExplicitRecovery)
+    assert replay_conflict_is(empty, marker_raw, replay_old, recovery.ReplayConflict.ExplicitRecovery)
+    assert replay_conflict_is(
+        marker_raw,
+        empty,
+        marker_continuation,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+    assert replay_conflict_is(
+        empty,
+        marker_raw,
+        marker_continuation,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+    assert check_replay_error_is(marker_raw, empty, invalid, recovery.RecordError.InvalidSequence)
+    assert check_replay_error_is(empty, marker_raw, invalid, recovery.RecordError.InvalidSequence)
+
+    // Newest explicit recovery marker blocks fresh, older-terminal replay, and its own
+    // continuation over both older terminal and older non-terminal companion records.
+    assert reason_is(
+        recovery.recover(older_terminal_raw, marker_raw),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    assert reason_is(
+        recovery.recover(marker_raw, older_terminal_raw),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    assert reason_is(
+        recovery.recover(older_prepared_raw, marker_raw),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    assert reason_is(
+        recovery.recover(marker_raw, older_prepared_raw),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    assert replay_conflict_is(
+        older_terminal_raw,
+        marker_raw,
+        fresh,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+    assert replay_conflict_is(
+        marker_raw,
+        older_terminal_raw,
+        fresh,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+    assert replay_conflict_is(
+        older_terminal_raw,
+        marker_raw,
+        replay_old,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+    assert replay_conflict_is(
+        marker_raw,
+        older_terminal_raw,
+        replay_old,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+    assert replay_conflict_is(
+        older_prepared_raw,
+        marker_raw,
+        marker_continuation,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+    assert replay_conflict_is(
+        marker_raw,
+        older_prepared_raw,
+        marker_continuation,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+
+    // Equal-sequence marker/terminal pair remains ambiguous (both fail closed), not active
+    // explicit-recovery conflict.
+    let same_sequence_marker = rec(1u64, recovery.TxStatus.Recovery, false, 2u64, 2u64, p2(), 1u64)
+    let same_marker_raw = recovery.encode(same_sequence_marker)?
+    assert reason_is(
+        recovery.recover(older_terminal_raw, same_marker_raw),
+        recovery.RecoveryReason.AmbiguousSequence,
+    )
+    assert reason_is(
+        recovery.recover(same_marker_raw, older_terminal_raw),
+        recovery.RecoveryReason.AmbiguousSequence,
+    )
+    assert replay_conflict_is(
+        older_terminal_raw,
+        same_marker_raw,
+        fresh,
+        recovery.ReplayConflict.CorruptStore,
+    )
+    assert replay_conflict_is(
+        same_marker_raw,
+        older_terminal_raw,
+        fresh,
+        recovery.ReplayConflict.CorruptStore,
+    )
+
+    // A malformed companion still blocks both recovery and replay; effective decision gives
+    // ExplicitRecovery precedence over the companion parse error for a sole valid marker.
+    assert reason_is(
+        recovery.recover(marker_raw, malformed),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    assert reason_is(
+        recovery.recover(malformed, marker_raw),
+        recovery.RecoveryReason.ExplicitRecovery,
+    )
+    assert replay_conflict_is(
+        marker_raw,
+        malformed,
+        fresh,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+    assert replay_conflict_is(
+        malformed,
+        marker_raw,
+        fresh,
+        recovery.ReplayConflict.ExplicitRecovery,
+    )
+}
+
+test "independent D2 recheck: superseded recovery marker with newer terminal/nonterminal in both orders" {
+    let marker = rec(1u64, recovery.TxStatus.Recovery, false, 2u64, 2u64, p1(), 1u64)
+    let marker_raw = recovery.encode(marker)?
+    let fresh = rec(9u64, recovery.TxStatus.Committed, true, 9u64, 9u64, p2(), 9u64)
+
+    // Older marker superseded by newer Committed terminal in both slot orders.
+    let newer_commit = rec(2u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p2(), 2u64)
+    let newer_commit_raw = recovery.encode(newer_commit)?
+    let replay_commit = rec(9u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p2(), 9u64)
+    assert boot_selected_matches(
+        recovery.recover(marker_raw, newer_commit_raw),
+        recovery.Slot.B,
+        newer_commit,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    assert boot_selected_matches(
+        recovery.recover(newer_commit_raw, marker_raw),
+        recovery.Slot.A,
+        newer_commit,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    assert recovery.check_replay(marker_raw, newer_commit_raw, fresh)? == recovery.ReplayCheck.Fresh
+    assert recovery.check_replay(newer_commit_raw, marker_raw, fresh)? == recovery.ReplayCheck.Fresh
+    assert recovery.check_replay(marker_raw, newer_commit_raw, replay_commit)? == recovery.ReplayCheck.Replay {
+        record: newer_commit,
+    }
+    assert recovery.check_replay(newer_commit_raw, marker_raw, replay_commit)? == recovery.ReplayCheck.Replay {
+        record: newer_commit,
+    }
+
+    // Older marker superseded by newer RolledBack terminal in both slot orders.
+    let newer_rollback = rec(2u64, recovery.TxStatus.RolledBack, false, 1u64, 1u64, p2(), 2u64)
+    let newer_rollback_raw = recovery.encode(newer_rollback)?
+    let replay_rollback = rec(9u64, recovery.TxStatus.RolledBack, false, 1u64, 1u64, p2(), 9u64)
+    assert boot_selected_matches(
+        recovery.recover(marker_raw, newer_rollback_raw),
+        recovery.Slot.B,
+        newer_rollback,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    assert boot_selected_matches(
+        recovery.recover(newer_rollback_raw, marker_raw),
+        recovery.Slot.A,
+        newer_rollback,
+        recovery.RecoveryDiagnosis.Clean,
+    )
+    assert recovery.check_replay(marker_raw, newer_rollback_raw, fresh)? == recovery.ReplayCheck.Fresh
+    assert recovery.check_replay(newer_rollback_raw, marker_raw, fresh)? == recovery.ReplayCheck.Fresh
+    assert recovery.check_replay(marker_raw, newer_rollback_raw, replay_rollback)? == recovery.ReplayCheck.Replay {
+        record: newer_rollback,
+    }
+    assert recovery.check_replay(newer_rollback_raw, marker_raw, replay_rollback)? == recovery.ReplayCheck.Replay {
+        record: newer_rollback,
+    }
+
+    // Older marker superseded by every newer non-terminal status in both slot orders:
+    // recovery requires a committed baseline, fresh/newer continuation stays available,
+    // and typed conflicts/idempotency reuse still apply.
+    let statuses: [recovery.TxStatus; 5] = [
+        recovery.TxStatus.Prepared,
+        recovery.TxStatus.Staged,
+        recovery.TxStatus.Activating,
+        recovery.TxStatus.Ready,
+        recovery.TxStatus.Failed,
+    ]
+    for i in 0..statuses.len() {
+        let status = statuses[i]
+        let newer = rec(
+            2u64,
+            status,
+            recovery.TxStatus.requires_verified(status),
+            3u64,
+            3u64,
+            p2(),
+            2u64,
+        )
+        let newer_raw = recovery.encode(newer)?
+        let continuation = rec(3u64, recovery.TxStatus.Committed, true, 3u64, 3u64, p2(), 3u64)
+        let bad_pair = rec(3u64, recovery.TxStatus.Committed, true, 3u64, 3u64, p1(), 3u64)
+        let reuse_old_key = rec(4u64, recovery.TxStatus.Committed, true, 4u64, 2u64, p2(), 4u64)
+        let old_marker_continuation = rec(
+            3u64,
+            recovery.TxStatus.Committed,
+            true,
+            2u64,
+            2u64,
+            p1(),
+            3u64,
+        )
+        assert reason_is(
+            recovery.recover(marker_raw, newer_raw),
+            recovery.RecoveryReason.NoCommittedRecord,
+        )
+        assert reason_is(
+            recovery.recover(newer_raw, marker_raw),
+            recovery.RecoveryReason.NoCommittedRecord,
+        )
+        assert recovery.check_replay(marker_raw, newer_raw, fresh)? == recovery.ReplayCheck.Fresh
+        assert recovery.check_replay(newer_raw, marker_raw, fresh)? == recovery.ReplayCheck.Fresh
+        assert recovery.check_replay(marker_raw, newer_raw, continuation)? == recovery.ReplayCheck.Fresh
+        assert recovery.check_replay(newer_raw, marker_raw, continuation)? == recovery.ReplayCheck.Fresh
+        assert recovery.check_replay(marker_raw, newer_raw, bad_pair)? == recovery.ReplayCheck.Conflict {
+            reason: recovery.ReplayConflict.TransactionIdentityMismatch,
+        }
+        assert recovery.check_replay(newer_raw, marker_raw, bad_pair)? == recovery.ReplayCheck.Conflict {
+            reason: recovery.ReplayConflict.TransactionIdentityMismatch,
+        }
+        assert recovery.check_replay(marker_raw, newer_raw, reuse_old_key)? == recovery.ReplayCheck.Conflict {
+            reason: recovery.ReplayConflict.IdempotencyReused,
+        }
+        assert recovery.check_replay(newer_raw, marker_raw, reuse_old_key)? == recovery.ReplayCheck.Conflict {
+            reason: recovery.ReplayConflict.IdempotencyReused,
+        }
+        // Model limit observed for I3 awareness: the generic non-terminal replay path also
+        // treats a candidate continuing the superseded marker's own transaction identity as
+        // Fresh. Transaction sequence ordering/ownership is not enforced by this model.
+        assert recovery.check_replay(marker_raw, newer_raw, old_marker_continuation)? == recovery.ReplayCheck.Fresh
+        assert recovery.check_replay(newer_raw, marker_raw, old_marker_continuation)? == recovery.ReplayCheck.Fresh
+    }
+}
+
+test "independent: non-prefix window integrity (partition 0 of 4)" {
+    let old_rec = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 1u64)
+    let new_rec = rec(2u64, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 2u64)
+    let old_raw = recovery.encode(old_rec)?
+    let new_raw = recovery.encode(new_rec)?
+    assert check_window_partition(old_raw, new_raw, old_rec, new_rec, 4u64, 0u64)
+}
+
+test "independent: non-prefix window integrity (partition 1 of 4)" {
+    let old_rec = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 1u64)
+    let new_rec = rec(2u64, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 2u64)
+    let old_raw = recovery.encode(old_rec)?
+    let new_raw = recovery.encode(new_rec)?
+    assert check_window_partition(old_raw, new_raw, old_rec, new_rec, 4u64, 1u64)
+}
+
+test "independent: non-prefix window integrity (partition 2 of 4)" {
+    let old_rec = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 1u64)
+    let new_rec = rec(2u64, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 2u64)
+    let old_raw = recovery.encode(old_rec)?
+    let new_raw = recovery.encode(new_rec)?
+    assert check_window_partition(old_raw, new_raw, old_rec, new_rec, 4u64, 2u64)
+}
+
+test "independent: non-prefix window integrity (partition 3 of 4)" {
+    let old_rec = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 1u64)
+    let new_rec = rec(2u64, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 2u64)
+    let old_raw = recovery.encode(old_rec)?
+    let new_raw = recovery.encode(new_rec)?
+    assert check_window_partition(old_raw, new_raw, old_rec, new_rec, 4u64, 3u64)
+}
+
+test "independent: sparse splices, zeroed fields, reordered sectors, and truncated installs fail closed" {
+    let old_rec = rec(1u64, recovery.TxStatus.Committed, true, 1u64, 1u64, p1(), 1u64)
+    let new_rec = rec(2u64, recovery.TxStatus.Committed, true, 2u64, 2u64, p2(), 2u64)
+    let old_raw = recovery.encode(old_rec)?
+    let new_raw = recovery.encode(new_rec)?
+    let empty: Vec<u8> = Vec.new<u8>()
+
+    // Selected field splices that omit checksum or other differing fields.
+    let gen_only = mix_window(old_raw, new_raw, 32u64, 48u64)
+    assert decode_error_is(gen_only, recovery.RecordError.BadChecksum)
+    let state_only = mix_window(old_raw, new_raw, 48u64, 84u64)
+    assert decode_error_is(state_only, recovery.RecordError.BadChecksum)
+    let body_no_checksum = mix_window(old_raw, new_raw, 8u64, 96u64)
+    assert decode_error_is(body_no_checksum, recovery.RecordError.BadChecksum)
+    let full_body = mix_window(old_raw, new_raw, 0u64, 96u64)
+    assert decode_error_is(full_body, recovery.RecordError.BadChecksum)
+    let checksum_only = mix_window(old_raw, new_raw, 96u64, 104u64)
+    assert decode_error_is(checksum_only, recovery.RecordError.BadChecksum)
+    let seq_idem_only = mix_window(old_raw, new_raw, 8u64, 32u64)
+    assert decode_error_is(seq_idem_only, recovery.RecordError.BadChecksum)
+    let zeroed_body = zero_window(old_raw, 8u64, 92u64)
+    assert decode_error_is(zeroed_body, recovery.RecordError.BadChecksum)
+    let zeroed_checksum = zero_window(old_raw, 96u64, 104u64)
+    assert decode_error_is(zeroed_checksum, recovery.RecordError.BadChecksum)
+    let zeroed_magic = zero_window(old_raw, 0u64, 4u64)
+    assert decode_error_is(zeroed_magic, recovery.RecordError.BadMagic)
+
+    // Alternating-byte stale/new mixture and appended trailing bytes.
+    let alternating: Vec<u8> = Vec.with_capacity(recovery.RECORD_BYTES)
+    for i in 0..recovery.RECORD_BYTES {
+        if i % 2u64 == 0u64 {
+            alternating.push(new_raw[i])
+        } else {
+            alternating.push(old_raw[i])
+        }
+    }
+    assert decode_rejected(alternating)
+    assert decode_error_is(append_byte(old_raw, 0u8), recovery.RecordError.Oversized)
+    assert boot_selected_matches(
+        recovery.recover(old_raw, append_byte(new_raw, 0u8)),
+        recovery.Slot.A,
+        old_rec,
+        recovery.RecoveryDiagnosis.DamagedSlotIgnored { slot: recovery.Slot.B },
+    )
+
+    // Reverse-order sector writes (non-prefix ordering): every intermediate image that is
+    // not byte-identical to old/new must be rejected and must not select new state.
+    assert check_reverse_sector_partials(old_raw, new_raw, 4u64, p1(), p2())
+    assert check_reverse_sector_partials(old_raw, new_raw, 8u64, p1(), p2())
+    assert check_reverse_sector_partials(old_raw, new_raw, 13u64, p1(), p2())
+    assert check_reverse_sector_partials(old_raw, new_raw, 16u64, p1(), p2())
+
+    // Non-prefix truncated/sparse first-install fragments never select a pair.
+    for n in 1..recovery.RECORD_BYTES {
+        let fragment = truncate_bytes(new_raw, n)
+        assert decode_error_is(fragment, recovery.RecordError.Truncated)
+        assert selected_pair(recovery.recover(fragment, empty)) is .None
+        assert selected_pair(recovery.recover(empty, fragment)) is .None
+    }
+    assert reason_is(
+        recovery.recover(truncate_bytes(new_raw, 51u64), empty),
+        recovery.RecoveryReason.CorruptStore,
+    )
+    assert reason_is(recovery.recover(empty, empty), recovery.RecoveryReason.EmptyStore)
+}

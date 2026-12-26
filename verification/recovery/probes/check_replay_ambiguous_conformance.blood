@@ -1,0 +1,67 @@
+/// Independent conformance falsifier for a confirmed `check_replay` defect.
+///
+/// `recover` refuses two valid records with equal sequence numbers as
+/// `RecoveryReason.AmbiguousSequence`. `check_replay` only checks per-slot frame
+/// health, so currently this assertion fails: it returns `Fresh` (or `Replay`)
+/// instead of a store conflict on an ambiguous equal-sequence pair. Whenever the
+/// component lane fixes this, this probe will pass and the verification report
+/// and characterization test must be updated.
+namespace recovery.finding;
+
+priv fn schema(major: u16, minor: u16) -> recovery.SchemaVersion {
+    recovery.SchemaVersion { major, minor }
+}
+
+priv fn pair1() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId { lo: 1u64, hi: 2u64 },
+        state: recovery.StateRef {
+            schema: schema(1u16, 0u16),
+            epoch: 1u64,
+            digest_lo: 3u64,
+            digest_hi: 4u64,
+        },
+    }
+}
+
+priv fn pair2() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId { lo: 5u64, hi: 6u64 },
+        state: recovery.StateRef {
+            schema: schema(1u16, 1u16),
+            epoch: 2u64,
+            digest_lo: 7u64,
+            digest_hi: 8u64,
+        },
+    }
+}
+
+priv fn committed(seq: u64, tx: u64, idem: u64, p: recovery.Pair, tick: u64) -> recovery.Record {
+    recovery.Record {
+        sequence: seq,
+        status: recovery.TxStatus.Committed,
+        verified: true,
+        transaction: tx,
+        idempotency: idem,
+        generation: p.generation,
+        state: p.state,
+        min_schema: schema(1u16, 0u16),
+        max_schema: schema(2u16, 9u16),
+        tick: tick,
+    }
+}
+
+test "expected conformance: check_replay conflicts on equal-sequence ambiguous store" {
+    let a = committed(1u64, 1u64, 1u64, pair1(), 1u64)
+    let b = committed(1u64, 2u64, 2u64, pair2(), 2u64)
+    let ar = recovery.encode(a)?
+    let br = recovery.encode(b)?
+    assert recovery.recover(ar, br).decision == recovery.RecoveryDecision.RecoveryRequired {
+        reason: recovery.RecoveryReason.AmbiguousSequence,
+    }
+    let candidate = committed(9u64, 9u64, 9u64, pair1(), 9u64)
+    let got = recovery.check_replay(ar, br, candidate)?
+    assert got == recovery.ReplayCheck.Conflict {
+        reason: recovery.ReplayConflict.CorruptStore,
+    }
+}

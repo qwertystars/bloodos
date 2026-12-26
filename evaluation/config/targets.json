@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "targets": {
+    "bloodos-vm": {
+      "description": "Bootable BloodOS candidate image. Requires a VM/remote adapter that boots the image, measures boot readiness, executes the same suite inside the image, and records guest hardware profile.",
+      "evidence_scope": "target-os-boot",
+      "kind": "deferred",
+      "knobs": {
+        "boot_measurement": true
+      },
+      "label": "BloodOS full Ubuntu-equivalent image (deferred adapter contract)",
+      "requires_for_activation": [
+        "bootable VM image or remote machine",
+        "boot start/ready timestamp evidence source",
+        "guest-side runner bundle deployment (same framework, read-only mount)",
+        "reboot/readiness marker contract"
+      ],
+      "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced."
+    },
+    "host-local": {
+      "claim_note": "Descriptive baseline of framework workloads on the current host; do not present as BloodOS/T3OS/Ubuntu image results.",
+      "description": "Executes workloads as isolated host processes on the current host OS.",
+      "evidence_scope": "host-process-baseline",
+      "kind": "local",
+      "knobs": {
+        "boot_measurement": false
+      },
+      "label": "Current host process baseline (NOT a booted BloodOS/T3OS/Ubuntu OS image)",
+      "requires_for_activation": []
+    },
+    "other-vm": {
+      "description": "Generic other OS candidate; configure an adapter and matching hardware profile for controlled comparison.",
+      "evidence_scope": "target-os-boot",
+      "kind": "deferred",
+      "knobs": {
+        "boot_measurement": true
+      },
+      "label": "Other candidate OS image (deferred adapter contract)",
+      "requires_for_activation": [
+        "VM image or remote machine",
+        "boot start/ready timestamp evidence source",
+        "guest-side runner bundle deployment"
+      ],
+      "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced."
+    },
+    "ubuntu-t3os-vm": {
+      "description": "Ubuntu T3OS reference target to be booted on the same controlled hardware profile as BloodOS.",
+      "evidence_scope": "target-os-boot",
+      "kind": "deferred",
+      "knobs": {
+        "boot_measurement": true
+      },
+      "label": "Ubuntu T3OS reference image (deferred adapter contract)",
+      "requires_for_activation": [
+        "Ubuntu T3OS VM image or remote machine",
+        "boot start/ready timestamp evidence source",
+        "guest-side runner bundle deployment",
+        "matching hardware profile with comparison target"
+      ],
+      "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced."
+    },
+    "ubuntu-vm": {
+      "description": "Plain Ubuntu reference target for controlled equivalence comparisons.",
+      "evidence_scope": "target-os-boot",
+      "kind": "deferred",
+      "knobs": {
+        "boot_measurement": true
+      },
+      "label": "Ubuntu reference image (deferred adapter contract)",
+      "requires_for_activation": [
+        "Ubuntu VM image or remote machine",
+        "boot start/ready timestamp evidence source",
+        "guest-side runner bundle deployment",
+        "matching hardware profile with comparison target"
+      ],
+      "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced."
+    }
+  }
+}

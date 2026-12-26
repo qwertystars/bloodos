@@ -1,0 +1,43 @@
+/// Characterization of the observed failed-display-start authority leak.
+///
+/// This test PASSES against the current prototype by asserting its exact observed
+/// behavior (two audit violations, two active capabilities, descendant usable).
+/// The policy requirement is stated by `counterexample_tests.blood`, which fails.
+namespace sessions.observation;
+
+test "observed: failed display start leaves held/issued caps active and audited" {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 2u64, max_ttl_ticks: 10u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let root = r.grant(human, a, main, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let child = r.delegate(a, root, b, sessions.Rights.view_only(), 10u64)?
+    r.fail_next_display_start(a)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed { reason: sessions.SessionFailure.DisplayStartFailed })
+    // Two structural audit violations are reported for a state reachable via public API:
+    // CapabilityDeadHolder (root held by Failed a) and CapabilityDeadIssuer (child issued by Failed a).
+    assert r.audit().len() == 2u64
+    assert r.active_capabilities() == 2u64
+    // The failed holder's own cap is denied only because its actor is not Live.
+    match (try r.use_capability(a, root, sessions.Right.View)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err == sessions.Failure.SessionFailed,
+    }
+    // The descendant cap held by live b remains usable and checkable despite Failed issuer a.
+    assert r.use_capability(b, child, sessions.Right.View)? == main
+    assert (try r.check(b, main, sessions.Right.View)) is .Ok(())
+    // Explicit cleanup (closing Failed a) revokes the lineage and restores a clean audit.
+    assert (try r.close_session(a, a)) is .Ok(())
+    assert r.audit().len() == 0u64
+    assert r.active_capabilities() == 0u64
+    match (try r.use_capability(b, child, sessions.Right.View)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err == sessions.Failure.Revoked,
+    }
+}

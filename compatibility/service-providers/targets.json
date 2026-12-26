@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "type": "compatibility_service_provider_targets",
+  "description": "Baseline unresolved service Exec paths and config-fragment-link target, with exact provider package candidates pinned against inventory.",
+  "targets": [
+    {
+      "target_path": "/bin/kill",
+      "kind": "exec",
+      "candidate_provider_ids": [
+        "procps|2:4.0.4-9ubuntu1|amd64"
+      ],
+      "notes": "Referenced by gdm.service ExecReload; baseline base-files merges /bin -> usr/bin."
+    },
+    {
+      "target_path": "/usr/bin/gjs",
+      "kind": "exec",
+      "candidate_provider_ids": [
+        "gjs|1.88.0-1|amd64"
+      ],
+      "notes": "Referenced by gnome-shell session D-Bus activation services; gjs payload provides symlink /usr/bin/gjs -> gjs-console."
+    },
+    {
+      "target_path": "/usr/bin/gnome-extensions-app",
+      "kind": "exec",
+      "candidate_provider_ids": [
+        "gnome-shell-extension-prefs|50.1-0ubuntu1.5|amd64"
+      ],
+      "notes": "Referenced by org.gnome.Extensions.service; same source/version as selected gnome-shell."
+    },
+    {
+      "target_path": "/usr/sbin/agetty",
+      "kind": "exec",
+      "candidate_provider_ids": [
+        "util-linux|2.41.3-3ubuntu2.4|amd64"
+      ],
+      "notes": "Referenced by getty/console-getty/serial-getty and container-getty@ units."
+    },
+    {
+      "target_path": "/usr/bin/kmod",
+      "kind": "exec",
+      "candidate_provider_ids": [
+        "kmod|34.2-2ubuntu2|amd64"
+      ],
+      "notes": "Referenced by kmod-static-nodes.service with ConditionPathExists=/usr/bin/kmod."
+    },
+    {
+      "target_path": "/usr/sbin/quotaon",
+      "kind": "exec",
+      "candidate_provider_ids": [
+        "quota|4.09-1build1|amd64"
+      ],
+      "notes": "Referenced by quotaon@.service (ConditionPathExists=/usr/sbin/quotaon) and quotaon-root.service."
+    },
+    {
+      "target_path": "/etc/rc.local",
+      "kind": "exec",
+      "candidate_provider_ids": [],
+      "if_no_provider_classification": "conditional_admin_created",
+      "no_provider_rationale": "rc-local.service gates ExecStart on ConditionFileIsExecutable=/etc/rc.local; no binary package in the snapshot inventory provides initscripts (source sysvinit lists that binary, but no binary record exists), and no selected package contains /etc/rc.local. It is an optional admin-created site hook, not a package payload dependency."
+    },
+    {
+      "target_path": "/etc/modules",
+      "kind": "config_link",
+      "source_service_path": "/etc/modules-load.d/modules.conf",
+      "source_link_target": "../modules",
+      "candidate_provider_ids": [
+        "kmod|34.2-2ubuntu2|amd64"
+      ],
+      "if_no_provider_classification": "conditional_site_local_unresolved",
+      "no_provider_rationale": "Baseline systemd payload ships /etc/modules-load.d/modules.conf -> ../modules; candidate kmod payload contains no /etc/modules. Without a Contents index, absence from every other archive package is not proven; treat the target as site-local/unresolved rather than proven absent."
+    }
+  ]
+}

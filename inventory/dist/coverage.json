@@ -1,0 +1,416 @@
+{
+  "functionality": {
+    "behavioral_specifications": false,
+    "coverage_unit": "package version metadata and declared package relations only",
+    "edition_manifests": {
+      "desktop": {
+        "exact_version_matches_in_archive": 1551,
+        "manifest_deb_packages": 1814,
+        "manifest_snap_entries": 15,
+        "name_present_version_differs": 263,
+        "package_absent": 0
+      },
+      "live-server": {
+        "exact_version_matches_in_archive": 636,
+        "manifest_deb_packages": 724,
+        "manifest_snap_entries": 4,
+        "name_present_version_differs": 88,
+        "package_absent": 0
+      },
+      "wsl": {
+        "exact_version_matches_in_archive": 467,
+        "manifest_deb_packages": 544,
+        "manifest_snap_entries": 0,
+        "name_present_version_differs": 77,
+        "package_absent": 0
+      }
+    },
+    "install_closure_resolution_policy": false,
+    "package_metadata_present": {
+      "missing_description": 0,
+      "missing_homepage": 15130,
+      "missing_sha256": 0
+    }
+  },
+  "gaps": [
+    {
+      "category": "license",
+      "closure": "Harvest DEP-5/copyright from source packages or .deb payloads with per-package hash provenance.",
+      "id": "G-LICENSE-01",
+      "observed": {
+        "packages_total": 90877,
+        "packages_with_license": 0
+      },
+      "root_cause": "Binary Packages/Sources indexes carry no License field; license text lives in debian/copyright inside source packages and /usr/share/doc/*/copyright inside .deb payloads.",
+      "severity": "high"
+    },
+    {
+      "category": "interfaces",
+      "closure": "Fetch signed Contents indexes and extract ELF symbols/SONAMEs, file ownership, unit/dbus metadata and man/CLI surfaces from .deb payloads.",
+      "id": "G-INTERFACE-01",
+      "observed": {
+        "commands_field_unique_package_versions": 41,
+        "contents_index_fetched": false,
+        "deb_payloads_fetched": false
+      },
+      "root_cause": "Packages/Sources indexes are installer metadata, not a file/ABI/service interface model; Contents indexes and .deb payloads were not fetched, the .list files enumerate live-ISO image root files rather than installed rootfs files, so binaries, libraries, SONAMEs, symbols, config files, systemd/D-Bus units, kernel modules and CLI surfaces are mostly absent.",
+      "severity": "high"
+    },
+    {
+      "category": "functionality",
+      "closure": "Add resolver policy for suites/pinning, install-closure checks, conffile/trigger/diversion semantics, and executable/system tests against compatibility contracts.",
+      "id": "G-FUNCTIONALITY-01",
+      "observed": {
+        "actionable_relation_edges_total": 703474,
+        "active_unmatched_positive_relation_clauses": 4970,
+        "behavioral_specs": false,
+        "conflict_or_replacement_edges": 24855,
+        "dependency_edges_positive": 678619,
+        "relation_clauses": 520566
+      },
+      "root_cause": "The graph models static Debian relation declarations, not installability, co-installability, runtime behavior, service orchestration, device support or agent/tool semantic contracts.",
+      "severity": "high"
+    },
+    {
+      "category": "license",
+      "closure": "Choose a project license separately and record per-package licenses; keep upstream provenance notices for Ubuntu keyring/archive data.",
+      "id": "G-LICENSE-02",
+      "observed": {
+        "package_license_ratio": 0.0,
+        "project_license_file": false
+      },
+      "root_cause": "The repository has no project license declaration and the generated inventory scripts/data carry no asserted license; upstream Ubuntu archive metadata licenses differ from package licenses.",
+      "severity": "medium"
+    },
+    {
+      "category": "scope",
+      "closure": "Add explicit edition/architecture manifests for each target architecture and multiarch resolution policy.",
+      "id": "G-SCOPE-01",
+      "observed": {
+        "architectures": [
+          "all",
+          "amd64"
+        ],
+        "foreign_arch_qualifier_alternatives": 147,
+        "inactive_out_of_scope_positive_relation_clauses": 102
+      },
+      "root_cause": "Scope is amd64 package indexes only; Ubuntu also publishes amd64v3 and other architectures, and multiarch foreign-architecture dependencies cannot resolve inside this scope.",
+      "severity": "medium"
+    },
+    {
+      "category": "dependency_graph",
+      "closure": "Implement explicit release-pocket priority and candidate selection policy plus solver-level verification of closures and conflicts.",
+      "id": "G-SOLVER-01",
+      "observed": {
+        "active_unmatched_positive_relation_clauses": 4970,
+        "conflict_or_replacement_edges": 24855,
+        "dependency_edges_positive": 678619,
+        "dependency_resolution_policy": false,
+        "hard_dependency_edges": 561734,
+        "hard_unmatched_clauses": 157,
+        "inactive_out_of_scope_positive_relation_clauses": 102,
+        "optional_dependency_edges": 116885,
+        "pockets_with_multiple_binary_versions": 45
+      },
+      "root_cause": "Edges connect every actionable candidate package version across all suites to relation clauses; suite priority, apt pinning, alternatives selection, provides choice and conflict/break SAT semantics are not resolved into a chosen install set.",
+      "severity": "medium"
+    },
+    {
+      "category": "archive_metadata",
+      "closure": "Model per-origin variants and source/binary publication drift explicitly; add candidate priority policy and verify closure against real apt/dpkg state or a pinned fully consistent snapshot.",
+      "id": "G-ARCHIVE-01",
+      "observed": {
+        "binary_packages_with_source_name_present_but_version_absent": 4538,
+        "binary_packages_without_matching_source_version": 4538,
+        "direct_self_targeted_candidates_ignored": 65,
+        "pockets_with_multiple_binary_versions": 45,
+        "same_version_duplicate_field_conflicts": 69,
+        "self_target_only_matched_clauses": 2202,
+        "self_targeted_candidates_ignored": 4537,
+        "self_targeted_conflict_break_replace_clauses": 4537,
+        "source_duplicate_field_conflicts": 3,
+        "unmatched_hard_dependency_clauses": 157,
+        "unmatched_hard_dependency_reasons": {
+          "target_package_or_virtual_absent": 78,
+          "version_constraint_unmatched_or_arch_unsupported": 79
+        },
+        "via_provides_self_targeted_candidates_ignored": 4472
+      },
+      "root_cause": "Signed archive indexes are a moving publication with stale/dangling metadata: some binary versions have no matching source version in the same snapshot, some hard dependencies have no satisfier inside amd64 scoped pockets, the same package version can appear in two pockets with different Filename/Section, and pockets can retain multiple binary versions.",
+      "severity": "medium"
+    },
+    {
+      "category": "authenticity_and_drift",
+      "closure": "Verify manifests inside downloaded ISOs or signed cloud-image checksum files; acquire per-image manifest drift reports for every supported edition/architecture.",
+      "id": "G-MANIFEST-01",
+      "observed": {
+        "manifest_authentication": "signed SHA256SUMS covers images only; manifests/lists frozen by lock sha256",
+        "manifest_exact_version_matches": {
+          "desktop": 1551,
+          "live-server": 636,
+          "wsl": 467
+        },
+        "manifest_package_absent": {
+          "desktop": 0,
+          "live-server": 0,
+          "wsl": 0
+        },
+        "manifest_version_differs": {
+          "desktop": 263,
+          "live-server": 88,
+          "wsl": 77
+        }
+      },
+      "root_cause": "Official ISO .manifest/.list files are not individually listed in Ubuntu's signed SHA256SUMS (which signs images), and the 26.04.1 manifests freeze package versions at release time while the archive snapshot includes later 2026-12-26 updates/security pockets.",
+      "severity": "medium"
+    },
+    {
+      "category": "coverage_scope",
+      "closure": "Model snap/channel delivery as a separate origin with pinned revisions/hashes, or define BloodOS replacements for image-required snaps.",
+      "id": "G-SNAP-01",
+      "observed": {
+        "snap_entries_by_edition": {
+          "desktop": 15,
+          "live-server": 4,
+          "wsl": 0
+        },
+        "snaps": {
+          "desktop": [
+            {
+              "channel": "stable",
+              "name": "bare",
+              "revision": "5"
+            },
+            {
+              "channel": "stable",
+              "name": "core24",
+              "revision": "1643"
+            },
+            {
+              "channel": "1/stable/ubuntu-26.04",
+              "name": "desktop-security-center",
+              "revision": "151"
+            },
+            {
+              "channel": "stable/ubuntu-26.04",
+              "name": "firefox",
+              "revision": "8763"
+            },
+            {
+              "channel": "1/stable/ubuntu-26.04",
+              "name": "firmware-updater",
+              "revision": "226"
+            },
+            {
+              "channel": "stable/ubuntu-26.04",
+              "name": "gnome-46-2404",
+              "revision": "164"
+            },
+            {
+              "channel": "stable/ubuntu-26.04",
+              "name": "gtk-common-themes",
+              "revision": "1535"
+            },
+            {
+              "channel": "stable/ubuntu-26.04",
+              "name": "hwctl",
+              "revision": "123"
+            },
+            {
+              "channel": "stable/ubuntu-26.04",
+              "name": "mesa-2404",
+              "revision": "1839"
+            },
+            {
+              "channel": "1/stable/ubuntu-26.04",
+              "name": "prompting-client",
+              "revision": "222"
+            },
+            {
+              "channel": "2/stable/ubuntu-26.04",
+              "name": "snap-store",
+              "revision": "1390"
+            },
+            {
+              "channel": "stable",
+              "name": "snapd",
+              "revision": "27710"
+            },
+            {
+              "channel": "stable/ubuntu-26.04",
+              "name": "snapd-desktop-integration",
+              "revision": "391"
+            },
+            {
+              "channel": "stable/ubuntu-26.04",
+              "name": "thunderbird",
+              "revision": "1228"
+            },
+            {
+              "channel": "26.04/stable/ubuntu-26.04.1",
+              "name": "ubuntu-desktop-bootstrap",
+              "revision": "665"
+            }
+          ],
+          "live-server": [
+            {
+              "channel": "stable",
+              "name": "core24",
+              "revision": "1643"
+            },
+            {
+              "channel": "stable/ubuntu-26.04",
+              "name": "hwctl",
+              "revision": "123"
+            },
+            {
+              "channel": "stable",
+              "name": "snapd",
+              "revision": "27710"
+            },
+            {
+              "channel": "26.04/stable/ubuntu-26.04.1",
+              "name": "subiquity",
+              "revision": "7403"
+            }
+          ]
+        }
+      },
+      "root_cause": "Official desktop and live-server image manifests include snaps delivered by snap channels rather than apt Packages indexes; manifests preserve snap name, channel and revision metadata, but snap contents and content hashes are outside this archive inventory.",
+      "severity": "high"
+    },
+    {
+      "category": "coverage_scope",
+      "closure": "Acquire signed manifests/lists for preinstalled/cloud/netboot and derivative edition images and map each to archive package versions.",
+      "id": "G-EDITION-01",
+      "observed": {
+        "editions": {
+          "desktop": {
+            "deb_packages": 1814,
+            "snaps": 15
+          },
+          "live-server": {
+            "deb_packages": 724,
+            "snaps": 4
+          },
+          "wsl": {
+            "deb_packages": 544,
+            "snaps": 0
+          }
+        }
+      },
+      "root_cause": "Edition coverage is limited to amd64 desktop, live-server and WSL manifests plus desktop/live-server ISO image file lists; preinstalled server images, cloud images, netboot and other desktop flavours are not individually acquired, and snap entries are separate from deb packages.",
+      "severity": "medium"
+    },
+    {
+      "category": "dependency_graph",
+      "closure": "Resolve Build-Depends*/Build-Conflicts* against binary candidates and verify source hashes/dsc signatures.",
+      "id": "G-BUILDGRAPH-01",
+      "observed": {
+        "build_graph_edges": 0,
+        "source_packages": 41489
+      },
+      "root_cause": "Source Packages indexes are inventoried and retain Build-Depends* fields, but source tarballs/debian packaging are not fetched and build-dependency resolution/build reproducibility are not modeled.",
+      "severity": "medium"
+    },
+    {
+      "category": "authenticity_and_trust_root",
+      "closure": "Pin the keyring from an externally witnessed signed artifact/trust root, record revocation/expiry checks, verify manifests inside signed ISO/image metadata, and keep keyring-substitution regression tests.",
+      "id": "G-TRUST-01",
+      "observed": {
+        "archive_key_fingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+        "cd_key_fingerprint": "843938DF228D22F7B3742BC0D94AA3F0EFE21092",
+        "external_trust_source_verified_in_suite": false,
+        "keyring_lock_url": "",
+        "keyring_sha256": "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31",
+        "manifests_individually_signed": false
+      },
+      "root_cause": "The reproducible suite trusts the keyring hash-locked inside the same repository plus hardcoded fingerprint constants; independent keyserver/provenance corroboration is external to the suite. The five .manifest/.list side files are unsigned, HTTPS-retrieved and only repo-lock-hash-frozen, and SHA256SUMS.gpg is itself hash-locked in that unsigned lock.",
+      "severity": "medium"
+    },
+    {
+      "category": "scope",
+      "closure": "Declare supported origins/editions and extend snapshots/contents only where Ubuntu-equivalent behavior requires them.",
+      "id": "G-DATA-01",
+      "observed": {
+        "components": [
+          "main",
+          "restricted",
+          "universe",
+          "multiverse"
+        ],
+        "snapshot": "2026-12-26T07:15:00Z",
+        "suites": [
+          "resolute",
+          "resolute-updates",
+          "resolute-security",
+          "resolute-backports"
+        ]
+      },
+      "root_cause": "Only the four signed archive pockets at one snapshot and four amd64 components are modeled; PPAs/snaps/third-party repositories, package contents and debconf/config state are outside scope.",
+      "severity": "low"
+    }
+  ],
+  "interfaces": {
+    "contents_index_fetched": false,
+    "deb_payloads_fetched": false,
+    "elf_symbols_or_sonames_extracted": false,
+    "field_count_unit": "unique binary package versions (Package, Version, Architecture)",
+    "iso_edition_file_paths": {
+      "desktop": 951,
+      "live-server": 834
+    },
+    "iso_file_list_note": "The desktop/live-server .list files enumerate ISO image root files (boot/casper/pool/dists), not installed-system rootfs files; they are not package-attributed and no file contents/contracts are represented.",
+    "kernel_modules_or_abi_extracted": false,
+    "package_metadata_interface_fields_unique_package_versions": {
+      "Build-Ids": 127,
+      "Cnf-Extra-Commands": 2,
+      "Cnf-Ignore-Commands": 3,
+      "Cnf-Visible-Pkgname": 6,
+      "Commands": 41,
+      "Description-md5": 90877,
+      "Go-Import-Path": 1,
+      "Gstreamer-Decoders": 10,
+      "Gstreamer-Elements": 30,
+      "Gstreamer-Encoders": 10,
+      "Gstreamer-Uri-Sinks": 7,
+      "Gstreamer-Uri-Sources": 8,
+      "Javascript-Built-Using": 2,
+      "Lua-Versions": 133,
+      "Modaliases": 31,
+      "Pmaliases": 18,
+      "Python-Egg-Name": 6,
+      "Python-Version": 4,
+      "Ruby-Versions": 188,
+      "Support": 18,
+      "Tag": 3,
+      "Task": 7032,
+      "X-Cargo-Built-Using": 18
+    },
+    "systemd_units_or_dbus_services_extracted": false
+  },
+  "licenses": {
+    "binary_license_coverage_ratio": 0.0,
+    "binary_packages_total": 90877,
+    "binary_packages_with_machine_readable_license_field": 0,
+    "license_note": "Debian/Ubuntu Packages and Sources control schemas have no License field; per-package copyright files and source payloads were not fetched.",
+    "source_license_coverage_ratio": 0.0,
+    "source_packages_with_machine_readable_license_field": 0
+  },
+  "schema": 1,
+  "target": {
+    "architecture": "amd64",
+    "cdimage_url": "https://releases.ubuntu.com/26.04",
+    "codename": "resolute",
+    "distribution": "Ubuntu",
+    "kernel_architecture": "x86_64",
+    "point_release": "26.04.1",
+    "release_name": "26.04.1 LTS (Resolute Raccoon)",
+    "snapshot": "2026-12-26T07:15:00Z",
+    "snapshot_key": "20261226T071500Z",
+    "snapshot_url": "https://snapshot.ubuntu.com/ubuntu/20261226T071500Z",
+    "source_host_note": "Ubuntu 26.04.1 LTS amd64 host; repository snapshot pinned at 07:15Z after the 2026-12-26 05:38Z updates/security publication.",
+    "version_id": "26.04"
+  },
+  "type": "coverage_report"
+}

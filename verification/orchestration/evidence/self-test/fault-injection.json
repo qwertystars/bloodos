@@ -1,0 +1,437 @@
+{
+  "assertions": {
+    "failed": 0,
+    "passed": 15,
+    "total": 15
+  },
+  "bounds": {
+    "max_timeout_s": 180,
+    "max_total_duration_s": 300,
+    "total_duration_ms": 336.81
+  },
+  "config_version": 1,
+  "fault_injection_checks": [
+    {
+      "expected_reason": null,
+      "expected_status": "pass",
+      "name": "self-pass",
+      "observed_reason": "all_steps_passed",
+      "observed_status": "pass",
+      "passed": true
+    },
+    {
+      "expected_reason": "step_failed:exit-7:exit=7",
+      "expected_status": "failure",
+      "name": "self-failure",
+      "observed_reason": "step_failed:exit-7:exit=7",
+      "observed_status": "failure",
+      "passed": true
+    },
+    {
+      "expected_reason": "required_prerequisite_missing:tool:__bloodos_missing_required_tool__",
+      "expected_status": "blocked",
+      "name": "self-blocked",
+      "observed_reason": "required_prerequisite_missing:tool:__bloodos_missing_required_tool__",
+      "observed_status": "blocked",
+      "passed": true
+    },
+    {
+      "expected_reason": "optional_prerequisite_missing:tool:__bloodos_missing_optional_tool__",
+      "expected_status": "skipped",
+      "name": "self-skipped",
+      "observed_reason": "optional_prerequisite_missing:tool:__bloodos_missing_optional_tool__",
+      "observed_status": "skipped",
+      "passed": true
+    },
+    {
+      "expected_reason": "step_timeout:sleep-past-bound",
+      "expected_status": "failure",
+      "name": "self-timeout",
+      "observed_reason": "step_timeout:sleep-past-bound",
+      "observed_status": "failure",
+      "passed": true
+    },
+    {
+      "expected_reason": "all_steps_passed",
+      "expected_status": "pass",
+      "name": "self-source-preserved",
+      "observed_reason": "all_steps_passed",
+      "observed_status": "pass",
+      "passed": true
+    },
+    {
+      "expected_status": "pass",
+      "name": "boot-fixture-valid-pass",
+      "observed_status": "pass",
+      "passed": true
+    },
+    {
+      "expected_status": "failure",
+      "name": "boot-artifact-tamper-fail-closed",
+      "observed_reason": "artifact_pin_mismatch:boot-image.elf;artifact_manifest_mismatch:boot-image.elf",
+      "observed_status": "failure",
+      "passed": true
+    },
+    {
+      "expected_status": "failure",
+      "name": "boot-pin-stale-fail-closed",
+      "observed_reason": "manifest_pin_mismatch:boot-image.elf;artifact_pin_mismatch:boot-image.elf",
+      "observed_status": "failure",
+      "passed": true
+    },
+    {
+      "expected_status": "failure",
+      "name": "boot-manifest-hash-fail-closed",
+      "observed_reason": "manifest_sha256_mismatch;blank_manifest_line:3",
+      "observed_status": "failure",
+      "passed": true
+    },
+    {
+      "expected_status": "failure",
+      "name": "boot-extra-entry-fail-closed",
+      "observed_reason": "manifest_sha256_mismatch;unexpected_manifest_entries:extra.elf",
+      "observed_status": "failure",
+      "passed": true
+    },
+    {
+      "expected_status": "failure",
+      "name": "boot-missing-artifact-fail-closed",
+      "observed_reason": "missing_or_symlink_artifact:kernel-payload.elf",
+      "observed_status": "failure",
+      "passed": true
+    },
+    {
+      "expected_status": "pass",
+      "name": "current-boot-artifacts-pinned-pass",
+      "observed_reason": "verified",
+      "observed_status": "pass",
+      "passed": true
+    },
+    {
+      "expected_status": "original",
+      "name": "copied-suite-did-not-mutate-original",
+      "observed_status": "original",
+      "passed": true
+    },
+    {
+      "expected_status": "<=2s",
+      "name": "timeout-bounded",
+      "observed_status": "0.33s",
+      "passed": true
+    }
+  ],
+  "invocation": [
+    "/usr/bin/python3",
+    "-B",
+    "coordination/scripts/orchestrate.py",
+    "self-test",
+    "--scratch-root",
+    "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/self-test-scratch",
+    "--out",
+    "verification/orchestration/evidence/self-test/fault-injection.json",
+    "--log",
+    "verification/orchestration/evidence/self-test/fault-injection.log"
+  ],
+  "mode": "self-test",
+  "orchestrator_version": "1.0.0",
+  "overall_status": "pass",
+  "results": [
+    {
+      "copied_paths": [
+        {
+          "kind": "directory",
+          "path": "components/fake-pass"
+        }
+      ],
+      "duration_ms": 20.43,
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/python3",
+          "name": "tool:python3",
+          "required": true
+        }
+      ],
+      "reason": "all_steps_passed",
+      "scratch_removed": true,
+      "source_integrity": {
+        "after_sha256": "df871cb3963fa90f51fa100c77ee6cd3e196c0c184326db1427016dce821a731",
+        "before_sha256": "df871cb3963fa90f51fa100c77ee6cd3e196c0c184326db1427016dce821a731",
+        "bytes": 9,
+        "paths": [
+          "components/fake-pass"
+        ],
+        "unchanged": true
+      },
+      "status": "pass",
+      "steps": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-c",
+            "print('self-pass')"
+          ],
+          "cwd": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/self-test-scratch/self-test-94h2ps2u/self-pass/repo/components/fake-pass",
+          "duration_ms": 18.25,
+          "exit_code": 0,
+          "launch_error": null,
+          "log_tail": "self-pass\n",
+          "name": "print-pass",
+          "output_bytes": 10,
+          "output_limit_bytes": 2000000,
+          "output_limit_exceeded": false,
+          "output_sha256": "826cb32f8c2ba60ebdaabb0d757d409601f2855887648e7c970cce0aca0ffc63",
+          "output_truncated": false,
+          "status": "pass",
+          "timed_out": false,
+          "timeout_s": 5.0
+        }
+      ],
+      "suite_id": "self-pass",
+      "timeout_s": 5.0,
+      "title": "synthetic passing suite"
+    },
+    {
+      "copied_paths": [
+        {
+          "kind": "directory",
+          "path": "components/fake-fail"
+        }
+      ],
+      "duration_ms": 19.83,
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/python3",
+          "name": "tool:python3",
+          "required": true
+        }
+      ],
+      "reason": "step_failed:exit-7:exit=7",
+      "scratch_removed": true,
+      "source_integrity": {
+        "after_sha256": "86cf6e7ccb2a1e92034902bcd21c256e5be8232c18025ab8ff452a1a581e566f",
+        "before_sha256": "86cf6e7ccb2a1e92034902bcd21c256e5be8232c18025ab8ff452a1a581e566f",
+        "bytes": 9,
+        "paths": [
+          "components/fake-fail"
+        ],
+        "unchanged": true
+      },
+      "status": "failure",
+      "steps": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-c",
+            "import sys; sys.exit(7)"
+          ],
+          "cwd": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/self-test-scratch/self-test-94h2ps2u/self-failure/repo/components/fake-fail",
+          "duration_ms": 17.8,
+          "exit_code": 7,
+          "launch_error": null,
+          "log_tail": "",
+          "name": "exit-7",
+          "output_bytes": 0,
+          "output_limit_bytes": 2000000,
+          "output_limit_exceeded": false,
+          "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "output_truncated": false,
+          "status": "failure",
+          "timed_out": false,
+          "timeout_s": 5.0
+        }
+      ],
+      "suite_id": "self-failure",
+      "timeout_s": 5.0,
+      "title": "synthetic failing suite"
+    },
+    {
+      "duration_ms": 0.09,
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": false,
+          "blood": null,
+          "detail": "not found on PATH: __bloodos_missing_required_tool__",
+          "name": "tool:__bloodos_missing_required_tool__",
+          "required": true
+        }
+      ],
+      "reason": "required_prerequisite_missing:tool:__bloodos_missing_required_tool__",
+      "scratch_removed": true,
+      "source_integrity": null,
+      "status": "blocked",
+      "steps": [],
+      "suite_id": "self-blocked",
+      "timeout_s": 5.0,
+      "title": "synthetic blocked suite"
+    },
+    {
+      "duration_ms": 0.09,
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/python3",
+          "name": "tool:python3",
+          "required": true
+        },
+        {
+          "available": false,
+          "blood": null,
+          "detail": "not found on PATH: __bloodos_missing_optional_tool__",
+          "name": "tool:__bloodos_missing_optional_tool__",
+          "required": false
+        }
+      ],
+      "reason": "optional_prerequisite_missing:tool:__bloodos_missing_optional_tool__",
+      "scratch_removed": true,
+      "source_integrity": null,
+      "status": "skipped",
+      "steps": [],
+      "suite_id": "self-skipped",
+      "timeout_s": 5.0,
+      "title": "synthetic skipped suite"
+    },
+    {
+      "copied_paths": [
+        {
+          "kind": "directory",
+          "path": "components/fake-pass"
+        }
+      ],
+      "duration_ms": 255.83,
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/python3",
+          "name": "tool:python3",
+          "required": true
+        }
+      ],
+      "reason": "step_timeout:sleep-past-bound",
+      "scratch_removed": true,
+      "source_integrity": {
+        "after_sha256": "df871cb3963fa90f51fa100c77ee6cd3e196c0c184326db1427016dce821a731",
+        "before_sha256": "df871cb3963fa90f51fa100c77ee6cd3e196c0c184326db1427016dce821a731",
+        "bytes": 9,
+        "paths": [
+          "components/fake-pass"
+        ],
+        "unchanged": true
+      },
+      "status": "failure",
+      "steps": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-c",
+            "import time; time.sleep(5)"
+          ],
+          "cwd": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/self-test-scratch/self-test-94h2ps2u/self-timeout/repo/components/fake-pass",
+          "duration_ms": 253.79,
+          "exit_code": -9,
+          "launch_error": null,
+          "log_tail": "",
+          "name": "sleep-past-bound",
+          "output_bytes": 0,
+          "output_limit_bytes": 2000000,
+          "output_limit_exceeded": false,
+          "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "output_truncated": false,
+          "status": "failure",
+          "timed_out": true,
+          "timeout_s": 0.25
+        }
+      ],
+      "suite_id": "self-timeout",
+      "timeout_s": 0.25,
+      "title": "synthetic bounded timeout suite"
+    },
+    {
+      "copied_paths": [
+        {
+          "kind": "directory",
+          "path": "components/fake-mutate"
+        }
+      ],
+      "duration_ms": 36.42,
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/python3",
+          "name": "tool:python3",
+          "required": true
+        }
+      ],
+      "reason": "all_steps_passed",
+      "scratch_removed": true,
+      "source_integrity": {
+        "after_sha256": "433355c638850716477548a8e9d5d57bec8b29b59339ea72054736a9b7bfd135",
+        "before_sha256": "433355c638850716477548a8e9d5d57bec8b29b59339ea72054736a9b7bfd135",
+        "bytes": 9,
+        "paths": [
+          "components/fake-mutate"
+        ],
+        "unchanged": true
+      },
+      "status": "pass",
+      "steps": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-c",
+            "from pathlib import Path; Path('source.txt').write_text('mutated\\n')"
+          ],
+          "cwd": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/self-test-scratch/self-test-94h2ps2u/self-source-preserved/repo/components/fake-mutate",
+          "duration_ms": 34.34,
+          "exit_code": 0,
+          "launch_error": null,
+          "log_tail": "",
+          "name": "mutate-copy-only",
+          "output_bytes": 0,
+          "output_limit_bytes": 2000000,
+          "output_limit_exceeded": false,
+          "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "output_truncated": false,
+          "status": "pass",
+          "timed_out": false,
+          "timeout_s": 5.0
+        }
+      ],
+      "suite_id": "self-source-preserved",
+      "timeout_s": 5.0,
+      "title": "synthetic mutation-in-copy isolation suite"
+    }
+  ],
+  "root": "/home/srijan/development/bloodos",
+  "schema": 1,
+  "scratch": {
+    "error": null,
+    "private_mode": "0700",
+    "root": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/self-test-scratch",
+    "run_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/self-test-scratch/self-test-94h2ps2u",
+    "run_dir_removed": true,
+    "scratch_root_existed_before": false,
+    "scratch_root_removed_if_created": true
+  },
+  "summary": {
+    "blocked": 1,
+    "failure": 2,
+    "pass": 2,
+    "skipped": 1,
+    "total": 6
+  },
+  "timestamp_utc": "2026-12-26T09:05:06Z",
+  "type": "orchestration_summary"
+}

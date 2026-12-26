@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+# Reproduce independent recheck (snapshot 2) of the updated components/memory/
+# storage contract, corrected StorageOverflow rounding boundary, and legacy v1 /
+# provisional v2 fixture reservation behavior. Previous evidence directories
+# (verification/memory/evidence and verification/memory/recheck/evidence) are
+# preserved untouched; this run writes to verification/memory/recheck/evidence-v2/.
+set -euo pipefail
+
+: "${HOME:?HOME must be set}"
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"       # verification/memory/recheck
+MEMDIR="$(cd "$HERE/.." && pwd)"                            # verification/memory
+ROOT="$(cd "$HERE/../../.." && pwd)"                        # repository root
+EVID="${RECHECK_EVIDENCE_DIR:-$HERE/evidence-v2}"
+mkdir -p "$EVID"
+
+BLOOD_BIN="${BLOOD:-$HOME/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood}"
+if [ ! -x "$BLOOD_BIN" ]; then
+    echo "cached Blood compiler not found at $BLOOD_BIN" >&2
+    exit 1
+fi
+
+SCRATCH_PARENT="${BLOODOS_MEMORY_SCRATCH_PARENT:-$HOME/.cache/tmp/opencode}"
+if [ ! -d "$SCRATCH_PARENT" ]; then
+    (umask 077 && mkdir -p "$SCRATCH_PARENT")
+fi
+SCR="$(mktemp -d "$SCRATCH_PARENT/verif-memory-recheck.XXXXXX")"
+cleanup() { rm -rf "$SCR"; }
+trap cleanup EXIT
+chmod 700 "$SCR"
+
+GIT_HEAD="unavailable (no .git metadata)"
+if git -C "$ROOT" rev-parse --verify HEAD >/dev/null 2>&1; then
+    GIT_HEAD="$(git -C "$ROOT" rev-parse --verify HEAD)"
+fi
+LLVM_BIN="${BLOODOS_TOOLCHAIN:-$HOME/.cache/tmp/opencode/bloodos-toolchain}/temp-deps/root/usr/lib/llvm-21/bin"
+if [ -d "$LLVM_BIN" ]; then
+    export PATH="$LLVM_BIN:$PATH"
+fi
+
+ORIGINAL_FILES=(
+    verification/memory/REPORT.md
+    verification/memory/RECHECK.md
+    verification/memory/run.sh
+    verification/memory/tests/adversarial_tests.blood
+    verification/memory/tests/oracle_generated_tests.blood
+    verification/memory/tools/oracle_model.py
+    verification/memory/tools/check_handoff.py
+    verification/memory/probes/package.blood
+    verification/memory/probes/stack_probe.blood
+    verification/memory/evidence/summary.txt
+    verification/memory/evidence/baseline-test-run.log
+    verification/memory/evidence/independent-check.log
+    verification/memory/evidence/independent-vm.log
+    verification/memory/evidence/independent-native.log
+    verification/memory/evidence/oracle-model-check.log
+    verification/memory/evidence/oracle-model-check-after.log
+    verification/memory/evidence/handoff-check.log
+    verification/memory/evidence/stack-probe.log
+    verification/memory/evidence/inputs-sha256.log
+    verification/memory/evidence/inputs-unchanged.log
+    verification/memory/recheck/evidence/summary.txt
+    verification/memory/recheck/evidence/baseline-test-run.log
+    verification/memory/recheck/evidence/original-independent-check.log
+    verification/memory/recheck/evidence/original-independent-vm.log
+    verification/memory/recheck/evidence/original-independent-native.log
+    verification/memory/recheck/evidence/recheck-check.log
+    verification/memory/recheck/evidence/recheck-vm.log
+    verification/memory/recheck/evidence/recheck-native.log
+    verification/memory/recheck/evidence/handoff-recheck.log
+    verification/memory/recheck/evidence/stack-probe-reuse.log
+    verification/memory/recheck/evidence/original-preserved.log
+    verification/memory/recheck/evidence/inputs-sha256.log
+    verification/memory/recheck/evidence/inputs-unchanged.log
+    verification/memory/recheck/evidence/storage-oracle-check.log
+    verification/memory/recheck/evidence/storage-oracle-check-after.log
+)
+INPUTS=(
+    components/memory/AGENTS.md
+    components/memory/README.md
+    components/memory/package.blood
+    components/memory/memory.blood
+    components/memory/memory_tests.blood
+    components/memory/demo.blood
+    components/memory/test.sh
+    components/memory/evidence/test-run.txt
+    components/memory/evidence/qemu-multiboot-map.txt
+    components/memory/evidence/qemu-multiboot-map.gdb
+    boot/out/boot-image.elf
+    boot/out/kernel-payload.elf
+    boot/kernel/main.blood
+    boot/kernel/memory.blood
+    boot/kernel/package.blood
+    toolchain/boot_emit/main.blood
+)
+if [ -f "$ROOT/boot/README.md" ]; then
+    INPUTS+=(boot/README.md)
+fi
+(
+    cd "$ROOT"
+    echo "# git HEAD $GIT_HEAD"
+    echo "# snapshot time $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    sha256sum "$BLOOD_BIN"
+    sha256sum "${INPUTS[@]}"
+    sha256sum "${ORIGINAL_FILES[@]}"
+    sha256sum verification/memory/recheck/tests/*.blood \
+              verification/memory/recheck/tools/*.py \
+              verification/memory/recheck/run.sh
+) > "$EVID/inputs-sha256.log"
+(
+    cd "$ROOT"
+    sha256sum "${INPUTS[@]}"
+) > "$SCR/inputs.before"
+(
+    cd "$ROOT"
+    sha256sum "${ORIGINAL_FILES[@]}"
+) > "$SCR/original.before"
+
+note() { echo "$*" | tee -a "$EVID/summary.txt"; }
+fail=0
+: > "$EVID/summary.txt"
+note "verification/memory recheck snapshot 2 (corrected boundary + v1/v2 fixtures)"
+note "scratch=$SCR (removed on exit)"
+note "blood=$BLOOD_BIN"
+note "git_head=$GIT_HEAD"
+
+prepare_suite() {
+    local dir="$1"
+    mkdir -p "$dir/work" "$dir/cache" "$dir/db" "$dir/pkgcache" \
+             "$dir/home" "$dir/xdg" "$dir/tmp"
+    chmod 700 "$dir" "$dir/cache" "$dir/db" "$dir/pkgcache" \
+              "$dir/home" "$dir/xdg" "$dir/tmp"
+    cp -a "$ROOT/components/memory/." "$dir/work/"
+}
+
+check_blood_test_log() {
+    local log="$1"
+    awk '
+        /^ok .*picked=[0-9]+.*executed=[0-9]+.*passed=[0-9]+.*failed=[0-9]+.*skipped=[0-9]+.*refused=[0-9]+/ {
+            delete v
+            for (i = 1; i <= NF; i++) {
+                split($i, a, "=")
+                v[a[1]] = a[2]
+            }
+            found = 1
+        }
+        END {
+            if (!found) exit 1
+            if (v["picked"] + 0 <= 0) exit 1
+            if (v["executed"] + 0 != v["picked"] + 0) exit 1
+            if (v["passed"] + 0 != v["executed"] + 0) exit 1
+            if (v["failed"] + 0 != 0) exit 1
+            if (v["skipped"] + 0 != 0) exit 1
+            if (v["refused"] + 0 != 0) exit 1
+            printf "picked=%d executed=%d passed=%d skipped=%d refused=%d",
+                v["picked"], v["executed"], v["passed"], v["skipped"], v["refused"]
+        }
+    ' "$log"
+}
+
+# 0. Independent oracle generator self-checks and fixture layout summary.
+if python3 -B "$HERE/tools/storage_oracle.py" --check > "$EVID/storage-oracle-check.log" 2>&1; then
+    note "PASS independent storage oracle generator current"
+else
+    fail=1
+    note "FAIL storage oracle check"
+fi
+if python3 -B "$HERE/tools/fixture_layout_oracle.py" --check > "$EVID/fixture-layout-oracle-check.log" 2>&1; then
+    note "PASS independent fixture layout oracle generator current"
+else
+    fail=1
+    note "FAIL fixture layout oracle check"
+fi
+python3 -B "$HERE/tools/fixture_layout_oracle.py" --summary > "$EVID/fixture-layout-summary.log" 2>&1 || true
+
+# 1. Updated component baseline test.sh in isolated copy/cache.
+prepare_suite "$SCR/baseline"
+BASE="$SCR/baseline"
+base_rc=0
+(
+    export HOME="$BASE/home"
+    export XDG_CACHE_HOME="$BASE/xdg"
+    export TMPDIR="$BASE/tmp"
+    export BLOOD="$BLOOD_BIN"
+    export BLOODOS_TOOLCHAIN="$BASE/no-toolchain"
+    export BLOODOS_MEMORY_WORK="$BASE/memwork"
+    export BLOOD_CACHE_DIR="$BASE/cache"
+    export BLOOD_PKG_CACHE="$BASE/pkgcache"
+    cd "$BASE/work"
+    ./test.sh
+) > "$EVID/baseline-test-run.log" 2>&1 || base_rc=$?
+base_summary="$(check_blood_test_log "$EVID/baseline-test-run.log" 2>/dev/null || true)"
+if [ "$base_rc" -eq 0 ] && [ -n "$base_summary" ] && grep -q "memory/test: all checks passed" "$EVID/baseline-test-run.log"; then
+    base_hash="$(grep -E '^[0-9a-f]{64}  .*memory-demo-x64$' "$EVID/baseline-test-run.log" | awk '{print $1}')"
+    comp_hash="$(grep -E '^[0-9a-f]{64}  .*memory-demo-x64$' "$ROOT/components/memory/evidence/test-run.txt" | awk '{print $1}')"
+    if [ "$base_hash" = "$comp_hash" ] && [ -n "$base_hash" ]; then
+        note "PASS baseline updated components/memory test.sh ($base_summary; standalone hash $base_hash matches evidence)"
+    else
+        note "PASS baseline updated components/memory test.sh ($base_summary; standalone hash isolated=$base_hash component-evidence=$comp_hash informational)"
+    fi
+else
+    fail=1
+    note "FAIL baseline updated components/memory test.sh (see baseline-test-run.log)"
+fi
+
+run_independent_suite() {
+    local name="$1" src_tests="$2"
+    local DIR="$SCR/$name"
+    prepare_suite "$DIR"
+    cp "$ROOT/$src_tests"/*.blood "$DIR/work/"
+    rm -f "$DIR/work/memory_tests.blood" "$DIR/work/test.sh"
+    local check_rc=0 vm_rc=0 native_rc=0
+    (
+        export HOME="$DIR/home"
+        export XDG_CACHE_HOME="$DIR/xdg"
+        export TMPDIR="$DIR/tmp"
+        export BLOOD_CACHE_DIR="$DIR/cache"
+        export BLOOD_PKG_CACHE="$DIR/pkgcache"
+        cd "$DIR/work"
+        "$BLOOD_BIN" --db "$DIR/db" check .
+    ) > "$EVID/${name}-check.log" 2>&1 || check_rc=$?
+    (
+        export HOME="$DIR/home"
+        export XDG_CACHE_HOME="$DIR/xdg"
+        export TMPDIR="$DIR/tmp"
+        export BLOOD_CACHE_DIR="$DIR/cache"
+        export BLOOD_PKG_CACHE="$DIR/pkgcache"
+        cd "$DIR/work"
+        "$BLOOD_BIN" --db "$DIR/db" test --engine vm .
+    ) > "$EVID/${name}-vm.log" 2>&1 || vm_rc=$?
+    (
+        export HOME="$DIR/home"
+        export XDG_CACHE_HOME="$DIR/xdg"
+        export TMPDIR="$DIR/tmp"
+        export BLOOD_CACHE_DIR="$DIR/cache"
+        export BLOOD_PKG_CACHE="$DIR/pkgcache"
+        cd "$DIR/work"
+        "$BLOOD_BIN" --db "$DIR/db" test --engine native .
+    ) > "$EVID/${name}-native.log" 2>&1 || native_rc=$?
+    if [ "$check_rc" -eq 0 ]; then note "PASS $name check"; else fail=1; note "FAIL $name check"; fi
+    local vm_summary native_summary
+    vm_summary="$(check_blood_test_log "$EVID/${name}-vm.log" 2>/dev/null || true)"
+    if [ "$vm_rc" -eq 0 ] && [ -n "$vm_summary" ]; then
+        note "PASS $name VM ($vm_summary)"
+    else
+        fail=1; note "FAIL $name VM (see ${name}-vm.log)"
+    fi
+    native_summary="$(check_blood_test_log "$EVID/${name}-native.log" 2>/dev/null || true)"
+    if [ "$native_rc" -eq 0 ] && [ -n "$native_summary" ]; then
+        note "PASS $name native ($native_summary)"
+    else
+        fail=1; note "FAIL $name native (see ${name}-native.log)"
+    fi
+}
+
+# 2. Preserved original independent tests still pass against updated component.
+run_independent_suite "original-independent" "verification/memory/tests"
+
+# 3. New recheck storage contract tests + generated storage oracle.
+run_independent_suite "recheck" "verification/memory/recheck/tests"
+
+# 4. Recheck guest handoff metadata/layout and storage docs/artifact status.
+if python3 -B "$HERE/tools/check_handoff_recheck.py" > "$EVID/handoff-recheck.log" 2>&1; then
+    note "PASS handoff/storage-contract layout recheck (see handoff-recheck.log for snapshot warnings)"
+else
+    fail=1
+    note "FAIL handoff/storage-contract recheck (see handoff-recheck.log)"
+fi
+
+# 5. Reuse original stack-probe evidence and verify it still shows the probe prologue.
+if grep -q 'mov    \$0x4000,%r11' "$ROOT/verification/memory/evidence/stack-probe.log" 2>/dev/null \
+   && grep -q 'sub    \$0x1000,%rsp' "$ROOT/verification/memory/evidence/stack-probe.log" 2>/dev/null; then
+    {
+        echo "Reused preserved original probe evidence:"
+        echo "verification/memory/evidence/stack-probe.log"
+        grep -E 'mov    \$0x4000,%r11|sub    \$0x1000,%rsp|sub    \$0x70,%rsp|mov    %r11,\(%rsp\)|jne' "$ROOT/verification/memory/evidence/stack-probe.log"
+    } > "$EVID/stack-probe-reuse.log"
+    note "PASS original standalone stack-probe evidence preserved and reused"
+else
+    fail=1
+    note "FAIL original stack-probe evidence missing/unexpected"
+fi
+
+# 6. Verify original verification/memory files and external inputs unchanged.
+if (cd "$ROOT" && sha256sum -c "$SCR/original.before") > "$EVID/original-preserved.log" 2>&1; then
+    note "PASS original verification/memory files unchanged (evidence preserved)"
+else
+    fail=1
+    note "FAIL original verification/memory file hash changed"
+fi
+if (cd "$ROOT" && sha256sum -c "$SCR/inputs.before") > "$EVID/inputs-unchanged.log" 2>&1; then
+    note "PASS component/boot/toolchain inputs unchanged during recheck"
+else
+    fail=1
+    note "FAIL inputs changed during recheck (see inputs-unchanged.log)"
+fi
+if python3 -B "$HERE/tools/storage_oracle.py" --check > "$EVID/storage-oracle-check-after.log" 2>&1; then
+    note "PASS generated storage oracle tests still match generator"
+else
+    fail=1
+    note "FAIL generated storage oracle drift"
+fi
+if python3 -B "$HERE/tools/fixture_layout_oracle.py" --check > "$EVID/fixture-layout-oracle-check-after.log" 2>&1; then
+    note "PASS generated fixture layout oracle tests still match generator"
+else
+    fail=1
+    note "FAIL generated fixture layout oracle drift"
+fi
+
+if [ "$fail" -eq 0 ]; then
+    note "RESULT: snapshot-2 recheck passes; corrected StorageOverflow + v1/v2 fixture behavior verified; previous evidence preserved"
+else
+    note "RESULT: unexpected failure; inspect recheck evidence logs"
+fi
+exit "$fail"

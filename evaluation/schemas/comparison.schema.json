@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodos-eval controlled comparison",
+  "type": "object",
+  "required": ["schema_version", "left", "right", "comparability", "verdict", "claim_scope", "paired", "gaps"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "left": {"type": "object"},
+    "right": {"type": "object"},
+    "comparability": {
+      "type": "object",
+      "required": ["comparable", "controlled_os_comparison", "reasons_not_comparable", "checks"]
+    },
+    "verdict": {"type": "string"},
+    "claim_scope": {"type": "string"},
+    "paired": {
+      "type": "object",
+      "required": ["common_instance_repeat_pairs", "scored_pairs_compared", "left_pass_rate", "right_pass_rate"]
+    },
+    "dimension_deltas": {"type": "object"},
+    "metric_deltas": {"type": "object"},
+    "agent_deltas": {"type": "object"},
+    "gaps": {"type": "array", "items": {"type": "string"}}
+  }
+}

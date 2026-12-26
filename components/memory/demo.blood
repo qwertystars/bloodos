@@ -1,0 +1,208 @@
+/// Standalone no-heap self-test for the direct x64 backend.
+///
+/// This file deliberately uses no `std` service, no heap, no `Vec`, and no test syntax. It
+/// compiles with `BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1` and returns 0 only if every
+/// case passes. The local `[u64; ...]` arrays here are host-demo storage, not a guest
+/// handoff contract: the guest must place its bitmap slice over dedicated reserved physical
+/// backing (`BitmapStorage`) rather than the boot stack. Running this on the host tests the
+/// same integer/array/slice code that the guest will use; booting it and consuming the real
+/// multiboot map at guest entry is the boot owner's handoff (see README.md).
+namespace memory.demo;
+
+priv fn put_u32_le(mut b: [u8], at: u64, v: u32) {
+    b[at] = (v & 0xffu32).to_u8()
+    b[at + 1u64] = ((v >> 8u32) & 0xffu32).to_u8()
+    b[at + 2u64] = ((v >> 16u32) & 0xffu32).to_u8()
+    b[at + 3u64] = ((v >> 24u32) & 0xffu32).to_u8()
+}
+
+priv fn put_u64_le(mut b: [u8], at: u64, v: u64) {
+    put_u32_le(mut b, at, (v & 0xffffffffu64).to_u32())
+    put_u32_le(mut b, at + 4u64, (v >> 32u64).to_u32())
+}
+
+priv fn put_entry(
+    mut b: [u8],
+    at: u64,
+    base: u64,
+    length: u64,
+    kind: u32,
+) -> u64 {
+    put_u32_le(mut b, at, 20u32)
+    put_u64_le(mut b, at + 4u64, base)
+    put_u64_le(mut b, at + 12u64, length)
+    put_u32_le(mut b, at + 20u64, kind)
+    at + 24u64
+}
+
+priv fn fail_if(ok: bool, code: u8) -> u8 {
+    if ok { 0u8 } else { code }
+}
+
+priv fn run() -> u8 fails { memory.MemoryError } {
+    // 8 MiB window with a fragmented map: low reserve-like entry, split high RAM, a
+    // reserved hole, a duplicate available entry, and a type-3 reclaimable entry.
+    let raw = [0u8; 384]
+    let o0 = put_entry(mut raw, 0u64, 0x00100000u64, 0x00080000u64, 1u32)
+    let o1 = put_entry(mut raw, o0, 0x00200000u64, 0x00200000u64, 1u32)
+    let o2 = put_entry(mut raw, o1, 0x00280000u64, 0x00010000u64, 2u32)
+    let o3 = put_entry(mut raw, o2, 0x00200000u64, 0x00200000u64, 1u32)
+    let o4 = put_entry(mut raw, o3, 0x00500000u64, 0x00100000u64, 3u32)
+    let map_len = put_entry(mut raw, o4, 0x00600000u64, 0x00010000u64, 1u32)
+    if map_len == 0u64 {
+        return 10u8
+    }
+
+    let alloc = memory.Allocator.empty()
+    let state = [0u64; 64] // 2048 frames = 8 MiB (host demo local; guest uses dedicated backing)
+    // Demonstrate the dedicated page-backed storage contract; keep backing outside this
+    // demo's managed window.
+    let storage = memory.BitmapStorage.for_window(0x00800000u64, 2048u64)?
+    if storage.bytes != memory.PAGE_SIZE {
+        return 10u8
+    }
+    match (try alloc.init_from_mmap_with_storage(mut state, 0u64, 2048u64, raw, map_len, storage)) {
+        .Ok(_) => {}
+        .Err(_) => return 11u8,
+    }
+    // Available: [1M,1.5M)=128 frames, [2M,4M)=512 minus reserved 16,
+    // [6M,6.0625M)=16; 128 + 496 + 16 = 640.
+    if alloc.free_count() != 640u64 {
+        return 12u8
+    }
+    if alloc.frame_state(state, 0x2000u64)? is .Unavailable {
+        // expected
+    } else {
+        return 13u8
+    }
+    if alloc.frame_state(state, 0x280000u64)? is .Unavailable {
+        // expected reserved hole
+    } else {
+        return 14u8
+    }
+
+    // Reserve low 1 MiB, kernel page, payload pages, boot tables, and metadata page.
+    let reservations = [
+        (0x0u64, 0x100000u64),
+        (0x100000u64, 0x101000u64),
+        (0x200000u64, 0x202000u64),
+        (0x240000u64, 0x244000u64),
+    ]
+    for i in 0..reservations.len() {
+        let (lo, hi) = reservations[i]
+        match (try alloc.reserve_range(mut state, lo, hi)) {
+            .Ok(_) => {}
+            .Err(_) => return 15u8,
+        }
+    }
+    // Kernel reservation removes 1 frame; payload removes 2; boot tables remove 4.
+    // Low 1 MiB and duplicate reservation remove none.
+    if alloc.free_count() != 633u64 {
+        return 16u8
+    }
+    // Idempotent duplicate reservation.
+    match (try alloc.reserve_range(mut state, 0x100000u64, 0x101000u64)) {
+        .Ok(_) => {}
+        .Err(_) => return 17u8,
+    }
+    if alloc.free_count() != 633u64 {
+        return 18u8
+    }
+
+    // First allocatable frame is the page after the reserved kernel page.
+    let first = match (try alloc.allocate_frame(mut state)) {
+        .Ok(v) => v,
+        .Err(_) => return 19u8,
+    }
+    if first != 0x101000u64 {
+        return 20u8
+    }
+    // Next free run after 0x101000 is 0x102000..; allocate two frames at 2 MiB alignment:
+    // the only 2 MiB-aligned address in the available low 8 MiB is 0x200000 but it is
+    // reserved, then 0x400000 is outside map, 0x600000 is available but only 16 frames.
+    // Allocate 1 frame aligned 2 MiB -> 0x600000.
+    let aligned = match (try alloc.allocate_frames(mut state, 1u64, 0x200000u64)) {
+        .Ok(v) => v,
+        .Err(_) => return 21u8,
+    }
+    if aligned != 0x600000u64 || aligned % 0x200000u64 != 0u64 {
+        return 22u8
+    }
+    // Duplicate prevention / double free rejection.
+    match (try alloc.free_frame(mut state, aligned)) {
+        .Ok(_) => {}
+        .Err(_) => return 23u8,
+    }
+    match (try alloc.free_frame(mut state, aligned)) {
+        .Ok(_) => return 24u8,
+        .Err(e) => {
+            if !(e is memory.MemoryError.NotAllocated) {
+                return 25u8
+            }
+        }
+    }
+    // Reserve over an allocated frame fails atomically.
+    match (try alloc.reserve_range(mut state, first, first + memory.PAGE_SIZE)) {
+        .Ok(_) => return 26u8,
+        .Err(e) => {
+            if !(e is memory.MemoryError.AlreadyAllocated) {
+                return 27u8
+            }
+        }
+    }
+    // Exhaustion test in a tiny fragmented window: 3 free frames, allocate 3, next fails.
+    let raw2 = [0u8; 128]
+    let b0 = put_entry(mut raw2, 0u64, 0x001000u64, 0x003000u64, 1u32)
+    let b1 = put_entry(mut raw2, b0, 0x005000u64, 0x001000u64, 1u32)
+    let len2 = put_entry(mut raw2, b1, 0x005000u64, 0x001000u64, 2u32)
+    if len2 == 0u64 {
+        return 28u8
+    }
+    let a2 = memory.Allocator.empty()
+    let s2 = [0u64; 1]
+    let storage2 = memory.BitmapStorage.for_window(0x00100000u64, 8u64)?
+    match (try a2.init_from_mmap_with_storage(mut s2, 0u64, 8u64, raw2, len2, storage2)) {
+        .Ok(_) => {}
+        .Err(_) => return 29u8,
+    }
+    // Available [0x1000,0x4000) = 3 frames and [0x5000,0x6000) = 1 frame; reserved
+    // [0x5000,0x6000) masks the fourth, leaving frames 0x1000, 0x2000, 0x3000.
+    if a2.free_count() != 3u64 {
+        return 30u8
+    }
+    let p0 = match (try a2.allocate_frame(mut s2)) { .Ok(v) => v, .Err(_) => return 31u8 }
+    let p1 = match (try a2.allocate_frame(mut s2)) { .Ok(v) => v, .Err(_) => return 32u8 }
+    let p2 = match (try a2.allocate_frame(mut s2)) { .Ok(v) => v, .Err(_) => return 33u8 }
+    if p0 != 0x1000u64 || p1 != 0x2000u64 || p2 != 0x3000u64 {
+        return 34u8
+    }
+    match (try a2.allocate_frame(mut s2)) {
+        .Ok(_) => return 35u8,
+        .Err(e) => {
+            if !(e is memory.MemoryError.OutOfMemory) {
+                return 36u8
+            }
+        }
+    }
+    // Overflow entry rejection in raw map.
+    let bad = [0u8; 64]
+    let _ = put_entry(mut bad, 0u64, 0xfffffffffffff000u64, 0x2000u64, 1u32)
+    let a3 = memory.Allocator.empty()
+    let s3 = [0u64; 4]
+    match (try a3.init_from_mmap(mut s3, 0u64, 16u64, bad, 24u64)) {
+        .Ok(_) => return 37u8,
+        .Err(e) => {
+            if !(e is memory.MemoryError.MapRangeOverflow) {
+                return 38u8
+            }
+        }
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    match (try run()) {
+        .Ok(code) => code,
+        .Err(_) => 99u8,
+    }
+}

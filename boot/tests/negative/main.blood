@@ -1,0 +1,23 @@
+namespace boot.negative;
+
+/// Negative-control payload: same shape as the milestone kernel, but returns 41.
+/// QEMU must report (41 << 1) | 1 = 83, never the positive control's 85.
+fn sum_to(n: u64) -> u64 {
+    loop (i: u64 = 0u64, acc: u64 = 0u64) {
+        if i > n {
+            break acc
+        } else {
+            continue(i + 1u64, acc + i)
+        }
+    }
+}
+
+fn mix(a: u64, b: u64) -> u64 {
+    a * 3u64 + b
+}
+
+pub fn main() -> u8 {
+    let total = sum_to(5u64)
+    let result = mix(total - 2u64, 3u64) - 1u64
+    result.to_u8()
+}

@@ -1,0 +1,541 @@
+{
+  "schema": 1,
+  "type": "release_criteria",
+  "updated": "2026-12-26",
+  "goal": "An independent, all-Blood, Ubuntu 26.04.1 LTS equivalent OS for desktop, server, and headless-agent use, including a self-hosting native Blood compiler/runtime, Blood drivers and applications, no foreign wrappers, measured usability, and independent security verification.",
+  "current_release_decision": "not_release_ready",
+  "rules": {
+    "evidence_policy": "Every gate needs reproducible artifacts, tests, and independent verification where applicable. Claims without public/reproducible method and evidence do not satisfy a gate. Live counts are referenced at source paths, not copied here.",
+    "architecture_policy": "Architecture selection is assigned to a separate lane. This file does not choose an architecture; it requires that a decision record and its implications be documented before dependent gates begin.",
+    "no_wrappers_policy": "No foreign wrappers means shipped OS components, drivers, services, applications, and toolchain execute without hidden non-Blood runtime/language shims or foreign OS/libraries/package managers providing core functionality; any unavoidable non-Blood seed/firmware boundary must be explicit, minimal, audited, and approved, never implicit.",
+    "fail_closed_policy": "A gate is met only with linked evidence satisfying its requirements and validation. Partial progress is not a release; any exception or residual non-Blood dependency must be explicit and independently reviewed.",
+    "count_policy": "Do not paste inventory or benchmark totals into gate descriptions; cite the artifact and selector so regeneration cannot leave stale numbers in the criteria."
+  },
+  "required_dimensions": [
+    "architecture-recorded-separately",
+    "ubuntu-26.04.1-equivalence",
+    "compatibility-contract",
+    "desktop",
+    "server",
+    "headless-agents",
+    "all-blood",
+    "independence",
+    "native-compiler-runtime-selfhost",
+    "drivers-and-apps",
+    "no-wrappers",
+    "measured-usability",
+    "independent-security-verification",
+    "updates-recovery",
+    "hardware-qualification",
+    "temporary-dependency-removal",
+    "evidence-reproducibility"
+  ],
+  "gates": [
+    {
+      "id": "G-ARCH",
+      "title": "Architecture and scope decision recorded separately",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "architecture-recorded-separately"
+      ],
+      "requirements": [
+        "The separate architecture lane records the selected architecture with alternatives, conditions, evidence, and rejected options.",
+        "Trust boundary, minimal non-Blood seed/firmware allowance, kernel/userland service model, and compatibility direction are explicit.",
+        "Residual risks, hardware floor, update/state boundary, and governance/maintenance plan are documented."
+      ],
+      "evidence_required": [
+        "Architecture decision record with evidence links and assumptions/conditions.",
+        "Independent review or documented decision process.",
+        "Dependency/status updates in coordination reflect the decision without claiming implementation."
+      ],
+      "validation": [
+        "Decision record exists and resolves the open questions from research/systems/README.md.",
+        "Downstream gates cite the decision and do not contradict it."
+      ],
+      "depends_on_gates": [],
+      "blocked_by_root_causes": []
+    },
+    {
+      "id": "G-COMPAT",
+      "title": "Compatibility contract defined and measured",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "compatibility-contract"
+      ],
+      "requirements": [
+        "Compatibility surface (native-only, POSIX source, Linux binary ABI, or bounded VM/container layer) is chosen and bounded with security/independence implications.",
+        "Package/file/ABI/API/CLI/service contracts are extracted and modeled with provenance from signed inputs.",
+        "Compatibility tests execute on booted targets against representative Ubuntu 26.04.1 packages/workloads and document unsupported gaps."
+      ],
+      "evidence_required": [
+        "Contract specification with scope and non-goals.",
+        "Authenticated payload/interface inventory and tests.",
+        "Booted-target compatibility results with limitations and failure taxonomy."
+      ],
+      "validation": [
+        "No compatibility claim rests on package names/selection or metadata alone.",
+        "Tests cover positive, negative, versioned, and multi-service/system surfaces selected for support."
+      ],
+      "depends_on_gates": [
+        "G-ARCH"
+      ],
+      "blocked_by_root_causes": [
+        "RC-CROSS-COMPAT-01",
+        "RC-GAP-INTERFACE",
+        "RC-GAP-FUNCTIONALITY",
+        "RC-GAP-SOLVER",
+        "RC-COMPAT-01",
+        "RC-COMPAT-02",
+        "RC-COMPAT-03",
+        "RC-COMPAT-04",
+        "RC-COMPAT-05",
+        "RC-COMPAT-06",
+        "RC-COMPAT-07",
+        "RC-COMP-ELF-01"
+      ]
+    },
+    {
+      "id": "G-EQUIV",
+      "title": "Ubuntu 26.04.1 equivalence acceptance surface satisfied",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "ubuntu-26.04.1-equivalence"
+      ],
+      "requirements": [
+        "Target acceptance surface covers general desktop/server functionality: install, boot, hardware breadth, multi-user security, accessibility, localization, application ecosystem, updates/recovery, and agent use.",
+        "Equivalence claims map each required Ubuntu 26.04.1 feature/edition/workflow to implementation and verified tests.",
+        "Known gaps, unsupported hardware/features, and any compatibility layer trust costs are disclosed."
+      ],
+      "evidence_required": [
+        "Edition/workflow coverage matrix with evidence links.",
+        "Install/boot/update/hardware/usability/security qualification results.",
+        "Independent verification of the equivalence claims."
+      ],
+      "validation": [
+        "Every required surface has booted-target evidence, not metadata or host-baseline evidence.",
+        "Inventory gaps/defects that affect claims are closed or explicitly bounded in release documentation."
+      ],
+      "depends_on_gates": [
+        "G-ARCH",
+        "G-COMPAT"
+      ],
+      "blocked_by_root_causes": [
+        "RC-GAP-SCOPE",
+        "RC-GAP-AUTHENTICITY",
+        "RC-GAP-SNAP",
+        "RC-GAP-DATA",
+        "RC-INV-08",
+        "RC-COMP-MEM-01"
+      ]
+    },
+    {
+      "id": "G-ALLBLOOD",
+      "title": "All-Blood provenance for OS, drivers, applications, and toolchain",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "all-blood",
+        "drivers-and-apps"
+      ],
+      "requirements": [
+        "Shipped kernel/boot/init services, runtime/std, drivers, desktop, server, applications, package/update tooling, and compiler are authored in Blood or the explicit approved minimal bootstrap boundary.",
+        "No C/Objective-C/foreign-language shims or foreign runtime libraries remain in core Blood components.",
+        "Provenance inventory traces every shipped component to source, build inputs, and license."
+      ],
+      "evidence_required": [
+        "Component/source-language manifest with build provenance and license data.",
+        "Source and binary scans for foreign wrappers/shim languages in core components.",
+        "Independent provenance/reproducibility verification."
+      ],
+      "validation": [
+        "Manifest covers all shipped artifacts with no unexplained foreign source or binary.",
+        "C shims identified in research (UI/pty/quic/etc.) are replaced or explicitly bounded/approved.",
+        "License extraction and project license decision are recorded."
+      ],
+      "depends_on_gates": [
+        "G-ARCH"
+      ],
+      "blocked_by_root_causes": [
+        "RC-BLOOD-05",
+        "RC-GAP-LICENSE",
+        "RC-CROSS-SUPPLY-01"
+      ]
+    },
+    {
+      "id": "G-DESKTOP",
+      "title": "General-purpose desktop environment and applications",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "desktop"
+      ],
+      "requirements": [
+        "Graphical sessions, compositor/window management, settings, launcher, notifications, clipboard, portals, accessibility, localization, input methods, display scaling/contrast, and recovery work on qualified hardware.",
+        "Core applications and application lifecycle cover daily desktop workflows with documented compatibility/ecosystem boundaries.",
+        "Human usability, accessibility, and error recovery are measured rather than asserted."
+      ],
+      "evidence_required": [
+        "Booted desktop hardware matrix and accessibility/localization test results.",
+        "Application/task-based usability studies including assistive technology users.",
+        "Failure/recovery tests for session, display, audio, network, and app lifecycle."
+      ],
+      "validation": [
+        "Desktop behaves on named hardware and real firmware/GPU/input stack.",
+        "Accessibility and usability acceptance tests meet documented thresholds."
+      ],
+      "depends_on_gates": [
+        "G-ALLBLOOD"
+      ],
+      "blocked_by_root_causes": [
+        "RC-BLOOD-05",
+        "RC-CROSS-DRIVERS-01",
+        "RC-CROSS-COMPAT-01",
+        "RC-CROSS-EVAL-01"
+      ]
+    },
+    {
+      "id": "G-SERVER",
+      "title": "Server, headless operation, services, and recovery",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "server"
+      ],
+      "requirements": [
+        "Server/headless install, boot, networking, storage/filesystems, service supervision, accounts/auth, remote access, logging/observability, and recovery work without desktop.",
+        "Installed server use cases (package/service/configuration/update/recovery) are tested on booted images and qualified hardware.",
+        "Security defaults for multi-user/server roles are documented and verified."
+      ],
+      "evidence_required": [
+        "Booted server workflow tests and hardware/VM qualification results.",
+        "Service lifecycle, fault injection, recovery, and remote-access tests.",
+        "Independent security review of server defaults."
+      ],
+      "validation": [
+        "Server use cases pass without requiring a desktop session.",
+        "Headless recovery and service failures are bounded and tested."
+      ],
+      "depends_on_gates": [
+        "G-ALLBLOOD"
+      ],
+      "blocked_by_root_causes": [
+        "RC-BLOOD-05",
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-DRIVERS-01",
+        "RC-CROSS-COMPAT-01"
+      ]
+    },
+    {
+      "id": "G-AGENTS",
+      "title": "Headless agent runtime, usability, isolation, and audit",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "headless-agents"
+      ],
+      "requirements": [
+        "Agents get discoverable machine-readable state/APIs, headless shell/session semantics, job supervision, per-session display/input/computer-use support, and honest error reporting.",
+        "Per-agent authority, credential/secret isolation, revocation, resource budgets, and audit are enforced outside model judgment; indirect prompt injection is contained.",
+        "Agent completion, permission failures, token/call accounting, long tasks, recovery, and multi-agent concurrency are measured on booted targets."
+      ],
+      "evidence_required": [
+        "Agent capability/isolation threat model and adversarial tests (including prompt injection).",
+        "Headless session/job/display API tests and audit evidence.",
+        "Measured multi-harness/multi-model agent task results with hidden verifiers and sealed holdout."
+      ],
+      "validation": [
+        "A denied or compromised agent action cannot escalate through ambient user/root authority.",
+        "Agent usability/security results come from booted BloodOS targets, not host/mock baselines."
+      ],
+      "depends_on_gates": [
+        "G-ALLBLOOD"
+      ],
+      "blocked_by_root_causes": [
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-EVAL-01",
+        "RC-CROSS-VERIFY-01",
+        "RC-COMP-SESS-01"
+      ]
+    },
+    {
+      "id": "G-TOOLCHAIN",
+      "title": "Native Blood compiler/runtime and self-hosting bootstrap",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "native-compiler-runtime-selfhost"
+      ],
+      "requirements": [
+        "Native Blood target/backend/linker/runtime/std builds bootable kernel/core userland without LLVM/Clang/LLD/GNU ld or host libc.",
+        "Compiler builds itself from source with its own backend and passes a second self-build; cold-start bootstrap is documented and audited.",
+        "Ownership/type/effects/unsafe/FFI policy and crypto/TLS security gaps are addressed for kernel/OS trust."
+      ],
+      "evidence_required": [
+        "Clean-cache build and self-host logs, process/library traces, and ELF dependency checks for compiler and target artifacts.",
+        "Native freestanding target boot/runtime tests and compiler test suites.",
+        "Spec/language security audit and ownership-rule test evidence."
+      ],
+      "validation": [
+        "No hidden LLVM/Clang/LLD/libLLVM/glibc dependency in normal native self-hosted builds.",
+        "A fresh build runs without prebuilt seed where the audited bootstrap allows, and any seed boundary is explicit."
+      ],
+      "depends_on_gates": [
+        "G-ARCH"
+      ],
+      "blocked_by_root_causes": [
+        "RC-BLOOD-01",
+        "RC-BLOOD-02",
+        "RC-BLOOD-03",
+        "RC-BLOOD-04",
+        "RC-BLOOD-06"
+      ]
+    },
+    {
+      "id": "G-NOWRAP",
+      "title": "No foreign wrappers and temporary dependency removal",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "no-wrappers",
+        "temporary-dependency-removal"
+      ],
+      "requirements": [
+        "Core shipped components contain no foreign-language shims or hidden runtime wrappers; any approved minimal bootstrap/firmware boundary is explicit and bounded.",
+        "Temporary Clang/LLD extraction, seed dependence from standard builds, host LLVM/libc/linker runtime dependencies, and scratch caches are removed or explicitly approved.",
+        "Build/source/binary dependency scans and trace checks fail on reintroduced foreign wrappers or temp/host dependencies."
+      ],
+      "evidence_required": [
+        "Source manifest and ELF/DT_NEEDED/process trace checks on shipped artifacts.",
+        "Closure evidence for all temporary dependency entries and cleanup verification.",
+        "Independent review of any remaining non-Blood boundary."
+      ],
+      "validation": [
+        "No core component or native output depends on host libc/libLLVM/GCC/Clang/LLD/GNU ld or C shims.",
+        "Temporary entries show removal verified or approved minimal bootstrap exception."
+      ],
+      "depends_on_gates": [
+        "G-TOOLCHAIN",
+        "G-ALLBLOOD"
+      ],
+      "blocked_by_root_causes": [
+        "RC-BLOOD-01",
+        "RC-BLOOD-02",
+        "RC-BLOOD-04",
+        "RC-BLOOD-05",
+        "RC-BLOOD-06"
+      ]
+    },
+    {
+      "id": "G-INDEP",
+      "title": "OS and repository independence",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "independence"
+      ],
+      "requirements": [
+        "BloodOS boots, installs, updates, and runs required desktop/server/agent functions without runtime dependence on Linux/Ubuntu/other OS repositories, package managers, caches, or foreign kernels/libraries.",
+        "Build/release inputs and bootstrap are independently reproducible from documented sources; no mandatory foreign distro components remain outside the explicit approved seed boundary.",
+        "Independence claims disclose any accepted compatibility VM/layer or firmware/microcode boundary."
+      ],
+      "evidence_required": [
+        "Network/filesystem/process trace showing no dependency on Ubuntu/other distro repositories or binaries at runtime/update.",
+        "From-scratch reproducible build and install evidence.",
+        "Independent audit of independence claims and accepted boundaries."
+      ],
+      "validation": [
+        "Disconnect from reference OS repositories and complete install/update/use tests.",
+        "Dependency manifest shows no hidden foreign OS/package manager requirement."
+      ],
+      "depends_on_gates": [
+        "G-ALLBLOOD",
+        "G-NOWRAP"
+      ],
+      "blocked_by_root_causes": [
+        "RC-BLOOD-01",
+        "RC-BLOOD-02",
+        "RC-BLOOD-05",
+        "RC-CROSS-COMPAT-01",
+        "RC-CROSS-SUPPLY-01"
+      ]
+    },
+    {
+      "id": "G-USABILITY",
+      "title": "Measured human and agent usability",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "measured-usability"
+      ],
+      "requirements": [
+        "Usability claims use a public/reproducible protocol with pinned images/hardware, sealed holdout, real harnesses/models and human participants, error taxonomy, raw logs, and limitations.",
+        "Suites cover correctness, compatibility, hardware, stability, security, boot/readiness, resource/IO, human completion, agent completion, permission failures, concurrency/interference, recovery, long tasks, and multi-model/harness comparisons.",
+        "Booted BloodOS and reference targets are compared on matching hardware with boot evidence; host-process/mock results are not release evidence."
+      ],
+      "evidence_required": [
+        "Controlled paired booted-OS report with matching hardware fingerprints, hashes, sealed holdout, and statistical analysis.",
+        "Human and agent usability studies including accessibility/localization and safe denial/permission behavior.",
+        "Raw captures, removal ledger, and independent verification of reported claims."
+      ],
+      "validation": [
+        "Reports carry honest evidence labels and refuse non-comparable pairs.",
+        "Claims about performance/error reductions are traceable to reproducible data, never vendor/marketing anecdotes."
+      ],
+      "depends_on_gates": [
+        "G-DESKTOP",
+        "G-SERVER",
+        "G-AGENTS",
+        "G-COMPAT"
+      ],
+      "blocked_by_root_causes": [
+        "RC-CROSS-EVAL-01",
+        "RC-CROSS-AGENT-01",
+        "RC-GAP-FUNCTIONALITY"
+      ]
+    },
+    {
+      "id": "G-SECURITY",
+      "title": "Independent security verification",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "independent-security-verification"
+      ],
+      "requirements": [
+        "Independent reviewers assess threat model, TCB, compiler/runtime/unsafe/FFI, kernel/drivers/DMA/firmware, services, permissions, agent isolation, cryptography/TLS, supply chain, update/recovery, and privacy/telemetry.",
+        "Adversarial testing covers prompt injection, privilege escalation, sandbox escape, malicious packages/updates, tampering, revocation, and fault injection.",
+        "Findings are tracked with severity and closure evidence; no self-attestation or marketing claim substitutes for independent verification."
+      ],
+      "evidence_required": [
+        "Independent security assessment report with scope/assumptions and test evidence.",
+        "Threat model, TCB map, and closure records for all findings.",
+        "Supply-chain signature/provenance verification and adversarial test suite results."
+      ],
+      "validation": [
+        "Independent verifier did not also implement the reviewed component and had access to artifacts/source.",
+        "All critical/high findings closed or explicitly block release."
+      ],
+      "depends_on_gates": [
+        "G-ARCH",
+        "G-ALLBLOOD",
+        "G-AGENTS"
+      ],
+      "blocked_by_root_causes": [
+        "RC-CROSS-VERIFY-01",
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-SUPPLY-01",
+        "RC-BLOOD-06",
+        "RC-INV-08",
+        "RC-COMP-SESS-01",
+        "RC-COMP-REC-01"
+      ]
+    },
+    {
+      "id": "G-UPDATES",
+      "title": "Install, update, rollback, recovery, and provenance",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "updates-recovery"
+      ],
+      "requirements": [
+        "Install/update artifacts are signed, pinned, content-addressed, reproducible, and provenance-tracked; no unpinned first-boot vendor installer path.",
+        "Updates and activation are transactional or health-gated with bounded rollback/recovery under power loss, failed activation, and compromised/malicious update input.",
+        "Mutable home/config/schema migrations are versioned and rollback-tested so rollback does not create silent mixed state."
+      ],
+      "evidence_required": [
+        "Fault-injection tests across install/update/activation/rollback/migration steps.",
+        "Provenance/SBOM/signature verification for shipped and updated artifacts.",
+        "State migration and recovery test evidence on booted targets."
+      ],
+      "validation": [
+        "Interrupted update/activation yields old or fully activated new state, never unbounded mixed state.",
+        "Rollback across schema migration preserves user data and tests invariants."
+      ],
+      "depends_on_gates": [
+        "G-ARCH",
+        "G-ALLBLOOD"
+      ],
+      "blocked_by_root_causes": [
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-SUPPLY-01",
+        "RC-GAP-ARCHIVE",
+        "RC-GAP-DATA",
+        "RC-INV-08",
+        "RC-COMP-REC-01",
+        "RC-COMP-SESS-01"
+      ]
+    },
+    {
+      "id": "G-HARDWARE",
+      "title": "Hardware and driver qualification",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "hardware-qualification"
+      ],
+      "requirements": [
+        "Qualification matrix covers target architectures and named physical hardware: boot/firmware, storage, USB/hotplug, input, display/GPU, audio, networking/Wi-Fi/Bluetooth, cameras, printing, power/suspend/resume, thermal/fans, and accessibility devices.",
+        "Physical-device tests supplement VM tests; firmware/microcode/Secure Boot assumptions and recovery paths are documented.",
+        "Unsupported hardware is reported with safe failure/fallback guidance rather than hidden."
+      ],
+      "evidence_required": [
+        "Named-device test matrix with logs and firmware/kernel/OS versions.",
+        "Physical hardware qualification results for each supported tier.",
+        "Failure/recovery tests and user-facing hardware compatibility reporting."
+      ],
+      "validation": [
+        "Release-supported hardware tiers have physical evidence, not VM-only simulation.",
+        "Virtualization tests are only a prefilter and never substitute for device qualification."
+      ],
+      "depends_on_gates": [
+        "G-DESKTOP",
+        "G-SERVER"
+      ],
+      "blocked_by_root_causes": [
+        "RC-CROSS-DRIVERS-01",
+        "RC-BLOOD-05"
+      ]
+    },
+    {
+      "id": "G-EVIDENCE",
+      "title": "Reproducible evidence, honest claims, and current coordination",
+      "current_status": "not_met",
+      "goal_dimensions": [
+        "evidence-reproducibility"
+      ],
+      "requirements": [
+        "Every release claim maps to reproducible evidence, authoritative artifacts, and tests; live counts remain at source and are not duplicated stale in coordination docs; schema changes update references and regression tests rather than weakening validation.",
+        "Inventory known defects are fixed/regenerated and independently verified; open root causes blocking claims are closed or explicitly bounded.",
+        "Historical milestones are clearly distinguished from next-iteration/release claims; independent verification findings are indexed with closure evidence.",
+        "Bug/security/feedback channels, privacy-preserving diagnostics, documentation accuracy, and independent rebuild/release verification are in place.",
+        "Component model verification reports (sessions, memory, recovery) are indexed with accurate model-only scope, remaining gaps, and fix/recheck status; no pending-regeneration wording remains after independent recheck."
+      ],
+      "evidence_required": [
+        "Release evidence bundle with hashes, reproduction commands, independent verification reports, and test logs.",
+        "Updated coordination validation and root cause status/closure evidence.",
+        "Public limitations, non-claims, and support/governance documentation."
+      ],
+      "validation": [
+        "Coordination validator and tests pass with no pending-release blockers masked.",
+        "Independent reviewers can reproduce key builds, tests, and measurements from artifacts."
+      ],
+      "depends_on_gates": [
+        "G-EQUIV",
+        "G-USABILITY",
+        "G-SECURITY",
+        "G-UPDATES",
+        "G-HARDWARE",
+        "G-INDEP"
+      ],
+      "blocked_by_root_causes": [
+        "RC-INV-08",
+        "RC-BOOT-01",
+        "RC-BOOT-02",
+        "RC-BOOT-03",
+        "RC-BOOT-04",
+        "RC-CROSS-EVAL-01",
+        "RC-CROSS-VERIFY-01",
+        "RC-COMP-SESS-01",
+        "RC-COMP-REC-01",
+        "RC-COMP-MEM-01",
+        "RC-COMPAT-01",
+        "RC-COMPAT-02",
+        "RC-COMPAT-03",
+        "RC-COMPAT-04",
+        "RC-COMPAT-05",
+        "RC-COMPAT-06",
+        "RC-COMP-ELF-01"
+      ]
+    }
+  ]
+}

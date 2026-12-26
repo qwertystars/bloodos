@@ -1,0 +1,1216 @@
+{
+  "schema": 1,
+  "type": "implementation_and_compatibility_status",
+  "updated": "2026-12-26",
+  "scope_note": "Current evidence snapshot only. Counts and measured values live in the referenced artifacts and are deliberately not copied here. Pending regeneration and other lanes may change artifact details; update this file rather than treating stale prose as authoritative.",
+  "target": {
+    "distribution": "Ubuntu",
+    "release": "26.04.1 LTS (Resolute Raccoon)",
+    "version_id": "26.04",
+    "codename": "resolute",
+    "architecture": "amd64",
+    "archive_snapshot": "2026-12-26T07:15:00Z",
+    "snapshot_key": "20261226T071500Z",
+    "editions_in_baseline": [
+      "desktop",
+      "live-server",
+      "wsl"
+    ],
+    "evidence": [
+      {
+        "path": "inventory/README.md",
+        "heading": "Exact supported target"
+      },
+      {
+        "path": "inventory/dist/build.lock.json",
+        "json_pointer": "/target"
+      }
+    ]
+  },
+  "status_legend": {
+    "actual": "Artifact exists and its scoped tests/evidence are present; scope may still be non-product or host-only.",
+    "prototype": "Executable prototype demonstrates a narrow milestone, not the target system.",
+    "partial": "Some implementation artifacts exist, but scope is incomplete or under construction.",
+    "pending_regeneration": "Artifact exists with known defects; regeneration is pending in another lane.",
+    "research_only": "Research/evidence only; no implementation claim.",
+    "proposed": "Planned workstream/component with no implementation claim.",
+    "deferred": "Contract or capability explicitly not implemented yet."
+  },
+  "implementation": [
+    {
+      "id": "coordination-register",
+      "workstream_node": "coordination-register",
+      "status": "actual",
+      "maturity": "coordination_baseline",
+      "summary": "Central machine-readable register, dependency graph, repository registry, status, temporary dependency removal, release criteria, validator, and validator tests.",
+      "evidence": [
+        {
+          "path": "coordination/manifest.json"
+        },
+        {
+          "path": "coordination/scripts/validate.py"
+        }
+      ],
+      "known_root_causes": [],
+      "tests": [
+        {
+          "path": "coordination/tests/test_coordination.py",
+          "symbol": "test_repository_validation_passes",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "inventory-baseline",
+      "workstream_node": "inventory-baseline",
+      "status": "actual",
+      "maturity": "rechecked_metadata_baseline_residual_trust_caveat",
+      "summary": "Reproducible pinned Ubuntu 26.04.1 amd64 package-relation metadata baseline. Independent re-verification in verification/inventory/RECHECK.md independently recomputed payloads/counts/IDs and confirms the seven prior semantic/count/doc/test findings closed. Explicit offline external-anchor verification command/provenance/tests exist (host ubuntu-keyring/dpkg provenance); residual trust-anchor caveat G-TRUST-01/RC-INV-08 remains open (host dpkg/database not a cryptographically signed offline root, default fetch/build flow still repo-local keyring/lock with external_trust_source_verified_in_suite=false, removed-key/expiry refresh limited to packaged files, manifest/list side files unsigned/lock-only) along with architectural gaps.",
+      "evidence": [
+        {
+          "path": "inventory/README.md",
+          "heading": "Machine-readable outputs (`inventory/dist/`)"
+        },
+        {
+          "path": "verification/inventory/REPORT.md",
+          "heading": "Concrete defects and misleading claims"
+        },
+        {
+          "path": "verification/inventory/RECHECK.md",
+          "heading": "Disposition of the seven prior findings"
+        },
+        {
+          "path": "verification/inventory/RECHECK.md",
+          "heading": "Trust boundary and stable identifiers"
+        },
+        {
+          "path": "verification/inventory/recheck-independent.json"
+        },
+        {
+          "path": "verification/inventory/recheck-test-run.log"
+        },
+        {
+          "path": "verification/inventory/recheck-fetch.log"
+        },
+        {
+          "path": "inventory/dist/build.lock.json"
+        }
+      ],
+      "known_root_causes": [
+        "RC-INV-08",
+        "RC-GAP-LICENSE",
+        "RC-GAP-INTERFACE",
+        "RC-GAP-FUNCTIONALITY",
+        "RC-GAP-SOLVER",
+        "RC-GAP-ARCHIVE",
+        "RC-GAP-SCOPE",
+        "RC-GAP-AUTHENTICITY",
+        "RC-GAP-SNAP",
+        "RC-GAP-DATA"
+      ],
+      "tests": [
+        {
+          "path": "inventory/tests/test_inventory.py",
+          "symbol": "test_build_lock_hashes_and_record_counts",
+          "state": "present"
+        },
+        {
+          "path": "inventory/tests/test_inventory.py",
+          "symbol": "test_full_rebuild_is_byte_deterministic",
+          "state": "present"
+        },
+        {
+          "path": "inventory/tests/test_inventory.py",
+          "symbol": "test_debian_self_and_inactive_semantics_against_primary",
+          "state": "present"
+        },
+        {
+          "path": "inventory/tests/test_inventory.py",
+          "symbol": "test_dependency_graph_and_actionable_edges",
+          "state": "present"
+        },
+        {
+          "path": "inventory/tests/test_inventory.py",
+          "symbol": "test_field_counts_are_unique_package_versions",
+          "state": "present"
+        },
+        {
+          "path": "inventory/tests/test_inventory.py",
+          "symbol": "test_keyring_and_signature_chain_tamper_rejected",
+          "state": "present"
+        },
+        {
+          "path": "inventory/tests/test_inventory.py",
+          "symbol": "test_documentation_trust_boundary_and_arithmetic",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "inventory-verification",
+      "workstream_node": "inventory-verification",
+      "status": "actual",
+      "maturity": "independent_verification_complete_for_snapshot",
+      "summary": "Independent verification preserves historical REPORT.md findings and its RECHECK.md independently re-verifies the regenerated baseline: seven prior findings closed; explicit external-anchor verification command/tests added with residual G-TRUST-01/RC-INV-08 limits preserved open; architectural gaps remain.",
+      "evidence": [
+        {
+          "path": "verification/inventory/REPORT.md"
+        },
+        {
+          "path": "verification/inventory/RECHECK.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/inventory/recheck-test-run.log"
+        },
+        {
+          "path": "verification/inventory/recheck-independent.json"
+        },
+        {
+          "path": "verification/inventory/test-run.log"
+        }
+      ],
+      "known_root_causes": [
+        "RC-INV-08"
+      ]
+    },
+    {
+      "id": "architecture-proposal",
+      "workstream_node": "architecture-decision",
+      "status": "partial",
+      "maturity": "provisional_synthesis_pending_final_decision",
+      "summary": "Separately owned provisional architecture proposal, ADRs, gates, interfaces, experiments, and reference checks exist; not a final architecture selection or implementation claim.",
+      "evidence": [
+        {
+          "path": "architecture/README.md"
+        },
+        {
+          "path": "architecture/GATES.md"
+        },
+        {
+          "path": "architecture/EXPERIMENTS.md"
+        }
+      ],
+      "known_root_causes": []
+    },
+    {
+      "id": "components-sessions",
+      "workstream_node": "sessions-component-prototype",
+      "status": "prototype",
+      "maturity": "actual_session_delegation_policy_model",
+      "summary": "Actual deterministic native Blood Realm policy model: headless/human display ownership, display generations, rights, bounded delegation/attenuation, revocation/expiry/quota, explicit failure/audit states, logical clock, fault injection, and seeded interleavings. Independent verification REPORT.md recorded Defect 1 and Limit 2; independent RECHECK.md confirms both fixed and closed at policy-model scope (original report/tests/evidence preserved). Not enforcement or booted OS: no kernel/ABI/compositor/uid/namespace/LSM/peer credentials/secret broker/transport/thread safety/environment injection/persistence; RC-COMP-SESS-01 tracks remaining enforcement/integration gaps.",
+      "evidence": [
+        {
+          "path": "components/sessions/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/sessions/README.md",
+          "heading": "Verification"
+        },
+        {
+          "path": "components/sessions/README.md",
+          "heading": "Gaps (explicit)"
+        },
+        {
+          "path": "verification/sessions/REPORT.md",
+          "heading": "Independent verification of `components/sessions/`"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 1 recheck — failed display start invalidation and stale descendants"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 2 recheck — typed overflow and mutation-free rejection"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Residual limits and non-claims"
+        },
+        {
+          "path": "verification/sessions/evidence-recheck/summary.txt"
+        },
+        {
+          "path": "verification/sessions/evidence-recheck/original-evidence-unchanged.log"
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-SESS-01",
+        "RC-COMP-SESS-02",
+        "RC-COMP-SESS-03",
+        "RC-CROSS-AGENT-01",
+        "RC-BLOOD-05"
+      ],
+      "tests": [
+        {
+          "path": "components/sessions/sessions_tests.blood",
+          "contains": "headless sessions start without a display while the human owns the main display",
+          "state": "present"
+        },
+        {
+          "path": "components/sessions/sessions_tests.blood",
+          "contains": "randomized interleavings preserve isolation, attenuation, accounting, and revocation invariants",
+          "state": "present"
+        },
+        {
+          "path": "verification/sessions/tests/adversarial_tests.blood",
+          "contains": "adversarial cross-owner authorization denies non-owners and protects ownership",
+          "state": "present"
+        },
+        {
+          "path": "verification/sessions/tests_recheck/recheck_requirements_tests.blood",
+          "contains": "recheck failed display start denies deep descendants and preserves unrelated grants",
+          "state": "present"
+        },
+        {
+          "path": "verification/sessions/tests_recheck/recheck_requirements_tests.blood",
+          "contains": "recheck tick and advance typed overflow rejects without mutating state",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "components-recovery",
+      "workstream_node": "recovery-component-prototype",
+      "status": "prototype",
+      "maturity": "actual_recovery_record_model",
+      "summary": "Actual pure Blood deterministic 104-byte version-1 record model. Independent REPORT/RECHECK/D2-RECHECK confirm D1 and D2 fixed/closed at verified model scope with historical reports/probes preserved. Journal sequence ownership/superseded-transaction ordering remains unmodeled, and it is not durable storage/guest recovery/G4 evidence: no device/filesystem/journal/fsync/write ordering/power cut, guest/services/authority integration, full I3 migration/checkpoint engine, service handoff/stale-session checks, cryptographic tamper evidence, or multi-writer protocol.",
+      "evidence": [
+        {
+          "path": "components/recovery/README.md",
+          "heading": "What is implemented"
+        },
+        {
+          "path": "components/recovery/README.md",
+          "heading": "Model vs durable device guarantees"
+        },
+        {
+          "path": "components/recovery/README.md",
+          "heading": "Remaining integration gaps"
+        },
+        {
+          "path": "verification/recovery/REPORT.md",
+          "heading": "Confirmed defect"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D1 recheck — closed"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D2 — explicit recovery marker bypassed by fresh/replay operations"
+        },
+        {
+          "path": "verification/recovery/evidence/test-run.log"
+        },
+        {
+          "path": "verification/recovery/evidence/recheck-test-run.log"
+        },
+        {
+          "path": "components/recovery/evidence/test-run.log"
+        },
+        {
+          "path": "verification/recovery/evidence/d2-recheck-test-run.log",
+          "contains": "d2_conformance_probe_exit=0"
+        },
+        {
+          "path": "components/recovery/evidence/d2-probe.log"
+        },
+        {
+          "path": "verification/recovery/tests/adversarial_tests.blood"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "D2 recheck verdict: `components/recovery/` explicit recovery marker gating"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "I3-aware observations / limits (not D2 blockers)"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "Preserved historical artifacts (unchanged)"
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-REC-01",
+        "RC-COMP-REC-02",
+        "RC-COMP-REC-03",
+        "RC-CROSS-UPDATE-01",
+        "RC-BLOOD-05"
+      ],
+      "tests": [
+        {
+          "path": "components/recovery/recovery_tests.blood",
+          "contains": "explicit recovery markers block fresh and older replay while superseded markers stay usable",
+          "state": "present"
+        },
+        {
+          "path": "components/recovery/recovery_tests.blood",
+          "contains": "encodes one bounded version-1 record to pinned golden bytes and round-trips",
+          "state": "present"
+        },
+        {
+          "path": "verification/recovery/tests/adversarial_tests.blood",
+          "contains": "independent recheck: check_replay fails closed on equal-sequence ambiguous stores",
+          "state": "present"
+        },
+        {
+          "path": "verification/recovery/tests/adversarial_tests.blood",
+          "contains": "independent D2 recheck: active explicit recovery marker blocks fresh and older replay in both orders",
+          "state": "present"
+        },
+        {
+          "path": "verification/recovery/tests/adversarial_tests.blood",
+          "contains": "independent D2 recheck: superseded recovery marker with newer terminal/nonterminal in both orders",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "components-memory",
+      "workstream_node": "memory-component-prototype",
+      "status": "prototype",
+      "maturity": "actual_noheap_physical_frame_allocator_model",
+      "summary": "Actual pure Blood no-heap physical-frame allocator model: multiboot1 memory-map parser, conservative type-1/type-non1 reservation semantics, alignment/duplicate protection, atomic failures, caller-supplied bitmap. Independent verification verification/memory/REPORT.md reproduced baseline/standalone demo and found no functional defect in the tested allocator API against an independent oracle/adversarial suite; it confirmed handoff risks RC-COMP-MEM-01 (two-page bitmap vs one-page fixture, [u64;1024] local stack overflow vs page tables/no guard, full-slice zeroing side effects, absent guest EBX/multiboot-map bridge, fail-closed/reservation cautions). Host Blood VM/native/standalone probes only: not booted-guest, kernel, SMP/interrupt-safe, or OS equivalence evidence.",
+      "evidence": [
+        {
+          "path": "components/memory/README.md",
+          "heading": "Handoff to boot owner"
+        },
+        {
+          "path": "components/memory/README.md",
+          "heading": "Limits / next work"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "Handoff findings and risks"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "What this verification does and does not establish"
+        },
+        {
+          "path": "verification/memory/evidence/handoff-check.log"
+        },
+        {
+          "path": "verification/memory/evidence/stack-probe.log"
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-MEM-01",
+        "RC-BOOT-02",
+        "RC-BOOT-03"
+      ],
+      "tests": [
+        {
+          "path": "verification/memory/tests/adversarial_tests.blood",
+          "contains": "overlapping map conservatism with explicit per-frame expectations",
+          "state": "present"
+        },
+        {
+          "path": "verification/memory/tests/oracle_generated_tests.blood",
+          "contains": "generated overlapping partial-frame multikind map",
+          "state": "present"
+        },
+        {
+          "path": "verification/memory/tests/adversarial_tests.blood",
+          "contains": "successful init zeroes every word of the supplied bitmap slice",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "research-blood",
+      "workstream_node": "research-blood",
+      "status": "research_only",
+      "maturity": "pinned_source_audit_and_probes",
+      "summary": "Blood compiler/runtime/source probes reproduced and blockers documented. Compiler sources are Blood, but normal builds require seed/LLVM/Clang/LLD/libc and no Blood OS stack exists.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "3. Minimal compiler probes reproduced"
+        },
+        {
+          "path": "research/blood/evidence/pins.txt"
+        }
+      ],
+      "known_root_causes": [
+        "RC-BLOOD-01",
+        "RC-BLOOD-02",
+        "RC-BLOOD-03",
+        "RC-BLOOD-04",
+        "RC-BLOOD-05",
+        "RC-BLOOD-06"
+      ]
+    },
+    {
+      "id": "research-t3os",
+      "workstream_node": "research-t3os",
+      "status": "research_only",
+      "maturity": "pinned_reference_audit",
+      "summary": "T3OS reference audited with independent mechanism checks and open defect catalog. Its published performance claims lack reproducible public methodology; it is a reference baseline, not a BloodOS product.",
+      "evidence": [
+        {
+          "path": "research/t3os/REPORT.md",
+          "heading": "4. Published eval vs independent verification"
+        },
+        {
+          "path": "research/t3os/catalog.json"
+        }
+      ],
+      "known_root_causes": [
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-EVAL-01",
+        "RC-CROSS-SUPPLY-01"
+      ]
+    },
+    {
+      "id": "research-systems",
+      "workstream_node": "research-systems",
+      "status": "research_only",
+      "maturity": "evidence_and_unranked_alternatives",
+      "summary": "Primary-source systems research, pain-point taxonomy, and unranked architecture alternatives; no architecture choice is made here.",
+      "evidence": [
+        {
+          "path": "research/systems/README.md"
+        },
+        {
+          "path": "research/systems/architecture-comparison.md"
+        }
+      ],
+      "known_root_causes": [
+        "RC-CROSS-DRIVERS-01",
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
+      "id": "boot-milestone",
+      "workstream_node": "boot-milestone",
+      "status": "prototype",
+      "maturity": "historical_verified_narrow_qemu_milestone",
+      "summary": "Historical milestone only: narrow Blood payload/emitter fixture independently rebuilt byte-identically and confirmed to enter QEMU multiboot, switch to long mode, call compiled Blood main, and return a debug-exit code with positive/negative controls. It is not a kernel, userland, installer, next iteration, or OS; it relies on temporary/host toolchain. Next-iteration findings are tracked separately.",
+      "evidence": [
+        {
+          "path": "boot/test.sh"
+        },
+        {
+          "path": "boot/out/SHA256SUMS"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "What this milestone proves — and what it does not"
+        }
+      ],
+      "known_root_causes": [
+        "RC-BLOOD-03",
+        "RC-BLOOD-04",
+        "RC-BLOOD-05",
+        "RC-BOOT-01",
+        "RC-BOOT-02",
+        "RC-BOOT-03",
+        "RC-BOOT-04"
+      ],
+      "tests": [
+        {
+          "path": "boot/test.sh",
+          "contains": "boot/test:",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "boot-emitter",
+      "workstream_node": "boot-emitter",
+      "status": "prototype",
+      "maturity": "historical_multiboot_image_wrapper",
+      "summary": "Historical milestone Blood-written emitter wraps a pinned restricted static ELF64 payload into a deterministic multiboot1 ELF32 image; independent verification confirmed narrow fixture and adversarial malformed-input rejection while recording parser/hardening findings for the next iteration.",
+      "evidence": [
+        {
+          "path": "toolchain/boot_emit/main.blood"
+        },
+        {
+          "path": "boot/test.sh"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "4. Negative and adversarial emitter controls (confirmed)"
+        }
+      ],
+      "known_root_causes": [
+        "RC-BLOOD-04",
+        "RC-BOOT-03"
+      ]
+    },
+    {
+      "id": "boot-next-iteration",
+      "workstream_node": "boot-next-iteration",
+      "status": "proposed",
+      "maturity": "not_started",
+      "summary": "Next boot iteration is not implemented. It must close independent verification findings on docs/claim precision, guest exception/memory/stack/platform contracts, emitter parser hardening, and hermetic pinned test coverage before extending toward a kernel or OS claims.",
+      "evidence": [
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "Findings and risks before the next boot iteration"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "What this milestone proves — and what it does not"
+        }
+      ],
+      "known_root_causes": [
+        "RC-BOOT-01",
+        "RC-BOOT-02",
+        "RC-BOOT-03",
+        "RC-BOOT-04"
+      ]
+    },
+    {
+      "id": "compatibility-selection",
+      "workstream_node": "compatibility-selection",
+      "status": "partial",
+      "maturity": "selection_and_static_reader_scripts",
+      "summary": "Initial package selection plus non-executing .deb/ELF static parser/fetch/extraction scripts and pinned 44-deb slice; independent verification verification/compatibility/REPORT.md confirms reproducibility/hash/static extraction and records six concrete metadata/docs fixes plus static-behavior gap pending fixes/recheck (RC-COMPAT-01..07). No behavior/runtime compatibility proof.",
+      "evidence": [
+        {
+          "path": "compatibility/selection.json"
+        },
+        {
+          "path": "compatibility/scripts/debstatic.py"
+        },
+        {
+          "path": "compatibility/scripts/fetch_debs.py"
+        },
+        {
+          "path": "verification/compatibility/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/compatibility/REPORT.md",
+          "heading": "Concrete defects and counterexamples"
+        },
+        {
+          "path": "verification/compatibility/evidence/independent-verify.log"
+        }
+      ],
+      "known_root_causes": [
+        "RC-CROSS-COMPAT-01",
+        "RC-GAP-INTERFACE",
+        "RC-COMPAT-01",
+        "RC-COMPAT-02",
+        "RC-COMPAT-03",
+        "RC-COMPAT-04",
+        "RC-COMPAT-05",
+        "RC-COMPAT-06",
+        "RC-COMPAT-07"
+      ]
+    },
+    {
+      "id": "evaluation-framework",
+      "workstream_node": "evaluation-framework",
+      "status": "actual",
+      "maturity": "host_process_framework_and_qemu_boot_fixture_validation",
+      "summary": "Evaluation framework runs safe workloads, holdout plans, mock/external/human harness protocols, labels, cleanup ledger, and paired comparisons on host processes, plus bounded QEMU boot-evidence fixture/readiness checks explicitly labelled qemu-boot-fixture-not-os. Real BloodOS/T3OS/Ubuntu OS-image VM/SSH adapters and booted target results remain not implemented.",
+      "evidence": [
+        {
+          "path": "evaluation/README.md",
+          "heading": "Evidence labels and non-claims"
+        },
+        {
+          "path": "evaluation/README.md",
+          "heading": "QEMU boot evidence adapter"
+        },
+        {
+          "path": "evaluation/results/README.md"
+        },
+        {
+          "path": "evaluation/ADAPTERS.md",
+          "heading": "Current unavailable target entries"
+        }
+      ],
+      "known_root_causes": [
+        "RC-CROSS-EVAL-01"
+      ],
+      "tests": [
+        {
+          "path": "evaluation/tests/test_framework.py",
+          "symbol": "test_end_to_end_run_and_paired_compare",
+          "state": "present"
+        },
+        {
+          "path": "evaluation/tests/test_framework.py",
+          "symbol": "test_capability_skips_are_not_passes",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "blood-toolchain-implementation",
+      "workstream_node": "blood-selfhost-bootstrap",
+      "status": "proposed",
+      "maturity": "not_started",
+      "summary": "No native self-hosted Blood toolchain implementation exists in this repository; only the boot emitter prototype and upstream research/probes.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "6. Next implementation steps (dependency order)"
+        }
+      ],
+      "known_root_causes": [
+        "RC-BLOOD-01",
+        "RC-BLOOD-02",
+        "RC-BLOOD-03",
+        "RC-BLOOD-04",
+        "RC-BLOOD-06"
+      ]
+    },
+    {
+      "id": "os-implementation",
+      "workstream_node": "os-kernel-core",
+      "status": "proposed",
+      "maturity": "not_started",
+      "summary": "No Blood kernel, runtime, drivers, desktop, server userland, or agent platform exists in this repository; architecture selection is also pending a separate lane.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "B5. No OS stack; userland has native C dependencies"
+        },
+        {
+          "path": "coordination/dependency-graph.json"
+        }
+      ],
+      "known_root_causes": [
+        "RC-BLOOD-05",
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-COMPAT-01",
+        "RC-CROSS-DRIVERS-01",
+        "RC-CROSS-UPDATE-01"
+      ]
+    },
+    {
+      "id": "components-elf",
+      "workstream_node": "elf-load-plan-prototype",
+      "status": "prototype",
+      "maturity": "actual_elf_load_plan_static_validator",
+      "summary": "Actual pure Blood bounded static ELF64/amd64 load-plan validator: header/program-header/PT_LOAD/PT_INTERP checks, ET_EXEC/ET_DYN entry semantics, fixed LoadPlan, hash-pinned real Ubuntu metadata prefixes, malformed controls, VM tests, fixture-extractor tests, and host-run standalone direct-x64 demo. Static validation only: no mapping/execution/relocations/symbol resolution/dynamic linking/syscalls/isolation/loader conformance or booted-guest/Ubuntu-equivalence/security evidence; independent verification report not yet present (RC-COMP-ELF-01).",
+      "evidence": [
+        {
+          "path": "components/elf/README.md",
+          "heading": "What the validator checks"
+        },
+        {
+          "path": "components/elf/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/elf/evidence/test-run.txt"
+        },
+        {
+          "path": "components/elf/evidence/fixture-verification.txt"
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-ELF-01",
+        "RC-CROSS-COMPAT-01",
+        "RC-GAP-INTERFACE"
+      ],
+      "tests": [
+        {
+          "path": "components/elf/tests/test_extract_fixtures.py",
+          "symbol": "test_manifest_pins_extract_real_prefixes",
+          "state": "present"
+        },
+        {
+          "path": "components/elf/tests/test_extract_fixtures.py",
+          "symbol": "test_tampered_manifest_pins_are_rejected",
+          "state": "present"
+        },
+        {
+          "path": "components/elf/elf_tests.blood",
+          "contains": "real hash-pinned Ubuntu executable and shared-object headers validate",
+          "state": "present"
+        }
+      ]
+    }
+  ],
+  "compatibility": {
+    "contract_status": "open",
+    "contract_note": "Compatibility model (native Blood-only, POSIX source, Linux binary ABI, or bounded VM/container layer) is an open architecture/selection decision; no equivalence claim is made.",
+    "open_questions": [
+      "Native Blood-only application model versus source or binary compatibility.",
+      "If compatibility is chosen, which ABI/API surface, sandbox boundary, and non-Blood TCB implications are accepted.",
+      "Target hardware floor, firmware/Secure Boot, GPU/wireless/Bluetooth/printing/accessibility qualification tiers.",
+      "Install/update/recovery semantics and mutable home/schema migration policy.",
+      "Agent authority, capability scoping, secret isolation, and audit model.",
+      "Non-Blood seed boundary for firmware/microcode/boot/compiler bootstrap."
+    ],
+    "actual_surfaces": [
+      {
+        "id": "ubuntu-metadata-baseline",
+        "status": "metadata_only_pending_regeneration",
+        "summary": "Package identity, declared relations, and edition manifest metadata for pinned amd64 snapshot; no payloads, interfaces, licenses, solver closure, or runtime behavior.",
+        "evidence": [
+          {
+            "path": "inventory/GAPS.md"
+          }
+        ],
+        "known_root_causes": [
+          "RC-GAP-INTERFACE",
+          "RC-GAP-SOLVER",
+          "RC-GAP-LICENSE",
+          "RC-GAP-FUNCTIONALITY"
+        ]
+      },
+      {
+        "id": "compatibility-package-selection",
+        "status": "static_slice_pending_verification_fixes",
+        "summary": "Selected 44-package static slice with deterministic .deb/ELF/header/service/license extraction; independent verification confirms static integrity/reproducibility but records concrete metadata/docs gaps and static-only criteria pending fixes/recheck (RC-COMPAT-01..07). No runtime/ABI/behavior compatibility result.",
+        "evidence": [
+          {
+            "path": "compatibility/selection.json"
+          },
+          {
+            "path": "compatibility/scripts/debstatic.py"
+          },
+          {
+            "path": "verification/compatibility/REPORT.md",
+            "heading": "Concrete defects and counterexamples"
+          },
+          {
+            "path": "verification/compatibility/evidence/independent-verify.log"
+          }
+        ],
+        "known_root_causes": [
+          "RC-CROSS-COMPAT-01",
+          "RC-GAP-INTERFACE",
+          "RC-COMPAT-01",
+          "RC-COMPAT-02",
+          "RC-COMPAT-03",
+          "RC-COMPAT-04",
+          "RC-COMPAT-05",
+          "RC-COMPAT-06",
+          "RC-COMPAT-07"
+        ]
+      },
+      {
+        "id": "evaluation-host-baseline",
+        "status": "framework_validation_only",
+        "summary": "Host-process baseline validates suite/plan/holdout/sandbox/compare behavior; explicitly not booted BloodOS/T3OS/Ubuntu OS compatibility evidence.",
+        "evidence": [
+          {
+            "path": "evaluation/README.md",
+            "heading": "Evidence labels and non-claims"
+          },
+          {
+            "path": "evaluation/results/README.md"
+          }
+        ],
+        "known_root_causes": [
+          "RC-CROSS-EVAL-01"
+        ]
+      },
+      {
+        "id": "t3os-reference-mechanisms",
+        "status": "reference_research_only",
+        "summary": "Reference mechanism checks (headless display routing, MCP protocol, firewall namespace expectations, artifact hash) passed under isolated/mock conditions; not a BloodOS implementation or 70%/2x/3x performance validation.",
+        "evidence": [
+          {
+            "path": "research/t3os/REPORT.md",
+            "heading": "4. Published eval vs independent verification"
+          },
+          {
+            "path": "research/t3os/REPORT.md",
+            "heading": "5. Security and validity assessment"
+          }
+        ],
+        "known_root_causes": [
+          "RC-CROSS-AGENT-01",
+          "RC-CROSS-SUPPLY-01"
+        ]
+      },
+      {
+        "id": "boot-milestone",
+        "status": "historical_prototype_only",
+        "summary": "Independently verified narrow QEMU multiboot/debug-exit fixture; not a general OS, kernel, or Ubuntu compatibility surface, and its verification findings are tracked for the next boot iteration.",
+        "evidence": [
+          {
+            "path": "boot/test.sh"
+          },
+          {
+            "path": "verification/boot/REPORT.md",
+            "heading": "What this milestone proves — and what it does not"
+          }
+        ],
+        "known_root_causes": [
+          "RC-BLOOD-03",
+          "RC-BLOOD-05",
+          "RC-BOOT-01",
+          "RC-BOOT-02",
+          "RC-BOOT-03",
+          "RC-BOOT-04"
+        ]
+      }
+    ],
+    "non_claims": [
+      "No BloodOS desktop, server, or headless-agent OS image exists or has been booted.",
+      "No Ubuntu-equivalence, all-Blood, independence, compatibility, usability, or security claim is established.",
+      "Host-process evaluation results and mock harness runs are not OS-image or real-model results.",
+      "Static metadata/relation inventories are not installed-state closure and do not prove runtime behavior.",
+      "Reference T3OS mechanism checks do not validate its marketing performance claims or make it a BloodOS implementation.",
+      "The independently verified boot fixture is a historical narrow QEMU milestone only; its verification findings belong to the next boot iteration and it is not kernel/OS or Ubuntu-equivalence evidence.",
+      "The provisional architecture proposal under architecture/ is not a final architecture selection; components/sessions is a policy model and components/recovery is a byte/record model, neither being booted/integrated OS enforcement, durability, or independent verification evidence.",
+      "Architecture selection remains owned by a separate lane and is not selected by this status file.",
+      "Pure Blood component models (sessions policy, recovery byte records, memory allocator) and their host VM/native/standalone tests are not enforcement, durability, booted-guest, OS-equivalence, all-Blood, or independent security evidence; pending findings remain tracked in the root cause register.",
+      "Session RECHECK closes Defect 1 and Limit 2 only at verified policy-model scope; original REPORT.md remains historical and all OS/kernel/compositor/enforcement gaps remain open.",
+      "Compatibility independent verification is static-slice only: concrete metadata/docs findings RC-COMPAT-01..07 and C-GAP-SCOPE-01 remain pending, static criteria are unexecuted, and no runtime/ABI/behavior equivalence is claimed.",
+      "Recovery D1/D2 closures are verified deterministic model-scope only; historical reports/probes are preserved and durability, guest power-cut, service handoff, cryptographic audit, and G4 gaps remain open.",
+      "Recovery D2-RECHECK closes D1/D2 at deterministic model scope only; journal sequence ownership/superseded-transaction ordering remains unmodeled and durability, guest power-cut, service handoff, cryptographic audit, and G4 gaps remain open. Historical reports/probes are preserved.",
+      "components/elf is a static ELF64 load-plan metadata validator only: no mapping/loading/execution/relocations/dynamic linking/symbol resolution/interpreter execution/syscalls/isolation or booted-guest/Ubuntu-equivalence/security evidence; no independent verification report yet."
+    ]
+  },
+  "component_models": {
+    "policy": "Models listed here are actual runnable native Blood prototypes with explicit model-only scope. They are not enforcement, booted-OS evidence, durability guarantees, or independent verification reports.",
+    "sessions": {
+      "status": "actual_model_prototype",
+      "workstream_node": "sessions-component-prototype",
+      "source_path": "components/sessions",
+      "implemented_scope": [
+        "Deterministic logical-clock Realm with human/headless session ownership and display generations.",
+        "Explicit rights, bounded TTL/depth delegation, attenuation, cascade revocation, expiry, capability quota, and structural audit.",
+        "Explicit failure/held-display states, one-shot fault injection, and seeded randomized interleavings."
+      ],
+      "verification_scope": [
+        "Lane tests cover ownership, isolation, stale handles, delegation bounds, revocation, faults, invalid config, and randomized interleavings.",
+        "Independent REPORT.md reproduced baseline/adversarial coverage and recorded Defect 1 and Limit 2; independent RECHECK.md preserves original artifacts and confirms both model findings fixed/closed at policy-model scope (updated requirement/adversarial/randomized suites and historical counterexamples pass).",
+        "Scope remains policy model only, not booted-OS enforcement evidence."
+      ],
+      "remaining_verification_gaps": [
+        "No enforcement integration or guest/booted evidence: kernel/ABI/scheduler, compositor, uid/namespace/LSM/cgroup, SO_PEERCRED, secret broker, transport/remote identity, DISPLAY environment injection, persistence/audit log, or thread/preemption safety.",
+        "Model IDs/capabilities are ordinary Blood values, not unforgeable host tokens; model policy is not an OS security boundary; enforcement mappings remain under RC-COMP-SESS-01."
+      ],
+      "evidence": [
+        {
+          "path": "components/sessions/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/sessions/README.md",
+          "heading": "Verification"
+        },
+        {
+          "path": "components/sessions/README.md",
+          "heading": "Gaps (explicit)"
+        },
+        {
+          "path": "verification/sessions/REPORT.md",
+          "heading": "Independent verification of `components/sessions/`"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Recheck of fixed `components/sessions/`"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 1 recheck — failed display start invalidation and stale descendants"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 2 recheck — typed overflow and mutation-free rejection"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Residual limits and non-claims"
+        },
+        {
+          "path": "verification/sessions/evidence-recheck/summary.txt"
+        },
+        {
+          "path": "verification/sessions/evidence-recheck/original-evidence-unchanged.log"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/sessions/sessions_tests.blood",
+          "contains": "headless sessions start without a display while the human owns the main display",
+          "state": "present"
+        },
+        {
+          "path": "verification/sessions/tests/adversarial_tests.blood",
+          "contains": "adversarial cross-owner authorization denies non-owners and protects ownership",
+          "state": "present"
+        },
+        {
+          "path": "verification/sessions/tests_recheck/recheck_requirements_tests.blood",
+          "contains": "recheck failed display start denies deep descendants and preserves unrelated grants",
+          "state": "present"
+        },
+        {
+          "path": "verification/sessions/tests_recheck/recheck_requirements_tests.blood",
+          "contains": "recheck tick and advance typed overflow rejects without mutating state",
+          "state": "present"
+        },
+        {
+          "path": "verification/sessions/tests_recheck/adversarial_recheck_tests.blood",
+          "contains": "recheck randomized start and teardown faults preserve liveness oracle and audit",
+          "state": "present"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-SESS-01",
+        "RC-COMP-SESS-02",
+        "RC-COMP-SESS-03",
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    "recovery": {
+      "status": "actual_model_prototype",
+      "workstream_node": "recovery-component-prototype",
+      "source_path": "components/recovery",
+      "implemented_scope": [
+        "Pure Blood fixed 104-byte little-endian version-1 transactional record frame with strict validate/encode/decode.",
+        "Atomic immutable generation plus mutable state reference and schema compatibility range checks.",
+        "Two-slot committed/rolled-back selection, replay/idempotency conflict checks, explicit RecoveryRequired/diagnosis, and deterministic simulated torn-write matrix."
+      ],
+      "verification_scope": [
+        "Component baseline tests/demo reproduce under private scratch; independent adversarial suite/probes/public surface scan verify encoded 104-byte frame behavior, torn/non-prefix writes, rollback/re-upgrade, and replay.",
+        "Independent RECHECK confirms D1 fixed/closed; D2-RECHECK.md and d2-recheck-test-run.log confirm D2 closed at verified deterministic model scope (component/adversarial/probe passes, historical reports/probes preserved).",
+        "Evidence is host Blood VM/native model over serialized bytes only, not durable storage/guest/power-cut/G4 evidence."
+      ],
+      "remaining_verification_gaps": [
+        "D1 and D2 are closed at verified model scope (RC-COMP-REC-02/03); D2-RECHECK explicitly notes journal sequence ownership/superseded-transaction ordering remains unmodeled (older superseded Recovery marker can still permit continuation of its own transaction identity).",
+        "No real block device/filesystem/journal/fsync/write ordering/atomic sector/power-cut or QEMU/guest evidence (G4/MGE-6 open).",
+        "No kernel/service/authority integration, full I3 transition/activation/migration/checkpoint engine, service handoff/stale-session checks, cryptographic tamper-evident audit, or multi-writer/crash-mid-recovery protocol."
+      ],
+      "evidence": [
+        {
+          "path": "components/recovery/README.md",
+          "heading": "What is implemented"
+        },
+        {
+          "path": "components/recovery/README.md",
+          "heading": "Model vs durable device guarantees"
+        },
+        {
+          "path": "components/recovery/README.md",
+          "heading": "Remaining integration gaps"
+        },
+        {
+          "path": "verification/recovery/REPORT.md",
+          "heading": "Confirmed defect"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D1 recheck — closed"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D2 — explicit recovery marker bypassed by fresh/replay operations"
+        },
+        {
+          "path": "verification/recovery/evidence/recheck-test-run.log"
+        },
+        {
+          "path": "verification/recovery/evidence/d2-recheck-test-run.log",
+          "contains": "d2_conformance_probe_exit=0"
+        },
+        {
+          "path": "components/recovery/evidence/d2-probe.log"
+        },
+        {
+          "path": "components/recovery/README.md"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "D2 recheck verdict: `components/recovery/` explicit recovery marker gating"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "I3-aware observations / limits (not D2 blockers)"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "Preserved historical artifacts (unchanged)"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/recovery/recovery_tests.blood",
+          "contains": "explicit recovery markers block fresh and older replay while superseded markers stay usable",
+          "state": "present"
+        },
+        {
+          "path": "verification/recovery/tests/adversarial_tests.blood",
+          "contains": "independent recheck: check_replay fails closed on equal-sequence ambiguous stores",
+          "state": "present"
+        },
+        {
+          "path": "verification/recovery/tests/adversarial_tests.blood",
+          "contains": "independent D2 recheck: active explicit recovery marker blocks fresh and older replay in both orders",
+          "state": "present"
+        },
+        {
+          "path": "verification/recovery/tests/adversarial_tests.blood",
+          "contains": "independent D2 recheck: superseded recovery marker with newer terminal/nonterminal in both orders",
+          "state": "present"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-REC-01",
+        "RC-COMP-REC-02",
+        "RC-COMP-REC-03",
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    "memory": {
+      "status": "actual_model_prototype",
+      "workstream_node": "memory-component-prototype",
+      "source_path": "components/memory",
+      "implemented_scope": [
+        "Pure Blood no-heap/direct-x64-compatible physical-frame allocator with caller-supplied [u64] bitmap and bounded multiboot1 mmap parsing.",
+        "Conservative available/reserved/partial-frame rules, alignment/duplicate protection, atomic reservations/allocations/frees, and re-init/failure behavior."
+      ],
+      "verification_scope": [
+        "Independent verification verification/memory/REPORT.md reproduced component baseline/demo and matched an independently written Python oracle plus 8 adversarial + 19 generated tests (VM and native host).",
+        "Observed QEMU multiboot metadata and boot artifact handoff were independently decoded; host-run stack probe characterized the [u64; 1024] local stack requirement.",
+        "Host Blood VM/native/standalone probe evidence only, not booted-guest, kernel, SMP/interrupt-shared, or OS equivalence evidence."
+      ],
+      "remaining_verification_gaps": [
+        "No functional defect found in the tested allocator API; handoff findings remain pending fix/recheck (RC-COMP-MEM-01): 128 MiB window needs 2 bitmap pages vs 1-page fixture, [u64;1024] local stack usage (~0x4070) exceeds available ~0xff0 stack and collides with page tables/no guard, and oversized bitmap slices are fully zeroed.",
+        "Guest bridge still ignores EAX/EBX/multiboot info; real guest map consumption, dynamic reservations, fail-closed on init error/zero free frames, mapping beyond 1 GiB, IDT/stack guard, and boot integration are absent.",
+        "No SMP/interrupt-shared allocator safety, frame zeroing/scrubbing, page-table/cache/TLB management, NUMA/DMA/zones, or kernel/OS evidence."
+      ],
+      "evidence": [
+        {
+          "path": "components/memory/README.md",
+          "heading": "Handoff to boot owner"
+        },
+        {
+          "path": "components/memory/README.md",
+          "heading": "Limits / next work"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "Handoff findings and risks"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "What this verification does and does not establish"
+        },
+        {
+          "path": "verification/memory/evidence/handoff-check.log"
+        },
+        {
+          "path": "verification/memory/evidence/stack-probe.log"
+        },
+        {
+          "path": "verification/memory/evidence/summary.txt"
+        }
+      ],
+      "tests": [
+        {
+          "path": "verification/memory/tests/adversarial_tests.blood",
+          "contains": "overlapping map conservatism with explicit per-frame expectations",
+          "state": "present"
+        },
+        {
+          "path": "verification/memory/tests/adversarial_tests.blood",
+          "contains": "successful init zeroes every word of the supplied bitmap slice",
+          "state": "present"
+        },
+        {
+          "path": "verification/memory/tests/oracle_generated_tests.blood",
+          "contains": "generated overlapping partial-frame multikind map",
+          "state": "present"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-MEM-01",
+        "RC-BOOT-02",
+        "RC-BOOT-03",
+        "RC-BLOOD-03"
+      ]
+    },
+    "elf": {
+      "status": "actual_model_prototype",
+      "workstream_node": "elf-load-plan-prototype",
+      "source_path": "components/elf",
+      "implemented_scope": [
+        "Pure Blood bounded ELF64 little-endian x86-64 header/program-header validation with fixed limits.",
+        "PT_LOAD permission/range/alignment/order/overlap checks and ET_EXEC/ET_DYN entry semantics returning fixed LoadPlan.",
+        "PT_INTERP presence/bounds/canonical-path checks; bounded metadata-prefix fixtures pinned to real Ubuntu ELF/deb hashes plus malformed controls."
+      ],
+      "verification_scope": [
+        "Lane test.sh verifies hash-pinned fixture extraction, Python stdlib extractor tests, Blood check/lint/VM tests, and stripped-PATH direct-x64 standalone demo binary properties/run.",
+        "Evidence is static-metadata / host VM / host standalone direct-x64 validation only; Ubuntu payloads are never executed."
+      ],
+      "remaining_verification_gaps": [
+        "No independent verification report/recheck yet (RC-COMP-ELF-01).",
+        "No loading, mapping, relocation processing, dynamic linking/symbol resolution, interpreter execution, syscalls, isolation, or loader conformance on booted targets; no runtime Ubuntu-equivalence/ABI/security evidence.",
+        "No section/DT/GNU-property/RELRO/stack/symbol/ABI-version inspection; caller must authenticate input and enforce bounds/W^X/base/interpreter policy again at map time."
+      ],
+      "evidence": [
+        {
+          "path": "components/elf/README.md",
+          "heading": "What the validator checks"
+        },
+        {
+          "path": "components/elf/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/elf/README.md",
+          "heading": "Build, tests, and observed evidence"
+        },
+        {
+          "path": "components/elf/evidence/test-run.txt"
+        },
+        {
+          "path": "components/elf/evidence/fixture-verification.txt"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/elf/tests/test_extract_fixtures.py",
+          "symbol": "test_manifest_pins_extract_real_prefixes",
+          "state": "present"
+        },
+        {
+          "path": "components/elf/tests/test_extract_fixtures.py",
+          "symbol": "test_tampered_manifest_pins_are_rejected",
+          "state": "present"
+        },
+        {
+          "path": "components/elf/elf_tests.blood",
+          "contains": "real hash-pinned Ubuntu executable and shared-object headers validate",
+          "state": "present"
+        },
+        {
+          "path": "components/elf/elf_tests.blood",
+          "contains": "header, table bounds, and file-length controls fail structured",
+          "state": "present"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-ELF-01",
+        "RC-CROSS-COMPAT-01",
+        "RC-GAP-INTERFACE"
+      ]
+    }
+  }
+}

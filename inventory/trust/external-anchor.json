@@ -1,0 +1,73 @@
+{
+  "schema": 1,
+  "type": "external_trust_anchor_provenance",
+  "anchor_id": "ubuntu-keyring-os-package",
+  "description": "Explicit provenance for the independently OS-provisioned Ubuntu archive keyring used by verify_external_trust.py. This file does not replace the repo-local lock; it anchors external verification to the Ubuntu package database and package-owned keyring files.",
+  "provisioning": {
+    "method": "os_package",
+    "package": "ubuntu-keyring",
+    "version": "2023.11.28.1build1",
+    "architecture": "all",
+    "status": "install ok installed",
+    "dpkg_status_path": "/var/lib/dpkg/status",
+    "dpkg_md5sums_path": "/var/lib/dpkg/info/ubuntu-keyring.md5sums",
+    "dpkg_md5sums_sha256": "1e9245572ae4557c59b423bc2ada24772a2b177a563eda16fa51161bbe7c132d",
+    "dpkg_file_list_path": "/var/lib/dpkg/info/ubuntu-keyring.list",
+    "dpkg_file_list_sha256": "fecf8e12c92b6e99447ae2a73f388157423b55ceccd0501b29b123a5b3a0862a"
+  },
+  "keyring": {
+    "path": "/usr/share/keyrings/ubuntu-archive-keyring.gpg",
+    "package_path": "usr/share/keyrings/ubuntu-archive-keyring.gpg",
+    "sha256": "80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31",
+    "md5": "8132968e5883c7ac4ed0703b971d5917",
+    "bytes": 3607,
+    "archive_signer_fingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+    "cd_signer_fingerprint": "843938DF228D22F7B3742BC0D94AA3F0EFE21092",
+    "primary_fingerprints": [
+      {
+        "fingerprint": "790BC7277767219C42C86F933B4FE6ACC0B21F32",
+        "uid": "Ubuntu Archive Automatic Signing Key (2012) <ftpmaster@ubuntu.com>"
+      },
+      {
+        "fingerprint": "843938DF228D22F7B3742BC0D94AA3F0EFE21092",
+        "uid": "Ubuntu CD Image Automatic Signing Key (2012) <cdimage@ubuntu.com>"
+      },
+      {
+        "fingerprint": "F6ECB3762474EDA9D21B7022871920D1991BC93C",
+        "uid": "Ubuntu Archive Automatic Signing Key (2018) <ftpmaster@ubuntu.com>"
+      }
+    ]
+  },
+  "removed_keyring": {
+    "path": "/usr/share/keyrings/ubuntu-archive-removed-keys.gpg",
+    "package_path": "usr/share/keyrings/ubuntu-archive-removed-keys.gpg",
+    "sha256": "5b3e31962f59e859a654af2f01380dcdc24cc6afa37cafb0a00bd03864556347",
+    "md5": "ab9c20a82e0814e2489130884a450e0c",
+    "bytes": 1227,
+    "primary_fingerprints": [
+      {
+        "fingerprint": "630239CC130E1A7FD81A27B140976EAF437D05B5",
+        "uid": "Ubuntu Archive Automatic Signing Key <ftpmaster@ubuntu.com>"
+      },
+      {
+        "fingerprint": "C5986B4F1257FFA86632CBA746181433FBB75451",
+        "uid": "Ubuntu CD Image Automatic Signing Key <cdimage@ubuntu.com>"
+      }
+    ]
+  },
+  "trust_assumptions": [
+    "The host OS package database and installed ubuntu-keyring package are trusted as an independently provisioned external anchor; this check verifies package status, package version/architecture, package file-list membership, and md5sums entries against dpkg metadata.",
+    "The dpkg status/md5sums/list files are not themselves cryptographically signed; host system integrity and the Ubuntu install/update path are assumed for that anchor.",
+    "Host gpg (key identity inspection) and gpgv (signature verification) implementations are trusted.",
+    "No network keyserver, expiry, revocation-list refresh, transparency log, or remote attestation is performed; the removed-key file shipped by the trusted ubuntu-keyring package is checked only for signer overlap.",
+    "The five .manifest/.list side files remain unsigned; this verification distinguishes lock hashes from signatures and does not claim those side files are signed.",
+    "The default offline fetch_primary.py/build/test boundary still uses the repository keyring plus sources.lock.json and hardcoded expected fingerprints; external-anchor verification is a separate offline command and test target."
+  ],
+  "remaining_limits": [
+    "The independent anchor is the locally OS-provisioned ubuntu-keyring package (version-pinned here), not a reproducible network-independent root embedded in the repository; other hosts must provision the same package provenance or update this manifest deliberately.",
+    "Revocation/expiry is limited to overlap with the package's ubuntu-archive-removed-keys.gpg file; no live keyserver or expiry check is claimed.",
+    "The dpkg database and host OS package integrity are assumed, not cryptographically proven by this script.",
+    "Official edition .manifest/.list side files remain outside signed SHA256SUMS coverage and are lock-only (G-MANIFEST-01).",
+    "Default offline coverage.json G-TRUST-01 remains the documented default-flow caveat because external verification requires the explicitly provisioned host keyring package."
+  ]
+}

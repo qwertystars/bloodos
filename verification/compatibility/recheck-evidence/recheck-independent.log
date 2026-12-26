@@ -1,0 +1,35 @@
+== inputs / locks / raw Packages ==
+regenerated inventory 13 outputs + 48 inputs hash-verified; compatibility 52 outputs verified; 44 raw Packages records/origins/SHA256/size/deb bytes match
+== control / payload / headers / licenses raw bytes ==
+44 control records and 7234 payload entries verified; 1521 public headers verified; root '.' directory entries excluded (44) as documented
+== ELF flags/classification + all dynamic symbols via readelf ==
+all 356 ELFs match readelf header/classification/flags/metadata; PIE objects=291; PIE flag mismatches=0; all 64612 symbols match readelf incl version_source/copy_relocation; copy_relocations=1633; verdef version_file non-null=0
+sample nm libc: 000000000002a690 T __libc_start_main@@GLIBC_2.34 | 00000000000640c0 T printf@@GLIBC_2.2.5 | 00000000000b8dc0 i memcpy@@GLIBC_2.14
+sample readelf libc: 1839: 000000000002a690   336 FUNC    GLOBAL DEFAULT   15 __libc_start_main@@GLIBC_2.34 | 2639: 00000000000640c0   204 FUNC    GLOBAL DEFAULT   15 printf@@GLIBC_2.2.5 | 2856: 00000000000b8dc0   257 IFUNC   GLOBAL DEFAULT   15 memcpy@@GLIBC_2.14
+sample dash: [Requesting program interpreter: /lib64/ld-linux-x86-64.so.2] | 0x0000000000000001 (NEEDED)             Shared library: [libc.so.6] | /lib64/ld-linux-x86-64.so.2 -> /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+== license attribution + freeform heuristic check ==
+42 copyright files/stored copies hash-verified; DEP5 expressions/copyright_lines match independent parser; freeform copyright_lines=501; lines without copyright/© token=2 (e.g. [('gnome-session-bin|50.1-0ubuntu0.2|amd64', '2019-2025 Jan Alexander Steffens (heftig)'), ('gnome-session|50.1-0ubuntu0.2|all', '2019-2025 Jan Alexander Steffens (heftig)')]); missed '<holder>' examples=[('libcrypt1|1:4.5.1-1|amd64', '* Copyright <vt at altlinux.org>; 0-clause BSD:')]
+doc symlinks resolved=2; all 44 packages attributed; common-license refs present=14
+== services/config schema, omitted descriptors, udev folding, exec refs ==
+udev: 50 files logical=874 physical=955 rule_keys exact; physical_line_count = nonblank non-comment physical lines
+config-fragment-link target /etc/modules present_in_slice=False
+services=559 kinds={'config-fragment': 32, 'config-fragment-link': 1, 'dbus-interface': 9, 'dbus-main-config': 2, 'dbus-policy': 9, 'dbus-service': 18, 'dbus-service-link': 1, 'desktop-entry': 7, 'gnome-session': 2, 'gsettings-override': 3, 'gsettings-schema': 9, 'polkit-policy': 12, 'polkit-rules': 4, 'polkit-rules-link': 1, 'systemd-drop-in': 14, 'systemd-enablement-link': 67, 'systemd-unit': 268, 'systemd-unit-link': 14, 'sysv-init-script': 1, 'udev-hwdb': 34, 'udev-rules': 50, 'xdg-portal': 1}; exec refs total=117 resolved=103 unresolved=14 paths=['/bin/kill', '/etc/rc.local', '/usr/bin/gjs', '/usr/bin/gnome-extensions-app', '/usr/bin/kmod', '/usr/sbin/agetty', '/usr/sbin/quotaon']
+desktop/autostart Exec tokens checked separately: 4 tokens, unresolved=[]
+unresolved unit conditions checked: rc.local ConditionFileIsExecutable, kmod/quotaon@ ConditionPathExists
+== unresolved service path package provenance (pinned inventory metadata) ==
+PROVENANCE /bin/kill: provider=procps | procps|2:4.0.4-9ubuntu1|amd64 sha256=471b02803d2ff240a28d03059ac9bd676b1f9e25bfd84b8feef95171bbf1da90 size=710224 filename=pool/main/p/procps/procps_4.0.4-9ubuntu1_amd64.deb source=procps|2:4.0.4-9ubuntu1 | gdm3 Depends procps; base-files /bin -> usr/bin | host dpkg-query -S /usr/bin/kill -> procps: /usr/bin/kill | host dpkg-query -S /bin/kill -> not installed/not owned in host dpkg db
+PROVENANCE /usr/bin/gjs: provider=gjs | gjs|1.88.0-1|amd64 sha256=8fe90b1cbdb4ecd6d0f70dbcd60f6b834b858e06ad599f16deaaa73100649767 size=120214 filename=pool/main/g/gjs/gjs_1.88.0-1_amd64.deb source=gjs|1.88.0-1 | gnome-shell Depends gjs (>= 1.87.1) | host dpkg-query -S /usr/bin/gjs -> gjs: /usr/bin/gjs
+PROVENANCE /usr/bin/gnome-extensions-app: provider=gnome-shell-extension-prefs | gnome-shell-extension-prefs|50.1-0ubuntu1.5|amd64 sha256=dd0cfbc8cbaea1aaae39258b196b9657d5870c6c54e37a400aff801c8a693541 size=12692 filename=pool/universe/g/gnome-shell/gnome-shell-extension-prefs_50.1-0ubuntu1.5_amd64.deb source=gnome-shell|50.1-0ubuntu1.5 | gnome-shell Suggests gnome-shell-extension-prefs; same source/version as gnome-shell; candidate inferred | host dpkg-query -S /usr/bin/gnome-extensions-app -> not installed/not owned in host dpkg db
+PROVENANCE /usr/sbin/agetty: provider=util-linux | util-linux|2.41.3-3ubuntu2.4|amd64 sha256=d03dfe1baa8754ae5609c4ca455a334142eb29edca004641e221fcbae16d3325 size=1070276 filename=pool/main/u/util-linux/util-linux_2.41.3-3ubuntu2.4_amd64.deb source=util-linux|2.41.3-3ubuntu2.4 | systemd Depends mount (same util-linux source); no direct util-linux Depends | host dpkg-query -S /usr/sbin/agetty -> util-linux: /usr/sbin/agetty
+PROVENANCE /usr/bin/kmod: provider=kmod | kmod|34.2-2ubuntu2|amd64 sha256=5595fb6bb2fba1dc53e005e17d24a389450296bdc5defb19dbcc0aa0ae33ae91 size=100832 filename=pool/main/k/kmod/kmod_34.2-2ubuntu2_amd64.deb source=kmod|34.2-2ubuntu2 | kmod-static-nodes.service ConditionPathExists=/usr/bin/kmod; no selected relation | host dpkg-query -S /usr/bin/kmod -> kmod: /usr/bin/kmod
+PROVENANCE /usr/sbin/quotaon: provider=quota | quota|4.09-1build1|amd64 sha256=88b702cba6c03b6c5b54934181d5d2f1daaeffdf338ce105a1299ba65ae3cd2c size=211980 filename=pool/main/q/quota/quota_4.09-1build1_amd64.deb source=quota|4.09-1build1 | candidate provider from package name/description; quotaon@.service ConditionPathExists=/usr/sbin/quotaon; quotaon-root.service unconditional; no selected relation | host dpkg-query -S /usr/sbin/quotaon -> not installed/not owned in host dpkg db
+PROVENANCE /etc/rc.local: provider=None | no pinned provider record | no binary package record named initscripts in snapshot; rc-local.service ConditionFileIsExecutable=/etc/rc.local; optional local admin file | host dpkg-query -S /etc/rc.local -> not installed/not owned in host dpkg db
+selected relation evidence: [('gdm3', 'Depends', 'procps', True), ('gnome-shell', 'Depends', 'gjs', True), ('gnome-shell', 'Suggests', 'gnome-shell-extension-prefs', True), ('systemd', 'Depends', 'mount', True)]
+== behavior criteria, summary/coverage, no-execution ==
+criteria 9/79 refs valid; executed=false; static preconditions + 4 portal activation Exec paths verified
+summary/coverage all counts incl new schemas recomputed and matched; package counts new schema verified
+== no package-code execution / pycache ==
+AST/source scan clean; no __pycache__
+private scratch removed: /home/srijan/.cache/tmp/opencode/compat-recheck-wsejsr6a
+
+RECHECK RESULT: PASS (original findings closed/residuals documented)

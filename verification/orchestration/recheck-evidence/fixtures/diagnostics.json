@@ -1,0 +1,141 @@
+{
+  "bounds": {
+    "max_output_bytes": 200000,
+    "max_timeout_s": 10,
+    "max_total_duration_s": 10.0,
+    "total_duration_ms": 20.5
+  },
+  "config_version": 2,
+  "input_freshness": {
+    "config_sha256": "1a261519260c0fc84a5971e2647147735fa5f3fe2ced3a502342a66052551ac6",
+    "git_head": null,
+    "orchestrator_sha256": "8eaa0a8ef6c38690da8269d3e4413c44d5a8c2f985c8068a3c0b326553c084b2"
+  },
+  "invocation": [
+    "/usr/bin/python3",
+    "-B",
+    "coordination/scripts/orchestrate.py",
+    "--root",
+    "/home/srijan/.cache/tmp/opencode/orch-recheck-fixtures/fixture-repo",
+    "--config",
+    "/home/srijan/.cache/tmp/opencode/orch-recheck-fixtures/fixture-repo/coordination/diag.json",
+    "run",
+    "--suite",
+    "diag-big",
+    "--scratch-root",
+    "/home/srijan/.cache/tmp/opencode/orch-recheck-fixtures/scratch-diagnostics",
+    "--out",
+    "/home/srijan/development/bloodos/verification/orchestration/recheck-evidence/fixtures/diagnostics.json",
+    "--log",
+    "/home/srijan/development/bloodos/verification/orchestration/recheck-evidence/fixtures/diagnostics.log"
+  ],
+  "mode": "run",
+  "orchestrator_version": "1.1.0",
+  "overall_status": "failure",
+  "results": [
+    {
+      "copied_paths": [
+        {
+          "kind": "directory",
+          "path": "components/dummy"
+        }
+      ],
+      "duration_ms": 20.32,
+      "effective_timeout_s": 5.0,
+      "input_freshness": {
+        "config_sha256": "1a261519260c0fc84a5971e2647147735fa5f3fe2ced3a502342a66052551ac6",
+        "git_head": null,
+        "orchestrator_sha256": "8eaa0a8ef6c38690da8269d3e4413c44d5a8c2f985c8068a3c0b326553c084b2",
+        "preserve_paths": [
+          "components/dummy"
+        ],
+        "source_after_sha256": "b5d888f581906304034f889d2b816b61601f4ab20af094859fbf5b3061bcab97",
+        "source_before_sha256": "b5d888f581906304034f889d2b816b61601f4ab20af094859fbf5b3061bcab97",
+        "source_bytes": 8,
+        "source_unchanged": true
+      },
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "detail": "/usr/bin/python3",
+          "name": "tool:python3",
+          "required": true
+        }
+      ],
+      "reason": "step_failed:diag-big:exit=1",
+      "scope": "fixture_only_not_os_evidence",
+      "scratch_removed": true,
+      "source_integrity": {
+        "after_sha256": "b5d888f581906304034f889d2b816b61601f4ab20af094859fbf5b3061bcab97",
+        "before_sha256": "b5d888f581906304034f889d2b816b61601f4ab20af094859fbf5b3061bcab97",
+        "bytes": 8,
+        "paths": [
+          "components/dummy"
+        ],
+        "unchanged": true
+      },
+      "status": "failure",
+      "steps": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-c",
+            "import sys\nprint('FAIL: diagnostic-marker')\nprint('x' * 30000)\nsys.stderr.write('Traceback (most recent call last):\\n')\nsys.stderr.write('AssertionError: boom\\n')\nsys.stderr.flush()\nsys.exit(1)\n"
+          ],
+          "captured_bytes": 30081,
+          "cwd": "/home/srijan/.cache/tmp/opencode/orch-recheck-fixtures/scratch-diagnostics/run-dzn84u60/diag-big/repo/components/dummy",
+          "diagnostic_excerpt": "=== stdout ===\nFAIL: diagnostic-marker\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n...[bounded diagnostic excerpt; output truncated]...\n--- diagnostic lines ---\nFAIL: diagnostic-marker\nTraceback (most recent call last):\nAssertionError: boom\n--- tail ---\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n=== stderr ===\nTraceback (most recent call last):\nAssertionError: boom\n",
+          "duration_ms": 13.7,
+          "exit_code": 1,
+          "launch_error": null,
+          "log_bytes": 30113,
+          "log_tail": "=== stdout ===\nFAIL: diagnostic-marker\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n...[bounded diagnostic excerpt; output truncated]...\n--- diagnostic lines ---\nFAIL: diagnostic-marker\nTraceback (most recent call last):\nAssertionError: boom\n--- tail ---\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n\n=== stderr ===\nTraceback (most recent call last):\nAssertionError: boom\n",
+          "name": "diag-big",
+          "output_bytes": 30081,
+          "output_limit_bytes": 200000,
+          "output_limit_exceeded": false,
+          "output_sha256": "1cfa575680789ddcdefff8bc17f425b82b86d85162f922a8dc49709fdc8fd807",
+          "output_truncated": false,
+          "status": "failure",
+          "stderr_bytes": 56,
+          "stdout_bytes": 30025,
+          "timed_out": false,
+          "timeout_s": 4.998817916000917
+        }
+      ],
+      "suite_id": "diag-big",
+      "timeout_s": 5.0,
+      "title": "bounded diagnostic excerpt fixture"
+    }
+  ],
+  "root": "/home/srijan/.cache/tmp/opencode/orch-recheck-fixtures/fixture-repo",
+  "schema": 1,
+  "scratch": {
+    "error": null,
+    "root": "/home/srijan/.cache/tmp/opencode/orch-recheck-fixtures/scratch-diagnostics",
+    "run_dir": "/home/srijan/.cache/tmp/opencode/orch-recheck-fixtures/scratch-diagnostics/run-dzn84u60",
+    "run_dir_removed": true,
+    "scratch_root_chmod_applied": true,
+    "scratch_root_created_by_run": true,
+    "scratch_root_existed_before": false,
+    "scratch_root_exists_after": false,
+    "scratch_root_mode_after": null,
+    "scratch_root_mode_before": null,
+    "scratch_root_preserved_existing": false,
+    "scratch_root_removed_by_run": true
+  },
+  "selection": [
+    "diag-big"
+  ],
+  "source_tree_preserved": true,
+  "summary": {
+    "blocked": 0,
+    "failure": 1,
+    "pass": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "timestamp_utc": "2026-12-26T09:38:47Z",
+  "type": "orchestration_summary"
+}

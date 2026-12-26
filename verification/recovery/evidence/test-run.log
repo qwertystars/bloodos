@@ -1,0 +1,119 @@
+== pinned compiler ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== component source hashes ==
+f10fd0434cc7554fdfd05bd7c9e0b5a4f535fb4863edf8424a423c2a6fe36c8e  /home/srijan/development/bloodos/components/recovery/recovery.blood
+658c1f624c81b7582ec28dc1d816ec9159e1f9e0834fdde2ca8c6148526162a2  /home/srijan/development/bloodos/components/recovery/recovery_tests.blood
+86c25eedfaaf3fc2e0f256916e89f75d7a30a767fb8e0ad3d856b60dfd4a9515  /home/srijan/development/bloodos/components/recovery/demo.blood
+fadba07fe735b4e25d53cea0986970af0096e64501f50801c5216d78b57415c0  /home/srijan/development/bloodos/components/recovery/package.blood
+1454400e373c193a7e431a74c8e8c7f8191372825099e176b29c7d5b402bb8ba  /home/srijan/development/bloodos/components/recovery/evidence/test-run.log
+== static boundary scan ==
+3:/// (`caps: []`): it encodes/decodes fixed-size records, selects the newest valid committed
+11:    caps: [],
+== baseline component harness (private scratch override) ==
+== pinned compiler ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== blood check . ==
+ok: check
+== blood test --engine vm . ==
+ok listed=0 picked=9 executed=9 passed=9 failed=0 skipped=0 refused=0
+== build and run demo ==
+ok: built recovery.demo.main -> /home/srijan/.cache/tmp/opencode/bloodos-recovery-verify/run/baseline/work/recovery-demo
+demo_exit=0
+== recorded evidence ==
+scope: host Blood VM/native model test; not a device/power-cut/guest result
+record_bytes=104 format_version=1
+cache=/home/srijan/.cache/tmp/opencode/bloodos-recovery-verify/run/baseline/cache
+== independent adversarial package (component sources + verification tests only) ==
+ok: check
+query-v2 test scope=reaching
+recovery.verify.independent finding: check_replay does not fail closed on equal-sequence ambiguous stores (depth 0, Direct) native
+recovery.verify.independent: additional interrupted transitions and selection precedence in both directions (depth 0, Direct) native
+recovery.verify.independent: ambiguous equal sequences, corrupt slots, and missing baseline classification (depth 0, Direct) native
+recovery.verify.independent: interrupted rollback, completed rollback, re-upgrade, and schema range checks (depth 0, Direct) native
+recovery.verify.independent: non-prefix window integrity (partition 0 of 4) (depth 0, Direct) native
+recovery.verify.independent: non-prefix window integrity (partition 1 of 4) (depth 0, Direct) native
+recovery.verify.independent: non-prefix window integrity (partition 2 of 4) (depth 0, Direct) native
+recovery.verify.independent: non-prefix window integrity (partition 3 of 4) (depth 0, Direct) native
+recovery.verify.independent: nonzero pair halves, schema boundaries, and valid nonterminal verified flags (depth 0, Direct) native
+recovery.verify.independent: rejects malformed lengths, fields, flags, reserved bits, checksum and semantics (depth 0, Direct) native
+recovery.verify.independent: replay outcomes, identity conflicts, finalization, malformed stores, and candidate errors (depth 0, Direct) native
+recovery.verify.independent: sparse splices, zeroed fields, reordered sectors, and truncated installs fail closed (depth 0, Direct) native
+recovery.verify.independent: version-1 frame layout, FNV reference checksum, and deterministic encoding (depth 0, Direct) native
+ok listed=13 picked=13 executed=0 passed=0 failed=0 skipped=0 refused=0
+ok listed=0 picked=13 executed=13 passed=13 failed=0 skipped=0 refused=0
+ok: built recovery.demo.main -> /home/srijan/.cache/tmp/opencode/bloodos-recovery-verify/run/work/independent-demo
+independent_demo_exit=0
+== independent conformance probe for confirmed check_replay defect (expected fail) ==
+ok: check
+query-v2 test scope=local
+recovery.finding.expected conformance: check_replay conflicts on equal-sequence ambiguous store (depth 0, Direct) vm
+  fail cases=1: assertion_failed
+  rerun: blood test 'recovery.finding.expected conformance: check_replay conflicts on equal-sequence ambiguous store' --engine vm
+  stack:
+  recovery:recovery.finding.expected conformance: check_replay conflicts on equal-sequence ambiguous store
+    local0 = {10 fields}
+    local1 = {10 fields}
+    local4 = {10 fields}
+    local5 = {0 fields}
+    arg6 = {2 fields}
+    arg7 = {2 fields}
+    arg8 = bytes(len=104)
+    arg9 = bytes(len=104)
+    arg10 = {3 fields}
+    arg11 = {1 fields}
+    arg12 = {2 fields}
+    arg13 = bytes(len=104)
+    arg14 = bytes(len=104)
+    arg15 = {1 fields}
+  entry.report
+    idx = 0
+listed=0 picked=1 executed=1 passed=0 failed=1 skipped=0 refused=0
+expected_failure_probe_exit=1
+== public I3-facing surface (grep from source) ==
+25:pub const MAGIC: [u8; 4] = b"BTRC";
+28:pub const FORMAT_VERSION: u16 = 1u16;
+31:pub const RECORD_BYTES: u64 = 104u64;
+34:pub const CHECKSUM_BYTES: u64 = 8u64;
+37:pub const BODY_BYTES: u64 = RECORD_BYTES - CHECKSUM_BYTES;
+40:pub const VERIFIED_FLAG: u8 = 0x01u8;
+44:pub struct GenerationId {
+50:pub fn GenerationId.from_parts(lo: u64, hi: u64) -> GenerationId {
+55:pub fn GenerationId.is_zero(g: GenerationId) -> bool {
+62:pub struct SchemaVersion {
+68:pub fn SchemaVersion.new(major: u16, minor: u16) -> SchemaVersion {
+73:pub fn SchemaVersion.at_least(a: SchemaVersion, b: SchemaVersion) -> bool {
+82:pub fn SchemaVersion.at_most(a: SchemaVersion, b: SchemaVersion) -> bool {
+93:pub struct StateRef {
+101:pub fn StateRef.new(
+111:pub fn StateRef.is_zero(state: StateRef) -> bool {
+117:pub struct Pair {
+123:pub fn Pair.new(generation: GenerationId, state: StateRef) -> Pair {
+129:pub enum TxStatus {
+141:pub fn TxStatus.is_terminal(s: TxStatus) -> bool {
+149:pub fn TxStatus.requires_verified(s: TxStatus) -> bool {
+158:pub enum RecordError {
+186:pub struct Record {
+200:pub fn Record.pair(r: Record) -> Pair {
+234:pub fn frame_checksum(data: [u8]) -> u64 requires data.len == BODY_BYTES {
+248:pub fn Record.validate(r: Record) -> () fails { RecordError } {
+285:pub fn encode(r: Record) -> Vec<u8> fails { RecordError } {
+316:pub fn decode(raw: [u8]) -> Record fails { RecordError } {
+377:pub enum Slot {
+384:pub enum SlotHealth {
+392:pub enum RecoveryReason {
+402:pub struct IgnoredRecord {
+411:pub enum RecoveryDiagnosis {
+420:pub enum RecoveryDecision {
+437:pub struct RecoveryReport {
+444:pub fn RecoveryReport.selected_pair(report: RecoveryReport) -> Option<Pair> {
+452:pub fn classify_slot(raw: [u8]) -> SlotHealth {
+514:pub fn recover(slot_a: [u8], slot_b: [u8]) -> RecoveryReport {
+622:pub fn simulate_torn_write(old: [u8], new: [u8], written: u64) -> Vec<u8>
+642:pub enum ReplayConflict {
+651:pub enum ReplayCheck {
+709:pub fn check_replay(
+== recorded evidence ==
+scope: deterministic host Blood VM/native model over serialized bytes
+not_claimed: block device/filesystem/journal/fsync, QEMU/guest boot, hardware power cut, G4
+record_bytes=104 format_version=1
+private_cache=/home/srijan/.cache/tmp/opencode/bloodos-recovery-verify/run/cache (removed on exit)

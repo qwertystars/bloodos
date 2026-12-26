@@ -1,0 +1,33 @@
+orchestration mode=self-test overall=pass orchestrator=1.0.0 schema=1
+timestamp=2026-12-26T09:05:06Z
+scratch_removed=True scratch_error=None
+assertions pass=15 failure=0 total=15
+[PASS] self-pass (20.43ms) all_steps_passed
+  - print-pass: pass exit=0 timeout=False timed_out=False duration_ms=18.25
+  source_integrity unchanged=True sha256=df871cb3963fa90f
+[FAILURE] self-failure (19.83ms) step_failed:exit-7:exit=7
+  - exit-7: failure exit=7 timeout=False timed_out=False duration_ms=17.8
+  source_integrity unchanged=True sha256=86cf6e7ccb2a1e92
+[BLOCKED] self-blocked (0.09ms) required_prerequisite_missing:tool:__bloodos_missing_required_tool__
+[SKIPPED] self-skipped (0.09ms) optional_prerequisite_missing:tool:__bloodos_missing_optional_tool__
+[FAILURE] self-timeout (255.83ms) step_timeout:sleep-past-bound
+  - sleep-past-bound: failure exit=-9 timeout=True timed_out=True duration_ms=253.79
+  source_integrity unchanged=True sha256=df871cb3963fa90f
+[PASS] self-source-preserved (36.42ms) all_steps_passed
+  - mutate-copy-only: pass exit=0 timeout=False timed_out=False duration_ms=34.34
+  source_integrity unchanged=True sha256=433355c638850716
+PASS self-pass: expected=pass observed=pass reason=all_steps_passed
+PASS self-failure: expected=failure observed=failure reason=step_failed:exit-7:exit=7
+PASS self-blocked: expected=blocked observed=blocked reason=required_prerequisite_missing:tool:__bloodos_missing_required_tool__
+PASS self-skipped: expected=skipped observed=skipped reason=optional_prerequisite_missing:tool:__bloodos_missing_optional_tool__
+PASS self-timeout: expected=failure observed=failure reason=step_timeout:sleep-past-bound
+PASS self-source-preserved: expected=pass observed=pass reason=all_steps_passed
+PASS boot-fixture-valid-pass: expected=pass observed=pass reason=
+PASS boot-artifact-tamper-fail-closed: expected=failure observed=failure reason=artifact_pin_mismatch:boot-image.elf;artifact_manifest_mismatch:boot-image.elf
+PASS boot-pin-stale-fail-closed: expected=failure observed=failure reason=manifest_pin_mismatch:boot-image.elf;artifact_pin_mismatch:boot-image.elf
+PASS boot-manifest-hash-fail-closed: expected=failure observed=failure reason=manifest_sha256_mismatch;blank_manifest_line:3
+PASS boot-extra-entry-fail-closed: expected=failure observed=failure reason=manifest_sha256_mismatch;unexpected_manifest_entries:extra.elf
+PASS boot-missing-artifact-fail-closed: expected=failure observed=failure reason=missing_or_symlink_artifact:kernel-payload.elf
+PASS current-boot-artifacts-pinned-pass: expected=pass observed=pass reason=verified
+PASS copied-suite-did-not-mutate-original: expected=original observed=original reason=
+PASS timeout-bounded: expected=<=2s observed=0.33s reason=

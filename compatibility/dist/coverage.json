@@ -1,0 +1,335 @@
+{
+  "coverage_unit": "hash-verified selected Ubuntu .deb payload public interfaces",
+  "gaps": [
+    {
+      "category": "scope",
+      "closure": "Expand selection.json to closure-relevant packages per edition and include snap/channel origins separately; re-check service Exec references after expanding dependency closure.",
+      "id": "C-GAP-SCOPE-01",
+      "observed": {
+        "categories": [
+          "core-runtime",
+          "elf-loader",
+          "graphical-session",
+          "init",
+          "session-services",
+          "shell"
+        ],
+        "packages": 44,
+        "service_exec_references": {
+          "resolved_in_slice": 103,
+          "total": 117,
+          "unresolved_in_slice": 14
+        }
+      },
+      "root_cause": "Initial scope is the hand-pinned package slice in selection.json (see summary counts), not the full Ubuntu rootfs, snaps, or other architectures. Some selected services reference Exec paths outside the slice (for example gdm.service helpers, gjs/extension helpers and locale utilities); these are dependency-closure gaps, not missing selected paths or portal activation failures. See summary.json#/counts/service_exec_references/unresolved_references for exact paths.",
+      "severity": "medium"
+    },
+    {
+      "category": "interfaces",
+      "closure": "Fetch signed Contents indexes for global ownership; parse public header declarations and generated ABI summaries per library.",
+      "id": "C-GAP-FILES-01",
+      "observed": {
+        "elf_objects": 356,
+        "files": 7234,
+        "headers": 1521
+      },
+      "root_cause": "Contents indexes were not fetched; file ownership is known only for the selected .deb payloads, and paths cover the full payload (including /etc, /var and merged-/usr root symlinks, not only /usr). Directory totals exclude each package's root '.' tar entry (archive content listings commonly include that root entry). Headers are enumerated but C/C++ declarations are not parsed.",
+      "severity": "medium"
+    },
+    {
+      "category": "abi",
+      "closure": "Build an import-vs-export symbol closure per package set, compare data/type sizes via debug/BTF or header analysis, and execute ABI conformance tests on a test VM.",
+      "id": "C-GAP-ABI-01",
+      "observed": {
+        "abi_compatibility_verdicts": false,
+        "needed_resolution": false,
+        "symbols": {
+          "defined_copy_relocations": 1633,
+          "defined_version_definition_symbols": 269,
+          "defined_versioned_by_source": {
+            "verdef": 19627,
+            "verneed": 1633
+          },
+          "exported": 30624,
+          "exported_hidden_version": 975,
+          "exported_unversioned": 9364,
+          "exported_versioned": 21260,
+          "imported": 33988,
+          "total": 64612
+        }
+      },
+      "root_cause": "Dynamic symbol definitions/imports, GNU versions (including VERNEED version/file for defined copy relocations), version_definition_symbol markers, SONAME and DT_NEEDED are extracted statically, along with ELF PIE/shared/relocatable classification. Transitive dependency closure, symbol-type layout/offset compatibility, C++ ABI/exception/RTTI behavior, TLS, and runtime relocation semantics are still not computed or executed.",
+      "severity": "medium"
+    },
+    {
+      "category": "behavior",
+      "closure": "Run the behavioral criteria in BEHAVIOR.md on a disposable VM/boot image and attach logs/results to each criterion.",
+      "id": "C-GAP-SERVICES-01",
+      "observed": {
+        "behavioral_tests_executed": false,
+        "service_kinds": {
+          "config-fragment": 32,
+          "config-fragment-link": 1,
+          "dbus-interface": 9,
+          "dbus-main-config": 2,
+          "dbus-policy": 9,
+          "dbus-service": 18,
+          "dbus-service-link": 1,
+          "desktop-entry": 7,
+          "gnome-session": 2,
+          "gsettings-override": 3,
+          "gsettings-schema": 9,
+          "polkit-policy": 12,
+          "polkit-rules": 4,
+          "polkit-rules-link": 1,
+          "systemd-drop-in": 14,
+          "systemd-enablement-link": 67,
+          "systemd-unit": 268,
+          "systemd-unit-link": 14,
+          "sysv-init-script": 1,
+          "udev-hwdb": 34,
+          "udev-rules": 50,
+          "xdg-portal": 1
+        },
+        "services": 559
+      },
+      "root_cause": "Unit/D-Bus/desktop/session/portal/udev/gsettings/polkit-service configurations are extracted as static metadata, now including direct systemd unit alias/mask symlinks, polkit .rules text fields, D-Bus main configs/includes, GSettings overrides and config-fragment symlinks. Ordering, socket activation, policy/JS rule execution, display-manager and session startup behavior remain unexecuted and are documented as criteria.",
+      "severity": "medium"
+    },
+    {
+      "category": "license",
+      "closure": "Review and normalize every stored copyright text to SPDX License Expressions with human/legal review; keep the verbatim copyright files as attribution; extend selection to cover any external doc symlink targets in wider scopes.",
+      "id": "C-GAP-LICENSE-01",
+      "observed": {
+        "dep5_parsed": 32,
+        "expression_coverage": 36,
+        "freeform_parsed": 10,
+        "freeform_with_copyright_lines": 10,
+        "packages": 44,
+        "packages_with_direct_copyright": 42,
+        "packages_with_resolved_copyright": 44
+      },
+      "root_cause": "Copyright files in /usr/share/doc are extracted and hashed, with symlinked doc directories resolved only within the selected package set. DEP-5 fields are parsed structurally; freeform copyright notices are extracted by a static text heuristic (may include license-text notices and miss unusual formats), and license expressions remain upstream wording/hints rather than legally reviewed SPDX conclusions.",
+      "severity": "medium"
+    },
+    {
+      "category": "metadata",
+      "closure": "Define and enforce an explicit normalization policy comparing deb control metadata against inventory fields, and record which values are archive overrides versus payload metadata.",
+      "id": "C-GAP-METADATA-01",
+      "observed": {
+        "packages_with_control_vs_inventory_field_differences": 44
+      },
+      "root_cause": "The deb control fields and inventory-normalized fields differ for some packages (for example inventory keeps only the first Description line and normalizes/overrides archive Priority or Section). Both sides are preserved in packages.jsonl.gz; the deb control is authoritative for the package payload while the inventory record is authoritative for graph/archive identity.",
+      "severity": "low"
+    },
+    {
+      "category": "authenticity",
+      "closure": "Run the inventory signature verification chain before compatibility fetch/build in CI or add an optional verified-inventory call in fetch_debs.py; keep exact record/deb hash ties.",
+      "id": "C-GAP-AUTH-01",
+      "observed": {
+        "compatibility_reruns_gpgv_inrelease_verification": false,
+        "compatibility_verifies_inventory_index_and_record_hashes": true
+      },
+      "root_cause": "The compatibility pipeline hash-pins inventory/sources.lock.json, inventory/dist/inventory.jsonl.gz and every selected record, and verifies each .deb SHA-256/byte size against its selected signed-index record. It relies on the inventory lane's gpgv/InRelease/Release verification rather than re-running that signature verification itself.",
+      "severity": "medium"
+    },
+    {
+      "category": "reproducibility",
+      "closure": "Pin the pipeline interpreter in CI and add VM-level behavior results tied to the same artifact hashes.",
+      "id": "C-GAP-TOOLING-01",
+      "observed": {
+        "package_code_executed": false,
+        "parser_host": "python3 stdlib"
+      },
+      "root_cause": "Extraction is static and deterministic on Python 3.14 stdlib; behavior and syscall/GLIBC compatibility under a real BloodOS kernel remain untested.",
+      "severity": "low"
+    }
+  ],
+  "metrics": {
+    "abi_verdicts_computed": false,
+    "behavior_criteria": {
+      "criteria_count": 9,
+      "reference_count": 79
+    },
+    "behavioral_tests_executed": false,
+    "categories": {
+      "core-runtime": 16,
+      "elf-loader": 3,
+      "graphical-session": 15,
+      "init": 8,
+      "session-services": 11,
+      "shell": 5
+    },
+    "elf_objects": 356,
+    "files": 7234,
+    "headers": 1521,
+    "licenses": {
+      "byte_total": 780135,
+      "copyright_files": 42,
+      "dep5_packages": 32,
+      "expressions": {
+        "AFL-2.0": 1,
+        "AFL-2.0 or LGPL-2.1+": 1,
+        "AFL-2.1": 5,
+        "Apache-2.0": 2,
+        "Apache-2.0 with LLVM exception": 1,
+        "Artistic": 1,
+        "Artistic or GPL-1+": 1,
+        "BSD-2-clause": 3,
+        "BSD-2-clause or GPL-2": 3,
+        "BSD-3-Clause": 1,
+        "BSD-3-clause": 9,
+        "BSD-3-clause and BSD-3-clause-generic": 5,
+        "BSD-3-clause-Berkeley": 3,
+        "BSD-3-clause-Berkeley and BSD-3-clause-WIDE": 3,
+        "BSD-3-clause-Berkeley and DEC": 3,
+        "BSD-3-clause-Berkeley and DEC and IBM and ISC": 3,
+        "BSD-3-clause-Berkeley and DEC and ISC": 3,
+        "BSD-3-clause-Berkeley and DEC and ISC and LGPL-2.1+": 3,
+        "BSD-3-clause-Berkeley and DEC and LGPL-2.1+": 3,
+        "BSD-3-clause-Berkeley and ISC": 3,
+        "BSD-3-clause-Berkeley and LGPL-2.1+": 3,
+        "BSD-3-clause-Berkeley and LGPL-2.1+ and Univ-Coimbra": 3,
+        "BSD-3-clause-Carnegie": 3,
+        "BSD-3-clause-Oracle": 3,
+        "BSD-3-clause-WIDE": 3,
+        "BSD-3-clause-generic": 5,
+        "BSD-4-clause-UC": 2,
+        "BSD-4-clause-UC and MIT-like": 1,
+        "BSD-like-Spencer": 3,
+        "BSL-1.0": 3,
+        "BZIP2": 2,
+        "CC-BY-4.0": 1,
+        "CC-BY-SA-3.0": 1,
+        "CC0-1.0": 8,
+        "CC0-1.0 or Mingw-PD": 1,
+        "CORE-MATH": 3,
+        "Carnegie": 3,
+        "Carnegie and LGPL-2.1+": 3,
+        "DEC": 3,
+        "DEC-BSD-variant": 3,
+        "DEC-BSD-variant and OpenGroup-BSD-variant": 3,
+        "DEC-BSD-variant and OpenGroup-BSD-variant and GPL-2+": 3,
+        "Expat": 17,
+        "Expat and LGPL-2.1+": 2,
+        "FFTPACK": 2,
+        "FSFAP": 3,
+        "FSFULLR": 2,
+        "GFDL-1.3": 3,
+        "GFDL-NIV-1.3": 2,
+        "GPL-1+": 1,
+        "GPL-2": 6,
+        "GPL-2 with Linux-syscall-note exception": 6,
+        "GPL-2+": 23,
+        "GPL-2+ (/usr/share/common-licenses/GPL-2)": 2,
+        "GPL-2+ and GPL-3+ and LGPL-2+ and LGPL-2.1+ and Expat and NTP-BSD-variant and SGI-B-2.0": 3,
+        "GPL-2+ and LGPL-2+ and LGPL-2.1+": 1,
+        "GPL-2+ or AFL-2.1, and Expat and Tcl-BSDish": 5,
+        "GPL-2+-with-link-exception": 3,
+        "GPL-2.0+": 2,
+        "GPL-3": 1,
+        "GPL-3+": 8,
+        "GPL-3+ and BSD-4-clause-UC": 1,
+        "GPL-3+ and ISC": 1,
+        "GPL-3+ with Bison exception": 1,
+        "IBM": 3,
+        "IBM and ISC": 3,
+        "ISC": 4,
+        "ISC and LGPL-2.1+": 3,
+        "Iconv-PD": 1,
+        "Inner-Net": 3,
+        "Inner-Net and LGPL-2.1+": 3,
+        "Janik-permissive": 1,
+        "Janik-permissive and old-glib-tests": 1,
+        "Kuchling-PD": 1,
+        "LGPL-2+": 11,
+        "LGPL-2+ (/usr/share/common-licenses/LGPL-2)": 2,
+        "LGPL-2+ and LGPL-2.1+": 1,
+        "LGPL-2+ and LGPL-2.1+ and Expat": 2,
+        "LGPL-2.1 (/usr/share/common-licenses/LGPL-2.1)": 2,
+        "LGPL-2.1+": 22,
+        "LGPL-2.1+ and GPL-2": 3,
+        "LGPL-2.1+ and Kuchling-PD and Plumb-PD": 1,
+        "LGPL-2.1+ and SunPro": 3,
+        "LGPL-2.1+ and old-glib-tests": 1,
+        "LGPL-2.1+-with-link-exception": 3,
+        "LGPL-3+": 4,
+        "Latex2e": 1,
+        "MIT": 2,
+        "MIT or Apache-2.0": 1,
+        "MIT-like": 1,
+        "MIT-like-Lord": 3,
+        "Mingw-PD": 1,
+        "NTP-BSD-variant": 3,
+        "OpenGroup-BSD-variant": 3,
+        "PCRE": 3,
+        "Plumb-PD": 1,
+        "SGI-B-2.0": 3,
+        "SunPro": 3,
+        "Tcl-BSDish": 5,
+        "Unicode-DFS-2016": 4,
+        "Univ-Coimbra": 3,
+        "WRF-BSD-variant": 3,
+        "Zlib": 1,
+        "bzip2-1.0.6": 1,
+        "cmph": 1,
+        "free-of-known-restrictions": 3,
+        "g10-permissive": 5,
+        "old-glib-tests": 2,
+        "permissive": 2,
+        "probably-GPL-2": 1,
+        "public-domain": 11,
+        "verbatim": 1
+      },
+      "formats": {
+        "dep5": 32,
+        "freeform": 10
+      },
+      "freeform_copyright_line_total": 501,
+      "freeform_with_copyright_lines": 10,
+      "packages_with_direct_copyright": 42,
+      "packages_with_resolved_copyright": 44,
+      "resolved_attributions": 2,
+      "with_parsed_license_expression": 36
+    },
+    "packages": 44,
+    "service_exec_references": {
+      "resolved_in_slice": 103,
+      "total": 117,
+      "unresolved_in_slice": 14
+    },
+    "services": 559,
+    "symbols": {
+      "defined_copy_relocations": 1633,
+      "defined_version_definition_symbols": 269,
+      "defined_versioned_by_source": {
+        "verdef": 19627,
+        "verneed": 1633
+      },
+      "exported": 30624,
+      "exported_hidden_version": 975,
+      "exported_unversioned": 9364,
+      "exported_versioned": 21260,
+      "imported": 33988,
+      "total": 64612
+    },
+    "transitive_dependency_closure": false
+  },
+  "package_code_executed": false,
+  "schema": 1,
+  "target": {
+    "architecture": "amd64",
+    "cdimage_url": "https://releases.ubuntu.com/26.04",
+    "codename": "resolute",
+    "distribution": "Ubuntu",
+    "kernel_architecture": "x86_64",
+    "point_release": "26.04.1",
+    "release_name": "26.04.1 LTS (Resolute Raccoon)",
+    "snapshot": "2026-12-26T07:15:00Z",
+    "snapshot_key": "20261226T071500Z",
+    "snapshot_url": "https://snapshot.ubuntu.com/ubuntu/20261226T071500Z",
+    "source_host_note": "Ubuntu 26.04.1 LTS amd64 host; repository snapshot pinned at 07:15Z after the 2026-12-26 05:38Z updates/security publication.",
+    "version_id": "26.04"
+  },
+  "type": "compatibility_coverage"
+}

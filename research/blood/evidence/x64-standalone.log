@@ -1,0 +1,44 @@
+command: BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1 blood build --dev probe.hello.main -o /home/srijan/.cache/tmp/opencode/bloodos-toolchain/probes/hello/hello-x64-standalone-evidence
+ok: built probe.hello.main -> /home/srijan/.cache/tmp/opencode/bloodos-toolchain/probes/hello/hello-x64-standalone-evidence
+exit=0
+-rwxr-xr-x 1 srijan srijan 4520 Dec 26 13:01 hello-x64-standalone-evidence
+hello-x64-standalone-evidence: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+--- ldd ---
+	not a dynamic executable
+--- objdump -d ---
+
+hello-x64-standalone-evidence:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000401000 <.text>:
+  401000:	31 ed                	xor    %ebp,%ebp
+  401002:	48 83 e4 f0          	and    $0xfffffffffffffff0,%rsp
+  401006:	e8 15 00 00 00       	call   0x401020
+  40100b:	0f b6 f8             	movzbl %al,%edi
+  40100e:	b8 e7 00 00 00       	mov    $0xe7,%eax
+  401013:	0f 05                	syscall
+  401015:	0f 0b                	ud2
+  401017:	cc                   	int3
+  401018:	cc                   	int3
+  401019:	cc                   	int3
+  40101a:	cc                   	int3
+  40101b:	cc                   	int3
+  40101c:	cc                   	int3
+  40101d:	cc                   	int3
+  40101e:	cc                   	int3
+  40101f:	cc                   	int3
+  401020:	55                   	push   %rbp
+  401021:	48 89 e5             	mov    %rsp,%rbp
+  401024:	48 83 ec 50          	sub    $0x50,%rsp
+  401028:	48 b8 2a 00 00 00 00 	movabs $0x2a,%rax
+  40102f:	00 00 00 
+  401032:	88 45 ff             	mov    %al,-0x1(%rbp)
+  401035:	0f b6 45 ff          	movzbl -0x1(%rbp),%eax
+  401039:	81 e0 ff 00 00 00    	and    $0xff,%eax
+  40103f:	48 89 ec             	mov    %rbp,%rsp
+  401042:	5d                   	pop    %rbp
+  401043:	c3                   	ret
+  401044:	0f 0b                	ud2
+run_exit=42

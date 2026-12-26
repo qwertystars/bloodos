@@ -1,0 +1,155 @@
+{
+  "bounds": {
+    "max_output_bytes": 2000000,
+    "max_timeout_s": 180,
+    "max_total_duration_s": 300.0,
+    "total_duration_ms": 677.71
+  },
+  "config_version": 1,
+  "invocation": [
+    "/usr/bin/python3",
+    "-B",
+    "coordination/scripts/orchestrate.py",
+    "run",
+    "--suite",
+    "boot-milestone",
+    "--scratch-root",
+    "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-boot-milestone",
+    "--out",
+    "verification/orchestration/evidence/opt-in/boot-milestone.json",
+    "--log",
+    "verification/orchestration/evidence/opt-in/boot-milestone.log"
+  ],
+  "mode": "run",
+  "orchestrator_version": "1.0.0",
+  "overall_status": "failure",
+  "results": [
+    {
+      "copied_paths": [
+        {
+          "kind": "directory",
+          "path": "boot"
+        },
+        {
+          "kind": "directory",
+          "path": "toolchain"
+        }
+      ],
+      "duration_ms": 677.53,
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/bash",
+          "name": "tool:bash",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": "/home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood",
+          "detail": "/home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood",
+          "name": "blood",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/timeout",
+          "name": "tool:timeout",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/readelf",
+          "name": "tool:readelf",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/strings",
+          "name": "tool:strings",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/qemu-system-x86_64",
+          "name": "tool:qemu-system-x86_64",
+          "required": false
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/home/srijan/.cache/tmp/opencode/bloodos-toolchain/temp-deps/root/usr/lib/llvm-21/bin",
+          "name": "llvm-bin",
+          "required": false
+        }
+      ],
+      "reason": "step_failed:boot-test-sh:exit=1",
+      "scratch_removed": true,
+      "source_integrity": {
+        "after_sha256": "9be434b29b7fb23d301e177c75098f1d68edc7fb361a2d1d6b5810ed07719a99",
+        "before_sha256": "9be434b29b7fb23d301e177c75098f1d68edc7fb361a2d1d6b5810ed07719a99",
+        "bytes": 184350,
+        "paths": [
+          "boot",
+          "toolchain"
+        ],
+        "unchanged": true
+      },
+      "status": "failure",
+      "steps": [
+        {
+          "argv": [
+            "bash",
+            "./boot/test.sh"
+          ],
+          "cwd": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-boot-milestone/run-pvqf0mph/boot-milestone/repo",
+          "duration_ms": 667.65,
+          "exit_code": 1,
+          "launch_error": null,
+          "log_tail": "[load] rejected unbound_name: std.PhysRegion (main.blood) at main.blood:62:29\n  --> main.blood:62:29\n   |\n62 |     let cstr_region = match std.PhysRegion.new(addr, scan_len) {\n[load] rejected unbound_name: std.PhysRegion (main.blood) at main.blood:93:30\n  --> main.blood:93:30\n   |\n93 |         let handoff_region = std.PhysRegion.new(HANDOFF_VADDR, HANDOFF_BYTES) ?? return 11u8\n[load] rejected unbound_name: std.PhysRegion (main.blood) at main.blood:62:29\n  --> main.blood:62:29\n   |\n62 |     let cstr_region = match std.PhysRegion.new(addr, scan_len) {\n[load] rejected unbound_name: std.PhysRegion (main.blood) at main.blood:93:30\n  --> main.blood:93:30\n   |\n93 |         let handoff_region = std.PhysRegion.new(HANDOFF_VADDR, HANDOFF_BYTES) ?? return 11u8\nFAIL build Blood kernel payload\n",
+          "name": "boot-test-sh",
+          "output_bytes": 792,
+          "output_limit_bytes": 2000000,
+          "output_limit_exceeded": false,
+          "output_sha256": "c0591b677a18b3442ae5144f7d8f99a7ed5c8e1594b74e9ffcf7534142daf4f0",
+          "output_truncated": false,
+          "status": "failure",
+          "timed_out": false,
+          "timeout_s": 75.0
+        }
+      ],
+      "suite_id": "boot-milestone",
+      "timeout_s": 75.0,
+      "title": "Historical boot milestone QEMU fixture (isolated copy; optional QEMU prerequisite)"
+    }
+  ],
+  "root": "/home/srijan/development/bloodos",
+  "schema": 1,
+  "scratch": {
+    "error": null,
+    "private_mode": "0700",
+    "root": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-boot-milestone",
+    "run_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-boot-milestone/run-pvqf0mph",
+    "run_dir_removed": true,
+    "scratch_root_existed_before": false,
+    "scratch_root_removed_if_created": true
+  },
+  "selection": [
+    "boot-milestone"
+  ],
+  "source_tree_preserved": true,
+  "summary": {
+    "blocked": 0,
+    "failure": 1,
+    "pass": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "timestamp_utc": "2026-12-26T09:08:03Z",
+  "type": "orchestration_summary"
+}

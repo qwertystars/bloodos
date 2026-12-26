@@ -1,0 +1,21 @@
+/// Boundary probe: logical time is a u64 clock with no fallible advance/tick.
+/// Reaching u64::MAX is possible through the public API; the next advance traps
+/// on integer overflow in the native engine rather than returning an explicit
+/// policy failure or saturating. This is recorded as a model-edge limitation.
+namespace sessions.boundary;
+
+test "boundary: overflowing logical clock traps instead of explicit failure" {
+    let r = sessions.Realm.new(sessions.Config { max_ttl_ticks: 10u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let agent = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let cap = r.grant(human, agent, main, sessions.Rights.view_only(), 5u64)?
+    r.advance(std.u64.MAX)
+    assert r.now() == std.u64.MAX
+    assert (try r.use_capability(agent, cap, sessions.Right.View)) is .Err(sessions.Failure.Expired)
+    r.advance(1u64)
+    assert (try r.use_capability(agent, cap, sessions.Right.View)) is .Err(sessions.Failure.Expired)
+}

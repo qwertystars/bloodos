@@ -1,0 +1,378 @@
+{
+  "artifacts": {
+    "files": [
+      {
+        "bytes": 65536,
+        "path": "artifacts/boot-fixture.img",
+        "role": "boot_fixture_image",
+        "sha256": "3a9ed9a2bad0d93c783f7bcc0847f173af380c00deb24126812402919410c053"
+      },
+      {
+        "bytes": 67,
+        "path": "artifacts/serial.log",
+        "role": "guest_serial_output",
+        "sha256": "05886de3a2fdf76aa4f71f1e4a9ec5dea149b87bd922b556dc5e225708656d6d"
+      },
+      {
+        "bytes": 0,
+        "path": "artifacts/qemu.stdout.log",
+        "role": "qemu_stdout",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 0,
+        "path": "artifacts/qemu.stderr.log",
+        "role": "qemu_stderr",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "bytes": 2774,
+        "path": "artifacts/qemu-args.json",
+        "role": "qemu_arguments",
+        "sha256": "620a1e41c4c8b57a806b6b896104075a514b773f2c44481bd9b91e9f85fac74b"
+      }
+    ],
+    "input_image_hash": "3a9ed9a2bad0d93c783f7bcc0847f173af380c00deb24126812402919410c053",
+    "qemu_stderr_preview": "",
+    "qemu_stdout_preview": "",
+    "serial_preview": "BLOODOS_GUEST_FAIL reason=readiness_failed nonce=90bea59a3fd4d674\n"
+  },
+  "boot_timing": {
+    "boot_seconds_live_ready": null,
+    "boot_seconds_upper_bound": 0.117929,
+    "measurement_note": "fixture guest exits immediately after serial output; if live marker polling missed before exit, upper bound equals process wall time",
+    "process_wall_s": 0.117929,
+    "ready_after_process_exit": true,
+    "ready_utc": "2026-12-26T08:29:06Z",
+    "start_utc": "2026-12-26T08:29:06Z"
+  },
+  "failure_reason": "guest_reported_failure",
+  "framework": {
+    "name": "bloodos-eval",
+    "version": "0.1.0"
+  },
+  "gaps": [
+    "Fixture boot validates QEMU boot evidence plumbing only; it is not a BloodOS/T3OS/Ubuntu OS image and cannot be used as guest-OS evidence.",
+    "Fixture uses TCG, 1 vCPU, 32-bit real-mode boot sector; it does not test kernel/init/userspace/systemd/network/package boot.",
+    "Configured OS image boot requires an external image and operator-supplied guest serial marker; no OS image is bundled or has been measured here.",
+    "Boot timing for the fixture may be an upper bound (process wall time) because the guest exits immediately after serial output."
+  ],
+  "generated_utc": "2026-12-26T08:29:06Z",
+  "guest_failure_detail": "readiness_failed",
+  "guest_input": {
+    "fixture_version": "bloodos-qemu-boot-fixture-v1",
+    "image_bytes": 65536,
+    "image_sha256": "3a9ed9a2bad0d93c783f7bcc0847f173af380c00deb24126812402919410c053",
+    "mode": "failure",
+    "role": "evaluation_boot_fixture",
+    "seed": "20261226",
+    "sha256_matches_artifact": true
+  },
+  "kind": "qemu_boot_evidence",
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "qemu-boot-fixture-not-os",
+    "fixture_booted": false,
+    "guest_is_fixture": true,
+    "host_process_baseline": false,
+    "interpretation": "QEMU-booted deterministic evaluation fixture only (not BloodOS/T3OS/Ubuntu OS image; not a guest OS result).",
+    "is_fixture": true,
+    "never_claim_fixture_or_host_as_guest_os": true,
+    "os_boot_measured": false,
+    "os_image_booted": false
+  },
+  "qemu": {
+    "args_artifact": "artifacts/qemu-args.json",
+    "args_sandbox": [
+      "qemu-system-x86_64",
+      "-accel",
+      "tcg",
+      "-machine",
+      "pc",
+      "-cpu",
+      "qemu64",
+      "-m",
+      "32M",
+      "-smp",
+      "1",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-vga",
+      "none",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-serial",
+      "file:/tmp/work/serial.log",
+      "-device",
+      "isa-debug-exit,iobase=0xf4,iosize=0x04",
+      "-drive",
+      "file=/tmp/work/fixture.img,format=raw,if=floppy,readonly=on",
+      "-boot",
+      "order=a,menu=off"
+    ],
+    "binary": "qemu-system-x86_64",
+    "version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)"
+  },
+  "qemu_stopped_after_ready": false,
+  "readiness": {
+    "expected_checksum": "96",
+    "expected_nonce": "90bea59a3fd4d674",
+    "expected_ready_line": "BLOODOS_GUEST_READY nonce=90bea59a3fd4d674 sum=96",
+    "failed_checks": [],
+    "guest_exit_code_expected_qemu_rc": 1,
+    "guest_exit_code_observed_qemu_rc": 5,
+    "guest_reported_failure_marker": true,
+    "kind": "fixture_nonce_and_guest_computed_checksum",
+    "observed_checksum": null,
+    "observed_nonce": null,
+    "observed_ready_line": null,
+    "ready_observed": true,
+    "serial_ready_timestamp_live": false
+  },
+  "readiness_verified": false,
+  "reproducibility": {
+    "deterministic_inputs_sha256": "6c2fdf0e54ccbbad1734366b5b02aaac87cf26957e057a1a5e80e1a9a42fcdb8",
+    "fixture_builder_version": "bloodos-qemu-boot-fixture-v1",
+    "fixture_mode": "failure",
+    "guest_readiness_source": "guest-executed boot sector serial nonce+checksum + isa-debug-exit success code",
+    "host_echo_serial": false,
+    "input_image_sha256": "3a9ed9a2bad0d93c783f7bcc0847f173af380c00deb24126812402919410c053",
+    "nonce": "90bea59a3fd4d674",
+    "qemu_args_template": [
+      "qemu-system-x86_64",
+      "-accel",
+      "tcg",
+      "-machine",
+      "pc",
+      "-cpu",
+      "qemu64",
+      "-m",
+      "32M",
+      "-smp",
+      "1",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-vga",
+      "none",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-serial",
+      "file:/tmp/work/serial.log",
+      "-device",
+      "isa-debug-exit,iobase=0xf4,iosize=0x04",
+      "-drive",
+      "file=/tmp/work/fixture.img,format=raw,if=floppy,readonly=on",
+      "-boot",
+      "order=a,menu=off"
+    ],
+    "qemu_boot_evidence_version": 1,
+    "qemu_version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)",
+    "seed": "20261226"
+  },
+  "resource_limits_and_isolation": {
+    "draws_from_host_devices": false,
+    "drive_mode": "readonly",
+    "guest_accel": "tcg",
+    "guest_cpu_model": "qemu64",
+    "guest_memory_mb": 32,
+    "guest_vcpus": 1,
+    "host_limits": {
+      "artifact_max_image_mb": 64,
+      "rlimit_as_mb": 2048,
+      "rlimit_core": 0,
+      "rlimit_cpu_s": 3,
+      "rlimit_fsize_mb": 32,
+      "rlimit_nofile": 256,
+      "timeout_s": 1.0
+    },
+    "host_shares": [],
+    "process": {
+      "inblock": 0,
+      "maxrss_kb": 17904,
+      "oublock": 0,
+      "qemu_returncode": 5,
+      "sys_s": 0.005787,
+      "timed_out": false,
+      "user_s": 0.0,
+      "wall_s": 0.117929
+    },
+    "qemu_display": "none",
+    "qemu_monitor": "none",
+    "qemu_network": "-nic none",
+    "qemu_nodefaults": true,
+    "sandbox_mode": "bwrap",
+    "sandbox_mount_manifest": [
+      {
+        "destination": "/",
+        "mode": "tmpfs",
+        "source": ""
+      },
+      {
+        "destination": "/usr/bin",
+        "mode": "ro",
+        "source": "/usr/bin"
+      },
+      {
+        "destination": "/usr/sbin",
+        "mode": "ro",
+        "source": "/usr/sbin"
+      },
+      {
+        "destination": "/usr/lib",
+        "mode": "ro",
+        "source": "/usr/lib"
+      },
+      {
+        "destination": "/usr/lib64",
+        "mode": "ro",
+        "source": "/usr/lib64"
+      },
+      {
+        "destination": "/usr/libexec",
+        "mode": "ro",
+        "source": "/usr/libexec"
+      },
+      {
+        "destination": "/usr/share",
+        "mode": "ro",
+        "source": "/usr/share"
+      },
+      {
+        "destination": "/bin",
+        "mode": "symlink",
+        "source": "usr/bin"
+      },
+      {
+        "destination": "/sbin",
+        "mode": "symlink",
+        "source": "usr/sbin"
+      },
+      {
+        "destination": "/lib",
+        "mode": "symlink",
+        "source": "usr/lib"
+      },
+      {
+        "destination": "/lib64",
+        "mode": "symlink",
+        "source": "usr/lib64"
+      },
+      {
+        "destination": "/etc",
+        "mode": "dir",
+        "source": ""
+      },
+      {
+        "destination": "/etc/os-release",
+        "mode": "ro",
+        "source": "/etc/os-release"
+      },
+      {
+        "destination": "/etc/alternatives",
+        "mode": "ro",
+        "source": "/etc/alternatives"
+      },
+      {
+        "destination": "/etc/passwd",
+        "mode": "ro",
+        "source": "/etc/passwd"
+      },
+      {
+        "destination": "/etc/group",
+        "mode": "ro",
+        "source": "/etc/group"
+      },
+      {
+        "destination": "/etc/nsswitch.conf",
+        "mode": "ro",
+        "source": "/etc/nsswitch.conf"
+      },
+      {
+        "destination": "/etc/ld.so.cache",
+        "mode": "ro",
+        "source": "/etc/ld.so.cache"
+      },
+      {
+        "destination": "/var",
+        "mode": "dir",
+        "source": ""
+      },
+      {
+        "destination": "/var/lib",
+        "mode": "dir",
+        "source": ""
+      },
+      {
+        "destination": "/var/lib/dpkg",
+        "mode": "ro",
+        "source": "/var/lib/dpkg"
+      },
+      {
+        "destination": "/sys",
+        "mode": "dir",
+        "source": ""
+      },
+      {
+        "destination": "/sys/block",
+        "mode": "ro",
+        "source": "/sys/block"
+      },
+      {
+        "destination": "/proc",
+        "mode": "proc",
+        "source": ""
+      },
+      {
+        "destination": "/dev",
+        "mode": "dev",
+        "source": ""
+      },
+      {
+        "destination": "/tmp",
+        "mode": "tmpfs",
+        "source": ""
+      },
+      {
+        "destination": "/home",
+        "mode": "tmpfs",
+        "source": ""
+      },
+      {
+        "destination": "/",
+        "mode": "remount-ro",
+        "source": ""
+      },
+      {
+        "destination": "/tmp/work",
+        "mode": "rw-workdir",
+        "source": "/home/srijan/.cache/tmp/opencode/bloodos-eval/qemu-boot-20261226T082906Z-dc45d2/work"
+      }
+    ],
+    "sandbox_mount_policy": "minimal-root-v2"
+  },
+  "run_id": "qemu-boot-20261226T082906Z-dc45d2",
+  "schema_version": 1,
+  "status": "boot_failure",
+  "stopped_after_failure_marker": false,
+  "temporary_tooling": {
+    "all_removed": true,
+    "approved_scratch_parent": "/home/srijan/.cache/tmp/opencode",
+    "external_tooling_created": [],
+    "ledger_path": "removal_ledger.json",
+    "leftovers": [],
+    "note": "QEMU scratch/artifacts staged in approved outside-repo temp and verified removed; evidence artifacts persist under output dir.",
+    "outside_repo_scratch_count": 1,
+    "outside_repo_scratch_removed": true,
+    "tracked_paths_created": 1
+  },
+  "timed_out": false,
+  "timed_out_after_readiness": false
+}

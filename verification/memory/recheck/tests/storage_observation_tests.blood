@@ -1,0 +1,43 @@
+/// Corrected error-variant requirement at the extreme page-rounding boundary.
+/// Host-only check; original preserved evidence recorded the prior BadStorage
+/// behavior; the corrected contract requires StorageOverflow.
+namespace memory.recheck.obs;
+
+test "extreme page-rounded words overflow requires StorageOverflow" {
+    // Max page-multiple byte count representable in u64 is 0xfffffffffffff000
+    // (2^64 - 4096) = 0x1ffffffffffffe00 words * 8 bytes; base 0 fits.
+    match (try memory.BitmapStorage.for_words(0u64, 0x1ffffffffffffe00u64)) {
+        .Ok(s) => {
+            assert s.base == 0u64
+            assert s.bytes == 0xfffffffffffff000u64
+        },
+        .Err(_) => assert false,
+    }
+    // One more word rounds the byte count up to 2^64 pages-wise, so it must
+    // fail as StorageOverflow (not BadStorage).
+    match (try memory.BitmapStorage.for_words(0u64, 0x1ffffffffffffe01u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageOverflow,
+    }
+    // words = U64_MAX/8 is accepted by storage_bytes_for_words (bytes = 2^64 - 8),
+    // but page rounding overflows: require StorageOverflow, not BadStorage.
+    match (try memory.BitmapStorage.for_words(0u64, 0x1fffffffffffffffu64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageOverflow,
+    }
+    // words above U64_MAX/8 overflow in storage_bytes_for_words.
+    match (try memory.BitmapStorage.for_words(0u64, 0x2000000000000000u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageOverflow,
+    }
+    // Aligned base with wrapping derived bytes is also StorageOverflow.
+    match (try memory.BitmapStorage.for_words(0xffffffffffffe000u64, 1024u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageOverflow,
+    }
+    // Zero words still means zero derived backing: BadStorage (not overflow).
+    match (try memory.BitmapStorage.for_words(0u64, 0u64)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadStorage,
+    }
+}

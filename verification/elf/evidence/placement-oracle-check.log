@@ -1,0 +1,45 @@
+placement oracle green cases: 1501
+  alignment: OK x6
+  alignment: UnplaceableAlignment x9
+  arithmetic: OK x2
+  arithmetic: UnplaceableAlignment x1
+  budgets: FileBudgetExceeded x8
+  budgets: FileLengthMismatch x3
+  budgets: MemoryBudgetExceeded x12
+  budgets: OK x17
+  forged_local_controls: ArithmeticOverflow x2
+  forged_local_controls: InvalidPlan x17
+  order: ExecutableNotFileBacked x1
+  order: FileBudgetExceeded x1
+  order: FileLengthMismatch x1
+  order: InvalidReservation x1
+  order: InvalidWindow x1
+  policy: ExecutableNotFileBacked x2
+  policy: OK x4
+  real: MemoryBudgetExceeded x19
+  real: OK x19
+  reservations_pairs: NoFeasibleBias x529
+  reservations_pairs: OK x405
+  reservations_single: NoFeasibleBias x5
+  reservations_single: OK x34
+  syntax: InvalidReservation x6
+  syntax: InvalidWindow x6
+  syntax: OK x4
+  syntax: TooManyReservations x1
+  windows: OK x284
+  windows: OutOfWindow x42
+  windows: UnplaceableAlignment x17
+  windows: WindowTooSmall x42
+strict forged gaps (expected-red): 9
+  f_overlap_same_page_wx: strict=InvalidPlan (sorted segments overlap same page with RW+RX)
+  f_overlap_same_page_rx_r: strict=InvalidPlan (sorted segments overlap same page)
+  f_entry_in_nonexec: strict=InvalidPlan (entry points into non-exec segment)
+  f_entry_in_bss: strict=InvalidPlan (entry points into BSS beyond filesz)
+  f_exec_entry_zero_has: strict=InvalidPlan (Exec has_entry=true but entry=0)
+  f_dyn_interp_no_entry: strict=InvalidPlan (Dyn interpreter present but has_entry=false)
+  f_stale_entry_false: strict=InvalidPlan (has_entry=false with nonzero entry)
+  f_entry_outside_span: strict=InvalidPlan (Dyn entry outside span)
+  f_placeholder_nonzero: strict=InvalidPlan (unused segment slot nonzero)
+forged field observations: 2
+  f_osabi_invalid: strict=None (forged invalid OSABI in plan)
+  f_interp_meta_inconsistent: strict=None (interpreter absent with nonzero metadata)

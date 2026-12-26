@@ -1,0 +1,191 @@
+{
+  "campaign_seed": "20261226",
+  "created_utc": "2026-12-26T08:29:05Z",
+  "families": [
+    "agent_bugfix",
+    "compatibility_surface",
+    "coreutils_basic"
+  ],
+  "framework": {
+    "name": "bloodos-eval",
+    "version": "0.1.0"
+  },
+  "gaps_declared_at_plan": [
+    "Holdout key is unsealed (local default); holdout separation is reproducible but not secret.",
+    "Plan selects split='dev'; holdout split is not executed by this plan."
+  ],
+  "generated_by": "bloodos_eval.matrix.build_plan",
+  "harness_specs": [
+    {
+      "enabled": true,
+      "evidence_scope": "mock",
+      "id": "mock-scripted",
+      "kind": "scripted",
+      "label": "Deterministic scripted mock harness (framework validation only; NOT a real model)",
+      "model": "mock-deterministic-v1",
+      "protocol_version": 1
+    }
+  ],
+  "harnesses": [
+    "mock-scripted"
+  ],
+  "holdout": {
+    "algorithm": "hmac-sha256-v1",
+    "key_fingerprint": "57a61e066e5d5396",
+    "key_present": true,
+    "sealed": false,
+    "source": "default_unsealed",
+    "split_fraction": 0.25,
+    "warning": "Holdout split uses a local unsealed key; do not present dev/holdout separation as secret."
+  },
+  "instance_set_sha256": "1619c79af77425caf05ad0fc83d299fd9e6b80270e6daed2db5dc9963029fa8e",
+  "instances": [
+    {
+      "family": "coreutils_basic",
+      "index": 0,
+      "instance_id": "coreutils_basic-00",
+      "params": {
+        "data_seed": 766572736,
+        "offset": 23,
+        "rows": 146,
+        "step": 5
+      },
+      "params_hash": "a3f03568307d3eaab5d642cd4cd0e59980dad17e3a0609c60ce27c7670831347",
+      "split": "dev"
+    },
+    {
+      "family": "compatibility_surface",
+      "index": 6,
+      "instance_id": "compatibility_surface-06",
+      "params": {
+        "data_seed": 480494220
+      },
+      "params_hash": "3c742fce5f0b9b7a66dc5ae0f32e32fb5fad422338012a013c6d37173ea829aa",
+      "split": "dev"
+    },
+    {
+      "family": "agent_bugfix",
+      "index": 0,
+      "instance_id": "agent_bugfix-00",
+      "params": {
+        "case_seed": 513983603,
+        "data_seed": 926175664,
+        "variant": 0
+      },
+      "params_hash": "1260221ba3c50950de19de3023c8dd333fdde92b455d326a897737ce85a0cdda",
+      "split": "dev"
+    }
+  ],
+  "max_per_family": 1,
+  "order": [
+    {
+      "harness_id": null,
+      "instance_id": "compatibility_surface-06",
+      "repeat": 0,
+      "target_id": "host-local"
+    },
+    {
+      "harness_id": "mock-scripted",
+      "instance_id": "agent_bugfix-00",
+      "repeat": 0,
+      "target_id": "host-local"
+    },
+    {
+      "harness_id": null,
+      "instance_id": "coreutils_basic-00",
+      "repeat": 0,
+      "target_id": "host-local"
+    }
+  ],
+  "order_policy": "per-repeat seeded shuffle of workload combos; paired target execution with seeded target order per repeat",
+  "plan_core_sha256": "74e34d7eec5778bfc99c50aed7d1c3a7abfcab788bd6a21ef6dd4cbfff5ca6dc",
+  "profile": "quick",
+  "profile_config": {
+    "default_max_per_family": 2,
+    "default_repeats": 1,
+    "description": "Fast smoke subset of safe workloads",
+    "long_task_multiplier": 1.0,
+    "timeout_scale": 1.0
+  },
+  "repeats": 1,
+  "schema_version": 1,
+  "split": "dev",
+  "suite": {
+    "families": {
+      "agent_bugfix": {
+        "dimensions": [
+          "agent_completion",
+          "tokens_calls",
+          "correctness"
+        ],
+        "kind": "agent",
+        "requires_capabilities": [],
+        "risk": "agent_sandboxed",
+        "scored": true,
+        "title": "Agent bug-fix completion",
+        "variant_count": 8
+      },
+      "compatibility_surface": {
+        "dimensions": [
+          "compatibility",
+          "correctness"
+        ],
+        "kind": "python",
+        "requires_capabilities": [],
+        "risk": "read_only",
+        "scored": true,
+        "title": "Ubuntu-equivalent userland compatibility surface",
+        "variant_count": 8
+      },
+      "coreutils_basic": {
+        "dimensions": [
+          "correctness",
+          "compatibility"
+        ],
+        "kind": "python",
+        "requires_capabilities": [],
+        "risk": "safe_tempwrite",
+        "scored": true,
+        "title": "Coreutils text pipeline correctness",
+        "variant_count": 8
+      }
+    },
+    "suite_sha256": "4a277a150aed649c0b319469eb681983722ec4301af7ebd62b285513c1b03967",
+    "suite_version": 1
+  },
+  "target_order_by_repeat": {
+    "0": [
+      "host-local"
+    ]
+  },
+  "targets": [
+    {
+      "capabilities": {
+        "agent_harness_execution": true,
+        "boot_measurement": false,
+        "hardware_measurement": true,
+        "human_protocol": true,
+        "network_isolation": true,
+        "os_image_boot": false,
+        "reboot_control": false,
+        "sandbox_isolation": true,
+        "shell": true,
+        "target_os_kernel": false,
+        "workload_execution": true
+      },
+      "description": "Executes workloads as isolated host processes on the current host OS.",
+      "evidence_scope": "host-process-baseline",
+      "id": "host-local",
+      "is_available": true,
+      "kind": "local",
+      "label": "Current host process baseline (NOT a booted BloodOS/T3OS/Ubuntu OS image)",
+      "os_boot_measured": false,
+      "requires_for_activation": [],
+      "sandbox_mode": "bwrap",
+      "unavailable_reason": null
+    }
+  ],
+  "targets_order": [
+    "host-local"
+  ]
+}

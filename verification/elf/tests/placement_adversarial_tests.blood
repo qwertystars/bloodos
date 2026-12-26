@@ -1,0 +1,375 @@
+/// Independent adversarial placement-policy tests (host-process Blood VM only).
+/// Static policy over validated/synthetic LoadPlans; no mapping or execution.
+namespace elf.placement.adversarial;
+
+priv fn put_u16_le(mut b: [u8], at: u64, v: u16) {
+    b[at] = (v & 0xffu16).to_u8()
+    b[at + 1u64] = ((v >> 8u16) & 0xffu16).to_u8()
+}
+
+priv fn put_u32_le(mut b: [u8], at: u64, v: u32) {
+    b[at] = (v & 0xffu32).to_u8()
+    b[at + 1u64] = ((v >> 8u32) & 0xffu32).to_u8()
+    b[at + 2u64] = ((v >> 16u32) & 0xffu32).to_u8()
+    b[at + 3u64] = ((v >> 24u32) & 0xffu32).to_u8()
+}
+
+priv fn put_u64_le(mut b: [u8], at: u64, v: u64) {
+    put_u32_le(mut b, at, (v & 0xffffffffu64).to_u32())
+    put_u32_le(mut b, at + 4u64, (v >> 32u64).to_u32())
+}
+
+priv fn make_header(mut b: [u8], e_type: u16, entry: u64, phnum: u64) {
+    put_u32_le(mut b, 0u64, 0x464c457fu32)
+    b[4] = 2u8
+    b[5] = 1u8
+    b[6] = 1u8
+    b[7] = 0u8
+    b[8] = 0u8
+    for i in 9..16u64 {
+        b[i] = 0u8
+    }
+    put_u16_le(mut b, 16u64, e_type)
+    put_u16_le(mut b, 18u64, 62u16)
+    put_u32_le(mut b, 20u64, 1u32)
+    put_u64_le(mut b, 24u64, entry)
+    put_u64_le(mut b, 32u64, 64u64)
+    put_u64_le(mut b, 40u64, 0u64)
+    put_u32_le(mut b, 48u64, 0u32)
+    put_u16_le(mut b, 52u64, 64u16)
+    put_u16_le(mut b, 54u64, 56u16)
+    put_u16_le(mut b, 56u64, phnum.to_u16())
+    put_u16_le(mut b, 58u64, 64u16)
+    put_u16_le(mut b, 60u64, 0u16)
+    put_u16_le(mut b, 62u64, 0u16)
+}
+
+priv fn put_phdr(
+    mut b: [u8],
+    index: u64,
+    flags: u32,
+    offset: u64,
+    vaddr: u64,
+    filesz: u64,
+    memsz: u64,
+    align: u64,
+) {
+    let at = 64u64 + index * 56u64
+    put_u32_le(mut b, at, elf.PT_LOAD)
+    put_u32_le(mut b, at + 4u64, flags)
+    put_u64_le(mut b, at + 8u64, offset)
+    put_u64_le(mut b, at + 16u64, vaddr)
+    put_u64_le(mut b, at + 24u64, 0u64)
+    put_u64_le(mut b, at + 32u64, filesz)
+    put_u64_le(mut b, at + 40u64, memsz)
+    put_u64_le(mut b, at + 48u64, align)
+}
+
+priv fn single_dyn_plan(mut b: [u8]) -> elf.LoadPlan {
+    make_header(mut b, elf.ET_DYN, 0u64, 1u64)
+    put_phdr(mut b, 0u64, elf.PF_R | elf.PF_X, 0u64, 0u64, 0x100u64, 0x100u64, 0x1000u64)
+    match (try elf.LoadPlan.validate(b, 0x1000u64)) {
+        .Ok(p) => p,
+        .Err(_) => {
+            assert false
+            elf.LoadPlan {
+                kind: elf.ElfKind.Dyn,
+                osabi: 0u8,
+                entry: 0u64,
+                has_entry: false,
+                interpreter: elf.Interpreter { present: false, file_offset: 0u64, length: 0u64 },
+                segment_count: 0u64,
+                segments: [elf.LoadSegment { file_offset: 0u64, vaddr: 0u64, file_size: 0u64, mem_size: 0u64, align: 0u64, flags: 0u32 }; 16],
+                min_vaddr: 0u64,
+                max_vaddr: 0u64,
+                span_start: 0u64,
+                span_end: 0u64,
+                total_mem_bytes: 0u64,
+            }
+        },
+    }
+}
+
+priv fn single_bss_exec_plan(mut b: [u8]) -> elf.LoadPlan {
+    make_header(mut b, elf.ET_DYN, 0u64, 1u64)
+    put_phdr(mut b, 0u64, elf.PF_X, 0u64, 0u64, 0u64, 0x100u64, 0x1000u64)
+    match (try elf.LoadPlan.validate(b, 0x1000u64)) {
+        .Ok(p) => p,
+        .Err(_) => {
+            assert false
+            elf.LoadPlan {
+                kind: elf.ElfKind.Dyn,
+                osabi: 0u8,
+                entry: 0u64,
+                has_entry: false,
+                interpreter: elf.Interpreter { present: false, file_offset: 0u64, length: 0u64 },
+                segment_count: 0u64,
+                segments: [elf.LoadSegment { file_offset: 0u64, vaddr: 0u64, file_size: 0u64, mem_size: 0u64, align: 0u64, flags: 0u32 }; 16],
+                min_vaddr: 0u64,
+                max_vaddr: 0u64,
+                span_start: 0u64,
+                span_end: 0u64,
+                total_mem_bytes: 0u64,
+            }
+        },
+    }
+}
+
+priv fn exec_plan(mut b: [u8]) -> elf.LoadPlan {
+    make_header(mut b, elf.ET_EXEC, 0x2050u64, 1u64)
+    put_phdr(mut b, 0u64, elf.PF_R | elf.PF_X, 0x2000u64, 0x2000u64, 0x100u64, 0x200u64, 0x1000u64)
+    match (try elf.LoadPlan.validate(b, 0x3000u64)) {
+        .Ok(p) => p,
+        .Err(_) => {
+            assert false
+            elf.LoadPlan {
+                kind: elf.ElfKind.Exec,
+                osabi: 0u8,
+                entry: 0u64,
+                has_entry: false,
+                interpreter: elf.Interpreter { present: false, file_offset: 0u64, length: 0u64 },
+                segment_count: 0u64,
+                segments: [elf.LoadSegment { file_offset: 0u64, vaddr: 0u64, file_size: 0u64, mem_size: 0u64, align: 0u64, flags: 0u32 }; 16],
+                min_vaddr: 0u64,
+                max_vaddr: 0u64,
+                span_start: 0u64,
+                span_end: 0u64,
+                total_mem_bytes: 0u64,
+            }
+        },
+    }
+}
+
+priv fn strict_policy(max_file: u64, max_mem: u64) -> elf.placement.PlacementPolicy {
+    elf.placement.PlacementPolicy {
+        max_file_bytes: max_file,
+        max_memory_bytes: max_mem,
+        executable: elf.placement.ExecutablePolicy.RequireFileBacked,
+    }
+}
+
+priv fn allow_policy(max_file: u64, max_mem: u64) -> elf.placement.PlacementPolicy {
+    elf.placement.PlacementPolicy {
+        max_file_bytes: max_file,
+        max_memory_bytes: max_mem,
+        executable: elf.placement.ExecutablePolicy.AllowBssOnlyExec,
+    }
+}
+
+test "unordered overlapping reservations use union and half-open boundaries" {
+    let b = [0u8; 512]
+    let plan = single_dyn_plan(mut b)
+    let win = elf.placement.AddressWindow { start: 0u64, end: 0x6000u64 }
+    let pol = strict_policy(0x100u64, 0x1000u64)
+    let r_block_all = [
+        elf.placement.Reservation { start: 0x4000u64, end: 0x5000u64 },
+        elf.placement.Reservation { start: 0x1000u64, end: 0x4000u64 },
+        elf.placement.Reservation { start: 0x2000u64, end: 0x6000u64 },
+    ]
+    assert (try elf.placement.Placement.place(plan, 0x100u64, win, pol, r_block_all))
+        is .Err(elf.placement.PlacementError.NoFeasibleBias)
+    let r_reversed = [
+        elf.placement.Reservation { start: 0x4000u64, end: 0x5000u64 },
+        elf.placement.Reservation { start: 0x0u64, end: 0x2000u64 },
+        elf.placement.Reservation { start: 0x1000u64, end: 0x4000u64 },
+    ]
+    let p5 = match (try elf.placement.Placement.place(plan, 0x100u64, win, pol, r_reversed)) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert p5.bias == 0x5000u64 && p5.map_start == 0x5000u64 && p5.map_end == 0x6000u64
+    let r_dup = [
+        elf.placement.Reservation { start: 0x0u64, end: 0x1000u64 },
+        elf.placement.Reservation { start: 0x0u64, end: 0x1000u64 },
+        elf.placement.Reservation { start: 0x0u64, end: 0x1000u64 },
+    ]
+    let pdup = match (try elf.placement.Placement.place(plan, 0x100u64, win, pol, r_dup)) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert pdup.bias == 0x1000u64
+    let r_chain = [
+        elf.placement.Reservation { start: 0x5000u64, end: 0x6000u64 },
+        elf.placement.Reservation { start: 0x1000u64, end: 0x2000u64 },
+        elf.placement.Reservation { start: 0x2000u64, end: 0x5000u64 },
+    ]
+    assert (try elf.placement.Placement.place(plan, 0x100u64, win, pol, r_chain))
+        is .Err(elf.placement.PlacementError.NoFeasibleBias)
+    let r_one = [elf.placement.Reservation { start: 0x1000u64, end: 0x2000u64 }]
+    let p2 = match (try elf.placement.Placement.place(plan, 0x100u64, win, pol, r_one)) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert p2.bias == 0x2000u64
+    let r_outside = [elf.placement.Reservation { start: 0x7000u64, end: 0x8000u64 }]
+    let p1 = match (try elf.placement.Placement.place(plan, 0x100u64, win, pol, r_outside)) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert p1.bias == 0x1000u64
+}
+
+test "alignment search, exact user limit, and window reservations" {
+    let b = [0u8; 512]
+    let plan = single_dyn_plan(mut b)
+    let pol = strict_policy(0x100u64, 0x1000u64)
+    // Exact top window: first positive aligned bias sits at limit - PAGE.
+    let top = elf.placement.AddressWindow { start: elf.USER_ADDR_LIMIT - 0x1000u64, end: elf.USER_ADDR_LIMIT }
+    let ptop = match (try elf.placement.Placement.place(plan, 0x100u64, top, pol, [])) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert ptop.bias == elf.USER_ADDR_LIMIT - 0x1000u64
+    assert ptop.map_end == elf.USER_ADDR_LIMIT
+    // Window starts unaligned to the plan's 4-page alignment.
+    make_header(mut b, elf.ET_DYN, 0u64, 1u64)
+    put_phdr(mut b, 0u64, elf.PF_R | elf.PF_X, 0u64, 0u64, 0x100u64, 0x100u64, 0x4000u64)
+    let four_page = match (try elf.LoadPlan.validate(b, 0x1000u64)) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    let w = elf.placement.AddressWindow { start: 0x1000u64, end: 0x9000u64 }
+    let pf = match (try elf.placement.Placement.place(
+        four_page, 0x1000u64, w, strict_policy(0x1000u64, 0x1000u64), [],
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert pf.alignment == 0x4000u64 && pf.bias == 0x4000u64
+    // Reservation covering first alignment slot forces next aligned slot or refusal.
+    let r1 = [elf.placement.Reservation { start: 0x4000u64, end: 0x5000u64 }]
+    let pf2 = match (try elf.placement.Placement.place(
+        four_page, 0x1000u64, w, strict_policy(0x1000u64, 0x1000u64), r1,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert pf2.bias == 0x8000u64
+    let r_all = [
+        elf.placement.Reservation { start: 0x8000u64, end: 0x9000u64 },
+        elf.placement.Reservation { start: 0x4000u64, end: 0x5000u64 },
+    ]
+    assert (try elf.placement.Placement.place(
+        four_page, 0x1000u64, w, strict_policy(0x1000u64, 0x1000u64), r_all,
+    )) is .Err(elf.placement.PlacementError.NoFeasibleBias)
+}
+
+test "ET_EXEC fixed placement conflicts without relocation" {
+    let b = [0u8; 512]
+    let plan = exec_plan(mut b)
+    let win = elf.placement.AddressWindow { start: 0x1000u64, end: 0x4000u64 }
+    let pol = strict_policy(0x3000u64, 0x1000u64)
+    let exact = match (try elf.placement.Placement.place(plan, 0x3000u64, win, pol, [])) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert exact.kind is elf.ElfKind.Exec && exact.bias == 0u64
+    assert exact.map_start == 0x2000u64 && exact.map_end == 0x3000u64
+    assert exact.entry == 0x2050u64 && exact.has_entry
+    let outside = elf.placement.AddressWindow { start: 0x1000u64, end: 0x2000u64 }
+    assert (try elf.placement.Placement.place(plan, 0x3000u64, outside, pol, []))
+        is .Err(elf.placement.PlacementError.OutOfWindow)
+    let r_conflict = [
+        elf.placement.Reservation { start: 0x3000u64, end: 0x4000u64 },
+        elf.placement.Reservation { start: 0x2000u64, end: 0x3000u64 },
+    ]
+    assert (try elf.placement.Placement.place(plan, 0x3000u64, win, pol, r_conflict))
+        is .Err(elf.placement.PlacementError.FixedPlacementConflict)
+    let r_adjacent = [elf.placement.Reservation { start: 0x3000u64, end: 0x4000u64 }]
+    let ok = match (try elf.placement.Placement.place(plan, 0x3000u64, win, pol, r_adjacent)) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert ok.map_start == 0x2000u64 && ok.map_end == 0x3000u64
+}
+
+test "budgets, BSS executable policy, and failure atomicity are exact" {
+    let b = [0u8; 512]
+    let plan = single_dyn_plan(mut b)
+    let win = elf.placement.AddressWindow { start: 0u64, end: 0x6000u64 }
+    let before = plan
+    let good = match (try elf.placement.Placement.place(
+        plan, 0x100u64, win, strict_policy(0x100u64, 0x1000u64), [],
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert good.file_bytes == 0x100u64 && good.content_bytes == 0x100u64 && good.mapped_bytes == 0x1000u64
+    assert (try elf.placement.Placement.place(
+        plan, 0xffu64, win, strict_policy(0x100u64, 0x1000u64), [],
+    )) is .Err(elf.placement.PlacementError.FileLengthMismatch)
+    assert (try elf.placement.Placement.place(
+        plan, 0x101u64, win, strict_policy(0x100u64, 0x1000u64), [],
+    )) is .Err(elf.placement.PlacementError.FileBudgetExceeded)
+    assert (try elf.placement.Placement.place(
+        plan, 0x100u64, win, strict_policy(0x100u64, 0xfffu64), [],
+    )) is .Err(elf.placement.PlacementError.MemoryBudgetExceeded)
+    let fail_window = elf.placement.AddressWindow { start: 1u64, end: 0x6000u64 }
+    assert (try elf.placement.Placement.place(plan, 0x100u64, fail_window, strict_policy(0x100u64, 0x1000u64), []))
+        is .Err(elf.placement.PlacementError.InvalidWindow)
+    let bad_r = [elf.placement.Reservation { start: 1u64, end: 0x1000u64 }]
+    assert (try elf.placement.Placement.place(plan, 0x100u64, win, strict_policy(0x100u64, 0x1000u64), bad_r))
+        is .Err(elf.placement.PlacementError.InvalidReservation)
+    // Repeated failures do not poison a later valid call; plan input is unchanged.
+    let again = match (try elf.placement.Placement.place(
+        plan, 0x100u64, win, strict_policy(0x100u64, 0x1000u64), [],
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert good == again && plan == before
+
+    let bss = single_bss_exec_plan(mut b)
+    assert (try elf.placement.Placement.place(
+        bss, 0x1000u64, win, strict_policy(0x1000u64, 0x1000u64), [],
+    )) is .Err(elf.placement.PlacementError.ExecutableNotFileBacked)
+    let allowed = match (try elf.placement.Placement.place(
+        bss, 0x1000u64, win, allow_policy(0x1000u64, 0x1000u64), [],
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert allowed.bias == 0x1000u64 && allowed.mapped_bytes == 0x1000u64
+}
+
+test "real pinned headers place with exact budgets and offset/reservation policy" {
+    let no_res: [elf.placement.Reservation] = []
+    let dash_plan = match (try elf.LoadPlan.validate(elf.fixtures.DASH_METADATA, elf.fixtures.DASH_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    let dash_win = elf.placement.AddressWindow { start: 0x10000000u64, end: 0x11000000u64 }
+    let r = [
+        elf.placement.Reservation { start: 0x10004000u64, end: 0x10005000u64 },
+        elf.placement.Reservation { start: 0x10000000u64, end: 0x10001000u64 },
+    ]
+    let dash = match (try elf.placement.Placement.place(
+        dash_plan, elf.fixtures.DASH_FILE_LEN, dash_win,
+        strict_policy(elf.fixtures.DASH_FILE_LEN, 0x23000u64), r,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert dash.kind is elf.ElfKind.Dyn
+    assert dash.bias == 0x10005000u64 && dash.map_start == 0x10005000u64
+    assert dash.map_end == 0x10028000u64
+    assert dash.entry == 0x10005000u64 + elf.fixtures.DASH_ENTRY
+    assert dash.content_bytes == 0x20dbdu64 && dash.mapped_bytes == 0x23000u64
+    assert dash.file_bytes == elf.fixtures.DASH_FILE_LEN
+
+    let zlib_plan = match (try elf.LoadPlan.validate(elf.fixtures.ZLIB1G_METADATA, elf.fixtures.ZLIB1G_FILE_LEN)) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    let zlib = match (try elf.placement.Placement.place(
+        zlib_plan, elf.fixtures.ZLIB1G_FILE_LEN,
+        elf.placement.AddressWindow { start: 0x30000000u64, end: 0x30400000u64 },
+        strict_policy(elf.fixtures.ZLIB1G_FILE_LEN, 0x1e000u64), no_res,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert zlib.kind is elf.ElfKind.Dyn && !zlib.has_entry && zlib.entry == 0u64
+    assert zlib.bias == 0x30000000u64 && zlib.map_end == 0x3001e000u64
+    assert zlib.mapped_bytes == 0x1e000u64
+}

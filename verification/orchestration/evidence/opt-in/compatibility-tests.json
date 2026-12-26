@@ -1,0 +1,147 @@
+{
+  "bounds": {
+    "max_output_bytes": 2000000,
+    "max_timeout_s": 180,
+    "max_total_duration_s": 300.0,
+    "total_duration_ms": 8148.49
+  },
+  "config_version": 1,
+  "invocation": [
+    "/usr/bin/python3",
+    "-B",
+    "coordination/scripts/orchestrate.py",
+    "run",
+    "--suite",
+    "compatibility-tests",
+    "--scratch-root",
+    "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-compatibility-tests",
+    "--out",
+    "verification/orchestration/evidence/opt-in/compatibility-tests.json",
+    "--log",
+    "verification/orchestration/evidence/opt-in/compatibility-tests.log"
+  ],
+  "mode": "run",
+  "orchestrator_version": "1.0.0",
+  "overall_status": "failure",
+  "results": [
+    {
+      "copied_paths": [
+        {
+          "kind": "directory",
+          "path": "compatibility"
+        },
+        {
+          "kind": "directory",
+          "path": "inventory"
+        }
+      ],
+      "duration_ms": 8148.29,
+      "kind": "isolated_copy_commands",
+      "prerequisites": [
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/python3",
+          "name": "tool:python3",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/dpkg-deb",
+          "name": "tool:dpkg-deb",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/readelf",
+          "name": "tool:readelf",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/nm",
+          "name": "tool:nm",
+          "required": true
+        },
+        {
+          "available": true,
+          "blood": null,
+          "detail": "/usr/bin/gpgv",
+          "name": "tool:gpgv",
+          "required": true
+        }
+      ],
+      "reason": "step_failed:compatibility-unittest:exit=1",
+      "scratch_removed": true,
+      "source_integrity": {
+        "after_sha256": "b396f1c7485d03dc4d084634e223aa6c62ae34f5741d55cc11d97cadb2159235",
+        "before_sha256": "b396f1c7485d03dc4d084634e223aa6c62ae34f5741d55cc11d97cadb2159235",
+        "bytes": 165060473,
+        "paths": [
+          "compatibility",
+          "inventory"
+        ],
+        "unchanged": true
+      },
+      "status": "failure",
+      "steps": [
+        {
+          "argv": [
+            "/usr/bin/python3",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "compatibility/tests",
+            "-v"
+          ],
+          "cwd": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-compatibility-tests/run-cwokkm2n/compatibility-tests/repo",
+          "duration_ms": 7831.26,
+          "exit_code": 1,
+          "launch_error": null,
+          "log_tail": ", version_definition_symbol markers, SONAME and DT_NEEDED are extracted statically, along with ELF PIE/shared/relocatable classification. Transitive dependency closure, symbol-type layout/offset compatibility, C++ ABI/exception/RTTI behavior, TLS, and runtime relocation semantics are still not computed or executed.\",\\n            \"closure\": \"Build an import-vs-export symbol closure per package set, compare data/type sizes via debug/BTF or header analysis, and execute ABI conformance tests on a test VM.\",\\n        },\\n        {\\n            \"id\": \"C-GAP-SERVICES-01\",\\n            \"severity\": \"medium\",\\n            \"category\": \"behavior\",\\n            \"observed\": {\\n                \"services\": len(services),\\n                \"service_kinds\": {k: service_kind_counts[k] for k in sorted(service_kind_counts)},\\n                \"behavioral_tests_executed\": False,\\n            },\\n            \"root_cause\": \"Unit/D-Bus/desktop/session/portal/udev/gsettings/polkit-service configurations are extracted as static metadata, now including direct systemd unit alias/mask symlinks, polkit .rules text fields, D-Bus main configs/includes, GSettings overrides and config-fragment symlinks. Ordering, socket activation, policy/JS rule execution, display-manager and session startup behavior remain unexecuted and are documented as criteria.\",\\n            \"closure\": \"Run the behavioral criteria in BEHAVIOR.md on a disposable VM/boot image and attach logs/results to each criterion.\",\\n        },\\n        {\\n            \"id\": \"C-GAP-LICENSE-01\",\\n            \"severity\": \"medium\",\\n            \"category\": \"license\",\\n            \"observed\": {\\n                \"packages\": len(packages),\\n                \"packages_with_direct_copyright\": packages_with_direct_copyright,\\n                \"packages_with_resolved_copyright\": packages_with_resolved_copyright,\\n                \"dep5_parsed\": license_formats[\"dep5\"],\\n                \"freeform_parsed\": license_formats[\"freeform\"],\\n                \"freeform_with_copyright_lines\": freeform_with_copyright_lines,\\n                \"expression_coverage\": sum(1 for r in license_records if r[\"license_expressions\"]),\\n            },\\n            \"root_cause\": \"Copyright files in /usr/share/doc are extracted and hashed, with symlinked doc directories resolved only within the selected package set. DEP-5 fields are parsed structurally; freeform copyright notices are extracted by a static text heuristic (may include license-text notices and miss unusual formats), and license expressions remain upstream wording/hints rather than legally reviewed SPDX conclusions.\",\\n            \"closure\": \"Review and normalize every stored copyright text to SPDX License Expressions with human/legal review; keep the verbatim copyright files as attribution; extend selection to cover any external doc symlink targets in wider scopes.\",\\n        },\\n        {\\n            \"id\": \"C-GAP-METADATA-01\",\\n            \"severity\": \"low\",\\n            \"category\": \"metadata\",\\n            \"observed\": {\\n                \"packages_with_control_vs_inventory_field_differences\": sum(\\n                    1 for p in packages if p[\"control_vs_inventory_field_differences\"]\\n                ),\\n            },\\n            \"root_cause\": \"The deb control fields and inventory-normalized fields differ for some packages (for example inventory keeps only the first Description line and normalizes/overrides archive Priority or Section). Both sides are preserved in packages.jsonl.gz; the deb control is authoritative for the package payload while the inventory record is authoritative for graph/archive identity.\",\\n            \"closure\": \"Define and enforce an explicit normalization policy comparing deb control metadata against inventory fields, and record which values are archive overrides versus payload metadata.\",\\n        },\\n        {\\n            \"id\": \"C-GAP-AUTH-01\",\\n            \"severity\": \"medium\",\\n            \"category\": \"authenticity\",\\n            \"observed\": {\\n                \"compatibility_verifies_inventory_index_and_record_hashes\": True,\\n                \"compatibility_reruns_gpgv_inrelease_verification\": False,\\n            },\\n            \"root_cause\": \"The compatibility pipeline hash-pins inventory/sources.lock.json, inventory/dist/inventory.jsonl.gz and every selected record, and verifies each .deb SHA-256/byte size against its selected signed-index record. It relies on the inventory lane\\'s gpgv/InRelease/Release verification rather than re-running that signature verification itself.\",\\n            \"closure\": \"Run the inventory signature verification chain before compatibility fetch/build in CI or add an optional verified-inventory call in fetch_debs.py; keep exact record/deb hash ties.\",\\n        },\\n        {\\n            \"id\": \"C-GAP-TOOLING-01\",\\n            \"severity\": \"low\",\\n            \"category\": \"reproducibility\",\\n            \"observed\": {\"parser_host\": \"python3 stdlib\", \"package_code_executed\": False},\\n            \"root_cause\": \"Extraction is static and deterministic on Python 3.14 stdlib; behavior and syscall/GLIBC compatibility under a real BloodOS kernel remain untested.\",\\n            \"closure\": \"Pin the pipeline interpreter in CI and add VM-level behavior results tied to the same artifact hashes.\",\\n        },\\n    ]\\n    coverage = {\\n        \"schema\": SCHEMA,\\n        \"type\": \"compatibility_coverage\",\\n        \"target\": inputs[\"info\"][\"target\"],\\n        \"coverage_unit\": \"hash-verified selected Ubuntu .deb payload public interfaces\",\\n        \"package_code_executed\": False,\\n        \"metrics\": {\\n            \"packages\": len(packages),\\n            \"categories\": {k: category_counts[k] for k in sorted(category_counts)},\\n            \"files\": len(files),\\n            \"elf_objects\": len(elf_records),\\n            \"symbols\": symbol_counts,\\n            \"headers\": len(headers),\\n            \"services\": len(services),\\n            \"service_exec_references\": {\\n                \"total\": service_exec_references[\"total\"],\\n                \"resolved_in_slice\": service_exec_references[\"resolved_in_slice\"],\\n                \"unresolved_in_slice\": service_exec_references[\"unresolved_in_slice\"],\\n            },\\n            \"licenses\": summary[\"counts\"][\"licenses\"],\\n            \"behavior_criteria\": criteria_stats,\\n            \"behavioral_tests_executed\": False,\\n            \"abi_verdicts_computed\": False,\\n            \"transitive_dependency_closure\": False,\\n        },\\n        \"gaps\": gap_list,\\n    }\\n    outputs[\"coverage.json\"] = write_json(out_dir / \"coverage.json\", coverage)\\n\\n    build_lock = {\\n        \"schema\": SCHEMA,\\n        \"type\": \"compatibility_build_lock\",\\n        \"target\": inputs[\"info\"][\"target\"],\\n        \"inputs\": summary[\"inputs\"],\\n        \"package_code_executed\": False,\\n        \"host_parser\": {\\n            \"python\": sys.version.split()[0],\\n            \"stdlib_only\": True,\\n            \"subprocess_used\": False,\\n        },\\n        \"outputs\": {k: outputs[k] for k in sorted(outputs)},\\n    }\\n    write_json(out_dir / \"build.lock.json\", build_lock)\\n    return build_lock\\n\\n\\ndef main() -> int:\\n    parser = argparse.ArgumentParser(description=__doc__)\\n    parser.add_argument(\"--out-dir\", type=Path, default=DEFAULT_OUT)\\n    parser.add_argument(\"--inventory-dir\", type=Path, default=DEFAULT_INVENTORY)\\n    args = parser.parse_args()\\n    try:\\n        lock = build(args.out_dir, args.inventory_dir)\\n    except Exception as exc:\\n        print(f\"compatibility build failed: {exc}\", file=sys.stderr)\\n        return 1\\n    print(\\n        f\"built compatibility interface inventory in {args.out_dir}: \"\\n        f\"{lock[\\'outputs\\'][\\'summary.json\\'][\\'bytes\\']} byte summary, \"\\n        f\"{len(lock[\\'outputs\\'])} outputs\"\\n    )\\n    return 0\\n\\n\\nif __name__ == \"__main__\":\\n    raise SystemExit(main())\\n' : build_interfaces.py\n\n----------------------------------------------------------------------\nRan 24 tests in 7.556s\n\nFAILED (failures=2, errors=2)\n",
+          "name": "compatibility-unittest",
+          "output_bytes": 88995,
+          "output_limit_bytes": 2000000,
+          "output_limit_exceeded": false,
+          "output_sha256": "838b4618aa95dbe60147e1a0f163042a37793051a9df985c6d1cb4f4954d0add",
+          "output_truncated": true,
+          "status": "failure",
+          "timed_out": false,
+          "timeout_s": 90.0
+        }
+      ],
+      "suite_id": "compatibility-tests",
+      "timeout_s": 90.0,
+      "title": "Compatibility static-slice validation suite (isolated copy + inventory; opt-in while lane updates)"
+    }
+  ],
+  "root": "/home/srijan/development/bloodos",
+  "schema": 1,
+  "scratch": {
+    "error": null,
+    "private_mode": "0700",
+    "root": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-compatibility-tests",
+    "run_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/scratch-compatibility-tests/run-cwokkm2n",
+    "run_dir_removed": true,
+    "scratch_root_existed_before": false,
+    "scratch_root_removed_if_created": true
+  },
+  "selection": [
+    "compatibility-tests"
+  ],
+  "source_tree_preserved": true,
+  "summary": {
+    "blocked": 0,
+    "failure": 1,
+    "pass": 0,
+    "skipped": 0,
+    "total": 1
+  },
+  "timestamp_utc": "2026-12-26T09:05:41Z",
+  "type": "orchestration_summary"
+}

@@ -1,0 +1,277 @@
+{
+  "schema": 1,
+  "type": "coordination_manifest",
+  "updated": "2026-12-26",
+  "purpose": "Single entry point for the machine-readable root cause register, dependency graph, repository registry, status, temporary dependency removal plan, release criteria, and validation assets.",
+  "ownership": {
+    "central_writer": "coordination/ lane",
+    "root_docs": [
+      "README.md",
+      "AGENTS.md"
+    ],
+    "rule": "Other lanes produce evidence under their own paths; coordination indexes evidence and tests instead of duplicating live counts."
+  },
+  "policy": {
+    "inventory_regeneration_pending": false,
+    "count_policy": "Live metrics are referenced by path and selector, never copied as authoritative snapshot totals into this directory.",
+    "architecture_policy": "Architecture selection is assigned to a separate lane; this directory records criteria, dependencies, and current evidence only."
+  },
+  "artifacts": [
+    {
+      "id": "readme",
+      "path": "coordination/README.md",
+      "type": "coordination_guide",
+      "role": "Human-readable map and maintenance instructions"
+    },
+    {
+      "id": "root_causes",
+      "path": "coordination/root-causes.json",
+      "type": "root_cause_register",
+      "role": "Central root cause entries indexing evidence, tests, and closure criteria"
+    },
+    {
+      "id": "dependency_graph",
+      "path": "coordination/dependency-graph.json",
+      "type": "dependency_graph",
+      "role": "Workstream and gate dependency graph"
+    },
+    {
+      "id": "repositories",
+      "path": "coordination/repositories.json",
+      "type": "repository_registry",
+      "role": "Actual local/external repositories versus proposed components"
+    },
+    {
+      "id": "status",
+      "path": "coordination/status.json",
+      "type": "implementation_and_compatibility_status",
+      "role": "Implementation maturity and compatibility contract status"
+    },
+    {
+      "id": "temporary_dependencies",
+      "path": "coordination/temporary-dependencies.json",
+      "type": "temporary_dependency_removal",
+      "role": "Temporary/bootstrap/host dependencies with removal and verification criteria"
+    },
+    {
+      "id": "release_criteria",
+      "path": "coordination/release-criteria.json",
+      "type": "release_criteria",
+      "role": "Release gates covering independence, all-Blood scope, usability, security, and evidence"
+    },
+    {
+      "id": "validator",
+      "path": "coordination/scripts/validate.py",
+      "type": "validation_script",
+      "role": "Stdlib-only offline validator for coordination artifacts and links"
+    },
+    {
+      "id": "validator_tests",
+      "path": "coordination/tests/test_coordination.py",
+      "type": "validation_tests",
+      "role": "Positive and negative tests for the coordination validator"
+    },
+    {
+      "id": "orchestration_config",
+      "path": "coordination/orchestration.json",
+      "type": "orchestration_config",
+      "role": "Bounded isolated build/test orchestration suites, prerequisites, bounds, and pinned boot artifact expectations"
+    },
+    {
+      "id": "orchestrator",
+      "path": "coordination/scripts/orchestrate.py",
+      "type": "orchestration_script",
+      "role": "Stdlib-only isolated build/test orchestration engine with fail-closed boot checks and fault-injection self-test"
+    },
+    {
+      "id": "orchestration_tests",
+      "path": "coordination/tests/test_orchestration.py",
+      "type": "orchestration_tests",
+      "role": "Tests for orchestration config, isolation, prerequisite statuses, bounded timeout, and boot artifact fail-closed checks"
+    },
+    {
+      "id": "orchestration_evidence_readme",
+      "path": "coordination/evidence/orchestration/README.md",
+      "type": "orchestration_evidence_guide",
+      "role": "Orchestration reproduction commands, evidence layout, isolation, and temporary host tooling removal"
+    },
+    {
+      "id": "orchestration_stable_summary",
+      "path": "coordination/evidence/orchestration/stable-subset.json",
+      "type": "orchestration_summary",
+      "role": "Recorded stable component subset orchestration run summary (versioned machine-readable)"
+    },
+    {
+      "id": "orchestration_stable_log",
+      "path": "coordination/evidence/orchestration/stable-subset.log",
+      "type": "orchestration_log",
+      "role": "Human-readable rendering of stable component subset run"
+    },
+    {
+      "id": "orchestration_fault_summary",
+      "path": "coordination/evidence/orchestration/fault-injection.json",
+      "type": "orchestration_summary",
+      "role": "Recorded fault-injected status/isolation/timeout/boot-mismatch self-test summary"
+    },
+    {
+      "id": "orchestration_fault_log",
+      "path": "coordination/evidence/orchestration/fault-injection.log",
+      "type": "orchestration_log",
+      "role": "Human-readable rendering of fault-injection self-test"
+    },
+    {
+      "id": "orchestration_opt_in_summary",
+      "path": "coordination/evidence/orchestration/opt-in-diagnostics.json",
+      "type": "orchestration_summary",
+      "role": "Recorded opt-in suite diagnostics snapshot separating passing validation suites from current-source/concurrency residuals (not a success claim)"
+    },
+    {
+      "id": "orchestration_opt_in_log",
+      "path": "coordination/evidence/orchestration/opt-in-diagnostics.log",
+      "type": "orchestration_log",
+      "role": "Human-readable rendering of opt-in diagnostics snapshot"
+    }
+  ],
+  "authoritative_evidence_roots": [
+    {
+      "path": "inventory/README.md",
+      "role": "Inventory baseline and reproduction scope"
+    },
+    {
+      "path": "inventory/GAPS.md",
+      "role": "Measured architectural and coverage gaps"
+    },
+    {
+      "path": "inventory/dist/coverage.json",
+      "role": "Machine-readable coverage gaps and interface limitations"
+    },
+    {
+      "path": "verification/inventory/REPORT.md",
+      "role": "Independent inventory verification and recorded defects"
+    },
+    {
+      "path": "verification/boot/REPORT.md",
+      "role": "Independent verification of historical boot milestone and findings for next iteration"
+    },
+    {
+      "path": "components/sessions/README.md",
+      "role": "Actual session ownership/delegation model scope, interface, verification notes, and explicit gaps"
+    },
+    {
+      "path": "components/recovery/README.md",
+      "role": "Actual transactional recovery record model scope, byte-frame contract, evidence, and remaining gaps"
+    },
+    {
+      "path": "verification/sessions/REPORT.md",
+      "role": "Historical independent session policy verification preserving Defect 1 / Limit 2 findings and scope"
+    },
+    {
+      "path": "verification/sessions/evidence/summary.txt",
+      "role": "Independent session verification run summary and evidence index"
+    },
+    {
+      "path": "verification/sessions/tests/adversarial_tests.blood",
+      "role": "Independent adversarial session policy tests (green); counterexample/observation/boundary tests record findings"
+    },
+    {
+      "path": "research/blood/REPORT.md",
+      "role": "Blood compiler/runtime/OS-stack root causes and probe evidence"
+    },
+    {
+      "path": "research/t3os/REPORT.md",
+      "role": "Pinned T3OS reference research and verification limits"
+    },
+    {
+      "path": "research/systems/README.md",
+      "role": "Systems evidence, pain points, and open architecture decisions"
+    },
+    {
+      "path": "architecture/README.md",
+      "role": "Separately owned provisional architecture synthesis, gates, and ADRs (not final selection)"
+    },
+    {
+      "path": "components/sessions/sessions.blood",
+      "role": "Early Blood session/state component prototype (not booted or integrated evidence)"
+    },
+    {
+      "path": "evaluation/README.md",
+      "role": "Independent evaluation framework scope, labels, and gaps"
+    },
+    {
+      "path": "boot/test.sh",
+      "role": "Boot-milestone reproducible test entry point"
+    },
+    {
+      "path": "compatibility/selection.json",
+      "role": "Initial compatibility package selection"
+    },
+    {
+      "path": "verification/inventory/RECHECK.md",
+      "role": "Independent inventory re-verification closing seven prior findings and preserving residual trust-anchor caveat G-TRUST-01/RC-INV-08"
+    },
+    {
+      "path": "verification/memory/REPORT.md",
+      "role": "Independent memory allocator model and boot-handoff verification findings"
+    },
+    {
+      "path": "verification/recovery/REPORT.md",
+      "role": "Historical independent recovery verification recording D1 defect"
+    },
+    {
+      "path": "verification/recovery/RECHECK.md",
+      "role": "Recovery recheck confirming D1 closed and recording open D2 replay-gating defect"
+    },
+    {
+      "path": "components/memory/README.md",
+      "role": "Actual no-heap memory allocator model scope, handoff contract, and limits"
+    },
+    {
+      "path": "verification/sessions/RECHECK.md",
+      "role": "Independent session recheck closing model findings 1/2 at policy-model scope while preserving original report/enforcement gaps"
+    },
+    {
+      "path": "verification/sessions/evidence-recheck/summary.txt",
+      "role": "Session recheck run summary and evidence preservation record"
+    },
+    {
+      "path": "verification/sessions/tests_recheck/recheck_requirements_tests.blood",
+      "role": "Session recheck requirement tests (typed overflow, stale descendant denial, unrelated-grant preservation)"
+    },
+    {
+      "path": "verification/compatibility/REPORT.md",
+      "role": "Independent static compatibility verification and pending metadata/docs fixes RC-COMPAT-01..07"
+    },
+    {
+      "path": "verification/recovery/evidence/d2-recheck-test-run.log",
+      "role": "Current independent recovery D2 recheck evidence closing D2 at model scope with historical reports preserved"
+    },
+    {
+      "path": "components/recovery/evidence/d2-probe.log",
+      "role": "Component D2 probe pass evidence under private scratch"
+    },
+    {
+      "path": "verification/recovery/D2-RECHECK.md",
+      "role": "Independent D2 recheck verdict closing D2 at deterministic model scope while recording journal sequence ownership and durability gaps"
+    },
+    {
+      "path": "components/elf/README.md",
+      "role": "Actual bounded static ELF64 load-plan validator scope, tests, evidence, and non-claims"
+    },
+    {
+      "path": "components/elf/evidence/test-run.txt",
+      "role": "Observed lane verification evidence for static ELF load-plan validator"
+    },
+    {
+      "path": "components/elf/evidence/fixture-verification.txt",
+      "role": "Hash-pinned Ubuntu ELF metadata-prefix fixture verification evidence"
+    },
+    {
+      "path": "inventory/scripts/verify_external_trust.py",
+      "role": "Explicit offline external trust-anchor verification command against OS-provisioned ubuntu-keyring/dpkg provenance"
+    },
+    {
+      "path": "inventory/trust/external-anchor.json",
+      "role": "External trust-anchor provenance manifest with residual host/dpkg/gpg limits"
+    }
+  ]
+}

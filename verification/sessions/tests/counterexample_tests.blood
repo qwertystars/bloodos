@@ -1,0 +1,63 @@
+/// Independent counterexamples for `components/sessions/`.
+///
+/// These tests state the policy invariant required by the component's own audit
+/// contract (every unrevoked capability must have a live holder/issuer, and a
+/// failed session must not retain usable authority). They are expected to FAIL
+/// against the current prototype and are kept separate from the green adversarial
+/// suite so the reproduction script can show both results unambiguously.
+namespace sessions.counterexample;
+
+priv fn use_failure(
+    r: sessions.Realm,
+    actor: sessions.SessionId,
+    cap: sessions.CapId,
+    right: sessions.Right,
+) -> Option<sessions.Failure> {
+    match (try r.use_capability(actor, cap, right)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+test "counterexample: failed display start must revoke pre-existing caps and audit clean" {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 2u64, max_ttl_ticks: 10u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let root = r.grant(human, a, main, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let child = r.delegate(a, root, b, sessions.Rights.view_only(), 10u64)?
+    r.fail_next_display_start(a)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed { reason: sessions.SessionFailure.DisplayStartFailed })
+    // Observed against the current prototype: audit() is non-empty here
+    // (CapabilityDeadHolder for root, CapabilityDeadIssuer for child).
+    assert r.audit().len() == 0u64
+    assert use_failure(r, a, root, sessions.Right.View) == Option.Some(sessions.Failure.SessionFailed)
+    assert use_failure(r, b, child, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+}
+
+test "counterexample: descendant capability must not survive failed issuer display start" {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 2u64, max_ttl_ticks: 10u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let root = r.grant(human, a, main, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let child = r.delegate(a, root, b, sessions.Rights.view_only(), 10u64)?
+    r.fail_next_display_start(a)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    // Observed against the current prototype: b can still use the delegated cap
+    // because neither open_display's failure path nor lineage validation revokes/
+    // rejects authority whose holder/issuer is a Failed session.
+    assert (try r.use_capability(b, child, sessions.Right.View)) is .Err(sessions.Failure.Revoked)
+    assert (try r.check(b, main, sessions.Right.View)) is .Err(sessions.Failure.Revoked)
+}
+

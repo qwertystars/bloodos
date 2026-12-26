@@ -1,0 +1,442 @@
+/// Independent recheck requirements for the fixed `components/sessions/`:
+/// typed logical-time/expiry overflow with mutation-free rejection, stale
+/// descendant denial, deep failed-start/teardown invalidation, and preservation
+/// of unrelated grants. Model-only checks; not OS/kernel enforcement.
+namespace sessions.recheck;
+
+priv fn check_failure(
+    r: sessions.Realm,
+    actor: sessions.SessionId,
+    display: sessions.Display,
+    right: sessions.Right,
+) -> Option<sessions.Failure> {
+    match (try r.check(actor, display, right)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+priv fn use_failure(
+    r: sessions.Realm,
+    actor: sessions.SessionId,
+    cap: sessions.CapId,
+    right: sessions.Right,
+) -> Option<sessions.Failure> {
+    match (try r.use_capability(actor, cap, right)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+test "recheck tick and advance typed overflow rejects without mutating state" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_displays: 2u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 16u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let agent = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    assert r.tick()? == ()
+    assert r.now() == 1u64
+    let old = r.grant(human, agent, main, sessions.Rights.view_only(), 2u64)?
+    assert r.advance(1u64)? == ()
+    assert r.use_capability(agent, old, sessions.Right.View)? == main
+    assert r.advance(std.u64.MAX - 8u64)? == ()
+    assert r.now() == std.u64.MAX - 6u64
+    // old cap expired at t=3; grant a fresh live cap expiring exactly at u64::MAX.
+    let live = r.grant(human, agent, main, sessions.Rights.view_only(), 6u64)?
+    let live_before = r.capability(live)
+    let old_before = r.capability(old)
+    let session_before = r.session(agent)
+    let display_before = r.display_of(agent)
+    let status_before = r.display_status(main)
+    assert r.now() == std.u64.MAX - 6u64
+    assert r.active_capabilities() == 1u64
+    assert r.audit().len() == 0u64
+
+    // ClockOverflow before mutation: clock and all records remain identical.
+    assert (try r.advance(7u64)) is .Err(sessions.Failure.ClockOverflow)
+    assert r.now() == std.u64.MAX - 6u64
+    assert r.capability(live) == live_before
+    assert r.capability(old) == old_before
+    assert r.session(agent) == session_before
+    assert r.display_of(agent) == display_before
+    assert r.display_status(main) == status_before
+    assert r.active_capabilities() == 1u64
+    assert r.memory_used() == 0u64
+    assert r.use_capability(agent, live, sessions.Right.View)? == main
+    assert r.audit().len() == 0u64
+
+    // Advance exactly to MAX succeeds; tick and advance(1) then fail typed.
+    assert r.advance(6u64)? == ()
+    assert r.now() == std.u64.MAX
+    let session_at_max = r.session(agent)
+    let live_at_max = r.capability(live)
+    assert r.active_capabilities() == 0u64
+    assert (try r.tick()) is .Err(sessions.Failure.ClockOverflow)
+    assert r.now() == std.u64.MAX
+    assert r.session(agent) == session_at_max
+    assert r.capability(live) == live_at_max
+    assert r.capability(old) == old_before
+    assert r.active_capabilities() == 0u64
+    assert use_failure(r, agent, live, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    // advance(0) is a valid no-op at MAX, then advance(1) rejects without mutation.
+    assert r.advance(0u64)? == ()
+    assert r.now() == std.u64.MAX
+    assert (try r.advance(1u64)) is .Err(sessions.Failure.ClockOverflow)
+    assert r.now() == std.u64.MAX
+    assert r.session(agent) == session_at_max
+    assert r.capability(live) == live_at_max
+    assert r.active_capabilities() == 0u64
+    assert r.audit().len() == 0u64
+}
+
+test "recheck expiry overflow fails typed without consuming ids or mutating grants" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 16u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    assert r.advance(std.u64.MAX - 5u64)? == ()
+    assert r.now() == std.u64.MAX - 5u64
+    let root = r.grant(human, a, main, sessions.Rights { view: true, delegate: true }, 5u64)?
+    assert sessions.CapId.raw(root) == 1u64
+    let root_before = r.capability(root)
+    match r.capability(root) {
+        .Some(cap) => assert cap.expires_at == std.u64.MAX,
+        .None => assert false,
+    }
+    let b_before = r.session(b)
+    let c_before = r.session(c)
+    assert r.active_capabilities() == 1u64
+    assert r.audit().len() == 0u64
+
+    // Grant rejected before ID allocation/cap record mutation.
+    assert (try r.grant(human, b, main, sessions.Rights.view_only(), 6u64))
+        is .Err(sessions.Failure.ExpiryOverflow)
+    assert r.capability(sessions.CapId.from_raw(2u64)) is Option.None
+    assert r.capability(sessions.CapId.from_raw(3u64)) is Option.None
+    assert r.capabilities_of(b).len() == 0u64
+    assert r.session(b) == b_before
+    assert r.capability(root) == root_before
+    assert r.active_capabilities() == 1u64
+    assert r.audit().len() == 0u64
+
+    // Invalid TTL remains a distinct typed failure with no mutation.
+    assert (try r.grant(human, b, main, sessions.Rights.none(), 6u64))
+        is .Err(sessions.Failure.InvalidRights)
+    assert (try r.grant(human, b, main, sessions.Rights.view_only(), 0u64))
+        is .Err(sessions.Failure.InvalidTtl)
+    assert (try r.grant(human, b, main, sessions.Rights.view_only(), 11u64))
+        is .Err(sessions.Failure.InvalidTtl)
+    assert r.capability(sessions.CapId.from_raw(2u64)) is Option.None
+    assert r.capability(root) == root_before
+    assert r.active_capabilities() == 1u64
+    assert r.audit().len() == 0u64
+
+    // Delegate rejected before ID allocation/cap record mutation.
+    assert (try r.delegate(a, root, b, sessions.Rights.view_only(), 6u64))
+        is .Err(sessions.Failure.ExpiryOverflow)
+    assert r.capability(sessions.CapId.from_raw(2u64)) is Option.None
+    assert r.capabilities_of(b).len() == 0u64
+    assert r.capability(root) == root_before
+    assert r.active_capabilities() == 1u64
+    assert r.audit().len() == 0u64
+
+    // Failed attempts did not consume ID 2; valid delegation expires at MAX.
+    let child = r.delegate(a, root, b, sessions.Rights.view_only(), 5u64)?
+    assert sessions.CapId.raw(child) == 2u64
+    match r.capability(child) {
+        .Some(cap) => assert cap.expires_at == std.u64.MAX && cap.depth == 2u64,
+        .None => assert false,
+    }
+    assert r.active_capabilities() == 2u64
+    assert r.use_capability(b, child, sessions.Right.View)? == main
+    assert r.audit().len() == 0u64
+
+    // At MAX both records remain structurally present but expired; new grant fails typed.
+    assert r.advance(5u64)? == ()
+    assert r.now() == std.u64.MAX
+    assert r.active_capabilities() == 0u64
+    assert use_failure(r, a, root, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    assert use_failure(r, b, child, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    let root_at_max = r.capability(root)
+    let child_at_max = r.capability(child)
+    let c_at_max = r.session(c)
+    assert (try r.grant(human, c, main, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.ExpiryOverflow)
+    assert r.capability(sessions.CapId.from_raw(3u64)) is Option.None
+    assert r.capability(root) == root_at_max
+    assert r.capability(child) == child_at_max
+    assert r.session(c) == c_at_max
+    assert r.active_capabilities() == 0u64
+    assert r.audit().len() == 0u64
+}
+
+test "recheck failed display start denies deep descendants and preserves unrelated grants" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_displays: 2u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 16u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let e = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let f = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(x) => x,
+        .None => { assert false; return },
+    }
+    let root = r.grant(human, a, main, sessions.Rights.all(), 10u64)?
+    let child = r.delegate(a, root, b, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let grand = r.delegate(b, child, c, sessions.Rights.view_only(), 10u64)?
+    let unrelated_main = r.grant(human, d, main, sessions.Rights.view_only(), 10u64)?
+    let de = r.open_display(e)?
+    let unrelated_priv = r.grant(e, f, de, sessions.Rights.view_only(), 10u64)?
+    let um_before = r.capability(unrelated_main)
+    let up_before = r.capability(unrelated_priv)
+    let d_before = r.session(d)
+    let f_before = r.session(f)
+    assert r.active_capabilities() == 5u64
+    assert r.use_capability(c, grand, sessions.Right.View)? == main
+    assert r.use_capability(d, unrelated_main, sessions.Right.View)? == main
+    assert r.use_capability(f, unrelated_priv, sessions.Right.View)? == de
+    assert r.audit().len() == 0u64
+
+    r.fail_next_display_start(a)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed { reason: sessions.SessionFailure.DisplayStartFailed })
+    assert r.display_of(a) is Option.None
+    assert r.memory_used() == 6u64 && r.active_displays() == 1u64
+    assert r.audit().len() == 0u64
+    assert r.active_capabilities() == 2u64
+    match r.capability(root) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(child) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(grand) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(unrelated_main) {
+        .Some(cap) => assert !cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(unrelated_priv) {
+        .Some(cap) => assert !cap.revoked,
+        .None => assert false,
+    }
+    // Deep descendants and stale/failed holders are denied, not merely the direct child.
+    assert use_failure(r, a, root, sessions.Right.View) == Option.Some(sessions.Failure.SessionFailed)
+    assert use_failure(r, b, child, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, c, grand, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, c, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    // Unrelated branches on main and another private display are preserved exactly.
+    assert r.capability(unrelated_main) == um_before
+    assert r.capability(unrelated_priv) == up_before
+    assert r.session(d) == d_before
+    assert r.session(f) == f_before
+    assert r.use_capability(d, unrelated_main, sessions.Right.View)? == main
+    assert r.use_capability(f, unrelated_priv, sessions.Right.View)? == de
+    assert (try r.check(d, main, sessions.Right.View)) is .Ok(())
+    assert (try r.check(f, de, sessions.Right.View)) is .Ok(())
+
+    assert (try r.open_display(a)) is .Err(sessions.Failure.SessionFailed)
+    assert (try r.close_session(a, a)) is .Ok(())
+    assert r.audit().len() == 0u64
+    assert r.use_capability(d, unrelated_main, sessions.Right.View)? == main
+    assert r.use_capability(f, unrelated_priv, sessions.Right.View)? == de
+    assert r.audit().len() == 0u64
+}
+
+test "recheck stale display reuse denies old descendant caps and preserves unrelated branches" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_displays: 2u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 16u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let e = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let f = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(x) => x,
+        .None => { assert false; return },
+    }
+    let da = r.open_display(a)?
+    assert da == sessions.Display { number: 101u64, generation: 1u64 }
+    let priv_root = r.grant(a, b, da, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let priv_leaf = r.delegate(b, priv_root, c, sessions.Rights.view_only(), 10u64)?
+    let unrelated_main = r.grant(human, d, main, sessions.Rights.view_only(), 10u64)?
+    let de = r.open_display(e)?
+    assert de == sessions.Display { number: 102u64, generation: 1u64 }
+    let unrelated_priv = r.grant(e, f, de, sessions.Rights.view_only(), 10u64)?
+    let um_before = r.capability(unrelated_main)
+    let up_before = r.capability(unrelated_priv)
+    assert r.active_capabilities() == 4u64
+    assert r.use_capability(c, priv_leaf, sessions.Right.View)? == da
+    assert r.use_capability(f, unrelated_priv, sessions.Right.View)? == de
+    assert r.audit().len() == 0u64
+
+    // Closing the display owner frees 101 and revokes the whole private lineage.
+    assert (try r.close_session(a, a)) is .Ok(())
+    assert r.session_state(a) == Option.Some(sessions.SessionState.Closed)
+    assert r.display_status(da) == sessions.DisplayStatus.Free
+    assert r.active_capabilities() == 2u64
+    match r.capability(priv_root) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(priv_leaf) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    assert use_failure(r, b, priv_root, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, c, priv_leaf, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, da, sessions.Right.View) == Option.Some(sessions.Failure.StaleDisplay)
+    assert check_failure(r, c, da, sessions.Right.View) == Option.Some(sessions.Failure.StaleDisplay)
+
+    // Reuse increments generation; old descendant caps stay denied after reuse.
+    let da2 = r.open_display(b)?
+    assert da2 == sessions.Display { number: 101u64, generation: 2u64 }
+    assert r.display_status(da) == sessions.DisplayStatus.Stale
+    assert r.display_status(da2) == sessions.DisplayStatus.Owned { owner: b }
+    assert use_failure(r, b, priv_root, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, c, priv_leaf, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, da, sessions.Right.View) == Option.Some(sessions.Failure.StaleDisplay)
+    assert check_failure(r, c, da, sessions.Right.View) == Option.Some(sessions.Failure.StaleDisplay)
+    assert check_failure(r, c, da2, sessions.Right.View) == Option.Some(sessions.Failure.AccessDenied)
+    // Fresh grant on the new generation works; old lineage is not resurrected.
+    let fresh = r.grant(b, c, da2, sessions.Rights.view_only(), 10u64)?
+    assert r.use_capability(c, fresh, sessions.Right.View)? == da2
+    assert (try r.check(c, da2, sessions.Right.View)) is .Ok(())
+    assert use_failure(r, c, priv_leaf, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, c, da, sessions.Right.View) == Option.Some(sessions.Failure.StaleDisplay)
+    assert r.audit().len() == 0u64
+
+    // Unrelated grants on main and the other private display are still unaffected.
+    assert r.capability(unrelated_main) == um_before
+    assert r.capability(unrelated_priv) == up_before
+    assert r.use_capability(d, unrelated_main, sessions.Right.View)? == main
+    assert r.use_capability(f, unrelated_priv, sessions.Right.View)? == de
+    assert r.audit().len() == 0u64
+}
+
+test "recheck teardown failure denies deep descendants and preserves unrelated displays" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_displays: 2u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 16u64,
+        display_memory_units: 6u64,
+        memory_budget_units: 12u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let e = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let f = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(x) => x,
+        .None => { assert false; return },
+    }
+    let da = r.open_display(a)?
+    let root = r.grant(human, a, main, sessions.Rights.all(), 10u64)?
+    let child = r.delegate(a, root, b, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let grand = r.delegate(b, child, c, sessions.Rights.view_only(), 10u64)?
+    let display_cap = r.grant(a, b, da, sessions.Rights.view_only(), 10u64)?
+    let de = r.open_display(e)?
+    let unrelated_main = r.grant(human, d, main, sessions.Rights.view_only(), 10u64)?
+    let unrelated_priv = r.grant(e, f, de, sessions.Rights.view_only(), 10u64)?
+    let um_before = r.capability(unrelated_main)
+    let up_before = r.capability(unrelated_priv)
+    assert r.active_capabilities() == 6u64
+    assert r.memory_used() == 12u64 && r.active_displays() == 2u64
+    assert r.use_capability(c, grand, sessions.Right.View)? == main
+    assert r.use_capability(b, display_cap, sessions.Right.View)? == da
+    assert r.use_capability(f, unrelated_priv, sessions.Right.View)? == de
+    assert r.audit().len() == 0u64
+
+    r.fail_next_teardown(a)
+    assert (try r.close_session(a, a)) is .Err(sessions.Failure.TeardownIncomplete)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed { reason: sessions.SessionFailure.TeardownIncomplete })
+    assert r.display_status(da) == sessions.DisplayStatus.Held { owner: a }
+    assert r.memory_used() == 12u64 && r.active_displays() == 2u64
+    assert r.active_capabilities() == 2u64
+    assert r.audit().len() == 0u64
+    match r.capability(root) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(child) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(grand) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(display_cap) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(unrelated_main) {
+        .Some(cap) => assert !cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(unrelated_priv) {
+        .Some(cap) => assert !cap.revoked,
+        .None => assert false,
+    }
+    assert use_failure(r, a, root, sessions.Right.View) == Option.Some(sessions.Failure.SessionFailed)
+    assert use_failure(r, b, child, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, c, grand, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, b, display_cap, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, c, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, da, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert r.capability(unrelated_main) == um_before
+    assert r.capability(unrelated_priv) == up_before
+    assert r.use_capability(d, unrelated_main, sessions.Right.View)? == main
+    assert r.use_capability(f, unrelated_priv, sessions.Right.View)? == de
+    assert r.audit().len() == 0u64
+
+    // Cleanup retry releases only the held display/memory; unrelated grants persist.
+    assert (try r.close_session(a, a)) is .Ok(())
+    assert r.session_state(a) == Option.Some(sessions.SessionState.Closed)
+    assert r.display_status(da) == sessions.DisplayStatus.Free
+    assert r.memory_used() == 6u64 && r.active_displays() == 1u64
+    assert r.active_capabilities() == 2u64
+    assert r.use_capability(d, unrelated_main, sessions.Right.View)? == main
+    assert r.use_capability(f, unrelated_priv, sessions.Right.View)? == de
+    assert r.audit().len() == 0u64
+}

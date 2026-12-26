@@ -1,0 +1,823 @@
+{
+  "schema": 1,
+  "type": "repository_registry",
+  "updated": "2026-12-26",
+  "policy": "Actual entries must resolve to a present repository/directory or pinned external source with evidence. Proposed entries are placeholders only: path must be null, exists must be false, and no implementation claim is allowed. Architecture selection is assigned separately and is not encoded by these component names.",
+  "entries": [
+    {
+      "id": "workspace",
+      "name": "bloodos workspace",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": ".",
+      "exists": true,
+      "scope": "Central project checkout containing evidence, research, prototypes, and coordination; no bootable BloodOS implementation.",
+      "evidence": [
+        {
+          "path": "README.md"
+        },
+        {
+          "path": "coordination/manifest.json"
+        }
+      ]
+    },
+    {
+      "id": "inventory",
+      "name": "Ubuntu inventory baseline",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "inventory",
+      "exists": true,
+      "scope": "Pinned Ubuntu 26.04.1 amd64 archive metadata baseline; independently rechecked with seven prior findings closed in verification/inventory/RECHECK.md; explicit offline external-anchor verification command/tests exist (host ubuntu-keyring/dpkg provenance), while residual G-TRUST-01/RC-INV-08 caveat and architectural gaps remain open.",
+      "evidence": [
+        {
+          "path": "inventory/README.md"
+        },
+        {
+          "path": "inventory/dist/build.lock.json"
+        },
+        {
+          "path": "verification/inventory/RECHECK.md",
+          "heading": "Disposition of the seven prior findings"
+        },
+        {
+          "path": "verification/inventory/recheck-test-run.log"
+        }
+      ]
+    },
+    {
+      "id": "inventory-verification",
+      "name": "Independent inventory verification",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "verification/inventory",
+      "exists": true,
+      "scope": "Independent historical verification report plus re-verification RECHECK.md/evidence/independent recomputation; confirms prior seven findings closed, contains explicit external-anchor verification support/tests, and preserves residual G-TRUST-01/RC-INV-08 limits open.",
+      "evidence": [
+        {
+          "path": "verification/inventory/REPORT.md"
+        },
+        {
+          "path": "verification/inventory/test-run.log"
+        },
+        {
+          "path": "verification/inventory/RECHECK.md",
+          "heading": "Verdict"
+        },
+        {
+          "path": "verification/inventory/recheck-independent.json"
+        },
+        {
+          "path": "verification/inventory/recheck-test-run.log"
+        }
+      ]
+    },
+    {
+      "id": "research-blood",
+      "name": "Blood language/toolchain research",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "research/blood",
+      "exists": true,
+      "scope": "Pinned source inspection, probe logs, and root causes; no BloodOS kernel/runtime/desktop implementation.",
+      "evidence": [
+        {
+          "path": "research/blood/REPORT.md"
+        },
+        {
+          "path": "research/blood/evidence/pins.txt"
+        }
+      ]
+    },
+    {
+      "id": "research-t3os",
+      "name": "Ubuntu T3OS reference research",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "research/t3os",
+      "exists": true,
+      "scope": "Pinned reference research, catalog, and independent mechanism checks; not BloodOS code.",
+      "evidence": [
+        {
+          "path": "research/t3os/REPORT.md"
+        },
+        {
+          "path": "research/t3os/catalog.json"
+        }
+      ]
+    },
+    {
+      "id": "research-systems",
+      "name": "Systems research",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "research/systems",
+      "exists": true,
+      "scope": "Pain points, primary literature, and unranked architecture alternatives; decision inputs only.",
+      "evidence": [
+        {
+          "path": "research/systems/README.md"
+        },
+        {
+          "path": "research/systems/pain-points.md"
+        }
+      ]
+    },
+    {
+      "id": "architecture-proposal",
+      "name": "BloodOS provisional architecture synthesis",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "architecture",
+      "exists": true,
+      "scope": "Separately owned provisional architecture proposal, ADRs, gates, experiments, interfaces, and reference checks; not a final architecture decision or implementation.",
+      "evidence": [
+        {
+          "path": "architecture/README.md"
+        },
+        {
+          "path": "architecture/GATES.md"
+        },
+        {
+          "path": "architecture/adr/README.md"
+        }
+      ]
+    },
+    {
+      "id": "components-sessions-prototype",
+      "name": "Actual session ownership/delegation policy model (native Blood prototype)",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "components/sessions",
+      "exists": true,
+      "scope": "Actual runnable deterministic Blood Realm policy model. Independent RECHECK.md confirms Defect 1 (display-start capability/audit leak) and Limit 2 (clock overflow trap) fixed/closed at policy-model scope with original REPORT/evidence preserved; enforcement/OS integration gaps remain (RC-COMP-SESS-01).",
+      "evidence": [
+        {
+          "path": "components/sessions/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/sessions/README.md",
+          "heading": "Gaps (explicit)"
+        },
+        {
+          "path": "components/sessions/sessions.blood"
+        },
+        {
+          "path": "components/sessions/sessions_tests.blood"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 1 recheck — failed display start invalidation and stale descendants"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 2 recheck — typed overflow and mutation-free rejection"
+        }
+      ]
+    },
+    {
+      "id": "components-recovery-model",
+      "name": "Actual transactional recovery record model (native Blood prototype)",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "components/recovery",
+      "exists": true,
+      "scope": "Actual runnable pure Blood 104-byte recovery record model; independent D2-RECHECK.md closes D1/D2 at verified deterministic model scope with historical reports/probes preserved, while journal sequence ownership/superseded-transaction ordering and durability/guest/G4 gaps remain open (RC-COMP-REC-01).",
+      "evidence": [
+        {
+          "path": "components/recovery/README.md",
+          "heading": "What is implemented"
+        },
+        {
+          "path": "components/recovery/README.md",
+          "heading": "Remaining integration gaps"
+        },
+        {
+          "path": "components/recovery/recovery.blood"
+        },
+        {
+          "path": "components/recovery/evidence/test-run.log"
+        },
+        {
+          "path": "verification/recovery/REPORT.md",
+          "heading": "Confirmed defect"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D1 recheck — closed"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D2 — explicit recovery marker bypassed by fresh/replay operations"
+        },
+        {
+          "path": "verification/recovery/evidence/d2-recheck-test-run.log",
+          "contains": "d2_conformance_probe_exit=0"
+        },
+        {
+          "path": "components/recovery/evidence/d2-probe.log"
+        },
+        {
+          "path": "verification/recovery/tests/adversarial_tests.blood"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "D2 recheck verdict: `components/recovery/` explicit recovery marker gating"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "I3-aware observations / limits (not D2 blockers)"
+        }
+      ]
+    },
+    {
+      "id": "verification-sessions",
+      "name": "Independent session model verification",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "verification/sessions",
+      "exists": true,
+      "scope": "Independent session model verification: preserved historical REPORT.md plus current RECHECK.md/evidence-recheck/tests_recheck confirming Defect 1 and Limit 2 fixed/closed at policy-model scope, original evidence byte-identical, and enforcement/OS gaps unchanged. Model-only, not OS enforcement evidence.",
+      "evidence": [
+        {
+          "path": "verification/sessions/REPORT.md",
+          "heading": "Independent verification of `components/sessions/`"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Recheck of fixed `components/sessions/`"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 1 recheck — failed display start invalidation and stale descendants"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Finding 2 recheck — typed overflow and mutation-free rejection"
+        },
+        {
+          "path": "verification/sessions/RECHECK.md",
+          "heading": "Residual limits and non-claims"
+        },
+        {
+          "path": "verification/sessions/evidence-recheck/summary.txt"
+        },
+        {
+          "path": "verification/sessions/evidence-recheck/original-evidence-unchanged.log"
+        },
+        {
+          "path": "verification/sessions/run_recheck.sh"
+        },
+        {
+          "path": "verification/sessions/tests_recheck/recheck_requirements_tests.blood"
+        }
+      ]
+    },
+    {
+      "id": "boot-prototype",
+      "name": "Historical Blood boot-milestone prototype",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "boot",
+      "exists": true,
+      "scope": "Historical independently verified narrow Blood payload/QEMU milestone with positive/negative controls; prototype only, not a kernel/OS. Independent verification findings are tracked as next-iteration work (boot-next-iteration), not as claims of the historical milestone.",
+      "evidence": [
+        {
+          "path": "boot/test.sh"
+        },
+        {
+          "path": "boot/kernel/main.blood"
+        },
+        {
+          "path": "boot/out/SHA256SUMS"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "Findings and risks before the next boot iteration"
+        }
+      ]
+    },
+    {
+      "id": "toolchain-boot-emitter",
+      "name": "Historical Blood multiboot image emitter prototype",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "toolchain",
+      "exists": true,
+      "scope": "Contains only the historical boot_emit prototype used by the narrow boot milestone (independently verified for that fixture); not the proposed BloodOS native toolchain repository and not hardened for hostile input beyond documented next-iteration findings.",
+      "evidence": [
+        {
+          "path": "toolchain/boot_emit/main.blood"
+        },
+        {
+          "path": "toolchain/boot_emit/package.blood"
+        },
+        {
+          "path": "verification/boot/REPORT.md",
+          "heading": "4. Negative and adversarial emitter controls (confirmed)"
+        }
+      ]
+    },
+    {
+      "id": "compatibility",
+      "name": "Compatibility selection and static parsers",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "compatibility",
+      "exists": true,
+      "scope": "Pinned 44-package static slice plus deterministic non-executing .deb/ELF/header/service/license extraction and static behavior criteria. Independent verification/compatibility/REPORT.md confirms static integrity/reproducibility and records pending fixes RC-COMPAT-01..07; no runtime/ABI/behavior equivalence.",
+      "evidence": [
+        {
+          "path": "compatibility/selection.json"
+        },
+        {
+          "path": "compatibility/scripts/debstatic.py"
+        },
+        {
+          "path": "compatibility/scripts/fetch_debs.py"
+        },
+        {
+          "path": "verification/compatibility/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/compatibility/REPORT.md",
+          "heading": "Concrete defects and counterexamples"
+        },
+        {
+          "path": "verification/compatibility/evidence/independent-verify.log"
+        }
+      ]
+    },
+    {
+      "id": "evaluation",
+      "name": "Independent evaluation framework",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "evaluation",
+      "exists": true,
+      "scope": "Reproducible host-process baseline framework and tests; booted target adapters and OS-image results are not yet implemented.",
+      "evidence": [
+        {
+          "path": "evaluation/README.md"
+        },
+        {
+          "path": "evaluation/tests/test_framework.py"
+        },
+        {
+          "path": "evaluation/config/targets.json"
+        }
+      ]
+    },
+    {
+      "id": "coordination",
+      "name": "Central coordination register",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "coordination",
+      "exists": true,
+      "scope": "Machine-readable root cause/evidence/test index, graph, registry, status, temporary dependency plan, release criteria, and validator.",
+      "evidence": [
+        {
+          "path": "coordination/README.md"
+        },
+        {
+          "path": "coordination/scripts/validate.py"
+        }
+      ]
+    },
+    {
+      "id": "upstream-blood",
+      "name": "anomalyco/blood",
+      "kind": "actual_external",
+      "status": "actual",
+      "url": "https://github.com/anomalyco/blood",
+      "exists": true,
+      "scope": "Upstream Blood source repository inspected in research; pre-alpha compiler/runtime/libraries/apps only, not an OS.",
+      "pins": [
+        {
+          "kind": "branch_head",
+          "ref": "dev",
+          "commit": "b04a14cdc212cd0dbddd5e9a0d8d049616ec381d",
+          "archive_sha256": "18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178"
+        },
+        {
+          "kind": "release",
+          "ref": "v0.0.23",
+          "commit": "f3fc22cb0beab5bef698feaf274a7d472deb61af",
+          "archive_sha256": "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "research/blood/evidence/pins.txt"
+        },
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "1. What was inspected and pinned"
+        }
+      ]
+    },
+    {
+      "id": "upstream-t3os",
+      "name": "pingdotgg/t3os",
+      "kind": "actual_external",
+      "status": "actual",
+      "url": "https://github.com/pingdotgg/t3os",
+      "exists": true,
+      "scope": "Pinned Ubuntu-based T3OS reference implementation inspected in research; not BloodOS and not adopted.",
+      "pins": [
+        {
+          "kind": "tag",
+          "ref": "v0.0.6",
+          "commit": "808d72338a3f6459b57f8f6be5b9ac6f38ce233f",
+          "release_tarball_sha256": "3725e700b12125b541b2cef6ec493f026c0d5b58e06c5e1f816fa7127df16731"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "research/t3os/REPORT.md",
+          "heading": "2. Primary sources and pinned history"
+        },
+        {
+          "path": "research/t3os/evidence.json"
+        }
+      ]
+    },
+    {
+      "id": "upstream-ubuntu-archive",
+      "name": "Ubuntu archive snapshot 20261226T071500Z",
+      "kind": "actual_external",
+      "status": "actual",
+      "url": "https://snapshot.ubuntu.com/ubuntu/20261226T071500Z",
+      "exists": true,
+      "scope": "Pinned signed Ubuntu 26.04 archive package/source indexes for amd64 baseline.",
+      "pins": [
+        {
+          "kind": "snapshot",
+          "ref": "20261226T071500Z",
+          "input_lock_sha256": "a12e7d18a6f69a2c94a6774830657f912fc371077294a5441749ba43238916d0"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "inventory/sources.lock.json"
+        },
+        {
+          "path": "inventory/PROVENANCE.md",
+          "heading": "Pinned sources and authenticity"
+        }
+      ]
+    },
+    {
+      "id": "upstream-ubuntu-images",
+      "name": "Ubuntu 26.04.1 official manifests/lists",
+      "kind": "actual_external",
+      "status": "actual",
+      "url": "https://releases.ubuntu.com/26.04",
+      "exists": true,
+      "scope": "Official 26.04.1 desktop/live-server/WSL manifests and ISO file lists; side files are lock-frozen, not individually covered by signed SHA256SUMS.",
+      "pins": [
+        {
+          "kind": "edition_manifests",
+          "ref": "26.04.1",
+          "input_lock_path": "inventory/sources.lock.json"
+        }
+      ],
+      "evidence": [
+        {
+          "path": "inventory/README.md",
+          "heading": "What is authenticated and stored"
+        },
+        {
+          "path": "inventory/PROVENANCE.md",
+          "heading": "Pinned sources and authenticity"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-kernel",
+      "name": "bloodos-kernel",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Proposed Blood kernel/boot/init/core implementation; subject to the separate architecture decision.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "B5. No OS stack; userland has native C dependencies"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-runtime",
+      "name": "bloodos-runtime",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Proposed syscall-only native runtime/std/libc-equivalent layer and service ABI in Blood; no code yet.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "B2. Native runtime and std are libc-based, not syscall-only"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-toolchain",
+      "name": "bloodos-toolchain",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Proposed native Blood compiler backend/linker/self-host bootstrap repository; distinct from the existing toolchain/boot_emit prototype directory.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "B4. Blood-native x64 backend exists, but is a narrow seed, not yet an OS toolchain"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-drivers",
+      "name": "bloodos-drivers",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Proposed Blood device/firmware/power/GPU/network/driver stack; no code yet.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/systems/pain-points.md",
+          "heading": "PP-7 — Hardware, firmware, and driver qualification gap"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-desktop",
+      "name": "bloodos-desktop",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Proposed Blood compositor, shell, settings, accessibility/localization, session services, and desktop UX; no code yet.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/blood/REPORT.md",
+          "heading": "B5. No OS stack; userland has native C dependencies"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-apps",
+      "name": "bloodos-apps",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Proposed Blood applications and terminal/editor/browser/media/office-class userland; no code yet.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/systems/architecture-comparison.md",
+          "heading": "Ubuntu-equivalent acceptance surface (candidate checklist)"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-agent-platform",
+      "name": "bloodos-agent-platform",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Proposed headless agent sessions, capability/secret isolation, display/input APIs, job supervision, audit, and usability surfaces; no code yet.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/t3os/REPORT.md",
+          "heading": "5. Security and validity assessment"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-update-provenance",
+      "name": "bloodos-update-provenance",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Proposed transactional install/update/rollback, signed content-addressed artifacts, SBOM/provenance, and state migration tooling; no code yet.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/systems/pain-points.md",
+          "heading": "PP-16 — Supply chain, bootstrap, and trust roots"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-compat",
+      "name": "bloodos-compat",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Conditional proposed compatibility layer/repository if the separate compatibility contract chooses POSIX/Linux/VM compatibility; no code yet.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/systems/README.md",
+          "heading": "What remains open (for the selection lane)"
+        }
+      ]
+    },
+    {
+      "id": "proposed-bloodos-security-verification",
+      "name": "bloodos-security-verification",
+      "kind": "proposed",
+      "status": "proposed",
+      "path": null,
+      "exists": false,
+      "scope": "Proposed independent/red-team security verification suite and evidence repository; no code yet.",
+      "rationale_evidence": [
+        {
+          "path": "coordination/release-criteria.json"
+        },
+        {
+          "path": "research/systems/pain-points.md",
+          "heading": "PP-13 — Verification scope and composition"
+        }
+      ]
+    },
+    {
+      "id": "components-memory-model",
+      "name": "Actual no-heap physical-frame allocator model (native Blood prototype)",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "components/memory",
+      "exists": true,
+      "scope": "Actual pure Blood physical-frame allocator/multiboot-map model; host VM/native tests and standalone direct-x64 probes only, not booted guest/kernel/OS. Independent memory verification confirms tested API and records handoff risks RC-COMP-MEM-01 pending fix/recheck.",
+      "evidence": [
+        {
+          "path": "components/memory/README.md",
+          "heading": "Handoff to boot owner"
+        },
+        {
+          "path": "components/memory/README.md",
+          "heading": "Limits / next work"
+        },
+        {
+          "path": "components/memory/memory.blood"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "Verification outcome"
+        }
+      ]
+    },
+    {
+      "id": "verification-memory",
+      "name": "Independent memory model and handoff verification",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "verification/memory",
+      "exists": true,
+      "scope": "Independent oracle/adversarial/handoff verification evidence for components/memory: no functional defect in tested allocator API; handoff findings (bitmap/stack mismatch, slice side effects, absent guest bridge) recorded as RC-COMP-MEM-01 pending fix/recheck. Host model evidence only.",
+      "evidence": [
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/memory/REPORT.md",
+          "heading": "Handoff findings and risks"
+        },
+        {
+          "path": "verification/memory/evidence/summary.txt"
+        },
+        {
+          "path": "verification/memory/run.sh"
+        }
+      ]
+    },
+    {
+      "id": "verification-recovery",
+      "name": "Independent recovery model verification and recheck",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "verification/recovery",
+      "exists": true,
+      "scope": "Independent verification/recheck of components/recovery: D1 and D2 closed at verified model scope by REPORT/RECHECK/D2-RECHECK with preserved historical reports/probes; journal sequence ownership/superseded-transaction ordering and durability/guest/G4 gaps remain open. Host Blood VM model evidence only.",
+      "evidence": [
+        {
+          "path": "verification/recovery/REPORT.md",
+          "heading": "Confirmed defect"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D1 recheck — closed"
+        },
+        {
+          "path": "verification/recovery/RECHECK.md",
+          "heading": "D2 — explicit recovery marker bypassed by fresh/replay operations"
+        },
+        {
+          "path": "verification/recovery/evidence/recheck-test-run.log"
+        },
+        {
+          "path": "verification/recovery/evidence/d2-recheck-test-run.log",
+          "contains": "d2_conformance_probe_exit=0"
+        },
+        {
+          "path": "components/recovery/evidence/d2-probe.log"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "D2 recheck verdict: `components/recovery/` explicit recovery marker gating"
+        },
+        {
+          "path": "verification/recovery/D2-RECHECK.md",
+          "heading": "I3-aware observations / limits (not D2 blockers)"
+        }
+      ]
+    },
+    {
+      "id": "verification-compatibility",
+      "name": "Independent compatibility static-slice verification",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "verification/compatibility",
+      "exists": true,
+      "scope": "Independent read-only static verification of compatibility/: tests/rebuild/hash/metadata checks reproduce; concrete defects/omissions 1-6 pending fixes and static-behavior limitation 7 recorded as RC-COMPAT-01..07. No package code executed; static evidence only, not runtime compatibility.",
+      "evidence": [
+        {
+          "path": "verification/compatibility/REPORT.md",
+          "heading": "Verification outcome"
+        },
+        {
+          "path": "verification/compatibility/REPORT.md",
+          "heading": "Concrete defects and counterexamples"
+        },
+        {
+          "path": "verification/compatibility/evidence/independent-verify.log"
+        }
+      ]
+    },
+    {
+      "id": "components-elf-model",
+      "name": "Actual bounded ELF64 load-plan static validator model (native Blood prototype)",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "components/elf",
+      "exists": true,
+      "scope": "Actual pure Blood static ELF64/amd64 load-plan validation model with hash-pinned Ubuntu metadata-prefix fixtures, malformed controls, VM tests, fixture-extractor tests, and host standalone direct-x64 demo. Static metadata validation only: no loading/mapping/execution/relocations/symbols/isolation/loader conformance or booted-guest/Ubuntu-equivalence/security evidence; no independent verification report yet (RC-COMP-ELF-01).",
+      "evidence": [
+        {
+          "path": "components/elf/README.md",
+          "heading": "What the validator checks"
+        },
+        {
+          "path": "components/elf/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/elf/evidence/test-run.txt"
+        },
+        {
+          "path": "components/elf/evidence/fixture-verification.txt"
+        }
+      ]
+    }
+  ]
+}

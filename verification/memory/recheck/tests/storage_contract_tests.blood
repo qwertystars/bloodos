@@ -1,0 +1,658 @@
+/// Independent recheck of the updated `components/memory/` dedicated storage
+/// contract. Host-process Blood VM/native tests only; not booted-guest evidence.
+namespace memory.recheck;
+
+priv fn put_u32_le(mut b: [u8], at: u64, v: u32) {
+    b[at] = (v & 0xffu32).to_u8()
+    b[at + 1u64] = ((v >> 8u32) & 0xffu32).to_u8()
+    b[at + 2u64] = ((v >> 16u32) & 0xffu32).to_u8()
+    b[at + 3u64] = ((v >> 24u32) & 0xffu32).to_u8()
+}
+
+priv fn put_u64_le(mut b: [u8], at: u64, v: u64) {
+    put_u32_le(mut b, at, (v & 0xffffffffu64).to_u32())
+    put_u32_le(mut b, at + 4u64, (v >> 32u64).to_u32())
+}
+
+priv fn check_words_recheck(state: [u64], expected: [u64]) {
+    assert state.len() == expected.len()
+    for i in 0..expected.len() {
+        assert state[i] == expected[i]
+    }
+}
+
+priv fn check_frame_recheck(
+    alloc: memory.Allocator,
+    state: [u64],
+    addr: u64,
+    code: u8,
+) -> () fails { memory.MemoryError } {
+    let s = alloc.frame_state(state, addr)?
+    if code == 0u8 {
+        assert s is memory.FrameState.Unavailable
+    } else if code == 1u8 {
+        assert s is memory.FrameState.Free
+    } else {
+        assert s is memory.FrameState.Allocated
+    }
+}
+
+test "full-page backing exclusion covers padding even for a one-word bitmap" {
+    // Window 0x100000..0x104000 = 4 frames; bitmap needs only 8 bytes (1 word),
+    // but page-rounded backing is a full 4096-byte page at 0x102000 (frame 2).
+    let entries = [
+        memory.MmapEntry { base: 0x100000u64, length: 0x4000u64, kind: 1u32 },
+    ]
+    let state = [0u64; 1]
+    let storage = memory.BitmapStorage.for_window(0x102000u64, 4u64)?
+    assert storage.base == 0x102000u64
+    assert storage.bytes == 4096u64
+    assert memory.bitmap_words(4u64) == 1u64
+    assert memory.bitmap_bytes(4u64)? == 8u64
+    assert memory.bitmap_pages(4u64)? == 1u64
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries_with_storage(mut state, 0x100000u64, 4u64, entries, storage)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 3u64
+    assert alloc.allocated_count() == 0u64
+    assert alloc.unavailable_count() == 1u64
+    // Frame2 is unavailable despite the bitmap only needing 8 bytes; unused
+    // high bits in the single word remain zero.
+    check_words_recheck(state, [0x45u64])
+    check_frame_recheck(alloc, state, 0x102000u64, 0u8)?
+    // Exhaustion returns only the three non-storage frames.
+    let expected = [0x100000u64, 0x101000u64, 0x103000u64]
+    for i in 0..expected.len() {
+        match (try alloc.allocate_frame(mut state)) {
+            .Ok(addr) => assert addr == expected[i],
+            .Err(_) => assert false,
+        }
+    }
+    assert alloc.free_count() == 0u64
+    assert alloc.allocated_count() == 3u64
+    assert state[0] >> 8u64 == 0u64
+    check_words_recheck(state, [0x8au64])
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+    check_frame_recheck(alloc, state, 0x102000u64, 0u8)?
+}
+
+test "excess words and multi-page backing are zeroed and reserved through exhaustion" {
+    // 96 frames need 3 words, but the caller supplies 520 words (4160 bytes),
+    // which occupies two dedicated pages at 0x240000..0x242000 (frames 64,65).
+    let raw = [0u8; 32]
+    put_u32_le(mut raw, 0u64, 20u32)
+    put_u64_le(mut raw, 4u64, 0x200000u64)
+    put_u64_le(mut raw, 12u64, 96u64 * 4096u64)
+    put_u32_le(mut raw, 20u64, 1u32)
+    let state = [0x1111111111111111u64; 520]
+    assert memory.bitmap_words(96u64) == 3u64
+    assert memory.bitmap_bytes(96u64)? == 24u64
+    assert memory.bitmap_pages(96u64)? == 1u64
+    let storage = memory.BitmapStorage.for_words(0x240000u64, 520u64)?
+    assert storage.base == 0x240000u64
+    assert storage.bytes == 8192u64
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_mmap_with_storage(mut state, 0x200000u64, 96u64, raw, 24u64, storage)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 94u64
+    assert alloc.unavailable_count() == 2u64
+    assert alloc.required_bitmap_words() == 3u64
+    assert alloc.required_bitmap_bytes()? == 24u64
+    assert alloc.required_bitmap_pages()? == 1u64
+    // Every supplied word was cleared, then frames 0..95 except 64,65 became free.
+    assert state[0] == 0x5555555555555555u64
+    assert state[1] == 0x5555555555555555u64
+    assert state[2] == 0x5555555555555550u64
+    assert state[3] == 0u64
+    assert state[4] == 0u64
+    assert state[519] == 0u64
+    let allocated = 0u64
+    let exhausted = false
+    while !exhausted {
+        match (try alloc.allocate_frame(mut state)) {
+            .Ok(addr) => {
+                assert addr >= 0x200000u64 && addr < 0x260000u64
+                assert !(addr >= storage.base && addr < storage.base + storage.bytes)
+                allocated = allocated + 1u64
+            }
+            .Err(e) => {
+                assert e is memory.MemoryError.OutOfMemory
+                exhausted = true
+            }
+        }
+    }
+    assert allocated == 94u64
+    assert alloc.free_count() == 0u64
+    assert alloc.allocated_count() == 94u64
+    assert state[0] == 0xaaaaaaaaaaaaaaaau64
+    assert state[1] == 0xaaaaaaaaaaaaaaaau64
+    assert state[2] == 0xaaaaaaaaaaaaaaa0u64
+    assert state[3] == 0u64
+    assert state[519] == 0u64
+    check_frame_recheck(alloc, state, 0x240000u64, 0u8)?
+    check_frame_recheck(alloc, state, 0x241000u64, 0u8)?
+}
+
+test "storage backing in reserved, gap, out-of-window and clipped positions" {
+    // Window 0x100000..0x110000 = 16 frames: frames 0..2 available,
+    // frames 3..4 type-2 reserved, frames 5..6 absent gap, frames 7..15 available.
+    let entries = [
+        memory.MmapEntry { base: 0x100000u64, length: 0x3000u64, kind: 1u32 },
+        memory.MmapEntry { base: 0x103000u64, length: 0x2000u64, kind: 2u32 },
+        memory.MmapEntry { base: 0x107000u64, length: 0x9000u64, kind: 1u32 },
+    ]
+    // Storage inside already-reserved range: descriptor validates, free count unchanged.
+    let s1 = [0u64; 1]
+    let st1 = memory.BitmapStorage { base: 0x103000u64, bytes: 4096u64 }
+    let a1 = memory.Allocator.empty()
+    match (try a1.init_from_entries_with_storage(mut s1, 0x100000u64, 16u64, entries, st1)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert a1.free_count() == 12u64
+    check_frame_recheck(a1, s1, 0x103000u64, 0u8)?
+    // Storage inside map gap: already unavailable, free count unchanged.
+    let s2 = [0u64; 1]
+    let st2 = memory.BitmapStorage { base: 0x105000u64, bytes: 4096u64 }
+    let a2 = memory.Allocator.empty()
+    match (try a2.init_from_entries_with_storage(mut s2, 0x100000u64, 16u64, entries, st2)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert a2.free_count() == 12u64
+    check_frame_recheck(a2, s2, 0x105000u64, 0u8)?
+    // Storage entirely below window: validated, no in-window reservation.
+    let s3 = [0u64; 1]
+    let st3 = memory.BitmapStorage { base: 0x0f0000u64, bytes: 4096u64 }
+    let a3 = memory.Allocator.empty()
+    match (try a3.init_from_entries_with_storage(mut s3, 0x100000u64, 16u64, entries, st3)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert a3.free_count() == 12u64
+    match (try a3.allocate_frame(mut s3)) {
+        .Ok(addr) => assert addr == 0x100000u64,
+        .Err(_) => assert false,
+    }
+    // Storage entirely above window: validated, no in-window reservation.
+    let s4 = [0u64; 1]
+    let st4 = memory.BitmapStorage { base: 0x200000u64, bytes: 4096u64 }
+    let a4 = memory.Allocator.empty()
+    match (try a4.init_from_entries_with_storage(mut s4, 0x100000u64, 16u64, entries, st4)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert a4.free_count() == 12u64
+    // Two-page storage starting at frame7 overlaps free frames 7,8 -> removes both.
+    let s5 = [0u64; 1]
+    let st5 = memory.BitmapStorage { base: 0x107000u64, bytes: 8192u64 }
+    let a5 = memory.Allocator.empty()
+    match (try a5.init_from_entries_with_storage(mut s5, 0x100000u64, 16u64, entries, st5)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert a5.free_count() == 10u64
+    check_frame_recheck(a5, s5, 0x107000u64, 0u8)?
+    check_frame_recheck(a5, s5, 0x108000u64, 0u8)?
+    check_frame_recheck(a5, s5, 0x109000u64, 1u8)?
+    // Storage at last frame + one page above window clips to frame15 only.
+    let s6 = [0u64; 1]
+    let st6 = memory.BitmapStorage { base: 0x10f000u64, bytes: 8192u64 }
+    let a6 = memory.Allocator.empty()
+    match (try a6.init_from_entries_with_storage(mut s6, 0x100000u64, 16u64, entries, st6)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert a6.free_count() == 11u64
+    check_frame_recheck(a6, s6, 0x10f000u64, 0u8)?
+    check_frame_recheck(a6, s6, 0x10e000u64, 1u8)?
+    // Storage one page below window + first window page clips to frame0 only.
+    let s7 = [0u64; 1]
+    let st7 = memory.BitmapStorage { base: 0x0ff000u64, bytes: 8192u64 }
+    let a7 = memory.Allocator.empty()
+    match (try a7.init_from_entries_with_storage(mut s7, 0x100000u64, 16u64, entries, st7)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert a7.free_count() == 11u64
+    check_frame_recheck(a7, s7, 0x100000u64, 0u8)?
+    check_frame_recheck(a7, s7, 0x101000u64, 1u8)?
+    // Exhaust the clipped case: frame0 (storage) is never returned.
+    let allocated = 0u64
+    let exhausted = false
+    while !exhausted {
+        match (try a7.allocate_frame(mut s7)) {
+            .Ok(addr) => {
+                assert addr != 0x100000u64
+                allocated = allocated + 1u64
+            }
+            .Err(e) => {
+                assert e is memory.MemoryError.OutOfMemory
+                exhausted = true
+            }
+        }
+    }
+    assert allocated == 11u64
+    assert a7.allocated_count() == 11u64
+}
+
+test "storage validation rejects bad descriptors and undersized slices atomically" {
+    let raw = [0u8; 32]
+    put_u32_le(mut raw, 0u64, 20u32)
+    put_u64_le(mut raw, 4u64, 0u64)
+    put_u64_le(mut raw, 12u64, 16u64 * 4096u64)
+    put_u32_le(mut raw, 20u64, 1u32)
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    let good = memory.BitmapStorage { base: 0x00100000u64, bytes: 4096u64 }
+    match (try alloc.init_from_mmap_with_storage(mut state, 0u64, 16u64, raw, 24u64, good)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 16u64
+    match (try alloc.validate_storage(state, good)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 16u64
+    let bad_unaligned = memory.BitmapStorage { base: 0x00100001u64, bytes: 4096u64 }
+    let bad_bytes = memory.BitmapStorage { base: 0x00100000u64, bytes: 0x1001u64 }
+    let bad_zero = memory.BitmapStorage { base: 0x00100000u64, bytes: 0u64 }
+    let bad_wrap = memory.BitmapStorage { base: 0xffffffffffffe000u64, bytes: 0x2000u64 }
+    match (try alloc.validate_storage(state, bad_unaligned)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadStorage,
+    }
+    match (try alloc.validate_storage(state, bad_bytes)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadStorage,
+    }
+    match (try alloc.validate_storage(state, bad_zero)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadStorage,
+    }
+    match (try alloc.validate_storage(state, bad_wrap)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageOverflow,
+    }
+    match (try alloc.reserve_storage_backing(mut state, bad_unaligned)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadStorage,
+    }
+    assert state[0] == 0x55555555u64
+    assert alloc.free_count() == 16u64
+
+    // Undersized slice relative to frame_count: BitmapTooSmall before storage checks.
+    let entries16 = [memory.MmapEntry { base: 0u64, length: 16u64 * 4096u64, kind: 1u32 }]
+    let short_state = [0x3333333333333333u64; 2]
+    let a_short = memory.Allocator.empty()
+    let wrap_ok = memory.BitmapStorage { base: 0x00100000u64, bytes: 4096u64 }
+    match (try a_short.init_from_entries_with_storage(mut short_state, 0u64, 65u64, entries16, wrap_ok)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BitmapTooSmall,
+    }
+    assert !a_short.is_initialized()
+    check_words_recheck(short_state, [0x3333333333333333u64, 0x3333333333333333u64])
+    // Supply a short bitmap to an initialized allocator.
+    let alloc65 = memory.Allocator.empty()
+    let full_state = [0u64; 3]
+    let entries65 = [memory.MmapEntry { base: 0u64, length: 65u64 * 4096u64, kind: 1u32 }]
+    match (try alloc65.init_from_entries(mut full_state, 0u64, 65u64, entries65)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    let too_few_words = [0u64; 2]
+    match (try alloc65.validate_storage(too_few_words, wrap_ok)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BitmapTooSmall,
+    }
+
+    // Large supplied slice needs 8192 bytes of backing; one page is StorageTooSmall.
+    let big_state = [0u64; 1024]
+    let big_alloc = memory.Allocator.empty()
+    let big_storage = memory.BitmapStorage.for_words(0x00200000u64, 1024u64)?
+    assert big_storage.bytes == 8192u64
+    match (try big_alloc.init_from_mmap_with_storage(mut big_state, 0u64, 16u64, raw, 24u64, big_storage)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert big_alloc.free_count() == 16u64
+    let one_page = memory.BitmapStorage { base: 0x00200000u64, bytes: 4096u64 }
+    match (try big_alloc.validate_storage(big_state, one_page)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageTooSmall,
+    }
+    match (try big_alloc.reserve_storage_backing(mut big_state, one_page)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageTooSmall,
+    }
+    assert big_alloc.free_count() == 16u64
+    assert big_state[0] == 0x55555555u64
+}
+
+test "storage-aware init failures preserve prior allocator and all bitmap words" {
+    let entries4 = [memory.MmapEntry { base: 0x100000u64, length: 0x4000u64, kind: 1u32 }]
+    let storage_ok = memory.BitmapStorage { base: 0x102000u64, bytes: 4096u64 }
+    // Malformed raw map: fails before any bitmap write.
+    let bad_raw = [0u8; 3]
+    let s_mal = [0x1111111111111111u64, 0x2222222222222222u64]
+    let a_mal = memory.Allocator.empty()
+    match (try a_mal.init_from_mmap_with_storage(mut s_mal, 0x100000u64, 4u64, bad_raw, 3u64, storage_ok)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.MalformedMap,
+    }
+    assert !a_mal.is_initialized()
+    check_words_recheck(s_mal, [0x1111111111111111u64, 0x2222222222222222u64])
+    // Overflowing entry list: fails before any bitmap write.
+    let bad_entries = [
+        memory.MmapEntry { base: 0x100000u64, length: 0x1000u64, kind: 1u32 },
+        memory.MmapEntry { base: 0xfffffffffffff000u64, length: 0x2000u64, kind: 1u32 },
+    ]
+    let s_ov = [0x3333333333333333u64, 0x4444444444444444u64]
+    let a_ov = memory.Allocator.empty()
+    match (try a_ov.init_from_entries_with_storage(mut s_ov, 0x100000u64, 4u64, bad_entries, storage_ok)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.MapRangeOverflow,
+    }
+    assert !a_ov.is_initialized()
+    check_words_recheck(s_ov, [0x3333333333333333u64, 0x4444444444444444u64])
+    // Malformed storage: BadStorage before writes.
+    let bad_storage = memory.BitmapStorage { base: 0x102001u64, bytes: 4096u64 }
+    let s_bs = [0x5555555555555555u64, 0x6666666666666666u64]
+    let a_bs = memory.Allocator.empty()
+    match (try a_bs.init_from_entries_with_storage(mut s_bs, 0x100000u64, 4u64, entries4, bad_storage)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadStorage,
+    }
+    assert !a_bs.is_initialized()
+    check_words_recheck(s_bs, [0x5555555555555555u64, 0x6666666666666666u64])
+    // Wrapping storage: StorageOverflow before writes.
+    let wrap_storage = memory.BitmapStorage { base: 0xffffffffffffe000u64, bytes: 0x2000u64 }
+    let s_wrap = [0x7777777777777777u64]
+    let a_wrap = memory.Allocator.empty()
+    match (try a_wrap.init_from_entries_with_storage(mut s_wrap, 0x100000u64, 4u64, entries4, wrap_storage)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageOverflow,
+    }
+    assert !a_wrap.is_initialized()
+    check_words_recheck(s_wrap, [0x7777777777777777u64])
+    // Oversized state slice with one-page backing: StorageTooSmall, all 513 words untouched.
+    let big_sent = [0x8888888888888888u64; 513]
+    let a_small = memory.Allocator.empty()
+    let one_page = memory.BitmapStorage { base: 0x102000u64, bytes: 4096u64 }
+    match (try a_small.init_from_entries_with_storage(mut big_sent, 0x100000u64, 4u64, entries4, one_page)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageTooSmall,
+    }
+    assert !a_small.is_initialized()
+    for i in 0..513u64 {
+        assert big_sent[i] == 0x8888888888888888u64
+    }
+
+    // Failed re-init of an already-initialized allocator with live allocations.
+    let entries16 = [memory.MmapEntry { base: 0x300000u64, length: 16u64 * 4096u64, kind: 1u32 }]
+    let live_state = [0u64; 1]
+    let live = memory.Allocator.empty()
+    match (try live.init_from_entries(mut live_state, 0x300000u64, 16u64, entries16)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    let f0 = match (try live.allocate_frames(mut live_state, 2u64, 4096u64)) {
+        .Ok(v) => v,
+        .Err(_) => 0xffffffffffffffffu64,
+    }
+    assert f0 == 0x300000u64
+    let saved_word = live_state[0]
+    assert live.free_count() == 14u64
+    assert live.allocated_count() == 2u64
+    let storage_live = memory.BitmapStorage { base: 0x310000u64, bytes: 4096u64 }
+    match (try live.init_from_mmap_with_storage(mut live_state, 0x300000u64, 16u64, bad_raw, 3u64, storage_live)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.MalformedMap,
+    }
+    assert live_state[0] == saved_word
+    assert live.free_count() == 14u64
+    assert live.allocated_count() == 2u64
+    assert live.base() == 0x300000u64
+    assert live.frame_count() == 16u64
+    match (try live.init_from_entries_with_storage(mut live_state, 0x300000u64, 16u64, bad_entries, storage_live)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.MapRangeOverflow,
+    }
+    assert live_state[0] == saved_word
+    assert live.free_count() == 14u64
+    assert live.allocated_count() == 2u64
+    match (try live.init_from_entries_with_storage(mut live_state, 0x300000u64, 16u64, entries16, wrap_storage)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageOverflow,
+    }
+    assert live_state[0] == saved_word
+    assert live.free_count() == 14u64
+    assert live.allocated_count() == 2u64
+    check_frame_recheck(live, live_state, 0x300000u64, 2u8)?
+    check_frame_recheck(live, live_state, 0x301000u64, 2u8)?
+    check_frame_recheck(live, live_state, 0x302000u64, 1u8)?
+}
+
+test "reserve_storage_backing overlap fails atomically and full range succeeds" {
+    let entries16 = [memory.MmapEntry { base: 0x300000u64, length: 16u64 * 4096u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    // Initial storage backing outside the window: validated, no in-window reservation.
+    let outside = memory.BitmapStorage { base: 0x500000u64, bytes: 4096u64 }
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries_with_storage(mut state, 0x300000u64, 16u64, entries16, outside)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 16u64
+    let a0 = match (try alloc.allocate_frames(mut state, 3u64, 4096u64)) {
+        .Ok(v) => v,
+        .Err(_) => 0xffffffffffffffffu64,
+    }
+    assert a0 == 0x300000u64
+    assert alloc.free_count() == 13u64
+    assert alloc.allocated_count() == 3u64
+    let before_word = state[0]
+    // Backing frames 0x301000..0x305000 include allocated frames 1,2 and free frames 3,4.
+    let overlap = memory.BitmapStorage { base: 0x301000u64, bytes: 0x4000u64 }
+    match (try alloc.validate_storage(state, overlap)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    match (try alloc.reserve_storage_backing(mut state, overlap)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.AlreadyAllocated,
+    }
+    assert state[0] == before_word
+    assert alloc.free_count() == 13u64
+    assert alloc.allocated_count() == 3u64
+    check_frame_recheck(alloc, state, 0x301000u64, 2u8)?
+    check_frame_recheck(alloc, state, 0x302000u64, 2u8)?
+    check_frame_recheck(alloc, state, 0x303000u64, 1u8)?
+    check_frame_recheck(alloc, state, 0x304000u64, 1u8)?
+    // Malformed backing fails without mutation.
+    let bad_wrap = memory.BitmapStorage { base: 0xffffffffffffe000u64, bytes: 0x2000u64 }
+    match (try alloc.reserve_storage_backing(mut state, bad_wrap)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.StorageOverflow,
+    }
+    assert state[0] == before_word
+    assert alloc.free_count() == 13u64
+    let bad_align = memory.BitmapStorage { base: 0x301001u64, bytes: 0x1000u64 }
+    match (try alloc.reserve_storage_backing(mut state, bad_align)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.BadStorage,
+    }
+    assert state[0] == before_word
+    // Free allocated frames 1,2; only frame0 remains allocated.
+    match (try alloc.free_frames(mut state, 0x301000u64, 2u64)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 15u64
+    assert alloc.allocated_count() == 1u64
+    match (try alloc.reserve_storage_backing(mut state, overlap)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 11u64
+    assert alloc.allocated_count() == 1u64
+    check_frame_recheck(alloc, state, 0x300000u64, 2u8)?
+    for i in 1..5u64 {
+        check_frame_recheck(alloc, state, 0x300000u64 + i * 4096u64, 0u8)?
+    }
+    check_frame_recheck(alloc, state, 0x305000u64, 1u8)?
+    let after_word = state[0]
+    // Repeat is idempotent.
+    match (try alloc.reserve_storage_backing(mut state, overlap)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert state[0] == after_word
+    assert alloc.free_count() == 11u64
+    // Out-of-window storage succeeds without touching counters.
+    let far = memory.BitmapStorage { base: 0x800000u64, bytes: 0x4000u64 }
+    match (try alloc.reserve_storage_backing(mut state, far)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert state[0] == after_word
+    assert alloc.free_count() == 11u64
+    // Exhaust remaining free frames: none inside reserved backing.
+    let allocated = 0u64
+    let exhausted = false
+    while !exhausted {
+        match (try alloc.allocate_frame(mut state)) {
+            .Ok(addr) => {
+                assert !(addr >= overlap.base && addr < overlap.base + overlap.bytes)
+                assert addr != 0x300000u64
+                allocated = allocated + 1u64
+            }
+            .Err(e) => {
+                assert e is memory.MemoryError.OutOfMemory
+                exhausted = true
+            }
+        }
+    }
+    assert allocated == 11u64
+    assert alloc.allocated_count() == 12u64
+    assert alloc.unavailable_count() == 4u64
+}
+
+test "partial backing overlap clips in-window frames and reserves full pages" {
+    let entries8 = [memory.MmapEntry { base: 0x400000u64, length: 0x8000u64, kind: 1u32 }]
+    // Four-page backing [0x3fe000,0x402000) crosses below window; only pages
+    // 0x400000 and 0x401000 (frames 0,1) are in the window.
+    let state = [0u64; 1]
+    let storage = memory.BitmapStorage { base: 0x3fe000u64, bytes: 0x4000u64 }
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries_with_storage(mut state, 0x400000u64, 8u64, entries8, storage)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 6u64
+    assert alloc.unavailable_count() == 2u64
+    check_words_recheck(state, [0x5550u64])
+    check_frame_recheck(alloc, state, 0x400000u64, 0u8)?
+    check_frame_recheck(alloc, state, 0x401000u64, 0u8)?
+    check_frame_recheck(alloc, state, 0x402000u64, 1u8)?
+    let allocated = 0u64
+    let exhausted = false
+    while !exhausted {
+        match (try alloc.allocate_frame(mut state)) {
+            .Ok(addr) => {
+                assert addr >= 0x402000u64 && addr < 0x408000u64
+                allocated = allocated + 1u64
+            }
+            .Err(e) => {
+                assert e is memory.MemoryError.OutOfMemory
+                exhausted = true
+            }
+        }
+    }
+    assert allocated == 6u64
+    check_words_recheck(state, [0xaaa0u64])
+
+    // Two-page backing clipped at window end: only frame7 (0x507000) reserved.
+    let state2 = [0u64; 1]
+    let storage2 = memory.BitmapStorage { base: 0x507000u64, bytes: 0x2000u64 }
+    let entries8b = [memory.MmapEntry { base: 0x500000u64, length: 0x8000u64, kind: 1u32 }]
+    let alloc2 = memory.Allocator.empty()
+    match (try alloc2.init_from_entries_with_storage(mut state2, 0x500000u64, 8u64, entries8b, storage2)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc2.free_count() == 7u64
+    check_words_recheck(state2, [0x1555u64])
+    check_frame_recheck(alloc2, state2, 0x507000u64, 0u8)?
+    let allocated2 = 0u64
+    let exhausted2 = false
+    while !exhausted2 {
+        match (try alloc2.allocate_frame(mut state2)) {
+            .Ok(addr) => {
+                assert addr >= 0x500000u64 && addr < 0x507000u64
+                allocated2 = allocated2 + 1u64
+            }
+            .Err(e) => {
+                assert e is memory.MemoryError.OutOfMemory
+                exhausted2 = true
+            }
+        }
+    }
+    assert allocated2 == 7u64
+    check_words_recheck(state2, [0x2aaau64])
+}
+
+test "backing descriptor is metadata; slice identity and mismatched bitmap limits" {
+    let entries16 = [memory.MmapEntry { base: 0x100000u64, length: 16u64 * 4096u64, kind: 1u32 }]
+    let state = [0u64; 1]
+    let alloc = memory.Allocator.empty()
+    match (try alloc.init_from_entries(mut state, 0x100000u64, 16u64, entries16)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 16u64
+    // validate_storage checks only page/overflow/size metadata; the descriptor can
+    // point outside the window and there is no way to tie it to the slice address.
+    let outside = memory.BitmapStorage { base: 0x500000u64, bytes: 4096u64 }
+    match (try alloc.validate_storage(state, outside)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    match (try alloc.reserve_storage_backing(mut state, outside)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 16u64
+    // A different zeroed slice with the same length also passes validate_storage,
+    // but its bits disagree with allocator counters: allocation fails closed as
+    // OutOfMemory and frame_state reports Unavailable from the wrong slice.
+    let alt = [0u64; 1]
+    match (try alloc.validate_storage(alt, outside)) {
+        .Ok(_) => assert true,
+        .Err(_) => assert false,
+    }
+    assert alloc.frame_state(state, 0x100000u64)? is memory.FrameState.Free
+    assert alloc.frame_state(alt, 0x100000u64)? is memory.FrameState.Unavailable
+    match (try alloc.allocate_frame(mut alt)) {
+        .Ok(_) => assert false,
+        .Err(e) => assert e is memory.MemoryError.OutOfMemory,
+    }
+    assert alt[0] == 0u64
+    assert alloc.free_count() == 16u64
+    assert alloc.allocated_count() == 0u64
+    // The real slice still allocates normally afterwards.
+    match (try alloc.allocate_frame(mut state)) {
+        .Ok(addr) => assert addr == 0x100000u64,
+        .Err(_) => assert false,
+    }
+    assert alloc.free_count() == 15u64
+    assert alloc.allocated_count() == 1u64
+}

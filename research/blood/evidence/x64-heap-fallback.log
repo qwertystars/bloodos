@@ -1,0 +1,23 @@
+command: BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1 BLOOD_DEV_STATS=/home/srijan/.cache/tmp/opencode/bloodos-toolchain/probes/heap/dev-stats-evidence.log blood build --dev probe.heap.main -o /home/srijan/.cache/tmp/opencode/bloodos-toolchain/probes/heap/heap-evidence
+ok: built probe.heap.main -> /home/srijan/.cache/tmp/opencode/bloodos-toolchain/probes/heap/heap-evidence
+exit=0
+--- dev stats ---
+backend=x64 mode=cold route=dynamic pid=0 functions=1 kept=0 installed=1 added=0 overflow=0 bytes=13152 tools=0 direct_roots=1 roots=1 indexed=true watch=false total_ns=156986065 plan_ns=5739565 verify_ns=45581988 lower_ns=403842 project_ns=95915072 render_ns=9745122 layer1=1 dynamic=1 workers=1 std=441 companion=0 gaps=
+--- standalone declines ---
+backend=x64 standalone_decline=standalone x64: requires LLVM-generated type glue
+--- output ---
+-rwxr-xr-x 1 srijan srijan   13152 Dec 26 13:01 heap-evidence
+-rwxr-xr-x 1 srijan srijan 4704440 Dec 26 12:55 libblood_rt_dev-48d82cd57d86f2079066739f4acd03dc880c3504414ff28ec839a1de123595ba.so
+heap-evidence: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, stripped
+	linux-vdso.so.1 (0x000074b49b110000)
+	libblood_rt_dev-48d82cd57d86f2079066739f4acd03dc880c3504414ff28ec839a1de123595ba.so => /home/srijan/.cache/tmp/opencode/bloodos-toolchain/probes/heap/libblood_rt_dev-48d82cd57d86f2079066739f4acd03dc880c3504414ff28ec839a1de123595ba.so (0x000074b49ae00000)
+	libm.so.6 => /usr/lib/x86_64-linux-gnu/libm.so.6 (0x000074b49acda000)
+	libc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x000074b49aa00000)
+	/lib64/ld-linux-x86-64.so.2 (0x000074b49b112000)
+--- prebuilt runtime .comment ---
+
+String dump of section '.comment':
+  [     1]  GCC: (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+  [    2e]  Linker: Ubuntu LLD 18.1.3
+
+run_exit=42

@@ -1,0 +1,133 @@
+/// Independent conformance probe for explicit recovery markers versus fresh/replay
+/// operations (recheck finding D2).
+///
+/// `recover` refuses a store whose newest/sole valid record has `TxStatus.Recovery` as
+/// `RecoveryRequired { ExplicitRecovery }`. `check_replay` currently ignores that marker
+/// and may return `Fresh` or `Replay` for normal operations. These conformance tests
+/// assert that an explicit recovery marker blocks fresh and replay decisions; they are
+/// expected to fail until the component lane closes D2. The final test guards against
+/// over-blocking an older marker that is superseded by a newer valid terminal record.
+namespace recovery.recheck_finding;
+
+priv fn schema(major: u16, minor: u16) -> recovery.SchemaVersion {
+    recovery.SchemaVersion { major, minor }
+}
+
+priv fn p1() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId { lo: 1u64, hi: 2u64 },
+        state: recovery.StateRef {
+            schema: schema(1u16, 0u16),
+            epoch: 1u64,
+            digest_lo: 3u64,
+            digest_hi: 4u64,
+        },
+    }
+}
+
+priv fn p2() -> recovery.Pair {
+    recovery.Pair {
+        generation: recovery.GenerationId { lo: 5u64, hi: 6u64 },
+        state: recovery.StateRef {
+            schema: schema(1u16, 1u16),
+            epoch: 2u64,
+            digest_lo: 7u64,
+            digest_hi: 8u64,
+        },
+    }
+}
+
+priv fn committed(seq: u64, tx: u64, idem: u64, p: recovery.Pair, tick: u64) -> recovery.Record {
+    recovery.Record {
+        sequence: seq,
+        status: recovery.TxStatus.Committed,
+        verified: true,
+        transaction: tx,
+        idempotency: idem,
+        generation: p.generation,
+        state: p.state,
+        min_schema: schema(1u16, 0u16),
+        max_schema: schema(2u16, 9u16),
+        tick: tick,
+    }
+}
+
+priv fn marker(seq: u64, tx: u64, idem: u64, p: recovery.Pair, tick: u64) -> recovery.Record {
+    recovery.Record {
+        sequence: seq,
+        status: recovery.TxStatus.Recovery,
+        verified: false,
+        transaction: tx,
+        idempotency: idem,
+        generation: p.generation,
+        state: p.state,
+        min_schema: schema(1u16, 0u16),
+        max_schema: schema(2u16, 9u16),
+        tick: tick,
+    }
+}
+
+priv fn blocked(check: recovery.ReplayCheck) -> bool {
+    match check {
+        .Conflict { .. } => true,
+        _ => false,
+    }
+}
+
+test "expected conformance D2: single explicit recovery marker blocks fresh operation" {
+    let empty: Vec<u8> = Vec.new<u8>()
+    let mr = recovery.encode(marker(1u64, 2u64, 2u64, p2(), 1u64))?
+    let fresh = committed(9u64, 9u64, 9u64, p2(), 9u64)
+    assert recovery.recover(mr, empty).decision == recovery.RecoveryDecision.RecoveryRequired {
+        reason: recovery.RecoveryReason.ExplicitRecovery,
+    }
+    assert blocked(recovery.check_replay(mr, empty, fresh)?)
+    assert blocked(recovery.check_replay(empty, mr, fresh)?)
+}
+
+test "expected conformance D2: newer explicit recovery marker blocks fresh operation" {
+    let old = committed(1u64, 1u64, 1u64, p1(), 1u64)
+    let cr = recovery.encode(old)?
+    let mr = recovery.encode(marker(2u64, 2u64, 2u64, p2(), 2u64))?
+    let fresh = committed(9u64, 9u64, 9u64, p2(), 9u64)
+    assert recovery.recover(cr, mr).decision == recovery.RecoveryDecision.RecoveryRequired {
+        reason: recovery.RecoveryReason.ExplicitRecovery,
+    }
+    assert blocked(recovery.check_replay(cr, mr, fresh)?)
+    assert blocked(recovery.check_replay(mr, cr, fresh)?)
+}
+
+test "expected conformance D2: newer explicit recovery marker blocks replay of older terminal" {
+    let old = committed(1u64, 1u64, 1u64, p1(), 1u64)
+    let cr = recovery.encode(old)?
+    let mr = recovery.encode(marker(2u64, 2u64, 2u64, p2(), 2u64))?
+    let replay_old = committed(9u64, 1u64, 1u64, p1(), 9u64)
+    assert recovery.recover(cr, mr).decision == recovery.RecoveryDecision.RecoveryRequired {
+        reason: recovery.RecoveryReason.ExplicitRecovery,
+    }
+    assert blocked(recovery.check_replay(cr, mr, replay_old)?)
+    assert blocked(recovery.check_replay(mr, cr, replay_old)?)
+}
+
+test "regression guard: older recovery marker superseded by newer terminal stays usable" {
+    let older = marker(1u64, 2u64, 2u64, p1(), 1u64)
+    let older_raw = recovery.encode(older)?
+    let newer = committed(2u64, 1u64, 1u64, p2(), 2u64)
+    let newer_raw = recovery.encode(newer)?
+    let fresh = committed(9u64, 9u64, 9u64, p2(), 9u64)
+    let replay_newer = committed(9u64, 1u64, 1u64, p2(), 9u64)
+    assert recovery.recover(older_raw, newer_raw).decision == recovery.RecoveryDecision.BootSelected {
+        slot: recovery.Slot.B,
+        pair: p2(),
+        status: recovery.TxStatus.Committed,
+        sequence: 2u64,
+        transaction: 1u64,
+        idempotency: 1u64,
+        tick: 2u64,
+        diagnosis: recovery.RecoveryDiagnosis.Clean,
+    }
+    assert recovery.check_replay(older_raw, newer_raw, fresh)? == recovery.ReplayCheck.Fresh
+    assert recovery.check_replay(older_raw, newer_raw, replay_newer)? == recovery.ReplayCheck.Replay {
+        record: newer,
+    }
+}

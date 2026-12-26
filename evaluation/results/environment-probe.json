@@ -1,0 +1,524 @@
+{
+  "config_dir": "/home/srijan/development/bloodos/evaluation/config",
+  "evaluation_dir": "/home/srijan/development/bloodos/evaluation",
+  "framework": {
+    "name": "bloodos-eval",
+    "version": "0.1.0"
+  },
+  "harnesses": {
+    "external-template": {
+      "enabled": false,
+      "evidence_scope": "external-model",
+      "kind": "external_command",
+      "label": "External multi-model harness template (configure before use)",
+      "model": "configure-me"
+    },
+    "human-manual": {
+      "enabled": false,
+      "evidence_scope": "human",
+      "kind": "human",
+      "label": "Human operator protocol (use human-packet / human-ingest commands)",
+      "model": "human-person"
+    },
+    "mock-scripted": {
+      "enabled": true,
+      "evidence_scope": "mock",
+      "kind": "scripted",
+      "label": "Deterministic scripted mock harness (framework validation only; NOT a real model)",
+      "model": "mock-deterministic-v1"
+    }
+  },
+  "holdout": {
+    "algorithm": "hmac-sha256-v1",
+    "default_key_is_unsealed": true,
+    "split_fraction": 0.25
+  },
+  "host": {
+    "boot": {
+      "boot_id": "c875319d-6269-426a-abf3-71f5c467b96a",
+      "os_boot_measured": false,
+      "reason": "local adapter executes workloads as host processes; it does not boot an OS image",
+      "uptime_s": 9999.45
+    },
+    "captured_utc": "2026-12-26T08:28:43Z",
+    "clock": {
+      "timezone": null,
+      "utc_now": "2026-12-26T08:28:43Z"
+    },
+    "cpu": {
+      "logical_count": 16,
+      "model": "AMD Ryzen 9 5900HX with Radeon Graphics"
+    },
+    "distro": {
+      "codename": "resolute",
+      "id": "ubuntu",
+      "pretty_name": "Ubuntu 26.04.1 LTS",
+      "ubuntu_codename": "resolute",
+      "version_id": "26.04"
+    },
+    "environment_label": "host-process-baseline",
+    "euid": 1000,
+    "framework_version": "0.1.0",
+    "git": {
+      "available": true,
+      "commit": "a2c6bd6c0581f8af81d094597b25fb0744c9d6fe8ff63b88aed04dbc24eaac59",
+      "dirty": true,
+      "status_short": [
+        "M README.md",
+        "?? AGENTS.md",
+        "?? architecture/",
+        "?? boot/",
+        "?? compatibility/",
+        "?? components/",
+        "?? coordination/",
+        "?? evaluation/",
+        "?? inventory/",
+        "?? research/",
+        "?? toolchain/",
+        "?? verification/"
+      ]
+    },
+    "hardware_profile": {
+      "arch": "x86_64",
+      "cpu_model": "AMD Ryzen 9 5900HX with Radeon Graphics",
+      "logical_cpus": 16,
+      "memory_bucket_gib": 14
+    },
+    "hardware_profile_id": "d5834abdab4bafcf",
+    "hostname": "srijan-ROG-Strix-G713QE",
+    "kernel": {
+      "machine": "x86_64",
+      "release": "7.0.0-48-generic",
+      "system": "Linux",
+      "version": "#48-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 13:12:37 UTC 2026"
+    },
+    "kvm_present": true,
+    "loadavg_at_start": [
+      0.97412109375,
+      1.59326171875,
+      1.2041015625
+    ],
+    "memory": {
+      "bucket_gib": 14,
+      "total_kb": 15227548
+    },
+    "os_release": {
+      "BUG_REPORT_URL": "https://bugs.launchpad.net/ubuntu/",
+      "HOME_URL": "https://www.ubuntu.com/",
+      "ID": "ubuntu",
+      "ID_LIKE": "debian",
+      "LOGO": "ubuntu-logo",
+      "NAME": "Ubuntu",
+      "PRETTY_NAME": "Ubuntu 26.04.1 LTS",
+      "PRIVACY_POLICY_URL": "https://www.ubuntu.com/legal/terms-and-policies/privacy-policy",
+      "SUPPORT_URL": "https://help.ubuntu.com/",
+      "UBUNTU_CODENAME": "resolute",
+      "VERSION": "26.04.1 LTS (Resolute Raccoon)",
+      "VERSION_CODENAME": "resolute",
+      "VERSION_ID": "26.04"
+    },
+    "python": {
+      "executable": "/usr/bin/python3",
+      "implementation": "CPython",
+      "version": "3.14.4"
+    },
+    "tools": {
+      "bash": "GNU bash, version 5.3.9(1)-release (x86_64-pc-linux-gnu)",
+      "bwrap": "bubblewrap 0.11.1",
+      "git": "git version 2.53.0",
+      "python3": "Python 3.14.4",
+      "sh": "sh"
+    },
+    "uid": 1000
+  },
+  "labels": {
+    "host_local_scope": "host-process-baseline (not a booted OS image)",
+    "os_targets_available": []
+  },
+  "profiles": {
+    "extended": {
+      "default_max_per_family": 8,
+      "default_repeats": 3,
+      "description": "Broader safe run; long tasks scaled but still bounded by timeout",
+      "long_task_multiplier": 40.0,
+      "timeout_scale": 2.0
+    },
+    "quick": {
+      "default_max_per_family": 2,
+      "default_repeats": 1,
+      "description": "Fast smoke subset of safe workloads",
+      "long_task_multiplier": 1.0,
+      "timeout_scale": 1.0
+    },
+    "standard": {
+      "default_max_per_family": 4,
+      "default_repeats": 1,
+      "description": "Initial safe run subset with light scaled long task",
+      "long_task_multiplier": 2.0,
+      "timeout_scale": 1.0
+    }
+  },
+  "qemu_boot": {
+    "accel_supported": [
+      "tcg"
+    ],
+    "available": true,
+    "binary": "qemu-system-x86_64",
+    "bounds": {
+      "image_bytes": 65536,
+      "max_image_mb": 64,
+      "max_memory_mb": 256,
+      "max_timeout_s": 30.0,
+      "min_memory_mb": 16,
+      "min_timeout_s": 0.2
+    },
+    "fixture_builder_version": "bloodos-qemu-boot-fixture-v1",
+    "fixture_modes": [
+      "success",
+      "failure",
+      "timeout",
+      "bad_checksum",
+      "wrong_nonce"
+    ],
+    "labels": {
+      "configured_os_image_scope": "qemu-os-boot (only with explicit image-role os-image and guest serial marker)",
+      "fixture_scope": "qemu-boot-fixture-not-os",
+      "never_claim_fixture_as_os": true
+    },
+    "version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)"
+  },
+  "sandbox": {
+    "bwrap_path": "/usr/bin/bwrap",
+    "bwrap_version": "bubblewrap 0.11.1",
+    "probe": "minimal constructed root + unshared namespaces + python3 + hidden host path denial",
+    "probe_returncode": 0,
+    "probe_stderr": "",
+    "probe_stdout": "bwrap-ok",
+    "reason": null,
+    "usable": true
+  },
+  "sandbox_mount_policy": {
+    "denied_host_roots": [
+      "/",
+      "/home",
+      "/root",
+      "/etc/shadow",
+      "/etc/hostname",
+      "/var/log",
+      "/usr/local",
+      "/opt",
+      "/srv",
+      "/mnt",
+      "/media",
+      "/run",
+      "host /tmp",
+      "host /dev",
+      "host /proc"
+    ],
+    "mounts": [
+      {
+        "destination": "/",
+        "mode": "tmpfs",
+        "source": ""
+      },
+      {
+        "destination": "/usr/bin",
+        "mode": "ro",
+        "source": "/usr/bin"
+      },
+      {
+        "destination": "/usr/sbin",
+        "mode": "ro",
+        "source": "/usr/sbin"
+      },
+      {
+        "destination": "/usr/lib",
+        "mode": "ro",
+        "source": "/usr/lib"
+      },
+      {
+        "destination": "/usr/lib64",
+        "mode": "ro",
+        "source": "/usr/lib64"
+      },
+      {
+        "destination": "/usr/libexec",
+        "mode": "ro",
+        "source": "/usr/libexec"
+      },
+      {
+        "destination": "/usr/share",
+        "mode": "ro",
+        "source": "/usr/share"
+      },
+      {
+        "destination": "/bin",
+        "mode": "symlink",
+        "source": "usr/bin"
+      },
+      {
+        "destination": "/sbin",
+        "mode": "symlink",
+        "source": "usr/sbin"
+      },
+      {
+        "destination": "/lib",
+        "mode": "symlink",
+        "source": "usr/lib"
+      },
+      {
+        "destination": "/lib64",
+        "mode": "symlink",
+        "source": "usr/lib64"
+      },
+      {
+        "destination": "/etc",
+        "mode": "dir",
+        "source": ""
+      },
+      {
+        "destination": "/etc/os-release",
+        "mode": "ro",
+        "source": "/etc/os-release"
+      },
+      {
+        "destination": "/etc/alternatives",
+        "mode": "ro",
+        "source": "/etc/alternatives"
+      },
+      {
+        "destination": "/etc/passwd",
+        "mode": "ro",
+        "source": "/etc/passwd"
+      },
+      {
+        "destination": "/etc/group",
+        "mode": "ro",
+        "source": "/etc/group"
+      },
+      {
+        "destination": "/etc/nsswitch.conf",
+        "mode": "ro",
+        "source": "/etc/nsswitch.conf"
+      },
+      {
+        "destination": "/etc/ld.so.cache",
+        "mode": "ro",
+        "source": "/etc/ld.so.cache"
+      },
+      {
+        "destination": "/var",
+        "mode": "dir",
+        "source": ""
+      },
+      {
+        "destination": "/var/lib",
+        "mode": "dir",
+        "source": ""
+      },
+      {
+        "destination": "/var/lib/dpkg",
+        "mode": "ro",
+        "source": "/var/lib/dpkg"
+      },
+      {
+        "destination": "/sys",
+        "mode": "dir",
+        "source": ""
+      },
+      {
+        "destination": "/sys/block",
+        "mode": "ro",
+        "source": "/sys/block"
+      },
+      {
+        "destination": "/proc",
+        "mode": "proc",
+        "source": ""
+      },
+      {
+        "destination": "/dev",
+        "mode": "dev",
+        "source": ""
+      },
+      {
+        "destination": "/tmp",
+        "mode": "tmpfs",
+        "source": ""
+      },
+      {
+        "destination": "/home",
+        "mode": "tmpfs",
+        "source": ""
+      }
+    ],
+    "policy_sha256": "f9799712603f7d811c1b391e19337157a5793e594500fe2cc996d79c170fdb6b",
+    "policy_version": "minimal-root-v2",
+    "scratch_workdir": {
+      "destination": "/tmp/work",
+      "mode": "rw"
+    }
+  },
+  "targets": [
+    {
+      "available": false,
+      "capabilities": {
+        "agent_harness_execution": false,
+        "boot_measurement": false,
+        "hardware_measurement": false,
+        "human_protocol": false,
+        "network_isolation": false,
+        "os_image_boot": false,
+        "reboot_control": false,
+        "sandbox_isolation": false,
+        "shell": false,
+        "target_os_kernel": false,
+        "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced.",
+        "workload_execution": false
+      },
+      "evidence_scope": "target-os-boot",
+      "id": "bloodos-vm",
+      "kind": "deferred",
+      "label": "BloodOS full Ubuntu-equivalent image (deferred adapter contract)",
+      "requires_for_activation": [
+        "bootable VM image or remote machine",
+        "boot start/ready timestamp evidence source",
+        "guest-side runner bundle deployment (same framework, read-only mount)",
+        "reboot/readiness marker contract"
+      ],
+      "sandbox_mode": "deferred",
+      "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced."
+    },
+    {
+      "available": true,
+      "capabilities": {
+        "agent_harness_execution": true,
+        "boot_measurement": false,
+        "hardware_measurement": true,
+        "human_protocol": true,
+        "network_isolation": true,
+        "os_image_boot": false,
+        "reboot_control": false,
+        "sandbox_isolation": true,
+        "shell": true,
+        "target_os_kernel": false,
+        "workload_execution": true
+      },
+      "evidence_scope": "host-process-baseline",
+      "id": "host-local",
+      "kind": "local",
+      "label": "Current host process baseline (NOT a booted BloodOS/T3OS/Ubuntu OS image)",
+      "requires_for_activation": [],
+      "sandbox_mode": "bwrap",
+      "unavailable_reason": null
+    },
+    {
+      "available": false,
+      "capabilities": {
+        "agent_harness_execution": false,
+        "boot_measurement": false,
+        "hardware_measurement": false,
+        "human_protocol": false,
+        "network_isolation": false,
+        "os_image_boot": false,
+        "reboot_control": false,
+        "sandbox_isolation": false,
+        "shell": false,
+        "target_os_kernel": false,
+        "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced.",
+        "workload_execution": false
+      },
+      "evidence_scope": "target-os-boot",
+      "id": "other-vm",
+      "kind": "deferred",
+      "label": "Other candidate OS image (deferred adapter contract)",
+      "requires_for_activation": [
+        "VM image or remote machine",
+        "boot start/ready timestamp evidence source",
+        "guest-side runner bundle deployment"
+      ],
+      "sandbox_mode": "deferred",
+      "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced."
+    },
+    {
+      "available": false,
+      "capabilities": {
+        "agent_harness_execution": false,
+        "boot_measurement": false,
+        "hardware_measurement": false,
+        "human_protocol": false,
+        "network_isolation": false,
+        "os_image_boot": false,
+        "reboot_control": false,
+        "sandbox_isolation": false,
+        "shell": false,
+        "target_os_kernel": false,
+        "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced.",
+        "workload_execution": false
+      },
+      "evidence_scope": "target-os-boot",
+      "id": "ubuntu-t3os-vm",
+      "kind": "deferred",
+      "label": "Ubuntu T3OS reference image (deferred adapter contract)",
+      "requires_for_activation": [
+        "Ubuntu T3OS VM image or remote machine",
+        "boot start/ready timestamp evidence source",
+        "guest-side runner bundle deployment",
+        "matching hardware profile with comparison target"
+      ],
+      "sandbox_mode": "deferred",
+      "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced."
+    },
+    {
+      "available": false,
+      "capabilities": {
+        "agent_harness_execution": false,
+        "boot_measurement": false,
+        "hardware_measurement": false,
+        "human_protocol": false,
+        "network_isolation": false,
+        "os_image_boot": false,
+        "reboot_control": false,
+        "sandbox_isolation": false,
+        "shell": false,
+        "target_os_kernel": false,
+        "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced.",
+        "workload_execution": false
+      },
+      "evidence_scope": "target-os-boot",
+      "id": "ubuntu-vm",
+      "kind": "deferred",
+      "label": "Ubuntu reference image (deferred adapter contract)",
+      "requires_for_activation": [
+        "Ubuntu VM image or remote machine",
+        "boot start/ready timestamp evidence source",
+        "guest-side runner bundle deployment",
+        "matching hardware profile with comparison target"
+      ],
+      "sandbox_mode": "deferred",
+      "unavailable_reason": "A bounded QEMU boot-evidence adapter exists and is tested with the evaluation boot fixture, but no configured OS image or VM workload runner is wired for this target; no OS image result has been produced."
+    }
+  ],
+  "workloads": {
+    "dimensions": [
+      "agent_completion",
+      "boot",
+      "compatibility",
+      "correctness",
+      "hardware",
+      "human_completion",
+      "interference",
+      "io",
+      "long_tasks",
+      "multi_model_harness",
+      "permission_failures",
+      "recovery",
+      "resource",
+      "security",
+      "stability",
+      "tokens_calls"
+    ],
+    "family_count": 20,
+    "suite_sha256": "22d559ea8f1f816709d0e8d1c8d31bdaa4de9485539b2b520bbda4a61e74e8aa"
+  }
+}

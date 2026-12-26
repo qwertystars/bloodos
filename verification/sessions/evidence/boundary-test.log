@@ -1,0 +1,16 @@
+$ /home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood --db /home/srijan/.cache/tmp/opencode/verif-sessions.zWSQji/boundary/db test --engine native .
+query-v2 test scope=reaching
+sessions.boundary.boundary: overflowing logical clock traps instead of explicit failure (depth 0, Direct) native
+  fail cases=1: blood trap: integer_overflow in sessions:sessions.Realm.advance at sessions.blood:349
+backtrace:
+  #0 sessions_sessions.Realm.advance (0x5a492c042985)
+  #1 sessions_sessions.boundary.boundary__overflowing_logical_clock_t (0x5a492c0454a3)
+  #2 entry.report (0x5a492c046d8f)
+  #3 main (0x5a492c047198)
+  #4 0x7bbd40c2a600
+  #5 0x7bbd40c2a717
+  #6 _start (0x5a492c03f1e4)
+
+  rerun: blood test 'sessions.boundary.boundary: overflowing logical clock traps instead of explicit failure' --engine native
+listed=0 picked=1 executed=1 passed=0 failed=1 skipped=0 refused=0
+exit=1

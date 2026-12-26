@@ -1,0 +1,135 @@
+# ADR-0007: Evidence, claim levels, and change control (no ABI freeze)
+
+- **Status:** Proposed meta-decision applying across the provisional architecture.
+- **Related:** [../GATES.md](../GATES.md), [../EXPERIMENTS.md](../EXPERIMENTS.md),
+  [../INTERFACES.md](../INTERFACES.md), [../REFERENCES.md](../REFERENCES.md).
+
+## Context and evidence
+
+- The evaluation framework currently proves only that host-process workloads/sandboxes/mock agent
+  accounting work; its own reports label results `host-process-baseline`, `os_boot_measured=false`,
+  `host_baseline_only=true`, not comparative OS evidence. VM/SSH adapters are deferred and refuse
+  to pretend they ran ([evaluation/README.md](../../evaluation/README.md),
+  [evaluation/ADAPTERS.md](../../evaluation/ADAPTERS.md),
+  [evaluation/results/initial-host-baseline/report.md](../../evaluation/results/initial-host-baseline/report.md)).
+- T3OS's published performance claims have no reproducible public evaluation artifacts; independent
+  checks verified mechanisms only ([research/t3os/REPORT.md](../../research/t3os/REPORT.md)).
+- The Ubuntu inventory's historical verification report preserves earlier findings; current
+  [verification/inventory/RECHECK.md](../../verification/inventory/RECHECK.md) records recheck
+  evidence while residual trust-anchor/architectural gaps are tracked in
+  [coordination/status.json](../../coordination/status.json) and
+  [coordination/root-causes.json](../../coordination/root-causes.json). Explicit offline
+  verification exists (`inventory/scripts/verify_external_trust.py`,
+  `inventory/trust/external-anchor.json`, tests) with host ubuntu-keyring/dpkg provenance and
+  trusted gpg/gpgv limits, while default fetch/build still uses repo-local keyring/lock and
+  manifest/list side files remain unsigned/lock-only. Inventory outputs are not pending
+  regeneration.
+- Boot, memory, recovery, sessions, and compatibility verification reports/rechecks
+  ([verification/boot/REPORT.md](../../verification/boot/REPORT.md),
+  [verification/memory/REPORT.md](../../verification/memory/REPORT.md),
+  [verification/recovery/REPORT.md](../../verification/recovery/REPORT.md),
+  [verification/recovery/RECHECK.md](../../verification/recovery/RECHECK.md),
+  [verification/recovery/D2-RECHECK.md](../../verification/recovery/D2-RECHECK.md),
+  [verification/sessions/REPORT.md](../../verification/sessions/REPORT.md),
+  [verification/sessions/RECHECK.md](../../verification/sessions/RECHECK.md),
+  [verification/compatibility/REPORT.md](../../verification/compatibility/REPORT.md)) preserve
+  historical evidence and confirm narrow fixture/model/static behaviors while disclosing residual
+  scope limits (boot safety/emitter/host-toolchain caveats, memory handoff defects, non-enforcement/
+  full-I3 gaps, static compatibility metadata/coverage defects/static-only). Mutable finding/fix
+  dispositions live in [coordination/status.json](../../coordination/status.json) and
+  [coordination/root-causes.json](../../coordination/root-causes.json); model/fixture/static checks
+  are not guest/OS evidence.
+- Research says no tested architecture is Ubuntu-equivalent, and microbenchmark/component evidence
+  does not establish desktop/OS performance or security composition
+  ([research/systems/README.md](../../research/systems/README.md),
+  [research/systems/historical-os.md](../../research/systems/historical-os.md)).
+- Prematurely freezing an ABI/interface before implementation/compatibility evidence risks
+  locking in unvalidated assumptions and recreating legacy coupling; no implementation evidence
+  exists yet for a BloodOS ABI.
+
+## Decision (provisional)
+
+1. **Gate every claim.** Use [../GATES.md](../GATES.md) G0–G8 and central release criteria
+   [coordination/release-criteria.json](../../coordination/release-criteria.json) (owned by the
+   coordination lane) as the minimum evidence for equivalence, independence, all-Blood coverage,
+   security, hardware, usability, or performance. A boot marker, host baseline, metadata count,
+   research note, mock agent or prototype is not an implemented OS result.
+2. **No performance assumption or extrapolation.** Do not assume/claim IPC latency, microkernel
+   overhead, language-safety speed, boot speed, GPU/latency/power/update/build/install times, or
+   compatibility-domain cost. Measure on named artifacts/hardware/workloads with paired baselines
+   only after correctness gates (E14); report variance/limits; define targets only from measured
+   baselines/declared UX requirements.
+3. **No ABI freeze.** Interfaces I1–I5 are versioned logical contracts with capability negotiation
+   and explicit failures. Serialization, syscall numbers, binary layouts, token formats, filesystem/
+   package formats and schema registry remain experimental. Any ABI/format freeze requires a new
+   ADR with implementation, compatibility and migration evidence; minor evolution is negotiated
+   and tested for unknown/unsupported fields/capabilities.
+4. **Evidence labels and anti-mixing rules.** Preserve harness labels (`host-process-baseline`,
+   `mock`, `target-os-boot`, etc.), keep missing accounting `null`, report skips as skips, require
+   sealed external holdout for final selection and real provider/human records for human/agent
+   claims; comparisons refuse mismatched plan/scope/hardware/profile/repeats/split or mock-real
+   mixing. Never estimate boot from host or count VM pass as hardware qualification.
+5. **Six-rule/cheapest-first operation.** Order work by true dependencies; one writer per shared
+   artifact/interface; scope guards to root cause/exact location; re-check decisions each wave for
+   duplicates/contradictions; reuse pinned/finished work; put time/process/fault/provider boundaries
+   behind virtual clocks/deterministic models/injected faults where possible; run static/link/type
+   → targeted unit/model → integration → guest → real hardware/human checks in that order and stop
+   at first failure.
+6. **Change/contradiction control.** Keep claims as pointers to authoritative artifacts, not
+   duplicated live counts or mutable verdicts. When documents conflict with verified artifacts,
+   record both, correct/deprecate the weaker claim, and update references/tests. Prefer stable
+   links to [coordination/status.json](../../coordination/status.json) and
+   [coordination/root-causes.json](../../coordination/root-causes.json) (and latest verification
+   reports) for current mutable dispositions; preserve historical reports/rechecks and never cite
+   their superseded findings as current. Any experiment falsifying an ADR triggers a written ADR
+   revision/reopen rather than silent scope change; provisional decisions expire/review after
+   their gates.
+7. **Failure honesty.** Unknown causes stop/report affected units; no widening guards to hide
+   symptoms; no retries/caps that silently turn failures into pass. Failed/pending/uncertain states
+   remain distinct.
+
+## Alternatives considered
+
+| Alternative | Why not provisional choice |
+|---|---|
+| Select/freeze final architecture, ABI and performance targets now | Research explicitly leaves alternatives unranked and no implementation/guest evidence exists; premature freeze locks in untested assumptions/coupling |
+| Let each service define its own interface/versioning | Fragmentation and accidental de facto ABI; shared logical contracts I1–I5 with one owner/versioning rule are needed for parity/ports/recovery |
+| Treat host-process/mock/VM as sufficient evidence | Misleading labels and false OS claims; VM/host evidence cannot establish hardware/real-user/real-agent/performance equivalence |
+| Assume microkernel/Blood/capability performance from literature | Microbenchmarks/prototypes don't establish desktop workloads; measurement required before claims; design may still be revised |
+| Copy live inventory/status counts or mutable verdicts into every doc/index | Generated artifacts/finding dispositions can change; stale duplicates become contradictions; point to coordination status/root causes and authoritative report paths while preserving historical evidence |
+| Allow scope widening when a check fails | Hides root cause and invalidates evidence; guards must be root-cause/exact-place scoped and failures reported |
+
+## Falsifiable tests (meta-tests and gate enforcement)
+
+- `python3 -B architecture/check_references.py` passes: all architecture relative links/paths
+  exist, boot hashes/ELF and verification evidence are present, inventory build-lock output
+  hashes/current structural invariants (zero self-loops, active/inactive separation, snap
+  channel/revision, unique-field maps, residual trust caveat) verify, compatibility selection/debs/
+  static extraction limits and independent verification evidence verify, memory/recovery/sessions
+  report chains and preserved historical hashes verify, stable coordination status links are
+  present, and recorded claims have evidence pointers. Any broken link/hash/invariant or legacy
+  boot wording fails. Historical reports are not overwritten; latest rechecks/status links carry
+  current disposition.
+- Existing coordination/evaluation validators reject mismatched evidence: `compare.py` refuses
+  mixed scopes/mocks/hardware/plans; deferred target adapters are not reported as executed;
+  reports carry explicit non-claims. Any accepted false claim fails.
+- Every architecture claim in review maps to a gate and evidence artifact; claims without a gate
+  are flagged. No "Ubuntu-equivalent", "independent", "all-Blood", "secure", "performance/better",
+  or "hardware-supported" statement may bypass G8/G7/G6/G1 evidence.
+- Interface evolution test: adding a minor field/capability or receiving an unknown optional field
+  follows the declared negotiation/error rules; breaking major change triggers explicit migration/
+  version failure. A hidden layout dependency frozen in tests fails.
+- Experiment/gate workflow audit: failing cheap check stops promotion; guard scope recorded; skipped
+  capabilities reported; contradiction log updated; ADR revision recorded when decision changes.
+- Sealed holdout contract: final selection requires external/sealed key fingerprint; unsealed local
+  key is marked procedural/unsealed. Mock or host baseline never promoted to real-model/OS evidence.
+
+## Consequences and reopen triggers
+
+- **Costs:** more documentation/gates/test discipline and potentially slower decision cadence;
+  experiments may invalidate architecture direction, requiring rework.
+- **Reopen if:** any evidence label is violated; gate tests cannot be enforced; hidden ABI/layout
+  commitments accumulate contrary to this ADR; coordination/release criteria change; or a cheaper
+  evidence path proves a gate property without losing rigor. Provisional architecture must be
+  re-reviewed after each gate wave and before any ABI freeze or release claim.
+- **Gates:** applies to all gates G0–G8; not itself a substitute for OS evidence.

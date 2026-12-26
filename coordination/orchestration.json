@@ -1,0 +1,642 @@
+{
+  "schema": 1,
+  "type": "orchestration_config",
+  "updated": "2026-12-26",
+  "config_version": 2,
+  "orchestrator_version": "1.1.0",
+  "description": "Central bounded build/test orchestration for existing BloodOS components and validation suites. Every suite works on private scratch copies/caches outside the repository; source trees and independent evidence are preserved.",
+  "bounds": {
+    "default_timeout_s": 60,
+    "max_timeout_s": 180,
+    "max_total_duration_s": 300,
+    "max_output_bytes": 2000000,
+    "max_log_tail_chars": 8000
+  },
+  "scratch": {
+    "default_root": "~/.cache/tmp/opencode/bloodos-coordination-orch",
+    "private_mode": "0700",
+    "preserve_repo": true,
+    "policy": "Scratch root must resolve outside the repository; each run/suite gets a fresh private directory with private caches/db/pkgcache and clean HOME/TMPDIR. Scratch is removed and verified absent after the run."
+  },
+  "boot_artifacts": {
+    "out_dir": "boot/out",
+    "manifest": "SHA256SUMS",
+    "manifest_sha256": "256035dab7cb90b61c3c1b737889ca8ea66822187672cee11cfe79fc111474db",
+    "files": {
+      "boot-image.elf": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+      "kernel-payload.elf": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea"
+    },
+    "fail_closed": "Manifest and both artifacts plus explicitly pinned legacy-v1 historical archive tree must exist. Top-level and archive manifest bytes must match pinned SHA-256; manifest entries must exactly equal configured files; each file hash must match manifest and pin; every directory/file under out_dir must be declared/pinned; any missing, extra/unlisted, symlink, duplicate, malformed, stale, changed, or mismatched artifact fails closed. This verifies historical pinned artifacts only and makes no current-source rebuild claim.",
+    "scope": "historical_pinned_artifacts_only_not_current_source_rebuild",
+    "archives": {
+      "legacy-v1": {
+        "manifest": "SHA256SUMS",
+        "manifest_sha256": "256035dab7cb90b61c3c1b737889ca8ea66822187672cee11cfe79fc111474db",
+        "files": {
+          "boot-image.elf": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+          "kernel-payload.elf": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea"
+        }
+      }
+    }
+  },
+  "suites": [
+    {
+      "id": "sessions-model",
+      "title": "Session ownership/delegation policy model (VM checks)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": true,
+      "copies": [
+        "components/sessions"
+      ],
+      "preserve_paths": [
+        "components/sessions"
+      ],
+      "workdir": "{repo}/components/sessions",
+      "required_prerequisites": [
+        "tool:python3",
+        "blood"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 45,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "steps": [
+        {
+          "name": "blood-check",
+          "argv": [
+            "{blood}",
+            "--db",
+            "{db}",
+            "check",
+            "."
+          ]
+        },
+        {
+          "name": "blood-lint",
+          "argv": [
+            "{blood}",
+            "--db",
+            "{db}",
+            "lint",
+            "."
+          ]
+        },
+        {
+          "name": "blood-test-vm",
+          "argv": [
+            "{blood}",
+            "--db",
+            "{db}",
+            "test",
+            "--engine",
+            "vm",
+            "."
+          ]
+        },
+        {
+          "name": "blood-random-vm",
+          "argv": [
+            "{blood}",
+            "--db",
+            "{db}",
+            "test",
+            "--engine",
+            "vm",
+            "-k",
+            "randomized",
+            "--seeds",
+            "0:64",
+            "."
+          ]
+        }
+      ],
+      "scope": "policy_model_only_not_enforcement_or_os_evidence"
+    },
+    {
+      "id": "recovery-model",
+      "title": "Transactional recovery record model (isolated component harness)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": true,
+      "copies": [
+        "components/recovery"
+      ],
+      "preserve_paths": [
+        "components/recovery"
+      ],
+      "workdir": "{repo}/components/recovery",
+      "required_prerequisites": [
+        "tool:bash",
+        "blood"
+      ],
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "timeout_s": 45,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_RECOVERY_WORK": "{suite_root}/recovery-work",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "component-test-sh",
+          "argv": [
+            "bash",
+            "./test.sh"
+          ]
+        }
+      ],
+      "scope": "deterministic_recovery_record_model_only_not_durability_or_g4_evidence"
+    },
+    {
+      "id": "memory-model",
+      "title": "No-heap physical-frame allocator model (isolated component harness)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": true,
+      "copies": [
+        "components/memory"
+      ],
+      "preserve_paths": [
+        "components/memory"
+      ],
+      "workdir": "{repo}/components/memory",
+      "required_prerequisites": [
+        "tool:bash",
+        "blood",
+        "tool:file",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:strings",
+        "tool:sha256sum",
+        "tool:grep"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 45,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{suite_root}/no-toolchain",
+        "BLOODOS_MEMORY_WORK": "{suite_root}/memory-work",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "steps": [
+        {
+          "name": "component-test-sh",
+          "argv": [
+            "bash",
+            "./test.sh"
+          ]
+        }
+      ],
+      "scope": "allocator_model_only_not_booted_guest_or_heap_runtime"
+    },
+    {
+      "id": "boot-artifacts",
+      "title": "Pinned boot artifact integrity (fail closed on stale/mismatch)",
+      "kind": "boot_artifact_integrity",
+      "default_enabled": true,
+      "preserve_paths": [
+        "boot/out"
+      ],
+      "required_prerequisites": [],
+      "optional_prerequisites": [],
+      "timeout_s": 10,
+      "scope": "historical_pinned_artifacts_only_not_current_source_rebuild"
+    },
+    {
+      "id": "elf-model",
+      "title": "ELF64 load-plan static validator model (opt-in; isolated component harness)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "components/elf",
+        "compatibility/debs.lock.json",
+        "compatibility/primary/debs"
+      ],
+      "preserve_paths": [
+        "components/elf",
+        "compatibility/debs.lock.json",
+        "compatibility/primary/debs"
+      ],
+      "workdir": "{repo}/components/elf",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:file",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:strings",
+        "tool:timeout",
+        "tool:grep"
+      ],
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "timeout_s": 45,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_ELF_WORK": "{suite_root}/elf-work",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "component-test-sh",
+          "argv": [
+            "bash",
+            "./test.sh"
+          ]
+        }
+      ],
+      "scope": "static_elf_load_plan_metadata_only_not_mapping_execution_or_runtime_equivalence"
+    },
+    {
+      "id": "compatibility-tests",
+      "title": "Compatibility static-slice validation suite (isolated copy + inventory; opt-in while lane updates)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "compatibility",
+        "inventory"
+      ],
+      "preserve_paths": [
+        "compatibility",
+        "inventory"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:python3",
+        "tool:dpkg-deb",
+        "tool:readelf",
+        "tool:nm",
+        "tool:gpgv"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 90,
+      "env": {
+        "BLOODOS_COMPAT_TMP": "{tmp}",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONPATH": "{repo}/compatibility/scripts"
+      },
+      "steps": [
+        {
+          "name": "compatibility-unittest",
+          "argv": [
+            "{python}",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "compatibility/tests",
+            "-v"
+          ]
+        }
+      ],
+      "scope": "static_compatibility_slice_validation_only_not_runtime_compatibility"
+    },
+    {
+      "id": "evaluation-tests",
+      "title": "Independent evaluation framework validation suite (isolated copy)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "evaluation",
+        "boot",
+        "toolchain"
+      ],
+      "preserve_paths": [
+        "evaluation",
+        "boot",
+        "toolchain"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:python3",
+        "tool:qemu-system-x86_64"
+      ],
+      "optional_prerequisites": [
+        "tool:bwrap"
+      ],
+      "timeout_s": 120,
+      "env": {
+        "PYTHONPATH": "{repo}/evaluation",
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "steps": [
+        {
+          "name": "evaluation-unittest",
+          "argv": [
+            "{python}",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "evaluation/tests",
+            "-v"
+          ]
+        }
+      ],
+      "scope": "host_evaluation_framework_validation_only_not_booted_os_result"
+    },
+    {
+      "id": "inventory-tests",
+      "title": "Inventory regression suite (isolated copy; bounded rebuild)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "inventory"
+      ],
+      "preserve_paths": [
+        "inventory"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:python3",
+        "tool:gpgv"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 180,
+      "env": {
+        "PYTHONDONTWRITEBYTECODE": "1"
+      },
+      "steps": [
+        {
+          "name": "inventory-unittest",
+          "argv": [
+            "{python}",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "inventory/tests",
+            "-v"
+          ]
+        }
+      ],
+      "scope": "metadata_inventory_regression_only_not_installed_state_or_closure"
+    },
+    {
+      "id": "boot-milestone-current",
+      "title": "Current boot/toolchain source rebuild (NOT historical artifact proof; may fail if current sources need different compiler/backend)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "boot",
+        "toolchain"
+      ],
+      "preserve_paths": [
+        "boot",
+        "toolchain"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "blood",
+        "tool:timeout",
+        "tool:readelf",
+        "tool:strings",
+        "tool:sha256sum",
+        "tool:cmp",
+        "tool:cp",
+        "tool:chmod",
+        "tool:grep"
+      ],
+      "optional_prerequisites": [
+        "tool:qemu-system-x86_64",
+        "llvm-bin"
+      ],
+      "timeout_s": 75,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{suite_root}/no-toolchain",
+        "BLOODOS_BOOT_WORK": "{suite_root}/boot-work",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "boot-test-sh",
+          "argv": [
+            "bash",
+            "./boot/test.sh"
+          ]
+        }
+      ],
+      "scope": "current_source_rebuild_not_historical_artifact_proof"
+    },
+    {
+      "id": "verification-compatibility",
+      "title": "Independent compatibility verification suite (isolated copy)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "verification/compatibility",
+        "compatibility",
+        "inventory"
+      ],
+      "preserve_paths": [
+        "verification/compatibility",
+        "compatibility",
+        "inventory"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "tool:dpkg-deb",
+        "tool:readelf",
+        "tool:nm",
+        "tool:gpgv",
+        "tool:sha256sum",
+        "tool:diff",
+        "tool:find",
+        "tool:xargs",
+        "tool:git"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 150,
+      "env": {
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "GIT_DIR": "{git_dir}"
+      },
+      "steps": [
+        {
+          "name": "compatibility-verification-run",
+          "argv": [
+            "bash",
+            "./verification/compatibility/run.sh"
+          ]
+        }
+      ],
+      "scope": "independent_static_compatibility_recheck_only_not_runtime_equivalence"
+    },
+    {
+      "id": "verification-memory",
+      "title": "Independent memory verification suite (isolated copy)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "verification/memory",
+        "components/memory",
+        "boot/out",
+        "boot/kernel",
+        "toolchain/boot_emit"
+      ],
+      "preserve_paths": [
+        "verification/memory",
+        "components/memory",
+        "boot/out",
+        "boot/kernel",
+        "toolchain/boot_emit"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:objdump",
+        "tool:file",
+        "tool:sha256sum",
+        "tool:grep"
+      ],
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "timeout_s": 120,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{suite_root}/no-toolchain",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "GIT_DIR": "{git_dir}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "memory-verification-run",
+          "argv": [
+            "bash",
+            "./verification/memory/run.sh"
+          ]
+        }
+      ],
+      "scope": "independent_memory_model_verification_only_not_booted_guest_evidence",
+      "setup_dirs": [
+        "{home}/.cache/tmp/opencode"
+      ]
+    },
+    {
+      "id": "verification-sessions-recheck",
+      "title": "Independent sessions recheck suite (isolated copy; preserves copied historical artifacts)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "verification/sessions",
+        "components/sessions"
+      ],
+      "preserve_paths": [
+        "verification/sessions",
+        "components/sessions"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "blood",
+        "tool:sha256sum",
+        "tool:diff",
+        "tool:grep",
+        "tool:git"
+      ],
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "timeout_s": 120,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}",
+        "GIT_DIR": "{git_dir}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "sessions-recheck-run",
+          "argv": [
+            "bash",
+            "./verification/sessions/run_recheck.sh"
+          ]
+        }
+      ],
+      "scope": "independent_sessions_policy_model_recheck_only_not_enforcement"
+    },
+    {
+      "id": "verification-recovery",
+      "title": "Independent recovery verification/recheck suite (isolated copy; preserves copied historical artifacts)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "verification/recovery",
+        "components/recovery"
+      ],
+      "preserve_paths": [
+        "verification/recovery",
+        "components/recovery"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "blood",
+        "tool:sha256sum",
+        "tool:grep"
+      ],
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "timeout_s": 120,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "recovery-verification-run",
+          "argv": [
+            "bash",
+            "./verification/recovery/test.sh"
+          ]
+        }
+      ],
+      "scope": "independent_recovery_model_recheck_only_not_durability_or_g4"
+    }
+  ]
+}

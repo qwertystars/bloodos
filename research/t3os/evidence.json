@@ -1,0 +1,135 @@
+{
+  "snapshot_utc": "2026-12-26T07:26:09Z",
+  "project": "pingdotgg/t3os",
+  "upstream": "https://github.com/pingdotgg/t3os",
+  "primary_sources": {
+    "repo": "https://github.com/pingdotgg/t3os",
+    "readme_at_pin": "https://github.com/pingdotgg/t3os/blob/808d72338a3f6459b57f8f6be5b9ac6f38ce233f/README.md",
+    "site": "https://t3os.dev",
+    "theo_launch_post": "https://x.com/theo/status/2136532744041607632",
+    "theo_launch_post_text_via_fxtwitter": "https://api.fxtwitter.com/theo/status/2136532744041607632",
+    "theo_launch_post_created_at": "2026-12-25T18:41:15Z"
+  },
+  "pin": {
+    "version": "0.0.6",
+    "stage": "alpha",
+    "tag": "v0.0.6",
+    "tag_commit": "808d72338a3f6459b57f8f6be5b9ac6f38ce233f",
+    "main_head": "808d72338a3f6459b57f8f6be5b9ac6f38ce233f",
+    "release_published_at": "2026-12-26T04:05:10Z",
+    "base_iso": "ubuntu-26.04-live-server-amd64.iso",
+    "base_iso_sha256": "dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9",
+    "base_iso_url_in_build_sh": "https://releases.ubuntu.com/26.04/ubuntu-26.04-live-server-amd64.iso",
+    "layer_sha256_in_release": "478d923d316e1ee697022b2bd78310641599223a5c1fc8d01137b295082bfb3c"
+  },
+  "release_assets_v0_0_6": {
+    "t3os.tar.gz": {
+      "size": 291743,
+      "sha256": "3725e700b12125b541b2cef6ec493f026c0d5b58e06c5e1f816fa7127df16731",
+      "matches_t3os.tar.gz.sha256": true,
+      "matches_commit_tree_except": [
+        "generated stick/layer.sha256 added",
+        "tests/, site/, .github/, AGENTS.md, CLAUDE.md, .gitignore, .gitattributes, .coderabbit.yaml, bin/publish not shipped"
+      ]
+    },
+    "t3os.tar.gz.sha256": {
+      "size": 78,
+      "sha256": "09e31c3a9e9bd5070767d39ce03a22e9dd1a53e7be4fe7df5cd217d617cfbc03"
+    },
+    "t3os-packages.txt": {
+      "size": 46071,
+      "sha256": "3f76c5f468e7febe5c786709cf7cf5a90d528f26c77e2e5e66284efbe3aa1963",
+      "lines": 759
+    },
+    "t3os-packages.squashfs": {
+      "size": 1204457472,
+      "sha256": "478d923d316e1ee697022b2bd78310641599223a5c1fc8d01137b295082bfb3c",
+      "downloaded_or_hashed_locally": false,
+      "source": "GitHub release API asset digest"
+    },
+    "VERSION": {
+      "size": 74,
+      "sha256": "e3635567115a1b6dd29674420eff28bc8b4812e18e698bff1bb2ea1390df0849"
+    }
+  },
+  "upstream_release_ci": {
+    "workflow_run_id": 51893096426,
+    "url": "https://github.com/pingdotgg/t3os/actions/runs/51893096426",
+    "event": "workflow_dispatch",
+    "head_sha": "808d72338a3f6459b57f8f6be5b9ac6f38ce233f",
+    "conclusion": "success",
+    "jobs": {
+      "check / test (ubuntu-24.04)": "success",
+      "check / test (macos-26)": "success",
+      "check / lint": "success",
+      "install / install (tests/vm-install.sh)": "success",
+      "publish": "success"
+    },
+    "install_job_started": "2026-12-26T03:53:43Z",
+    "install_job_completed": "2026-12-26T04:03:07Z"
+  },
+  "local_reproduction": {
+    "environment": "Ubuntu-like host, Python 3.14.4, systemd-analyze present, nftables present, user namespaces available; run from /home/srijan/.cache/tmp/opencode/t3os-research",
+    "upstream_unit_tests": {
+      "command": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover tests -v",
+      "ran": 177,
+      "result": "OK",
+      "skipped": 0,
+      "duration_seconds": 21.843,
+      "log": "repro/unit-tests.log",
+      "notes": "Includes firewall namespace test, systemd unit verification, PyYAML autoinstall parse, desktop MCP tests, installer/screen/storage/firstboot/doctor/t3os/update/version tests."
+    },
+    "independent_eval": {
+      "script": "repro/independent_eval.py",
+      "log": "repro/independent-eval.log",
+      "passed": 16,
+      "total": 16,
+      "covers": [
+        "headless shell display policy vs stock inherited DISPLAY",
+        "nested agent isolation",
+        "env -u DISPLAY child persistence",
+        "symlink ownership guard",
+        "desktop_mcp MCP initialize/tools/list/tool call/error protocol",
+        "pinned VERSION and release tarball sha256"
+      ]
+    },
+    "independent_firewall": {
+      "script": "repro/firewall_eval.py",
+      "log": "repro/firewall-eval.log",
+      "expectations_matched": 7,
+      "total_expectations": 7,
+      "result": "PASS",
+      "covers": "actual firewall.nft in isolated user+net namespaces: internet reaches TCP 22 and UDP 41641 only; LAN reaches 22/3000/8080"
+    },
+    "not_run": [
+      "tests/vm-install.sh locally (requires KVM, ~12 GB RAM, ~30 GB disk, 3 GB Ubuntu ISO, sudo firewall block, 20-90 minutes; upstream release CI ran it successfully on the pinned commit)",
+      "physical hardware install",
+      "Tailscale/T3 Code/Claude/Codex login flows",
+      "full desktop Xvnc/openbox/VNC interaction on a live box"
+    ]
+  },
+  "open_work_at_snapshot": {
+    "open_issues": 21,
+    "open_prs_after_v0_0_6_count": 17,
+    "open_prs_after_v0_0_6": [
+      109,
+      111,
+      112,
+      113,
+      114,
+      115,
+      116,
+      117,
+      118,
+      119,
+      120,
+      121,
+      122,
+      123,
+      125,
+      126,
+      127
+    ],
+    "note": "Open PRs above are unmerged in v0.0.6 as of the snapshot; they are not part of the pinned release. #109 was opened before release but remained unmerged."
+  }
+}

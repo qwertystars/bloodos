@@ -1,0 +1,43 @@
+== independent emitter negative/adversarial controls ==
+2026-12-26T08:10:32Z
+emitter sha256: 9e3aaf5af047274deddb9ac234374c2e94f2c7213648048774a967b6b8b61105
+empty                  exit=1   output=no  stderr=boot.emit: payload is shorter than an ELF64 header 
+short                  exit=1   output=no  stderr=boot.emit: payload is shorter than an ELF64 header 
+notelf                 exit=1   output=no  stderr=boot.emit: payload is shorter than an ELF64 header 
+class32                exit=1   output=no  stderr=boot.emit: payload is not ELF64 little-endian 
+bigendian              exit=1   output=no  stderr=boot.emit: payload is not ELF64 little-endian 
+et_dyn                 exit=1   output=no  stderr=boot.emit: payload is not an executable (ET_EXEC) 
+aarch64                exit=1   output=no  stderr=boot.emit: payload is not x86-64 
+phent_bad              exit=1   output=no  stderr=boot.emit: payload has an unexpected program-header size 57 
+phnum0                 exit=1   output=no  stderr=boot.emit: payload has an unsupported program-header count 0 
+phnum17                exit=1   output=no  stderr=boot.emit: payload has an unsupported program-header count 17 
+phoff_past             exit=1   output=no  stderr=boot.emit: payload program headers run past the file 
+load_filesz0           exit=1   output=no  stderr=boot.emit: payload PT_LOAD must be non-empty with memsz == filesz 
+load_memsz_mismatch    exit=1   output=no  stderr=boot.emit: payload PT_LOAD must be non-empty with memsz == filesz 
+load_past_file         exit=1   output=no  stderr=boot.emit: payload PT_LOAD runs past the file 
+vaddr_low              exit=1   output=no  stderr=boot.emit: payload PT_LOAD at 1048576 is outside the boot window 
+vaddr_at_pt            exit=1   output=no  stderr=boot.emit: payload PT_LOAD at 16777216 is outside the boot window 
+vaddr_spans_pt         exit=1   output=no  stderr=boot.emit: payload PT_LOAD at 16776960 is outside the boot window 
+overlap                exit=1   output=no  stderr=boot.emit: payload PT_LOAD segments overlap 
+entry_outside          exit=1   output=no  stderr=boot.emit: payload entry 5242880 is not in a file-backed segment 
+bad_stub               exit=1   output=no  stderr=boot.emit: payload entry is not the pinned Blood direct-x64 start stub 
+rel_too_big            exit=1   output=no  stderr=boot.emit: payload entry's call target is outside the forward window 
+target_outside         exit=1   output=no  stderr=boot.emit: payload main 4210699 is not in a PT_LOAD segment 
+no_pt_load             exit=1   output=no  stderr=boot.emit: payload has no PT_LOAD segment 
+short_tail             exit=1   output=no  stderr=boot.emit: payload entry 4198403 is not in a file-backed segment 
+
+== CLI argument handling ==
+args=[                  ] exit=2 stderr=usage: boot_emit INPUT.elf OUTPUT.elf [--skip-call]
+args=[onlyone           ] exit=2 stderr=usage: boot_emit INPUT.elf OUTPUT.elf [--skip-call]
+args=[a b --bogus       ] exit=2 stderr=boot_emit: unknown option --bogus
+args=[a b c d           ] exit=2 stderr=usage: boot_emit INPUT.elf OUTPUT.elf [--skip-call]
+
+== pre-existing output is left untouched when input is rejected ==
+exit=1 before=a5c4718a11955dbd03a4742f7ea0f7105ec1ef5982920d3fe2579b5614daaf4e after=a5c4718a11955dbd03a4742f7ea0f7105ec1ef5982920d3fe2579b5614daaf4e content=SENTINEL
+
+== valid positive emit ==
+exit=0 output_exists=yes sha256=7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c
+== >64-byte non-ELF input (ELF magic check) ==
+exit=1 output_exists=no
+boot.emit: payload is not ELF
+Note: boot/test.sh uses 11-byte non-ELF input, which only exercises the <64-byte length check.

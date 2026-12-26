@@ -1,0 +1,59 @@
+== static fixture hash verification (no package code execution) ==
+verified dash: deb=563091a9b615a5a59951c2cc4478163d099df366a051113e8ce5bb2baab7f0c8 elf=c626229526bb58ec2d0f585f3c3ae1412e6f973b4353385042d11c38d8426917 prefix=912
+verified bash: deb=82d4aba3490578089d399921bf6444ad848468a23f2cb37262625b28e3615a76 elf=3efccc187bafa75ff1e37d246270ab3e7aa559f242c7a52bf3ec2a1b5450bdbd prefix=912
+verified zlib1g: deb=10084666f747247550c3e82f9a12cbfd9184c19241a42eb34d8893ecb8e03b35 elf=27fa6c6cb94fb5b099ead61758a300dbc392d1dbf307fff6c16a9b8e57fdc9de prefix=736
+verified libstdcxx6: deb=c5ec55659cb6ec16583cc929ec4fe4b2ef179708788120d98f0991745382a0a1 elf=131f4348936e57fe0dbc4aa5ea3cf6299795bee082349be9d5bd5adf595ca768 prefix=792
+extract_fixtures: hash-pinned fixtures verified
+PASS fixture verification
+== fixture extractor tests (Python stdlib, private byte handling) ==
+test_ar_reader_rejects_malformed_archives (test_extract_fixtures.ExtractFixturesTests.test_ar_reader_rejects_malformed_archives) ... ok
+test_manifest_pins_extract_real_prefixes (test_extract_fixtures.ExtractFixturesTests.test_manifest_pins_extract_real_prefixes) ... ok
+test_source_has_no_package_code_execution_primitives (test_extract_fixtures.ExtractFixturesTests.test_source_has_no_package_code_execution_primitives) ... ok
+test_tampered_manifest_pins_are_rejected (test_extract_fixtures.ExtractFixturesTests.test_tampered_manifest_pins_are_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.030s
+
+OK
+PASS fixture tests
+== Blood check (pinned blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)) ==
+ok: check
+PASS blood check
+== Blood lint ==
+ok: 0 lint findings
+PASS blood lint
+== Blood tests (VM engine, pure package caps: []) ==
+ok listed=0 picked=10 executed=10 passed=10 failed=0 skipped=0 refused=0
+PASS blood test
+== Standalone direct-x64 build without Clang on PATH ==
+ok: built elf.demo.main -> /home/srijan/.cache/tmp/opencode/verif-elf-placement.Qfj9ER/baseline/elf-work/work/elf-demo-x64
+PASS standalone build
+== Standalone binary properties and host-run demo ==
+/home/srijan/.cache/tmp/opencode/verif-elf-placement.Qfj9ER/baseline/elf-work/work/elf-demo-x64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+
+There is no dynamic section in this file.
+
+Elf file type is EXEC (Executable file)
+Entry point 0x402000
+There are 3 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset             VirtAddr           PhysAddr
+                 FileSiz            MemSiz              Flags  Align
+  LOAD           0x0000000000000000 0x0000000000400000 0x0000000000400000
+                 0x0000000000001138 0x0000000000001138  R      0x1000
+  LOAD           0x0000000000002000 0x0000000000402000 0x0000000000402000
+                 0x00000000000143a9 0x00000000000143a9  R E    0x1000
+  GNU_STACK      0x0000000000000000 0x0000000000000000 0x0000000000000000
+                 0x0000000000000000 0x0000000000000000  RW     0x10
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .rodata .got 
+   01     .text 
+   02     
+	not a dynamic executable
+ldd_exit=1
+standalone_run_exit=0
+PASS standalone host-run and guest-core binary checks
+elf/test: all checks passed

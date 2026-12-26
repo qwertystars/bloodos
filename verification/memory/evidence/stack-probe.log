@@ -1,0 +1,69 @@
+$ PATH=/usr/bin:/bin BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1 blood build --dev probe.main
+ok: built probe.main -> /home/srijan/.cache/tmp/opencode/verif-memory.j3cXPC/probe/probe-x64
+$ file probe-x64
+/home/srijan/.cache/tmp/opencode/verif-memory.j3cXPC/probe/probe-x64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+$ readelf -d probe-x64
+
+There is no dynamic section in this file.
+$ objdump -d probe-x64 (entry/main prologue extent)
+
+/home/srijan/.cache/tmp/opencode/verif-memory.j3cXPC/probe/probe-x64:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000401000 <.text>:
+  401000:	31 ed                	xor    %ebp,%ebp
+  401002:	48 83 e4 f0          	and    $0xfffffffffffffff0,%rsp
+  401006:	e8 15 00 00 00       	call   0x401020
+  40100b:	0f b6 f8             	movzbl %al,%edi
+  40100e:	b8 e7 00 00 00       	mov    $0xe7,%eax
+  401013:	0f 05                	syscall
+  401015:	0f 0b                	ud2
+  401017:	cc                   	int3
+  401018:	cc                   	int3
+  401019:	cc                   	int3
+  40101a:	cc                   	int3
+  40101b:	cc                   	int3
+  40101c:	cc                   	int3
+  40101d:	cc                   	int3
+  40101e:	cc                   	int3
+  40101f:	cc                   	int3
+  401020:	55                   	push   %rbp
+  401021:	48 89 e5             	mov    %rsp,%rbp
+  401024:	49 c7 c3 00 40 00 00 	mov    $0x4000,%r11
+  40102b:	48 81 ec 00 10 00 00 	sub    $0x1000,%rsp
+  401032:	4c 89 1c 24          	mov    %r11,(%rsp)
+  401036:	49 81 eb 00 10 00 00 	sub    $0x1000,%r11
+  40103d:	0f 85 e8 ff ff ff    	jne    0x40102b
+  401043:	48 83 ec 70          	sub    $0x70,%rsp
+  401047:	4c 89 1c 24          	mov    %r11,(%rsp)
+  40104b:	48 89 9d 90 bf ff ff 	mov    %rbx,-0x4070(%rbp)
+  401052:	4c 89 a5 98 bf ff ff 	mov    %r12,-0x4068(%rbp)
+  401059:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  401060:	00 00 00 
+  401063:	48 89 45 f8          	mov    %rax,-0x8(%rbp)
+  401067:	48 b8 00 04 00 00 00 	movabs $0x400,%rax
+  40106e:	00 00 00 
+  401071:	48 89 c6             	mov    %rax,%rsi
+  401074:	48 b8 00 04 00 00 00 	movabs $0x400,%rax
+  40107b:	00 00 00 
+  40107e:	48 89 c7             	mov    %rax,%rdi
+  401081:	48 89 f0             	mov    %rsi,%rax
+  401084:	48 89 f9             	mov    %rdi,%rcx
+  401087:	48 39 c8             	cmp    %rcx,%rax
+  40108a:	0f 84 6c 01 00 00    	je     0x4011fc
+  401090:	e9 ee 01 00 00       	jmp    0x401283
+  401095:	48 b8 00 04 00 00 00 	movabs $0x400,%rax
+  40109c:	00 00 00 
+  40109f:	48 89 c7             	mov    %rax,%rdi
+  4010a2:	48 89 de             	mov    %rbx,%rsi
+  4010a5:	48 89 f0             	mov    %rsi,%rax
+  4010a8:	48 89 f9             	mov    %rdi,%rcx
+  4010ab:	48 39 c8             	cmp    %rcx,%rax
+  4010ae:	0f 82 22 00 00 00    	jb     0x4010d6
+  4010b4:	e9 0b 01 00 00       	jmp    0x4011c4
+  4010b9:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  4010c0:	00 00 00 
+  4010c3:	48 89 85 e0 df ff ff 	mov    %rax,-0x2020(%rbp)
+$ probe-x64 run (expected exit 0: 256-aligned sum)

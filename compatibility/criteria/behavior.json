@@ -1,0 +1,316 @@
+{
+  "schema": 1,
+  "type": "compatibility_behavior_criteria",
+  "executed": false,
+  "title": "BloodOS compatibility behavioral test criteria (specifications only)",
+  "note": "These are executable acceptance specifications for a disposable Ubuntulike test image or BloodOS target. They are NOT run by the static extraction pipeline and must never be run against package bytes on the analysis host. Every interface_ref points to an exact inventory_id + extracted path/symbol/service in compatibility/dist.",
+  "test_environment": {
+    "host_rule": "Static extraction host only reads archives and never executes package code; behavioral runs happen only in an isolated VM/container image dedicated to the test.",
+    "target": "Ubuntu 26.04.1 LTS amd64 equivalent rootfs assembled with declared dependency closure (for example a disposable VM/image with the full package dependency closure), or the BloodOS replacement under test.",
+    "evidence_required": [
+      "VM/image identity and hashes of the installed package set or BloodOS build",
+      "exact command lines and exit codes",
+      "captured stdout/stderr excerpts for every assertion",
+      "process list / systemctl / busctl / journal excerpts for service and session criteria"
+    ]
+  },
+  "criteria": [
+    {
+      "id": "ELF-LOADER-01",
+      "category": "elf-loader",
+      "title": "ELF interpreter, merged-/usr loader path and versioned libc entry symbols work",
+      "packages": ["libc6", "libc6-dev", "libc-bin", "base-files", "dash"],
+      "interface_refs": [
+        {"kind": "path", "inventory_id": "libc6|2.43-2ubuntu2.9|amd64", "path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"},
+        {"kind": "path", "inventory_id": "libc6|2.43-2ubuntu2.9|amd64", "path": "/usr/lib64/ld-linux-x86-64.so.2"},
+        {"kind": "path", "inventory_id": "base-files|14ubuntu6.3|amd64", "path": "/lib64"},
+        {"kind": "path", "inventory_id": "base-files|14ubuntu6.3|amd64", "path": "/lib"},
+        {"kind": "path", "inventory_id": "base-files|14ubuntu6.3|amd64", "path": "/bin"},
+        {"kind": "elf", "inventory_id": "libc6|2.43-2ubuntu2.9|amd64", "path": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2"},
+        {"kind": "elf", "inventory_id": "libc6|2.43-2ubuntu2.9|amd64", "path": "/usr/lib/x86_64-linux-gnu/libc.so.6"},
+        {"kind": "elf", "inventory_id": "dash|0.5.12-12ubuntu3|amd64", "path": "/usr/bin/dash"},
+        {"kind": "symbol", "inventory_id": "libc6|2.43-2ubuntu2.9|amd64", "path": "/usr/lib/x86_64-linux-gnu/libc.so.6", "symbol": "__libc_start_main", "version": "GLIBC_2.34"},
+        {"kind": "symbol", "inventory_id": "libc6|2.43-2ubuntu2.9|amd64", "path": "/usr/lib/x86_64-linux-gnu/libc.so.6", "symbol": "printf", "version": "GLIBC_2.2.5"}
+      ],
+      "setup": [
+        "Boot/run a disposable target image with base-files merged-/usr symlinks (/lib64 -> usr/lib64, /lib -> usr/lib, /bin -> usr/bin).",
+        "Confirm /lib64/ld-linux-x86-64.so.2 resolves to the extracted libc6 loader path and /usr/bin/dash has interpreter /lib64/ld-linux-x86-64.so.2."
+      ],
+      "test_steps": [
+        {"step": 1, "action": "/lib64/ld-linux-x86-64.so.2 /usr/bin/dash -c 'printf \"loader-ok\\n\"'", "expected": "exit 0; stdout exactly loader-ok"},
+        {"step": 2, "action": "Compile a small C probe on the test image against libc6-dev (headers /usr/include/stdio.h, linker script /usr/lib/x86_64-linux-gnu/libc.so) that calls printf, malloc and memcpy; run it normally and via /lib64/ld-linux-x86-64.so.2", "expected": "both invocations exit 0 and allocate/copy/print the identical expected string"},
+        {"step": 3, "action": "Inspect the probe and loader with readelf -l/-d and verify interpreter /lib64/ld-linux-x86-64.so.2 and DT_NEEDED libc.so.6 are satisfied", "expected": "readelf reports PT_INTERP /lib64/ld-linux-x86-64.so.2 and no unresolved shared library for the probe"},
+        {"step": 4, "action": "/usr/sbin/ldconfig -p | grep 'libc\\.so\\.6'", "expected": "exit 0; libc.so.6 is in the loader cache; /usr/bin/ldd /usr/bin/dash reports libc.so.6 and succeeds"}
+      ],
+      "acceptance": [
+        "Loader path resolution works through both /lib64 and /usr/lib64 and under merged-/usr.",
+        "The compiled libc6-dev probe resolves versioned default symbols __libc_start_main@GLIBC_2.34 and printf@GLIBC_2.2.5 at runtime.",
+        "ldconfig cache and ldd agree with the recorded libc6/libc-bin interface."
+      ],
+      "evidence": ["loader probe exit codes/stdout", "readelf PT_INTERP/DT_NEEDED excerpt", "ldconfig -p and ldd excerpts"]
+    },
+    {
+      "id": "CORE-RUNTIME-01",
+      "category": "core-runtime",
+      "title": "Selected core runtime libraries export and resolve the recorded versioned symbols",
+      "packages": ["libssl3t64", "zlib1g", "libstdc++6", "libgcc-s1", "libsystemd0", "libdbus-1-3", "libglib2.0-0t64", "libcrypt1", "libselinux1", "libudev1"],
+      "interface_refs": [
+        {"kind": "symbol", "inventory_id": "libssl3t64|3.5.5-1ubuntu3.8|amd64", "path": "/usr/lib/x86_64-linux-gnu/libssl.so.3", "symbol": "SSL_connect", "version": "OPENSSL_3.0.0"},
+        {"kind": "symbol", "inventory_id": "zlib1g|1:1.3.dfsg+really1.3.1-1ubuntu3.2|amd64", "path": "/usr/lib/x86_64-linux-gnu/libz.so.1.3.1", "symbol": "deflate", "version": null},
+        {"kind": "symbol", "inventory_id": "libstdc++6|16-20260322-1ubuntu1.1|amd64", "path": "/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.35", "symbol": "_ZSt4cout", "version": "GLIBCXX_3.4"},
+        {"kind": "symbol", "inventory_id": "libgcc-s1|16-20260322-1ubuntu1.1|amd64", "path": "/usr/lib/x86_64-linux-gnu/libgcc_s.so.1", "symbol": "_Unwind_Backtrace", "version": "GCC_3.3"},
+        {"kind": "symbol", "inventory_id": "libsystemd0|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/x86_64-linux-gnu/libsystemd.so.0.42.0", "symbol": "sd_notify", "version": "LIBSYSTEMD_209"},
+        {"kind": "symbol", "inventory_id": "libsystemd0|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/x86_64-linux-gnu/libsystemd.so.0.42.0", "symbol": "sd_journal_send", "version": "LIBSYSTEMD_209"},
+        {"kind": "symbol", "inventory_id": "libdbus-1-3|1.16.2-2ubuntu4.1|amd64", "path": "/usr/lib/x86_64-linux-gnu/libdbus-1.so.3.38.3", "symbol": "dbus_bus_get", "version": "LIBDBUS_1_3"},
+        {"kind": "symbol", "inventory_id": "libglib2.0-0t64|2.88.0-1ubuntu0.1|amd64", "path": "/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8800.0", "symbol": "g_main_context_new", "version": null},
+        {"kind": "symbol", "inventory_id": "libcrypt1|1:4.5.1-1|amd64", "path": "/usr/lib/x86_64-linux-gnu/libcrypt.so.1.1.0", "symbol": "crypt", "version": "XCRYPT_2.0"},
+        {"kind": "symbol", "inventory_id": "libselinux1|3.9-4build1|amd64", "path": "/usr/lib/x86_64-linux-gnu/libselinux.so.1", "symbol": "selinux_check_access", "version": "LIBSELINUX_1.0"},
+        {"kind": "symbol", "inventory_id": "libudev1|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/x86_64-linux-gnu/libudev.so.1.7.12", "symbol": "udev_new", "version": "LIBUDEV_183"}
+      ],
+      "setup": [
+        "Use a disposable target image with the selected SONAME symlinks and libraries installed in the standard paths.",
+        "Link small probe programs against each recorded library (or use dlopen/dlsym/dlvsym probes built for the target)."
+      ],
+      "test_steps": [
+        {"step": 1, "action": "Run a dlvsym/probe resolving each symbol/version pair listed in interface_refs; for unversioned symbols use dlsym.", "expected": "every lookup returns non-NULL and the probe exits 0"},
+        {"step": 2, "action": "Exercise safe calls: OpenSSL version reports 3.5.x; zlibVersion() reports 1.3.1; std::cout writes a line; crypt returns non-NULL for a fixed salt/password; g_main_context_new returns a context; udev_new returns a handle; dbus_bus_get against a test session bus returns a connection or documented D-Bus error; sd_notify and sd_journal_send are callable.", "expected": "no loader symbol-resolution errors and every safe-call assertion passes"},
+        {"step": 3, "action": "Run readelf --dyn-syms --wide on each recorded library and confirm the named symbol+version appears as defined.", "expected": "all interface_ref symbols are present with the recorded version and default/exported binding"}
+      ],
+      "acceptance": [
+        "Every recorded exported symbol version resolves on the target loader.",
+        "No missing version-node error occurs for the listed symbols.",
+        "Recorded library SONAME/needed relationships are sufficient for the probe binaries in the test image."
+      ],
+      "evidence": ["probe exit statuses and lookup output", "readelf symbol excerpts"]
+    },
+    {
+      "id": "SHELL-BASH-DASH-01",
+      "category": "shell",
+      "title": "bash and dash public shell behavior and version identity",
+      "packages": ["bash", "dash", "base-files"],
+      "interface_refs": [
+        {"kind": "path", "inventory_id": "bash|5.3-2ubuntu1|amd64", "path": "/usr/bin/bash"},
+        {"kind": "path", "inventory_id": "dash|0.5.12-12ubuntu3|amd64", "path": "/usr/bin/dash"},
+        {"kind": "elf", "inventory_id": "bash|5.3-2ubuntu1|amd64", "path": "/usr/bin/bash"},
+        {"kind": "elf", "inventory_id": "dash|0.5.12-12ubuntu3|amd64", "path": "/usr/bin/dash"}
+      ],
+      "setup": [
+        "Run in a disposable target image with /usr/bin/bash and /usr/bin/dash and normal base-files /etc/profile."
+      ],
+      "test_steps": [
+        {"step": 1, "action": "/usr/bin/bash --version", "expected": "exit 0; first line contains 'GNU bash, version 5.3'"},
+        {"step": 2, "action": "/usr/bin/dash -c 'printf \"%s\\n\" dash-ok; exit 3'; echo $?", "expected": "stdout dash-ok; final status 3"},
+        {"step": 3, "action": "/usr/bin/bash -c 'a=(x y); printf \"%s\\n\" \"${a[1]}\"'", "expected": "exit 0; stdout y (bash array feature)"},
+        {"step": 4, "action": "/usr/bin/dash -c 'a=(x y)'", "expected": "non-zero exit with syntax error; dash does not accept bash array syntax"},
+        {"step": 5, "action": "/usr/bin/bash -c 'set -o pipefail; false | true; printf \"%s\\n\" $?'", "expected": "exit 0; stdout 1"},
+        {"step": 6, "action": "/usr/bin/bash -c 'x=hello; (printf \"%s\\n\" \"$x\"; exit 7) | cat; printf \"%s\\n\" ${PIPESTATUS[0]}'", "expected": "stdout hello then 7; pipeline/redirection semantics work"}
+      ],
+      "acceptance": [
+        "bash reports version 5.3 and supports arrays, pipefail, PIPESTATUS, redirection and exit status propagation.",
+        "dash reports POSIX-compatible shell execution, printf, exit status propagation, and rejects bash-only array syntax.",
+        "Both shells run through the recorded ELF interpreter /lib64/ld-linux-x86-64.so.2."
+      ],
+      "evidence": ["version output", "stdout/exit-code table for each step"]
+    },
+    {
+      "id": "SHELL-COREUTILS-01",
+      "category": "shell",
+      "title": "Default coreutils commands and GNU-prefixed compatibility commands behave correctly",
+      "packages": ["coreutils-from-uutils", "rust-coreutils", "gnu-coreutils"],
+      "interface_refs": [
+        {"kind": "path", "inventory_id": "coreutils-from-uutils|0.0.0~ubuntu25|all", "path": "/usr/bin/ls"},
+        {"kind": "path", "inventory_id": "coreutils-from-uutils|0.0.0~ubuntu25|all", "path": "/usr/bin/cat"},
+        {"kind": "path", "inventory_id": "rust-coreutils|0.10.0-1ubuntu2~26.04.2|amd64", "path": "/usr/bin/coreutils"},
+        {"kind": "elf", "inventory_id": "rust-coreutils|0.10.0-1ubuntu2~26.04.2|amd64", "path": "/usr/bin/coreutils"},
+        {"kind": "path", "inventory_id": "gnu-coreutils|9.7-3ubuntu2.1|amd64", "path": "/usr/bin/gnutrue"},
+        {"kind": "path", "inventory_id": "gnu-coreutils|9.7-3ubuntu2.1|amd64", "path": "/usr/bin/gnuprintf"}
+      ],
+      "setup": [
+        "Run in a disposable target image where /usr/bin/ls and /usr/bin/cat are the coreutils-from-uutils symlinks to the rust-coreutils multicall binary."
+      ],
+      "test_steps": [
+        {"step": 1, "action": "/usr/bin/ls --version; /usr/bin/cat --version", "expected": "both exit 0 and identify the installed coreutils implementation (rust/uutils) consistently with package metadata"},
+        {"step": 2, "action": "printf 'b\\na\\n' > /tmp/compat.txt; /usr/bin/cat /tmp/compat.txt | /usr/bin/sort | head -n1", "expected": "exit 0; stdout a"},
+        {"step": 3, "action": "/usr/bin/printf 'a\\nb\\n' | /usr/bin/wc -l", "expected": "exit 0; stdout 2"},
+        {"step": 4, "action": "/usr/bin/gnutrue; echo true=$?; /usr/bin/gnuprintf 'gnu-%s\\n' ok; /usr/bin/gnufalse; echo false=$?", "expected": "stdout true=0; gnu-ok; false=1"},
+        {"step": 5, "action": "/usr/bin/echo hello > /tmp/e.txt; /usr/bin/gnucat /tmp/e.txt", "expected": "stdout hello; default and gnu-prefixed utilities coexist"}
+      ],
+      "acceptance": [
+        "Default PATH commands resolve through the coreutils-from-uutils symlinks to rust-coreutils and perform standard operations.",
+        "GNU-prefixed binaries from gnu-coreutils execute independently and return standard success/failure statuses.",
+        "Observed utility version strings match the pinned package metadata in packages.jsonl.gz (not host tools)."
+      ],
+      "evidence": ["version outputs", "command output/exit-code transcript"]
+    },
+    {
+      "id": "INIT-SYSTEMD-01",
+      "category": "init",
+      "title": "systemd PID1 core boot, journald, logind and systemd-sysv init link",
+      "packages": ["systemd", "systemd-sysv", "base-files", "dbus-system-bus-common", "dbus-daemon"],
+      "interface_refs": [
+        {"kind": "path", "inventory_id": "systemd|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/systemd/systemd"},
+        {"kind": "path", "inventory_id": "systemd|259.9-0ubuntu0.1|amd64", "path": "/usr/bin/systemctl"},
+        {"kind": "path", "inventory_id": "systemd|259.9-0ubuntu0.1|amd64", "path": "/usr/bin/journalctl"},
+        {"kind": "path", "inventory_id": "systemd|259.9-0ubuntu0.1|amd64", "path": "/usr/bin/loginctl"},
+        {"kind": "path", "inventory_id": "systemd|259.9-0ubuntu0.1|amd64", "path": "/usr/bin/busctl"},
+        {"kind": "path", "inventory_id": "systemd-sysv|259.9-0ubuntu0.1|amd64", "path": "/usr/sbin/init"},
+        {"kind": "path", "inventory_id": "dbus-system-bus-common|1.16.2-2ubuntu4.1|all", "path": "/usr/lib/systemd/system/dbus.socket"},
+        {"kind": "path", "inventory_id": "dbus-daemon|1.16.2-2ubuntu4.1|amd64", "path": "/usr/bin/dbus-daemon"},
+        {"kind": "service", "inventory_id": "systemd|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/systemd/system/systemd-journald.service", "service_kind": "systemd-unit"},
+        {"kind": "service", "inventory_id": "systemd|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/systemd/system/systemd-logind.service", "service_kind": "systemd-unit"},
+        {"kind": "service", "inventory_id": "systemd|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/systemd/system/sysinit.target.wants/systemd-journald.service", "service_kind": "systemd-enablement-link"},
+        {"kind": "service", "inventory_id": "systemd|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/systemd/system/multi-user.target.wants/systemd-logind.service", "service_kind": "systemd-enablement-link"},
+        {"kind": "service", "inventory_id": "dbus-system-bus-common|1.16.2-2ubuntu4.1|all", "path": "/usr/lib/systemd/system/dbus.socket", "service_kind": "systemd-unit"}
+      ],
+      "setup": [
+        "Boot a disposable VM with /sbin/init -> /usr/sbin/init -> /usr/lib/systemd/systemd as PID 1.",
+        "Do not substitute a container pseudo-init; this criterion requires real PID 1 boot semantics."
+      ],
+      "test_steps": [
+        {"step": 1, "action": "readlink -f /sbin/init; readlink -f /proc/1/exe", "expected": "both resolve to /usr/lib/systemd/systemd; PID 1 is systemd"},
+        {"step": 2, "action": "/usr/bin/systemctl --version", "expected": "exit 0; output contains systemd 259 and the pinned 259.9 version line"},
+        {"step": 3, "action": "systemctl is-system-running", "expected": "eventually reports running (or degraded only if a known non-selected optional unit is absent; reason logged)"},
+        {"step": 4, "action": "systemctl is-active systemd-journald.service systemd-logind.service dbus.socket", "expected": "all report active"},
+        {"step": 5, "action": "/usr/bin/journalctl --no-pager -b -n 1; /usr/bin/loginctl list-sessions; /usr/bin/busctl --system list", "expected": "journalctl exits 0 with a boot log line; loginctl exits 0; busctl lists org.freedesktop.systemd1 and org.freedesktop.DBus"},
+        {"step": 6, "action": "test -S /run/dbus/system_bus_socket; /usr/bin/dbus-daemon --version", "expected": "socket exists; version starts with D-Bus Message Bus Daemon 1.16.2"}
+      ],
+      "acceptance": [
+        "systemd boots as PID 1 via the systemd-sysv /sbin/init symlink and reaches running/degraded with journald and logind active.",
+        "D-Bus system socket is created by the recorded dbus.socket unit and system bus responds with systemd1 and DBus names.",
+        "systemctl/journalctl/loginctl/busctl match the pinned systemd 259.9 package family."
+      ],
+      "evidence": ["PID1 readlink", "systemctl status outputs", "journalctl/loginctl/busctl excerpts"]
+    },
+    {
+      "id": "INIT-RESOLVED-01",
+      "category": "init",
+      "title": "systemd-resolved service and D-Bus name are loadable and activatable",
+      "packages": ["systemd-resolved", "systemd", "dbus-system-bus-common"],
+      "interface_refs": [
+        {"kind": "path", "inventory_id": "systemd-resolved|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/systemd/systemd-resolved"},
+        {"kind": "path", "inventory_id": "systemd-resolved|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/systemd/system/systemd-resolved.service"},
+        {"kind": "service", "inventory_id": "systemd-resolved|259.9-0ubuntu0.1|amd64", "path": "/usr/lib/systemd/system/systemd-resolved.service", "service_kind": "systemd-unit"},
+        {"kind": "service", "inventory_id": "systemd-resolved|259.9-0ubuntu0.1|amd64", "path": "/usr/share/dbus-1/system-services/org.freedesktop.resolve1.service", "service_kind": "dbus-service"},
+        {"kind": "path", "inventory_id": "systemd-resolved|259.9-0ubuntu0.1|amd64", "path": "/usr/share/dbus-1/system-services/org.freedesktop.resolve1.service"}
+      ],
+      "setup": [
+        "In the same disposable VM as INIT-SYSTEMD-01, start systemd-resolved.service explicitly (preset activation may vary by image seed)."
+      ],
+      "test_steps": [
+        {"step": 1, "action": "systemctl start systemd-resolved.service; systemctl is-active systemd-resolved.service", "expected": "active; service starts without unit parse errors"},
+        {"step": 2, "action": "/usr/bin/busctl --system list | grep org.freedesktop.resolve1", "expected": "name org.freedesktop.resolve1 is present"},
+        {"step": 3, "action": "/usr/bin/busctl --system call org.freedesktop.resolve1 /org/freedesktop/resolve1 org.freedesktop.DBus.Peer Ping", "expected": "method call succeeds (empty reply, exit 0)"},
+        {"step": 4, "action": "systemctl stop systemd-resolved.service; busctl --system list | grep org.freedesktop.resolve1", "expected": "after stop, D-Bus activation may restart it on later access; stopping itself exits 0 and the unit transitions inactive or activating via socket as designed"}
+      ],
+      "acceptance": [
+        "The recorded systemd-resolved binary/unit loads and runs under systemd.",
+        "The org.freedesktop.resolve1 system bus name is owned when active and responds to D-Bus Peer.Ping.",
+        "D-Bus activation metadata and unit ExecStart point to the extracted paths."
+      ],
+      "evidence": ["systemctl show/is-active output", "busctl list/call output"]
+    },
+    {
+      "id": "SESSION-GDM-GNOME-01",
+      "category": "graphical-session",
+      "title": "GDM display manager starts the GNOME Wayland greeter and user session with Xwayland",
+      "packages": ["gdm3", "gnome-session", "gnome-session-bin", "gnome-shell", "gnome-shell-common", "xwayland", "xserver-common"],
+      "interface_refs": [
+        {"kind": "path", "inventory_id": "gdm3|50.3-0ubuntu0.2|amd64", "path": "/usr/sbin/gdm3"},
+        {"kind": "path", "inventory_id": "gdm3|50.3-0ubuntu0.2|amd64", "path": "/usr/libexec/gdm-wayland-session"},
+        {"kind": "path", "inventory_id": "gdm3|50.3-0ubuntu0.2|amd64", "path": "/usr/libexec/gdm-session-worker"},
+        {"kind": "path", "inventory_id": "gdm3|50.3-0ubuntu0.2|amd64", "path": "/usr/share/gdm/greeter/wayland-sessions/gnome-greeter.desktop"},
+        {"kind": "service", "inventory_id": "gdm3|50.3-0ubuntu0.2|amd64", "path": "/usr/lib/systemd/system/gdm.service", "service_kind": "systemd-unit"},
+        {"kind": "service", "inventory_id": "gdm3|50.3-0ubuntu0.2|amd64", "path": "/usr/share/gdm/greeter/wayland-sessions/gnome-greeter.desktop", "service_kind": "desktop-entry"},
+        {"kind": "service", "inventory_id": "gnome-session|50.1-0ubuntu0.2|all", "path": "/usr/share/wayland-sessions/gnome.desktop", "service_kind": "desktop-entry"},
+        {"kind": "path", "inventory_id": "gnome-session|50.1-0ubuntu0.2|all", "path": "/usr/share/gnome-session/sessions/gnome.session"},
+        {"kind": "path", "inventory_id": "gnome-session-bin|50.1-0ubuntu0.2|amd64", "path": "/usr/bin/gnome-session"},
+        {"kind": "path", "inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64", "path": "/usr/bin/gnome-shell"},
+        {"kind": "service", "inventory_id": "gnome-shell-common|50.1-0ubuntu1.5|all", "path": "/usr/lib/systemd/user/org.gnome.Shell@.service", "service_kind": "systemd-unit"},
+        {"kind": "path", "inventory_id": "xwayland|2:24.1.10-1ubuntu0.1|amd64", "path": "/usr/bin/Xwayland"},
+        {"kind": "service", "inventory_id": "xwayland|2:24.1.10-1ubuntu0.1|amd64", "path": "/usr/share/applications/org.freedesktop.Xwayland.desktop", "service_kind": "desktop-entry"}
+      ],
+      "setup": [
+        "Use a disposable VM with a virtual GPU and/or Wayland-capable QEMU display (virtio-gpu plus SPICE/VNC) and a test user account.",
+        "Install the full declared dependency closure for gdm3/gnome-shell/gnome-session/xwayland (the initial slice in compatibility/selection.json includes interface definitions but not all display libraries)."
+      ],
+      "test_steps": [
+        {"step": 1, "action": "systemctl enable gdm.service (or boot graphical.target where display-manager.service alias is set) and reboot; inspect systemctl is-active gdm.service", "expected": "gdm.service active and /usr/sbin/gdm3 process running"},
+        {"step": 2, "action": "Check the greeter session: loginctl list-sessions; ps -ef | grep -E 'gdm3|gnome-shell'; ls /run/gdm", "expected": "a gdm greeter session exists and a gnome-shell greeter process is running on Wayland"},
+        {"step": 3, "action": "Log in as the test user into GNOME (automated input or VM console); inspect user session processes", "expected": "gnome-session, gnome-shell (Wayland mode), and the org.gnome.Shell user unit run; session exits cleanly on logout"},
+        {"step": 4, "action": "In the logged-in session launch an X11 client or probe Xwayland activation; check pgrep -x Xwayland and ls /tmp/.X11-unix", "expected": "Xwayland starts on demand and an X11 connection succeeds"},
+        {"step": 5, "action": "systemctl --user is-system-running; systemctl --user status org.gnome.Shell@wayland.service (or the active Shell unit instance)", "expected": "user manager reports running and the Shell unit/process is active"}
+      ],
+      "acceptance": [
+        "gdm.service starts GDM and presents a GNOME Wayland greeter from the recorded session descriptor.",
+        "A GNOME Wayland user session starts from /usr/share/wayland-sessions/gnome.desktop and uses /usr/bin/gnome-shell.",
+        "Xwayland activates on demand and provides an X11 socket."
+      ],
+      "evidence": ["systemctl/loginctl/ps excerpts", "greeter and session screenshots", "Xwayland socket/process check"]
+    },
+    {
+      "id": "SESSION-PORTALS-AUDIO-01",
+      "category": "session-services",
+      "title": "User portals activate over the D-Bus session bus and PipeWire/WirePlumber run as user services",
+      "packages": ["xdg-desktop-portal", "xdg-desktop-portal-gnome", "pipewire", "pipewire-bin", "wireplumber", "gnome-shell", "systemd"],
+      "interface_refs": [
+        {"kind": "path", "inventory_id": "xdg-desktop-portal|1.21.1+ds-1ubuntu3.2|amd64", "path": "/usr/libexec/xdg-desktop-portal"},
+        {"kind": "service", "inventory_id": "xdg-desktop-portal|1.21.1+ds-1ubuntu3.2|amd64", "path": "/usr/share/dbus-1/services/org.freedesktop.portal.Desktop.service", "service_kind": "dbus-service"},
+        {"kind": "service", "inventory_id": "xdg-desktop-portal|1.21.1+ds-1ubuntu3.2|amd64", "path": "/usr/lib/systemd/user/xdg-desktop-portal.service", "service_kind": "systemd-unit"},
+        {"kind": "path", "inventory_id": "xdg-desktop-portal-gnome|50.0-0ubuntu1|amd64", "path": "/usr/libexec/xdg-desktop-portal-gnome"},
+        {"kind": "service", "inventory_id": "xdg-desktop-portal-gnome|50.0-0ubuntu1|amd64", "path": "/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.gnome.service", "service_kind": "dbus-service"},
+        {"kind": "service", "inventory_id": "xdg-desktop-portal-gnome|50.0-0ubuntu1|amd64", "path": "/usr/lib/systemd/user/xdg-desktop-portal-gnome.service", "service_kind": "systemd-unit"},
+        {"kind": "service", "inventory_id": "xdg-desktop-portal-gnome|50.0-0ubuntu1|amd64", "path": "/usr/share/xdg-desktop-portal/portals/gnome.portal", "service_kind": "xdg-portal"},
+        {"kind": "path", "inventory_id": "pipewire-bin|1.6.2-1ubuntu1.3|amd64", "path": "/usr/bin/pipewire"},
+        {"kind": "path", "inventory_id": "pipewire-bin|1.6.2-1ubuntu1.3|amd64", "path": "/usr/bin/pw-cli"},
+        {"kind": "service", "inventory_id": "pipewire|1.6.2-1ubuntu1.3|amd64", "path": "/usr/lib/systemd/user/pipewire.service", "service_kind": "systemd-unit"},
+        {"kind": "service", "inventory_id": "pipewire|1.6.2-1ubuntu1.3|amd64", "path": "/usr/lib/systemd/user/pipewire.socket", "service_kind": "systemd-unit"},
+        {"kind": "path", "inventory_id": "wireplumber|0.5.13-1ubuntu1.1|amd64", "path": "/usr/bin/wireplumber"},
+        {"kind": "service", "inventory_id": "wireplumber|0.5.13-1ubuntu1.1|amd64", "path": "/usr/lib/systemd/user/wireplumber.service", "service_kind": "systemd-unit"}
+      ],
+      "setup": [
+        "Use the logged-in GNOME Wayland user session from SESSION-GDM-GNOME-01 with DBUS_SESSION_BUS_ADDRESS and XDG_RUNTIME_DIR set.",
+        "Ensure the full runtime dependency closure for portal backends and PipeWire is installed."
+      ],
+      "test_steps": [
+        {"step": 1, "action": "systemctl --user is-active pipewire.socket pipewire.service wireplumber.service", "expected": "active (PipeWire socket activates the daemon and WirePlumber session manager)"},
+        {"step": 2, "action": "ps -ef | grep -E 'pipewire|wireplumber'; pw-cli info 0", "expected": "processes present; pw-cli returns a PipeWire server info object"},
+        {"step": 3, "action": "busctl --user list | grep -E 'org.freedesktop.portal.Desktop|org.freedesktop.impl.portal.desktop.gnome'", "expected": "portal frontend and GNOME backend names are available/activatable; activating a portal method starts the services"},
+        {"step": 4, "action": "busctl --user introspect org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop", "expected": "exit 0; interface list includes org.freedesktop.portal.Settings and related portal interfaces"},
+        {"step": 5, "action": "busctl --user introspect org.freedesktop.impl.portal.desktop.gnome /org/freedesktop/portal/desktop", "expected": "exit 0; GNOME backend interface list is exposed per /usr/share/xdg-desktop-portal/portals/gnome.portal"},
+        {"step": 6, "action": "systemctl --user is-active xdg-desktop-portal.service xdg-desktop-portal-gnome.service", "expected": "both active after portal activation"}
+      ],
+      "acceptance": [
+        "PipeWire socket/service and WirePlumber start under the user systemd manager and pw-cli can inspect the server.",
+        "org.freedesktop.portal.Desktop and the GNOME portal backend activate over the session bus and expose their recorded interfaces.",
+        "No portal activation references a missing Exec path in the selected closure."
+      ],
+      "evidence": ["systemctl --user status outputs", "busctl introspection output", "pw-cli info excerpt"]
+    },
+    {
+      "id": "LICENSE-ATTRIBUTION-01",
+      "category": "license-attribution",
+      "title": "License attribution files are present, hash-tied to payloads, and resolve cross-package doc symlinks",
+      "packages": ["bash", "libstdc++6", "gcc-16-base", "base-files"],
+      "interface_refs": [
+        {"kind": "path", "inventory_id": "bash|5.3-2ubuntu1|amd64", "path": "/usr/share/doc/bash/copyright"},
+        {"kind": "path", "inventory_id": "libstdc++6|16-20260322-1ubuntu1.1|amd64", "path": "/usr/share/doc/libstdc++6"},
+        {"kind": "path", "inventory_id": "gcc-16-base|16-20260322-1ubuntu1.1|amd64", "path": "/usr/share/doc/gcc-16-base/copyright"},
+        {"kind": "path", "inventory_id": "base-files|14ubuntu6.3|amd64", "path": "/usr/share/common-licenses/GPL-2"}
+      ],
+      "setup": [
+        "Run static verification against compatibility/dist and the hash-verified debs (no package code execution)."
+      ],
+      "test_steps": [
+        {"step": 1, "action": "For every package in packages.jsonl.gz, compare license_files[].sha256 and resolved_license_attribution[].sha256 against the corresponding payload /usr/share/doc/*/copyright bytes.", "expected": "all hashes match and every stored licenses/*.copyright file has the recorded bytes/hash"},
+        {"step": 2, "action": "Verify libstdc++6 /usr/share/doc/libstdc++6 symlink resolves to gcc-16-base copyright and carries a resolved_license_attribution entry.", "expected": "resolved attribution points to /usr/share/doc/gcc-16-base/copyright and the stored file exists"},
+        {"step": 3, "action": "Verify base-files common-licenses/GPL-2, LGPL-2.1, etc. are present for copyright references, and each selected package inventory_id exactly matches debs.lock.json.", "expected": "all references resolve inside the pinned manifest; no unattributed package in the selected scope"}
+      ],
+      "acceptance": [
+        "Every selected package has direct or resolved copyright attribution tied to its exact inventory_id and payload hash.",
+        "Stored verbatim copyright files cover all license files in the selected scope.",
+        "Machine-readable DEP-5 expressions pass through unchanged and freeform license hints remain marked as hints."
+      ],
+      "evidence": ["test_compatibility.py attribution assertions", "licenses.jsonl.gz and STORED license hash check log"]
+    }
+  ]
+}

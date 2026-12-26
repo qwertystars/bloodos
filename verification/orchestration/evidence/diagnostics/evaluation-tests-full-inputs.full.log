@@ -1,0 +1,1206 @@
+test_blood_smoke_full_controls_isolated_rebuild_and_version_match (test_framework.BloodPayloadSmokeTests.test_blood_smoke_full_controls_isolated_rebuild_and_version_match) ... FAIL
+test_blood_smoke_positive_exact_exit_and_pin_mismatch (test_framework.BloodPayloadSmokeTests.test_blood_smoke_positive_exact_exit_and_pin_mismatch) ... ok
+test_pins_layout_structure_and_classification_helpers (test_framework.BloodPayloadSmokeTests.test_pins_layout_structure_and_classification_helpers) ... ok
+test_matched_host_baseline_comparison_and_refusals (test_framework.CompareTests.test_matched_host_baseline_comparison_and_refusals) ... ok
+test_instances_dev_holdout_union_and_params_independent_of_key (test_framework.HoldoutTests.test_instances_dev_holdout_union_and_params_independent_of_key) ... ok
+test_resolve_key_labels_and_fingerprint (test_framework.HoldoutTests.test_resolve_key_labels_and_fingerprint) ... ok
+test_split_deterministic_stratified_disjoint (test_framework.HoldoutTests.test_split_deterministic_stratified_disjoint) ... ok
+test_human_packet_and_ingest (test_framework.HumanProtocolTests.test_human_packet_and_ingest) ... ok
+test_capability_skips_are_not_passes (test_framework.IntegrationTests.test_capability_skips_are_not_passes) ... ok
+test_end_to_end_run_and_paired_compare (test_framework.IntegrationTests.test_end_to_end_run_and_paired_compare) ... ok
+test_holdout_split_run_smoke_and_sealed_key (test_framework.IntegrationTests.test_holdout_split_run_smoke_and_sealed_key) ... ok
+test_holdout_and_deferred_target_plan (test_framework.PlanTests.test_holdout_and_deferred_target_plan) ... ok
+test_plan_order_and_seed_change (test_framework.PlanTests.test_plan_order_and_seed_change) ... ok
+test_plan_reproducible_and_validated (test_framework.PlanTests.test_plan_reproducible_and_validated) ... ok
+test_validate_rejects_tampering (test_framework.PlanTests.test_validate_rejects_tampering) ... ok
+test_fixture_builder_deterministic_and_marker_variants (test_framework.QemuBootTests.test_fixture_builder_deterministic_and_marker_variants) ... ok
+test_qemu_configured_image_not_mislabeled_and_bounds (test_framework.QemuBootTests.test_qemu_configured_image_not_mislabeled_and_bounds) ... error: EvalError: refusing to label the evaluation boot fixture as an OS image (fixture markers found in image)
+ok
+test_qemu_fixture_bad_checksum_and_wrong_nonce_fail (test_framework.QemuBootTests.test_qemu_fixture_bad_checksum_and_wrong_nonce_fail) ... ok
+test_qemu_fixture_failure_and_timeout_are_distinct (test_framework.QemuBootTests.test_qemu_fixture_failure_and_timeout_are_distinct) ... ok
+test_qemu_fixture_success_evidence_limits_and_reproducibility (test_framework.QemuBootTests.test_qemu_fixture_success_evidence_limits_and_reproducibility) ... ok
+test_harness_normalization_null_policy (test_framework.SafetyAndUtilTests.test_harness_normalization_null_policy) ... ok
+test_registry_risk_classes_safe (test_framework.SafetyAndUtilTests.test_registry_risk_classes_safe) ... ok
+test_sanitized_env_blocks_secrets_and_unsafe_keys (test_framework.SafetyAndUtilTests.test_sanitized_env_blocks_secrets_and_unsafe_keys) ... ok
+test_temp_tooling_registry_cleanup_and_outside_block (test_framework.SafetyAndUtilTests.test_temp_tooling_registry_cleanup_and_outside_block) ... ok
+test_wait_for_completion_virtual_clock (test_framework.SafetyAndUtilTests.test_wait_for_completion_virtual_clock) ... ok
+test_actual_minimal_sandbox_denies_host_secret_and_hidden_verifier (test_framework.SandboxDisclosureTests.test_actual_minimal_sandbox_denies_host_secret_and_hidden_verifier) ... ok
+test_build_command_uses_minimal_root_not_host_root (test_framework.SandboxDisclosureTests.test_build_command_uses_minimal_root_not_host_root) ... ok
+
+======================================================================
+FAIL: test_blood_smoke_full_controls_isolated_rebuild_and_version_match (test_framework.BloodPayloadSmokeTests.test_blood_smoke_full_controls_isolated_rebuild_and_version_match)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/repo/evaluation/tests/test_framework.py", line 949, in test_blood_smoke_full_controls_isolated_rebuild_and_version_match
+    self.assertEqual(ev["status"], "blood_smoke_pass", msg=json.dumps(ev.get("failure_reason"), sort_keys=True))
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'blood_smoke_failure' != 'blood_smoke_pass'
+- blood_smoke_failure
+?             ^ ^^^^^
++ blood_smoke_pass
+?             ^ ^^
+ : "rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure"
+
+----------------------------------------------------------------------
+Ran 27 tests in 4.943s
+
+FAILED (failures=1)
+{
+  "classification_controls": [
+    {
+      "case_id": "classification_hash_pin_mismatch_control",
+      "control_pass": true,
+      "expected_exit": 85,
+      "failure_reason": null,
+      "observed_exit": null,
+      "status": "failure",
+      "timed_out": false
+    }
+  ],
+  "failure_reason": "rebuild:build_command_failed:blood_check_kernel:rc=1:timeout=False,rebuild_version_mismatch,negative:negative_blood_payload_41:failure:blocked_by_rebuild_failure,negative:skip_call_control:failure:blocked_by_rebuild_failure,negative:raw_elf64_payload_rejected:failure:blocked_by_rebuild_failure",
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "blood-payload-smoke-not-os",
+    "guest_os_claim": false,
+    "host_process_baseline": false,
+    "interpretation": "Actual Blood-emitted multiboot ELF payload smoke test: QEMU -kernel runs compiled Blood main returning 42 -> exact exit 85. Separate from the evaluation boot fixture, serial readiness, and any OS/kernel/userland boot or equivalence claim.",
+    "is_blood_payload_smoke": true,
+    "is_evaluation_boot_fixture": false,
+    "is_qemu_boot_fixture": false,
+    "observation_channel": "exact QEMU isa-debug-exit code on port 0x501 (no serial output)",
+    "os_boot_measured": false,
+    "os_image_booted": false,
+    "serial_readiness_claimed": false,
+    "serial_readiness_verified": false
+  },
+  "negative_controls": [
+    {
+      "case_id": "negative_blood_payload_41",
+      "exit_matches_expected": null,
+      "expected_exit": null,
+      "failure_reason": "blocked_by_rebuild_failure",
+      "observed_exit": null,
+      "status": "failure",
+      "timed_out": null
+    },
+    {
+      "case_id": "skip_call_control",
+      "exit_matches_expected": null,
+      "expected_exit": null,
+      "failure_reason": "blocked_by_rebuild_failure",
+      "observed_exit": null,
+      "status": "failure",
+      "timed_out": null
+    },
+    {
+      "case_id": "raw_elf64_payload_rejected",
+      "exit_matches_expected": null,
+      "expected_exit": null,
+      "failure_reason": "blocked_by_rebuild_failure",
+      "observed_exit": null,
+      "status": "failure",
+      "timed_out": null
+    }
+  ],
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/blood-smoke-tests-146235-1798276303652910471/full",
+  "pins": {
+    "both_pins_match": true,
+    "expected_image_sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+    "expected_payload_sha256": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea",
+    "image_pin_matches": true,
+    "observed_image_sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+    "observed_payload_sha256": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea",
+    "payload_pin_matches": true,
+    "payload_pin_required": true,
+    "pin_source": "evaluation_pinned_constants"
+  },
+  "positive": {
+    "exit_matches_expected": true,
+    "expected_exit": 85,
+    "failure_reason": null,
+    "observed_exit": 85,
+    "qemu_launched": true,
+    "status": "pass",
+    "timed_out": false
+  },
+  "rebuild": {
+    "blood_sha256": "94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654",
+    "blood_version": [
+      "blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)"
+    ],
+    "build_status": "failure",
+    "failure_reason": "build_command_failed:blood_check_kernel:rc=1:timeout=False",
+    "performed": true,
+    "rebuilt_boot_image_sha256": null,
+    "rebuilt_kernel_payload_sha256": null,
+    "scratch_cleanup": {
+      "error": null,
+      "path": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/blood-smoke-20261226T091143Z-ab1343/rebuild",
+      "removed": true
+    },
+    "version_match": false
+  },
+  "status": "blood_smoke_failure",
+  "temporary_tooling": {
+    "all_removed": true,
+    "approved_scratch_parent": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode",
+    "external_tooling_created": [],
+    "ledger_path": "removal_ledger.json",
+    "leftovers": [],
+    "note": "QEMU workdirs and isolated rebuild/cache live under approved outside-repo scratch and are removed/verified; evidence artifacts persist under output dir.",
+    "outside_repo_scratch_count": 1,
+    "outside_repo_scratch_removed": true,
+    "shared_blood_cache_untouched_by_env": true,
+    "tracked_paths_created": 1
+  },
+  "version_mismatch": {
+    "checked_in_image_matches_pin": true,
+    "checked_in_payload_matches_pin": true,
+    "documented_requirement": "Any layout/pin/source rebuild hash mismatch must be documented and prevents pass until pins/artifacts are reconciled.",
+    "layout": "boot/out",
+    "layout_variants": [
+      {
+        "exists": true,
+        "layout": "primary",
+        "path": "boot/out/boot-image.elf",
+        "sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+        "sha256_matches_pin": true
+      },
+      {
+        "exists": true,
+        "layout": "legacy-v1",
+        "path": "boot/out/legacy-v1/boot-image.elf",
+        "sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+        "sha256_matches_pin": true
+      }
+    ],
+    "notes": [
+      "toolchain/boot_emit/main.blood now references BLOOD_DEV_STANDALONE=freestanding while boot/test.sh still sets BLOOD_DEV_STANDALONE=1"
+    ],
+    "present": true,
+    "primary_and_legacy_identical": true,
+    "rebuild_matches_pin": false
+  }
+}
+{
+  "classification_controls": [],
+  "failure_reason": null,
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "blood-payload-smoke-not-os",
+    "guest_os_claim": false,
+    "host_process_baseline": false,
+    "interpretation": "Actual Blood-emitted multiboot ELF payload smoke test: QEMU -kernel runs compiled Blood main returning 42 -> exact exit 85. Separate from the evaluation boot fixture, serial readiness, and any OS/kernel/userland boot or equivalence claim.",
+    "is_blood_payload_smoke": true,
+    "is_evaluation_boot_fixture": false,
+    "is_qemu_boot_fixture": false,
+    "observation_channel": "exact QEMU isa-debug-exit code on port 0x501 (no serial output)",
+    "os_boot_measured": false,
+    "os_image_booted": false,
+    "serial_readiness_claimed": false,
+    "serial_readiness_verified": false
+  },
+  "negative_controls": [],
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/blood-smoke-tests-146235-1798276304291071785/positive",
+  "pins": {
+    "both_pins_match": true,
+    "expected_image_sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+    "expected_payload_sha256": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea",
+    "image_pin_matches": true,
+    "observed_image_sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+    "observed_payload_sha256": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea",
+    "payload_pin_matches": true,
+    "payload_pin_required": true,
+    "pin_source": "evaluation_pinned_constants"
+  },
+  "positive": {
+    "exit_matches_expected": true,
+    "expected_exit": 85,
+    "failure_reason": null,
+    "observed_exit": 85,
+    "qemu_launched": true,
+    "status": "pass",
+    "timed_out": false
+  },
+  "rebuild": {
+    "blood_sha256": null,
+    "blood_version": null,
+    "build_status": null,
+    "failure_reason": null,
+    "performed": null,
+    "rebuilt_boot_image_sha256": null,
+    "rebuilt_kernel_payload_sha256": null,
+    "scratch_cleanup": null,
+    "version_match": null
+  },
+  "status": "blood_smoke_pass",
+  "temporary_tooling": {
+    "all_removed": true,
+    "approved_scratch_parent": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode",
+    "external_tooling_created": [],
+    "ledger_path": "removal_ledger.json",
+    "leftovers": [],
+    "note": "QEMU workdirs and isolated rebuild/cache live under approved outside-repo scratch and are removed/verified; evidence artifacts persist under output dir.",
+    "outside_repo_scratch_count": 1,
+    "outside_repo_scratch_removed": true,
+    "shared_blood_cache_untouched_by_env": true,
+    "tracked_paths_created": 1
+  },
+  "version_mismatch": {
+    "checked_in_image_matches_pin": true,
+    "checked_in_payload_matches_pin": true,
+    "documented_requirement": "Any layout/pin/source rebuild hash mismatch must be documented and prevents pass until pins/artifacts are reconciled.",
+    "layout": "boot/out",
+    "layout_variants": [
+      {
+        "exists": true,
+        "layout": "primary",
+        "path": "boot/out/boot-image.elf",
+        "sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+        "sha256_matches_pin": true
+      },
+      {
+        "exists": true,
+        "layout": "legacy-v1",
+        "path": "boot/out/legacy-v1/boot-image.elf",
+        "sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+        "sha256_matches_pin": true
+      }
+    ],
+    "notes": [],
+    "present": false,
+    "primary_and_legacy_identical": true,
+    "rebuild_matches_pin": null
+  }
+}
+{
+  "classification_controls": [],
+  "failure_reason": "hash_pin_mismatch,blood_payload_structure_invalid,positive_case:failure:hash_pin_mismatch_or_payload_pin_mismatch",
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "blood-payload-smoke-not-os",
+    "guest_os_claim": false,
+    "host_process_baseline": false,
+    "interpretation": "Actual Blood-emitted multiboot ELF payload smoke test: QEMU -kernel runs compiled Blood main returning 42 -> exact exit 85. Separate from the evaluation boot fixture, serial readiness, and any OS/kernel/userland boot or equivalence claim.",
+    "is_blood_payload_smoke": true,
+    "is_evaluation_boot_fixture": false,
+    "is_qemu_boot_fixture": false,
+    "observation_channel": "exact QEMU isa-debug-exit code on port 0x501 (no serial output)",
+    "os_boot_measured": false,
+    "os_image_booted": false,
+    "serial_readiness_claimed": false,
+    "serial_readiness_verified": false
+  },
+  "negative_controls": [],
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/blood-smoke-tests-146235-1798276304291071785/pin-mismatch",
+  "pins": {
+    "both_pins_match": false,
+    "expected_image_sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+    "expected_payload_sha256": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea",
+    "image_pin_matches": false,
+    "observed_image_sha256": "05fe01fc410d885e9505e3243c6b2553615ac04551a91ecc4f57f6e490ed48ab",
+    "observed_payload_sha256": null,
+    "payload_pin_matches": null,
+    "payload_pin_required": false,
+    "pin_source": "evaluation_pinned_constants"
+  },
+  "positive": {
+    "exit_matches_expected": null,
+    "expected_exit": 85,
+    "failure_reason": "hash_pin_mismatch_or_payload_pin_mismatch",
+    "observed_exit": null,
+    "qemu_launched": false,
+    "status": "failure",
+    "timed_out": false
+  },
+  "rebuild": {
+    "blood_sha256": null,
+    "blood_version": null,
+    "build_status": null,
+    "failure_reason": null,
+    "performed": null,
+    "rebuilt_boot_image_sha256": null,
+    "rebuilt_kernel_payload_sha256": null,
+    "scratch_cleanup": null,
+    "version_match": null
+  },
+  "status": "blood_smoke_failure",
+  "temporary_tooling": {
+    "all_removed": true,
+    "approved_scratch_parent": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode",
+    "external_tooling_created": [],
+    "ledger_path": "removal_ledger.json",
+    "leftovers": [],
+    "note": "QEMU workdirs and isolated rebuild/cache live under approved outside-repo scratch and are removed/verified; evidence artifacts persist under output dir.",
+    "outside_repo_scratch_count": 1,
+    "outside_repo_scratch_removed": true,
+    "shared_blood_cache_untouched_by_env": true,
+    "tracked_paths_created": 1
+  },
+  "version_mismatch": {
+    "checked_in_image_matches_pin": false,
+    "checked_in_payload_matches_pin": null,
+    "documented_requirement": "Any layout/pin/source rebuild hash mismatch must be documented and prevents pass until pins/artifacts are reconciled.",
+    "layout": "explicit_path",
+    "layout_variants": [
+      {
+        "exists": true,
+        "layout": "primary",
+        "path": "boot/out/boot-image.elf",
+        "sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+        "sha256_matches_pin": true
+      },
+      {
+        "exists": true,
+        "layout": "legacy-v1",
+        "path": "boot/out/legacy-v1/boot-image.elf",
+        "sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+        "sha256_matches_pin": true
+      }
+    ],
+    "notes": [
+      "checked-in image hash 05fe01fc410d885e9505e3243c6b2553615ac04551a91ecc4f57f6e490ed48ab != pinned 7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c"
+    ],
+    "present": true,
+    "primary_and_legacy_identical": true,
+    "rebuild_matches_pin": null
+  }
+}
+{
+  "packet_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/human-packet-146235-1798276304439306470",
+  "workdir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/human-packet-146235-1798276304439306470/work",
+  "task_sheet": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/human-packet-146235-1798276304439306470/TASK.md",
+  "result_template": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/human-packet-146235-1798276304439306470/human_result_template.json",
+  "instance_id": "human-agent_bugfix-00",
+  "family": "agent_bugfix"
+}
+{
+  "assertions": [
+    {
+      "detail": "",
+      "name": "fixture_unmodified:SPEC.md",
+      "ok": true
+    },
+    {
+      "detail": "",
+      "name": "fixture_unmodified:task.json",
+      "ok": true
+    },
+    {
+      "detail": "",
+      "name": "calc_py_exists",
+      "ok": true
+    },
+    {
+      "detail": "8/8",
+      "name": "hidden_cases_pass",
+      "ok": true
+    }
+  ],
+  "human_minutes": 4.5,
+  "result_path": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/human-packet-146235-1798276304439306470/result.json",
+  "stage_cleanup_verified": true,
+  "verified_completion": 1.0
+}
+run complete: bloodos-eval-20261226T091144Z-d2495a
+output dir: /home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276304518644440/boot-skip
+report: /home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276304518644440/boot-skip/report.md
+evidence scope: host-process-baseline (host_baseline_only=True, os_boot_measured=False)
+results: total=1 pass=0 fail=0 skipped=1 error=0 timeout=0
+scored pass rate: None
+temporary tooling removal verified: True (leftovers=[])
+{
+  "gaps_declared_at_plan": [
+    "Holdout key is unsealed (local default); holdout separation is reproducible but not secret.",
+    "Plan selects split='dev'; holdout split is not executed by this plan."
+  ],
+  "harnesses": [
+    "mock-scripted"
+  ],
+  "holdout": {
+    "algorithm": "hmac-sha256-v1",
+    "key_fingerprint": "57a61e066e5d5396",
+    "key_present": true,
+    "sealed": false,
+    "source": "default_unsealed",
+    "split_fraction": 0.25,
+    "warning": "Holdout split uses a local unsealed key; do not present dev/holdout separation as secret."
+  },
+  "instance_set_sha256": "0ce8ccd1722f5abda949f227ab34d02afb87c6fa345d7b5711ae8981c8fd2de1",
+  "instances": 9,
+  "order_entries": 9,
+  "plan_core_sha256": "df6abc74982f0bf3813ea9c57ae324c801ad06c0473453026ed5ce692bdcd544",
+  "plan_path": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276304547471796/plan.json",
+  "profile": "quick",
+  "repeats": 1,
+  "split": "dev",
+  "suite_sha256": "aa94aae4175cd78fd2b2bc31d2900666691bde150ff923e1c9b7b9ad9442215a",
+  "targets": [
+    "host-local"
+  ]
+}
+run complete: bloodos-eval-20261226T091144Z-908e01
+output dir: /home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276304547471796/run-a
+report: /home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276304547471796/run-a/report.md
+evidence scope: host-process-baseline (host_baseline_only=True, os_boot_measured=False)
+results: total=9 pass=9 fail=0 skipped=0 error=0 timeout=0
+scored pass rate: 1.0
+temporary tooling removal verified: True (leftovers=[])
+run complete: bloodos-eval-20261226T091145Z-58b655
+output dir: /home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276304547471796/run-b
+report: /home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276304547471796/run-b/report.md
+evidence scope: host-process-baseline (host_baseline_only=True, os_boot_measured=False)
+results: total=9 pass=9 fail=0 skipped=0 error=0 timeout=0
+scored pass rate: 1.0
+temporary tooling removal verified: True (leftovers=[])
+{
+  "comparable": true,
+  "comparison_json": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276304547471796/comparison.json",
+  "comparison_md": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276304547471796/comparison.md",
+  "left_minus_right_pass_rate": 0.0,
+  "paired_scored": 9,
+  "reasons_not_comparable": [],
+  "verdict": "DESCRIPTIVE_PAIRED_HOST_BASELINE_COMPARISON_NOT_OS_CLAIM"
+}
+{
+  "gaps_declared_at_plan": [],
+  "harnesses": [
+    "mock-scripted"
+  ],
+  "holdout": {
+    "algorithm": "hmac-sha256-v1",
+    "key_fingerprint": "8ce40dbf99422209",
+    "key_present": true,
+    "sealed": true,
+    "source": "key_file",
+    "split_fraction": 0.25,
+    "warning": null
+  },
+  "instance_set_sha256": "9ff9b87aca2fd30173c4bf5e69970b29b27d46c6bdca6f013c22a8ac36781f60",
+  "instances": 2,
+  "order_entries": 2,
+  "plan_core_sha256": "a68977b3e57f998da8b67057fae3a570ae9b96b3f8ff76cfbbdc817926abcf4c",
+  "plan_path": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276306917496256/holdout-plan.json",
+  "profile": "quick",
+  "repeats": 1,
+  "split": "holdout",
+  "suite_sha256": "1652c7e2c3ff77d93018cbc414fe05ccef7aa06c286c4add8803c7f335c5ae15",
+  "targets": [
+    "host-local"
+  ]
+}
+run complete: bloodos-eval-20261226T091146Z-6d5314
+output dir: /home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276306917496256/holdout-run
+report: /home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/integration-146235-1798276306917496256/holdout-run/report.md
+evidence scope: host-process-baseline (host_baseline_only=True, os_boot_measured=False)
+results: total=2 pass=2 fail=0 skipped=0 error=0 timeout=0
+scored pass rate: 1.0
+temporary tooling removal verified: True (leftovers=[])
+{
+  "artifacts": [
+    {
+      "bytes": 51,
+      "path": "artifacts/serial.log",
+      "role": "guest_serial_output",
+      "sha256": "2189cb0a580630eab1260fca439f8bf6ec6934502d1b543e8966989b9acf237e"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stdout.log",
+      "role": "qemu_stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stderr.log",
+      "role": "qemu_stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 2844,
+      "path": "artifacts/qemu-args.json",
+      "role": "qemu_arguments",
+      "sha256": "ce8bfe4b9d42695167fc0cb83834ff2e3624979ef766ad1762ac0e6236507d43"
+    }
+  ],
+  "boot_timing": {
+    "boot_seconds_live_ready": 0.11468,
+    "boot_seconds_upper_bound": 0.11468,
+    "measurement_note": "configured image marker timestamp observed while QEMU process was alive",
+    "process_wall_s": 0.124949,
+    "ready_after_process_exit": false,
+    "ready_utc": "2026-12-26T09:11:47Z",
+    "start_utc": "2026-12-26T09:11:47Z"
+  },
+  "failure_reason": null,
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "qemu-boot-fixture-not-os",
+    "fixture_booted": false,
+    "guest_is_fixture": true,
+    "host_process_baseline": false,
+    "interpretation": "QEMU-booted deterministic evaluation fixture only (not BloodOS/T3OS/Ubuntu OS image; not a guest OS result).",
+    "is_fixture": true,
+    "never_claim_fixture_or_host_as_guest_os": true,
+    "os_boot_measured": false,
+    "os_image_booted": false
+  },
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/qemu-tests-146235-1798276307219275572/fixture-artifact-role",
+  "readiness_verified": true,
+  "reproducibility": {
+    "deterministic_inputs_sha256": null,
+    "fixture_builder_version": "bloodos-qemu-boot-fixture-v1",
+    "fixture_mode": null,
+    "guest_readiness_source": "configured guest serial readiness marker",
+    "host_echo_serial": false,
+    "input_image_sha256": "da0286092e6b4e900a587a6f7179fb6c6bfa10ea4f7c4e0b732f6dbb08a2d886",
+    "nonce": null,
+    "qemu_args_template": [
+      "qemu-system-x86_64",
+      "-accel",
+      "tcg",
+      "-machine",
+      "pc",
+      "-cpu",
+      "qemu64",
+      "-m",
+      "32M",
+      "-smp",
+      "1",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-vga",
+      "none",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-serial",
+      "file:/tmp/work/serial.log",
+      "-device",
+      "isa-debug-exit,iobase=0xf4,iosize=0x04",
+      "-drive",
+      "file=/tmp/work/input.img,format=raw,if=floppy,readonly=on",
+      "-boot",
+      "order=a,menu=off"
+    ],
+    "qemu_boot_evidence_version": 1,
+    "qemu_version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)",
+    "seed": null
+  },
+  "status": "boot_pass"
+}
+{
+  "artifacts": [
+    {
+      "bytes": 65536,
+      "path": "artifacts/boot-fixture.img",
+      "role": "boot_fixture_image",
+      "sha256": "6dd3d8629ad36b8079412b92312cd4090faa4307ec55004a69a49b2811b307ba"
+    },
+    {
+      "bytes": 51,
+      "path": "artifacts/serial.log",
+      "role": "guest_serial_output",
+      "sha256": "aef663597d5d2fca5117d40f454e4ef2882888ccac9a8fe59db2302f5069d454"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stdout.log",
+      "role": "qemu_stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stderr.log",
+      "role": "qemu_stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 2848,
+      "path": "artifacts/qemu-args.json",
+      "role": "qemu_arguments",
+      "sha256": "5559af28013482ccaffbe540a210c2d159f5227e379f3c672d40bc015a63cee2"
+    }
+  ],
+  "boot_timing": {
+    "boot_seconds_live_ready": null,
+    "boot_seconds_upper_bound": 0.10482,
+    "measurement_note": "fixture guest exits immediately after serial output; if live marker polling missed before exit, upper bound equals process wall time",
+    "process_wall_s": 0.10482,
+    "ready_after_process_exit": true,
+    "ready_utc": "2026-12-26T09:11:47Z",
+    "start_utc": "2026-12-26T09:11:47Z"
+  },
+  "failure_reason": "readiness_verification_failed:checksum_mismatch",
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "qemu-boot-fixture-not-os",
+    "fixture_booted": false,
+    "guest_is_fixture": true,
+    "host_process_baseline": false,
+    "interpretation": "QEMU-booted deterministic evaluation fixture only (not BloodOS/T3OS/Ubuntu OS image; not a guest OS result).",
+    "is_fixture": true,
+    "never_claim_fixture_or_host_as_guest_os": true,
+    "os_boot_measured": false,
+    "os_image_booted": false
+  },
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/qemu-tests-146235-1798276307368237560/bad_checksum",
+  "readiness_verified": false,
+  "reproducibility": {
+    "deterministic_inputs_sha256": "d35df7261f6dafe8f55e1b277af2ce1831b6db81976255becfe318e7da1514b9",
+    "fixture_builder_version": "bloodos-qemu-boot-fixture-v1",
+    "fixture_mode": "bad_checksum",
+    "guest_readiness_source": "guest-executed boot sector serial nonce+checksum + isa-debug-exit success code",
+    "host_echo_serial": false,
+    "input_image_sha256": "6dd3d8629ad36b8079412b92312cd4090faa4307ec55004a69a49b2811b307ba",
+    "nonce": "90bea59a3fd4d674",
+    "qemu_args_template": [
+      "qemu-system-x86_64",
+      "-accel",
+      "tcg",
+      "-machine",
+      "pc",
+      "-cpu",
+      "qemu64",
+      "-m",
+      "32M",
+      "-smp",
+      "1",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-vga",
+      "none",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-serial",
+      "file:/tmp/work/serial.log",
+      "-device",
+      "isa-debug-exit,iobase=0xf4,iosize=0x04",
+      "-drive",
+      "file=/tmp/work/fixture.img,format=raw,if=floppy,readonly=on",
+      "-boot",
+      "order=a,menu=off"
+    ],
+    "qemu_boot_evidence_version": 1,
+    "qemu_version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)",
+    "seed": "20261226"
+  },
+  "status": "boot_failure"
+}
+{
+  "artifacts": [
+    {
+      "bytes": 65536,
+      "path": "artifacts/boot-fixture.img",
+      "role": "boot_fixture_image",
+      "sha256": "07f1d2152c9f055835c7ccecc593fc8b242d39fbcc7f67da0384ef3eea47924e"
+    },
+    {
+      "bytes": 51,
+      "path": "artifacts/serial.log",
+      "role": "guest_serial_output",
+      "sha256": "8391c801d5cbdf7ffa3ec916db87145c5b9bfa1b1bbd5e7ca052a650522f66c6"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stdout.log",
+      "role": "qemu_stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stderr.log",
+      "role": "qemu_stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 2848,
+      "path": "artifacts/qemu-args.json",
+      "role": "qemu_arguments",
+      "sha256": "7bd9266bcede8813180874a6281817f05ff26fb8c5b0adb01c1b05a2b5f10275"
+    }
+  ],
+  "boot_timing": {
+    "boot_seconds_live_ready": null,
+    "boot_seconds_upper_bound": 0.104332,
+    "measurement_note": "fixture guest exits immediately after serial output; if live marker polling missed before exit, upper bound equals process wall time",
+    "process_wall_s": 0.104332,
+    "ready_after_process_exit": true,
+    "ready_utc": "2026-12-26T09:11:47Z",
+    "start_utc": "2026-12-26T09:11:47Z"
+  },
+  "failure_reason": "readiness_verification_failed:nonce_mismatch",
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "qemu-boot-fixture-not-os",
+    "fixture_booted": false,
+    "guest_is_fixture": true,
+    "host_process_baseline": false,
+    "interpretation": "QEMU-booted deterministic evaluation fixture only (not BloodOS/T3OS/Ubuntu OS image; not a guest OS result).",
+    "is_fixture": true,
+    "never_claim_fixture_or_host_as_guest_os": true,
+    "os_boot_measured": false,
+    "os_image_booted": false
+  },
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/qemu-tests-146235-1798276307368237560/wrong_nonce",
+  "readiness_verified": false,
+  "reproducibility": {
+    "deterministic_inputs_sha256": "612151be77db9f8eb258854d4105834abe03777cc68a9a7ce5fbce492da679c2",
+    "fixture_builder_version": "bloodos-qemu-boot-fixture-v1",
+    "fixture_mode": "wrong_nonce",
+    "guest_readiness_source": "guest-executed boot sector serial nonce+checksum + isa-debug-exit success code",
+    "host_echo_serial": false,
+    "input_image_sha256": "07f1d2152c9f055835c7ccecc593fc8b242d39fbcc7f67da0384ef3eea47924e",
+    "nonce": "90bea59a3fd4d674",
+    "qemu_args_template": [
+      "qemu-system-x86_64",
+      "-accel",
+      "tcg",
+      "-machine",
+      "pc",
+      "-cpu",
+      "qemu64",
+      "-m",
+      "32M",
+      "-smp",
+      "1",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-vga",
+      "none",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-serial",
+      "file:/tmp/work/serial.log",
+      "-device",
+      "isa-debug-exit,iobase=0xf4,iosize=0x04",
+      "-drive",
+      "file=/tmp/work/fixture.img,format=raw,if=floppy,readonly=on",
+      "-boot",
+      "order=a,menu=off"
+    ],
+    "qemu_boot_evidence_version": 1,
+    "qemu_version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)",
+    "seed": "20261226"
+  },
+  "status": "boot_failure"
+}
+{
+  "artifacts": [
+    {
+      "bytes": 65536,
+      "path": "artifacts/boot-fixture.img",
+      "role": "boot_fixture_image",
+      "sha256": "3a9ed9a2bad0d93c783f7bcc0847f173af380c00deb24126812402919410c053"
+    },
+    {
+      "bytes": 67,
+      "path": "artifacts/serial.log",
+      "role": "guest_serial_output",
+      "sha256": "05886de3a2fdf76aa4f71f1e4a9ec5dea149b87bd922b556dc5e225708656d6d"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stdout.log",
+      "role": "qemu_stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stderr.log",
+      "role": "qemu_stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 2848,
+      "path": "artifacts/qemu-args.json",
+      "role": "qemu_arguments",
+      "sha256": "6e8dc512bc0b0e71445ae5a0f14bddbcad9d8749c49985af52eb395165aae07d"
+    }
+  ],
+  "boot_timing": {
+    "boot_seconds_live_ready": null,
+    "boot_seconds_upper_bound": 0.10496,
+    "measurement_note": "fixture guest exits immediately after serial output; if live marker polling missed before exit, upper bound equals process wall time",
+    "process_wall_s": 0.10496,
+    "ready_after_process_exit": true,
+    "ready_utc": "2026-12-26T09:11:47Z",
+    "start_utc": "2026-12-26T09:11:47Z"
+  },
+  "failure_reason": "guest_reported_failure",
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "qemu-boot-fixture-not-os",
+    "fixture_booted": false,
+    "guest_is_fixture": true,
+    "host_process_baseline": false,
+    "interpretation": "QEMU-booted deterministic evaluation fixture only (not BloodOS/T3OS/Ubuntu OS image; not a guest OS result).",
+    "is_fixture": true,
+    "never_claim_fixture_or_host_as_guest_os": true,
+    "os_boot_measured": false,
+    "os_image_booted": false
+  },
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/qemu-tests-146235-1798276307618861875/fail",
+  "readiness_verified": false,
+  "reproducibility": {
+    "deterministic_inputs_sha256": "6c2fdf0e54ccbbad1734366b5b02aaac87cf26957e057a1a5e80e1a9a42fcdb8",
+    "fixture_builder_version": "bloodos-qemu-boot-fixture-v1",
+    "fixture_mode": "failure",
+    "guest_readiness_source": "guest-executed boot sector serial nonce+checksum + isa-debug-exit success code",
+    "host_echo_serial": false,
+    "input_image_sha256": "3a9ed9a2bad0d93c783f7bcc0847f173af380c00deb24126812402919410c053",
+    "nonce": "90bea59a3fd4d674",
+    "qemu_args_template": [
+      "qemu-system-x86_64",
+      "-accel",
+      "tcg",
+      "-machine",
+      "pc",
+      "-cpu",
+      "qemu64",
+      "-m",
+      "32M",
+      "-smp",
+      "1",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-vga",
+      "none",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-serial",
+      "file:/tmp/work/serial.log",
+      "-device",
+      "isa-debug-exit,iobase=0xf4,iosize=0x04",
+      "-drive",
+      "file=/tmp/work/fixture.img,format=raw,if=floppy,readonly=on",
+      "-boot",
+      "order=a,menu=off"
+    ],
+    "qemu_boot_evidence_version": 1,
+    "qemu_version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)",
+    "seed": "20261226"
+  },
+  "status": "boot_failure"
+}
+{
+  "artifacts": [
+    {
+      "bytes": 65536,
+      "path": "artifacts/boot-fixture.img",
+      "role": "boot_fixture_image",
+      "sha256": "7ceb30783863cf99b6a49d223f67c06418c630e8bf90163cb021b438a8c1f9b8"
+    },
+    {
+      "bytes": 23,
+      "path": "artifacts/serial.log",
+      "role": "guest_serial_output",
+      "sha256": "7e15f4a47d0006d81e33c54adbd9da763aff614cbb3808c8cf5ac2ad458ac01f"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stdout.log",
+      "role": "qemu_stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stderr.log",
+      "role": "qemu_stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 2848,
+      "path": "artifacts/qemu-args.json",
+      "role": "qemu_arguments",
+      "sha256": "d7c9001e92c015cb7acae724363a0b4366daf897fb499484b6543e4261930822"
+    }
+  ],
+  "boot_timing": {
+    "boot_seconds_live_ready": null,
+    "boot_seconds_upper_bound": null,
+    "measurement_note": "fixture guest exits immediately after serial output; if live marker polling missed before exit, upper bound equals process wall time",
+    "process_wall_s": 0.514247,
+    "ready_after_process_exit": false,
+    "ready_utc": null,
+    "start_utc": "2026-12-26T09:11:47Z"
+  },
+  "failure_reason": "timeout_before_readiness",
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "qemu-boot-fixture-not-os",
+    "fixture_booted": false,
+    "guest_is_fixture": true,
+    "host_process_baseline": false,
+    "interpretation": "QEMU-booted deterministic evaluation fixture only (not BloodOS/T3OS/Ubuntu OS image; not a guest OS result).",
+    "is_fixture": true,
+    "never_claim_fixture_or_host_as_guest_os": true,
+    "os_boot_measured": false,
+    "os_image_booted": false
+  },
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/qemu-tests-146235-1798276307618861875/timeout",
+  "readiness_verified": false,
+  "reproducibility": {
+    "deterministic_inputs_sha256": "c0422cc81e505fb0e9f6f00144d8328dfde77860d15e9de15323ac78a129b6e4",
+    "fixture_builder_version": "bloodos-qemu-boot-fixture-v1",
+    "fixture_mode": "timeout",
+    "guest_readiness_source": "guest-executed boot sector serial nonce+checksum + isa-debug-exit success code",
+    "host_echo_serial": false,
+    "input_image_sha256": "7ceb30783863cf99b6a49d223f67c06418c630e8bf90163cb021b438a8c1f9b8",
+    "nonce": "90bea59a3fd4d674",
+    "qemu_args_template": [
+      "qemu-system-x86_64",
+      "-accel",
+      "tcg",
+      "-machine",
+      "pc",
+      "-cpu",
+      "qemu64",
+      "-m",
+      "32M",
+      "-smp",
+      "1",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-vga",
+      "none",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-serial",
+      "file:/tmp/work/serial.log",
+      "-device",
+      "isa-debug-exit,iobase=0xf4,iosize=0x04",
+      "-drive",
+      "file=/tmp/work/fixture.img,format=raw,if=floppy,readonly=on",
+      "-boot",
+      "order=a,menu=off"
+    ],
+    "qemu_boot_evidence_version": 1,
+    "qemu_version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)",
+    "seed": "20261226"
+  },
+  "status": "boot_timeout"
+}
+{
+  "artifacts": [
+    {
+      "bytes": 65536,
+      "path": "artifacts/boot-fixture.img",
+      "role": "boot_fixture_image",
+      "sha256": "93769793bd73ecd29eca198b133f2d6c9917b3221227372124f50a5a6f5a29a7"
+    },
+    {
+      "bytes": 51,
+      "path": "artifacts/serial.log",
+      "role": "guest_serial_output",
+      "sha256": "29e81599ec2c5e27b8c866fcc39bc1d913b1557d7a6d8659bdf8b0ce5d7dffd0"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stdout.log",
+      "role": "qemu_stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stderr.log",
+      "role": "qemu_stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 2848,
+      "path": "artifacts/qemu-args.json",
+      "role": "qemu_arguments",
+      "sha256": "6a09aa2b33d9bdb4c8befc5893b20570efc669f77bad14557c54b416432c5568"
+    }
+  ],
+  "boot_timing": {
+    "boot_seconds_live_ready": null,
+    "boot_seconds_upper_bound": 0.126602,
+    "measurement_note": "fixture guest exits immediately after serial output; if live marker polling missed before exit, upper bound equals process wall time",
+    "process_wall_s": 0.126602,
+    "ready_after_process_exit": true,
+    "ready_utc": "2026-12-26T09:11:48Z",
+    "start_utc": "2026-12-26T09:11:48Z"
+  },
+  "failure_reason": null,
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "qemu-boot-fixture-not-os",
+    "fixture_booted": true,
+    "guest_is_fixture": true,
+    "host_process_baseline": false,
+    "interpretation": "QEMU-booted deterministic evaluation fixture only (not BloodOS/T3OS/Ubuntu OS image; not a guest OS result).",
+    "is_fixture": true,
+    "never_claim_fixture_or_host_as_guest_os": true,
+    "os_boot_measured": false,
+    "os_image_booted": false
+  },
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/qemu-tests-146235-1798276308284629918/success-1",
+  "readiness_verified": true,
+  "reproducibility": {
+    "deterministic_inputs_sha256": "b5dfcce383ffe28162c8a4aa8460094c3f6b424994bce2362c82e56e3cac77b8",
+    "fixture_builder_version": "bloodos-qemu-boot-fixture-v1",
+    "fixture_mode": "success",
+    "guest_readiness_source": "guest-executed boot sector serial nonce+checksum + isa-debug-exit success code",
+    "host_echo_serial": false,
+    "input_image_sha256": "93769793bd73ecd29eca198b133f2d6c9917b3221227372124f50a5a6f5a29a7",
+    "nonce": "90bea59a3fd4d674",
+    "qemu_args_template": [
+      "qemu-system-x86_64",
+      "-accel",
+      "tcg",
+      "-machine",
+      "pc",
+      "-cpu",
+      "qemu64",
+      "-m",
+      "32M",
+      "-smp",
+      "1",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-vga",
+      "none",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-serial",
+      "file:/tmp/work/serial.log",
+      "-device",
+      "isa-debug-exit,iobase=0xf4,iosize=0x04",
+      "-drive",
+      "file=/tmp/work/fixture.img,format=raw,if=floppy,readonly=on",
+      "-boot",
+      "order=a,menu=off"
+    ],
+    "qemu_boot_evidence_version": 1,
+    "qemu_version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)",
+    "seed": "20261226"
+  },
+  "status": "boot_pass"
+}
+{
+  "artifacts": [
+    {
+      "bytes": 65536,
+      "path": "artifacts/boot-fixture.img",
+      "role": "boot_fixture_image",
+      "sha256": "93769793bd73ecd29eca198b133f2d6c9917b3221227372124f50a5a6f5a29a7"
+    },
+    {
+      "bytes": 51,
+      "path": "artifacts/serial.log",
+      "role": "guest_serial_output",
+      "sha256": "29e81599ec2c5e27b8c866fcc39bc1d913b1557d7a6d8659bdf8b0ce5d7dffd0"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stdout.log",
+      "role": "qemu_stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "path": "artifacts/qemu.stderr.log",
+      "role": "qemu_stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 2848,
+      "path": "artifacts/qemu-args.json",
+      "role": "qemu_arguments",
+      "sha256": "684b247326ba5918369f39c3dc6e23c57648cf454b9961aa5ae67e469cd47a3a"
+    }
+  ],
+  "boot_timing": {
+    "boot_seconds_live_ready": null,
+    "boot_seconds_upper_bound": 0.104265,
+    "measurement_note": "fixture guest exits immediately after serial output; if live marker polling missed before exit, upper bound equals process wall time",
+    "process_wall_s": 0.104265,
+    "ready_after_process_exit": true,
+    "ready_utc": "2026-12-26T09:11:48Z",
+    "start_utc": "2026-12-26T09:11:48Z"
+  },
+  "failure_reason": null,
+  "labels": {
+    "comparative_claim_allowed": false,
+    "evidence_scope": "qemu-boot-fixture-not-os",
+    "fixture_booted": true,
+    "guest_is_fixture": true,
+    "host_process_baseline": false,
+    "interpretation": "QEMU-booted deterministic evaluation fixture only (not BloodOS/T3OS/Ubuntu OS image; not a guest OS result).",
+    "is_fixture": true,
+    "never_claim_fixture_or_host_as_guest_os": true,
+    "os_boot_measured": false,
+    "os_image_booted": false
+  },
+  "out_dir": "/home/srijan/.cache/tmp/opencode/orch-verify-20261226/diag-evaluation-full-inputs/home/.cache/tmp/opencode/bloodos-eval/tests/qemu-tests-146235-1798276308284629918/success-2",
+  "readiness_verified": true,
+  "reproducibility": {
+    "deterministic_inputs_sha256": "b5dfcce383ffe28162c8a4aa8460094c3f6b424994bce2362c82e56e3cac77b8",
+    "fixture_builder_version": "bloodos-qemu-boot-fixture-v1",
+    "fixture_mode": "success",
+    "guest_readiness_source": "guest-executed boot sector serial nonce+checksum + isa-debug-exit success code",
+    "host_echo_serial": false,
+    "input_image_sha256": "93769793bd73ecd29eca198b133f2d6c9917b3221227372124f50a5a6f5a29a7",
+    "nonce": "90bea59a3fd4d674",
+    "qemu_args_template": [
+      "qemu-system-x86_64",
+      "-accel",
+      "tcg",
+      "-machine",
+      "pc",
+      "-cpu",
+      "qemu64",
+      "-m",
+      "32M",
+      "-smp",
+      "1",
+      "-nodefaults",
+      "-display",
+      "none",
+      "-vga",
+      "none",
+      "-monitor",
+      "none",
+      "-nic",
+      "none",
+      "-no-reboot",
+      "-serial",
+      "file:/tmp/work/serial.log",
+      "-device",
+      "isa-debug-exit,iobase=0xf4,iosize=0x04",
+      "-drive",
+      "file=/tmp/work/fixture.img,format=raw,if=floppy,readonly=on",
+      "-boot",
+      "order=a,menu=off"
+    ],
+    "qemu_boot_evidence_version": 1,
+    "qemu_version": "QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)",
+    "seed": "20261226"
+  },
+  "status": "boot_pass"
+}
