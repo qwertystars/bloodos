@@ -1,0 +1,166 @@
+{
+  "schema": "bloodos.team-authority-lifetime.matrix.v1",
+  "scope": "independent lightweight comparison of published host sessions, team-authority-ready, and team-quota-review; static source plus Python oracle only, no compiler/VM/native/QEMU claim",
+  "variants": [
+    {
+      "name": "published_host",
+      "source": "components/sessions/sessions.blood",
+      "storage": "Vec retention; no storage reclamation; no revocation tombstones",
+      "revoked_history": "unbounded snapshots retained",
+      "expired_unrevoked": "retained; use/check Expired; revocable after expiry",
+      "session_close": "Closed snapshot retained; close AlreadyClosed; require_live SessionClosed",
+      "generation_exhaustion": "no typed API check; unchecked u64 increment in source; runtime overflow UNKNOWN",
+      "boundary": "do not claim explicit exhaustion or safe wrapping"
+    },
+    {
+      "name": "ready_host",
+      "source": "verification/sessions/bounded-storage/inputs/deltas/ready/sessions/{sessions,session_policy}.blood",
+      "storage": "Vec retention; retention hooks no-op",
+      "revoked_history": "matches published host on all five transcripts",
+      "expired_unrevoked": "matches published host",
+      "session_close": "matches published host",
+      "generation_exhaustion": "no typed API check; same unchecked source increments; runtime overflow UNKNOWN",
+      "boundary": "host parity only; compile/VM/native deferred"
+    },
+    {
+      "name": "ready_guest",
+      "source": "verification/sessions/bounded-storage/inputs/deltas/ready/sessions/session_storage.blood + session_policy.blood",
+      "storage": "fixed 8 sessions, 5 displays (main+4), 16 capabilities; reclaim one Closed session per pressure; reclaim one unreferenced revoked-or-expired leaf per pressure",
+      "revoked_history": "no tombstones; reclaimed identity lost (capability None, use/delegate/revoke CapabilityNotFound, ambient fallback AccessDenied)",
+      "expired_unrevoked": "reclaimable under capacity pressure; old handle becomes CapabilityNotFound",
+      "session_close": "one first Closed record reclaimed at 8-record capacity; state/close/require_live Closed parity via monotonic IDs; snapshot may be None",
+      "generation_exhaustion": "no typed API check; unchecked u64 increment in source; runtime overflow UNKNOWN",
+      "boundary": "reclaims expired-unrevoked and accepts 25th revoked-cycle grant, so incompatible with quota policy"
+    },
+    {
+      "name": "quota_host",
+      "source": "verification/sessions/bounded-storage/inputs/deltas/quota_release/{sessions,session_policy}.blood",
+      "storage": "Vec retention; storage hooks no-op",
+      "revoked_history": "matches published host snapshots/errors for legal IDs",
+      "expired_unrevoked": "matches published host",
+      "session_close": "matches published host",
+      "generation_exhaustion": "adds Config.initial_display_generation and Failure.GenerationExhausted; prechecks display generation and next_session/next_cap at u64::MAX before mutation",
+      "boundary": "legal in-range behavior matches host; new API/policy must be an explicit owner decision"
+    },
+    {
+      "name": "quota_guest",
+      "source": "verification/sessions/bounded-storage/inputs/deltas/quota_release/{sessions,session_policy,session_storage}.blood",
+      "storage": "fixed 8 sessions, 5 displays, 16 capabilities + 8 revocation tombstones; compact all Closed sessions on pressure; reclaim revoked only into tombstones",
+      "revoked_history": "bounded 24 observer-visible revoked IDs when full (16 retained + 8 tombstones); 25th/26th grants fail CapabilityLimit pre-mutation; tombstones never evicted; denied grants do not rewrite tombstones; capacity may remain exhausted",
+      "expired_unrevoked": "deliberately retained; Expired observable; only revocation makes reclaimable; can fill 16 slots and cause explicit CapabilityLimit",
+      "session_close": "all Closed records compacted at 8-record capacity; state/close/require_live Closed parity via monotonic IDs; all closed snapshots None after compaction",
+      "generation_exhaustion": "typed GenerationExhausted for display generation and next_session/next_cap at MAX; seeded display retries leave IDs, memory, display state, and armed fault unchanged",
+      "boundary": "fails frozen authority-fixture 25th grant expectation and preserves expired-unrevoked records; do not silently merge with ready_guest"
+    }
+  ],
+  "transcript_scenarios": [
+    "long_lived_grants",
+    "close_retry",
+    "epoch_expiry",
+    "slot_reuse",
+    "tombstone_eviction"
+  ],
+  "incompatibility_classes": [
+    "IC-1 snapshot_vs_state_parity",
+    "IC-2 revocation_history_identity_and_denial_codes",
+    "IC-3 expired_unrevoked_reclamation_policy",
+    "IC-4 revoked_history_capacity_and_eviction",
+    "IC-5 session_compaction_granularity",
+    "IC-6 typed_generation_exhaustion_api",
+    "IC-7 guest_enumeration_gap",
+    "IC-8 host_refactor_equivalence"
+  ],
+  "key_transcript_expectations": {
+    "long_lived_grants": {
+      "all_variants_live_grant_retained": true,
+      "ready_guest_cap2_after_pressure": "None / use CapabilityNotFound",
+      "quota_guest_cap2_after_pressure": "Some revoked / use Revoked; tombstones 8",
+      "quota_guest_retained_cap_records_after_pressure": 9
+    },
+    "close_retry": {
+      "all_variants_fault_then_retry": "TeardownIncomplete -> Failed(Held,memory=6) -> retry Closed/Free/memory=0; close again AlreadyClosed; display reuse generation 2",
+      "session_records_after_8_pressure": {
+        "published_host": 9,
+        "ready_guest": 8,
+        "quota_guest": 2
+      },
+      "snapshot_session_3": {
+        "ready_guest": "Some(Closed)",
+        "quota_guest": "None"
+      }
+    },
+    "epoch_expiry": {
+      "boundary_rule": "now >= expires_at is Expired; record retained unless policy reclaims",
+      "pressure_grant": {
+        "published_host": "Ok id17",
+        "ready_host": "Ok id17",
+        "quota_host": "Ok id17",
+        "ready_guest": "Ok id17 after reclaiming expired-unrevoked cap1",
+        "quota_guest": "Err CapabilityLimit pre-mutation"
+      },
+      "retry_grant_after_revoking_cap1_cap2": {
+        "published_host": "Ok id18",
+        "ready_guest": "Ok id18",
+        "quota_guest": "Ok id17 (failed pressure consumed no id)"
+      }
+    },
+    "slot_reuse": {
+      "all_variants_new_ids": 17,
+      "ready_guest_evicts": "cap1 only; cap9 retained revoked",
+      "quota_guest_tombstones": "ids 9..16 (8); cap1..8 retained revoked; cap17 new live",
+      "session_snapshots": "ready_guest session3 None/session4 Some; quota_guest session3,session4 None"
+    },
+    "tombstone_eviction": {
+      "after_24_revoked_cycles": {
+        "published_host": "all 1..24 retained",
+        "ready_host": "all 1..24 retained",
+        "quota_host": "all 1..24 retained",
+        "ready_guest": "ids 1..8 evicted; 9..24 retained revoked",
+        "quota_guest": "ids 9..16 tombstoned (8); 1..8 and 17..24 retained revoked (16)"
+      },
+      "ambient_after_24": {
+        "ready_guest_holder_C": "AccessDenied",
+        "quota_guest_holder_A": "AccessDenied",
+        "hosts": "Revoked"
+      },
+      "grant_25_26": {
+        "published_host": "Ok 25,26",
+        "ready_host": "Ok 25,26",
+        "quota_host": "Ok 25,26",
+        "ready_guest": "Ok 25,26 reclaiming oldest dead leaves; stale handles CapabilityNotFound",
+        "quota_guest": "CapabilityLimit both; next_cap stays 25; tombstones still deny"
+      }
+    }
+  },
+  "safe_explicit_exhaustion_expectations": {
+    "shared": [
+      "typed failure pre-mutation for SessionLimit, CapabilityLimit, DisplayLimit, MemoryBudgetExceeded, MainDisplayInUse and quota GenerationExhausted",
+      "no stale identifier becomes valid for a reused storage slot",
+      "no reclaim of live/failed sessions, held displays, live capabilities, or referenced lineage parents",
+      "fail closed on absent/tombstoned handles; fallback AccessDenied never grants"
+    ],
+    "ready_guest": {
+      "session_capacity": 8,
+      "capability_capacity": 16,
+      "tombstone_history": 0,
+      "revoked_lifetime_is_unbounded_via_reclaim": true,
+      "expired_unrevoked_reclaimable": true
+    },
+    "quota_guest": {
+      "session_capacity": 8,
+      "capability_capacity": 16,
+      "revocation_tombstone_capacity": 8,
+      "max_observer_visible_revoked_ids_when_full": 24,
+      "tombstones_never_evicted": true,
+      "expired_unrevoked_reclaimable": false,
+      "exhaustion": "explicit CapabilityLimit, no id/tombstone rewrite, capacity may stay exhausted until realm reset"
+    }
+  },
+  "deferred": [
+    "Blood compiler check/lint",
+    "VM/native host and guest tests",
+    "layout/stack measurement",
+    "QEMU/guest execution",
+    "promotion to components/sessions or coordination registers"
+  ]
+}

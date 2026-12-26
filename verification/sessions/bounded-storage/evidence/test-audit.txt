@@ -1,0 +1,113 @@
+static staged test audit (assert/try counts and vacuity patterns)
+scope: static source inspection only; not Blood compiler/test execution
+  published_host/sessions_tests.blood: headless sessions start without a display while the human owns the main display asserts=24 try=2 tautologies=0
+  published_host/sessions_tests.blood: human grants and revokes bounded access without transferring ownership asserts=15 try=2 tautologies=0
+  published_host/sessions_tests.blood: agent private display isolates siblings and stale handles cannot reach reused numbers asserts=22 try=2 tautologies=0
+  published_host/sessions_tests.blood: delegation chain bounds rights, expiry, and depth asserts=21 try=7 tautologies=0
+  published_host/sessions_tests.blood: revocation cascades through a bounded delegation chain and parent expiry clips descendants asserts=22 try=3 tautologies=0
+  published_host/sessions_tests.blood: capabilities are holder-scoped, bounded by quota, and failures are explicit asserts=21 try=8 tautologies=0
+  published_host/sessions_tests.blood: display limits and the memory budget fail closed without phantom ownership asserts=20 try=4 tautologies=0
+  published_host/sessions_tests.blood: display startup fault marks an explicit failed state and rolls back allocation asserts=12 try=3 tautologies=0
+  published_host/sessions_tests.blood: teardown fault holds the display in an explicit failed state until retry asserts=20 try=3 tautologies=0
+  published_host/sessions_tests.blood: session ownership keeps agents from closing human or sibling sessions asserts=19 try=9 tautologies=0
+  published_host/sessions_tests.blood: invalid configuration and unknown entities produce explicit failures asserts=12 try=7 tautologies=0
+  published_host/sessions_tests.blood: regression counterexample: failed display start revokes pre-existing caps and audits clean asserts=12 try=1 tautologies=0
+  published_host/sessions_tests.blood: regression counterexample: descendant capability cannot survive failed issuer asserts=5 try=3 tautologies=0
+  published_host/sessions_tests.blood: failed display start atomically revokes deep descendants while preserving unrelated grants asserts=26 try=2 tautologies=0
+  published_host/sessions_tests.blood: teardown failure atomically revokes deep descendants while preserving unrelated grants asserts=30 try=1 tautologies=0
+  published_host/sessions_tests.blood: clock advance and tick fail typed at u64::MAX without mutating state asserts=21 try=4 tautologies=0
+  published_host/sessions_tests.blood: expiry arithmetic overflow fails typed without consuming capability ids or mutating grants asserts=24 try=3 tautologies=0
+  published_host/sessions_tests.blood: randomized interleavings preserve isolation, attenuation, accounting, and revocation invariants asserts=9 try=9 tautologies=0
+  published_host/lifetime_published_host_fixtures.blood: lifetime published host long-lived grant survives revoked churn and epoch asserts=30 try=7 tautologies=0
+  published_host/lifetime_published_host_fixtures.blood: lifetime published host close retry preserves snapshot and reuses generation asserts=26 try=6 tautologies=0
+  published_host/lifetime_published_host_fixtures.blood: lifetime published host epoch expiry retains expired records through pressure asserts=24 try=7 tautologies=0
+  published_host/lifetime_published_host_fixtures.blood: lifetime published host slot reuse retains identities and closed snapshots asserts=15 try=3 tautologies=0
+  published_host/lifetime_published_host_fixtures.blood: lifetime published host retains unbounded revoked history beyond 24 asserts=11 try=1 tautologies=0
+  published_host/lifetime_published_host_fixtures.blood: lifetime published host live capability quota fails before mutation asserts=5 try=1 tautologies=0
+  published_host/interleaving_published_host_fixtures.blood: interleaving published host delegated expiry pressure revoke retry asserts=28 try=3 tautologies=0
+  published_host/interleaving_published_host_fixtures.blood: interleaving published host first-batch tombstone order retains later revoked asserts=21 try=4 tautologies=0
+  published_host/interleaving_published_host_fixtures.blood: interleaving published host mixed revoked expired ambient denial asserts=14 try=4 tautologies=0
+  published_host/interleaving_published_host_fixtures.blood: interleaving published host denied close preserves armed fault and stale reuse asserts=27 try=9 tautologies=0
+  published_host/interleaving_published_host_fixtures.blood: interleaving published host failed sessions pinned through compaction asserts=28 try=5 tautologies=0
+  published_host/interleaving_published_host_fixtures.blood: interleaving published host human main fault retry stale generation asserts=22 try=7 tautologies=0
+  ready/sessions_tests.blood: headless sessions start without a display while the human owns the main display asserts=24 try=2 tautologies=0
+  ready/sessions_tests.blood: human grants and revokes bounded access without transferring ownership asserts=15 try=2 tautologies=0
+  ready/sessions_tests.blood: agent private display isolates siblings and stale handles cannot reach reused numbers asserts=22 try=2 tautologies=0
+  ready/sessions_tests.blood: delegation chain bounds rights, expiry, and depth asserts=21 try=7 tautologies=0
+  ready/sessions_tests.blood: revocation cascades through a bounded delegation chain and parent expiry clips descendants asserts=22 try=3 tautologies=0
+  ready/sessions_tests.blood: capabilities are holder-scoped, bounded by quota, and failures are explicit asserts=21 try=8 tautologies=0
+  ready/sessions_tests.blood: display limits and the memory budget fail closed without phantom ownership asserts=20 try=4 tautologies=0
+  ready/sessions_tests.blood: display startup fault marks an explicit failed state and rolls back allocation asserts=12 try=3 tautologies=0
+  ready/sessions_tests.blood: teardown fault holds the display in an explicit failed state until retry asserts=20 try=3 tautologies=0
+  ready/sessions_tests.blood: session ownership keeps agents from closing human or sibling sessions asserts=19 try=9 tautologies=0
+  ready/sessions_tests.blood: invalid configuration and unknown entities produce explicit failures asserts=12 try=7 tautologies=0
+  ready/sessions_tests.blood: regression counterexample: failed display start revokes pre-existing caps and audits clean asserts=12 try=1 tautologies=0
+  ready/sessions_tests.blood: regression counterexample: descendant capability cannot survive failed issuer asserts=5 try=3 tautologies=0
+  ready/sessions_tests.blood: failed display start atomically revokes deep descendants while preserving unrelated grants asserts=26 try=2 tautologies=0
+  ready/sessions_tests.blood: teardown failure atomically revokes deep descendants while preserving unrelated grants asserts=30 try=1 tautologies=0
+  ready/sessions_tests.blood: clock advance and tick fail typed at u64::MAX without mutating state asserts=21 try=4 tautologies=0
+  ready/sessions_tests.blood: expiry arithmetic overflow fails typed without consuming capability ids or mutating grants asserts=24 try=3 tautologies=0
+  ready/sessions_tests.blood: randomized interleavings preserve isolation, attenuation, accounting, and revocation invariants asserts=9 try=9 tautologies=0
+  ready/sessions_storage_tests.blood: differential exhaustion matches host and guest storage limits asserts=23 try=6 tautologies=0
+  ready/sessions_storage_tests.blood: differential stale handles generations and revocation cascade asserts=21 try=2 tautologies=0
+  ready/sessions_storage_tests.blood: differential denial atomicity leaves state ids and expiry unchanged asserts=24 try=12 tautologies=0
+  ready/sessions_storage_tests.blood: differential revocation teardown and display-start faults stay atomic asserts=29 try=4 tautologies=0
+  ready/sessions_fix_tests.blood: fix lifetime session quota reclamation matches published host policy asserts=23 try=4 tautologies=0
+  ready/sessions_fix_tests.blood: fix lifetime capability quota reclaims dead leaves preserving lineage audit asserts=17 try=0 tautologies=0
+  ready/sessions_fix_tests.blood: fix teardown retry and display-start fault remain atomic across host and guest asserts=25 try=6 tautologies=0
+  ready/lifetime_authority_ready_fixtures.blood: lifetime ready long-lived grant survives guest dead-leaf reclamation asserts=30 try=8 tautologies=0
+  ready/lifetime_authority_ready_fixtures.blood: lifetime ready close retry compacts one closed session at a time asserts=46 try=14 tautologies=0
+  ready/lifetime_authority_ready_fixtures.blood: lifetime ready epoch expiry reclaims expired leaf only on pressure asserts=41 try=19 tautologies=0
+  ready/lifetime_authority_ready_fixtures.blood: lifetime ready slot reuse shifts records without reusing identifiers asserts=33 try=11 tautologies=0
+  ready/lifetime_authority_ready_fixtures.blood: lifetime ready has no tombstones and accepts 25th and 26th revoked churn asserts=32 try=14 tautologies=0
+  ready/lifetime_authority_ready_fixtures.blood: lifetime ready live quota and preflight failures are pre-mutation asserts=18 try=4 tautologies=0
+  ready/interleaving_ready_fixtures.blood: interleaving ready delegated expiry pressure revoke retry asserts=26 try=6 tautologies=0
+  ready/interleaving_ready_fixtures.blood: interleaving ready first-batch saturation and dead-leaf eviction asserts=28 try=6 tautologies=0
+  ready/interleaving_ready_fixtures.blood: interleaving ready mixed revoked expired ambient denial asserts=20 try=8 tautologies=0
+  ready/interleaving_ready_fixtures.blood: interleaving ready denied close preserves armed fault and stale reuse asserts=40 try=18 tautologies=0
+  ready/interleaving_ready_fixtures.blood: interleaving ready failed sessions pinned through compaction asserts=40 try=10 tautologies=0
+  ready/interleaving_ready_fixtures.blood: interleaving ready human main fault retry stale generation asserts=38 try=12 tautologies=0
+  quota_release/sessions_tests.blood: headless sessions start without a display while the human owns the main display asserts=24 try=2 tautologies=0
+  quota_release/sessions_tests.blood: human grants and revokes bounded access without transferring ownership asserts=15 try=2 tautologies=0
+  quota_release/sessions_tests.blood: agent private display isolates siblings and stale handles cannot reach reused numbers asserts=22 try=2 tautologies=0
+  quota_release/sessions_tests.blood: delegation chain bounds rights, expiry, and depth asserts=21 try=7 tautologies=0
+  quota_release/sessions_tests.blood: revocation cascades through a bounded delegation chain and parent expiry clips descendants asserts=22 try=3 tautologies=0
+  quota_release/sessions_tests.blood: capabilities are holder-scoped, bounded by quota, and failures are explicit asserts=21 try=8 tautologies=0
+  quota_release/sessions_tests.blood: display limits and the memory budget fail closed without phantom ownership asserts=20 try=4 tautologies=0
+  quota_release/sessions_tests.blood: display startup fault marks an explicit failed state and rolls back allocation asserts=12 try=3 tautologies=0
+  quota_release/sessions_tests.blood: teardown fault holds the display in an explicit failed state until retry asserts=20 try=3 tautologies=0
+  quota_release/sessions_tests.blood: session ownership keeps agents from closing human or sibling sessions asserts=19 try=9 tautologies=0
+  quota_release/sessions_tests.blood: invalid configuration and unknown entities produce explicit failures asserts=12 try=7 tautologies=0
+  quota_release/sessions_tests.blood: regression counterexample: failed display start revokes pre-existing caps and audits clean asserts=12 try=1 tautologies=0
+  quota_release/sessions_tests.blood: regression counterexample: descendant capability cannot survive failed issuer asserts=5 try=3 tautologies=0
+  quota_release/sessions_tests.blood: failed display start atomically revokes deep descendants while preserving unrelated grants asserts=26 try=2 tautologies=0
+  quota_release/sessions_tests.blood: teardown failure atomically revokes deep descendants while preserving unrelated grants asserts=30 try=1 tautologies=0
+  quota_release/sessions_tests.blood: clock advance and tick fail typed at u64::MAX without mutating state asserts=21 try=4 tautologies=0
+  quota_release/sessions_tests.blood: expiry arithmetic overflow fails typed without consuming capability ids or mutating grants asserts=24 try=3 tautologies=0
+  quota_release/sessions_tests.blood: randomized interleavings preserve isolation, attenuation, accounting, and revocation invariants asserts=9 try=9 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential exhaustion matches host and guest storage limits asserts=23 try=6 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential stale handles generations and revocation cascade asserts=21 try=2 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential denial atomicity leaves state ids and expiry unchanged asserts=24 try=12 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential revocation teardown and display-start faults stay atomic asserts=29 try=4 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential bounded reclamation session churn preserves stale handles and audit asserts=22 try=2 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential revoked capability churn preserves bounded history and fails typed asserts=27 try=3 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential expired capability retention fails typed without revocation asserts=22 try=3 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential teardown failure stays atomic under reclamation pressure asserts=39 try=4 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential generation wrap fails typed before mutation asserts=20 try=4 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential tombstone retention beyond history keeps denial fail-closed asserts=44 try=7 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential stale expired handles survive slot reuse and keep denial asserts=40 try=2 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential generation exhaustion preserves ids memory and retries asserts=27 try=6 tautologies=0
+  quota_release/sessions_storage_tests.blood: differential failed teardown survives tombstone churn and retry asserts=47 try=4 tautologies=0
+  quota_release/lifetime_quota_review_fixtures.blood: lifetime quota long-lived grant survives revoked tombstone batch asserts=33 try=11 tautologies=0
+  quota_release/lifetime_quota_review_fixtures.blood: lifetime quota close retry compacts all closed session snapshots asserts=48 try=14 tautologies=0
+  quota_release/lifetime_quota_review_fixtures.blood: lifetime quota epoch expiry retains expired records until revoked asserts=51 try=21 tautologies=0
+  quota_release/lifetime_quota_review_fixtures.blood: lifetime quota slot reuse tombstones revoked records newest-first asserts=35 try=13 tautologies=0
+  quota_release/lifetime_quota_review_fixtures.blood: lifetime quota tombstone saturation never evicts history silently asserts=37 try=17 tautologies=0
+  quota_release/lifetime_quota_review_fixtures.blood: lifetime quota generation exhaustion fails typed before mutation asserts=23 try=4 tautologies=0
+  quota_release/lifetime_quota_review_fixtures.blood: lifetime quota live capability and preflight denials are pre-mutation asserts=16 try=4 tautologies=0
+  quota_release/interleaving_quota_fixtures.blood: interleaving quota delegated expiry pressure revoke retry asserts=31 try=7 tautologies=0
+  quota_release/interleaving_quota_fixtures.blood: interleaving quota first-batch tombstone retains later revoked saturation asserts=37 try=11 tautologies=0
+  quota_release/interleaving_quota_fixtures.blood: interleaving quota mixed revoked expired ambient denial asserts=20 try=8 tautologies=0
+  quota_release/interleaving_quota_fixtures.blood: interleaving quota denied close preserves armed fault and stale reuse asserts=40 try=18 tautologies=0
+  quota_release/interleaving_quota_fixtures.blood: interleaving quota failed sessions pinned through compaction asserts=37 try=14 tautologies=0
+  quota_release/interleaving_quota_fixtures.blood: interleaving quota human main fault retry stale generation asserts=38 try=12 tautologies=0

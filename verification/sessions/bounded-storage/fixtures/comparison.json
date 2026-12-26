@@ -1,0 +1,518 @@
+{
+  "execution_policy": {
+    "default_execution": "disabled",
+    "opt_in": true,
+    "requires_heavy_gate_for_runtime": true,
+    "runtime_status": "unrun"
+  },
+  "inputs": [
+    "verification/sessions/bounded-storage/inputs/deltas/published_host/interleaving_published_host_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/published_host/lifetime_published_host_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/quota_release/interleaving_quota_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/quota_release/lifetime_quota_review_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/quota_release/session_policy.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/quota_release/session_storage.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/quota_release/sessions.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/quota_release/sessions.blood.patch",
+    "verification/sessions/bounded-storage/inputs/deltas/quota_release/sessions_storage_tests.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/ready/interleaving_ready_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/ready/lifetime_authority_ready_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/ready/session_policy.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/ready/session_storage.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/ready/sessions.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/ready/sessions.blood.patch",
+    "verification/sessions/bounded-storage/inputs/deltas/ready/sessions_fix_tests.blood",
+    "verification/sessions/bounded-storage/inputs/deltas/ready/sessions_storage_tests.blood",
+    "verification/sessions/bounded-storage/inputs/frozen/lifetime/exhaustion-expectations.json",
+    "verification/sessions/bounded-storage/inputs/frozen/lifetime/incompatibilities.json",
+    "verification/sessions/bounded-storage/inputs/frozen/lifetime/oracle.txt",
+    "verification/sessions/bounded-storage/inputs/frozen/lifetime/tests/source/lifetime_authority_ready_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/frozen/lifetime/tests/source/lifetime_published_host_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/frozen/lifetime/tests/source/lifetime_quota_review_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/frozen/lifetime/transcripts.json",
+    "verification/sessions/bounded-storage/inputs/frozen/state/denial-poststate.txt",
+    "verification/sessions/bounded-storage/inputs/frozen/state/exploration.json",
+    "verification/sessions/bounded-storage/inputs/frozen/state/exploration.txt",
+    "verification/sessions/bounded-storage/inputs/frozen/state/minimal-traces.txt",
+    "verification/sessions/bounded-storage/inputs/frozen/state/regression-traces.json",
+    "verification/sessions/bounded-storage/inputs/frozen/state/stale-handle.txt",
+    "verification/sessions/bounded-storage/inputs/frozen/state/tests/source/interleaving_published_host_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/frozen/state/tests/source/interleaving_quota_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/frozen/state/tests/source/interleaving_ready_fixtures.blood",
+    "verification/sessions/bounded-storage/inputs/model/lifetime-matrix.json",
+    "verification/sessions/bounded-storage/inputs/model/quota/differential.json",
+    "verification/sessions/bounded-storage/inputs/model/quota/semantic-differences.json",
+    "verification/sessions/bounded-storage/inputs/model/ready/lifetime-semantics.json",
+    "verification/sessions/bounded-storage/inputs/model/ready/regressions.json",
+    "verification/sessions/bounded-storage/inputs/model/state/exploration.json",
+    "verification/sessions/bounded-storage/inputs/model/state/extension.json",
+    "verification/sessions/bounded-storage/inputs/model/state/regression-traces.json",
+    "components/sessions/AGENTS.md",
+    "components/sessions/README.md",
+    "components/sessions/blood-lint.json",
+    "components/sessions/demo.blood",
+    "components/sessions/package.blood",
+    "components/sessions/sessions.blood",
+    "components/sessions/sessions_tests.blood"
+  ],
+  "policy_separation": {
+    "forbidden_cross_variant_source_mix": true,
+    "mode": "separate_immutable_packages_never_merge_sources_or_fixtures",
+    "rule": "Each variant stages only its own compatible source family and matching actual Blood fixtures; incompatible ready and quota policies remain isolated and are classified, never normalized together."
+  },
+  "provenance_files": [],
+  "reconciliation": {
+    "baseline_expected_tests": {
+      "published_host": 24,
+      "quota_release": 38,
+      "ready": 31
+    },
+    "frozen_source_lane": "verification/sessions/bounded-storage/inputs",
+    "integrated_expected_tests": {
+      "published_host": 30,
+      "quota_release": 44,
+      "ready": 37
+    },
+    "integrated_fixtures": {
+      "published_host": {
+        "expected_new_tests": 6,
+        "expected_total_tests": 30,
+        "fixture": "interleaving_published_host_fixtures.blood",
+        "namespace": "sessions.interleaving_published_tests",
+        "staged_name": "interleaving_published_host_fixtures.blood"
+      },
+      "quota_release": {
+        "expected_new_tests": 6,
+        "expected_total_tests": 44,
+        "fixture": "interleaving_quota_fixtures.blood",
+        "namespace": "sessions.interleaving_quota_tests",
+        "staged_name": "interleaving_quota_fixtures.blood"
+      },
+      "ready": {
+        "expected_new_tests": 6,
+        "expected_total_tests": 37,
+        "fixture": "interleaving_ready_fixtures.blood",
+        "namespace": "sessions.interleaving_ready_tests",
+        "staged_name": "interleaving_ready_fixtures.blood"
+      }
+    },
+    "integrated_trace_ids": [
+      "DT-1",
+      "DT-2",
+      "DT-3",
+      "DT-4",
+      "DT-5",
+      "DT-6"
+    ],
+    "rule": "Integrate each new interleaving fixture only into its matching isolated variant package; never cross-mix source families, fixtures, or policies."
+  },
+  "required_tokens_by_variant": {
+    "published_host": [
+      "pub enum Failure",
+      "Realm.audit",
+      "Failure.Revoked",
+      "Failure.AlreadyRevoked"
+    ],
+    "quota_release": [
+      "GenerationExhausted",
+      "initial_display_generation",
+      "p_reclaim_sessions",
+      "p_reclaim_caps",
+      "p_revocation_tombstone",
+      "GUEST_MAX_REVOCATION_HISTORY"
+    ],
+    "ready": [
+      "p_reclaim_session",
+      "p_reclaim_capability",
+      "Failure.CapabilityNotFound",
+      "Failure.AccessDenied"
+    ]
+  },
+  "schema": "bloodos.verification.sessions.bounded-storage.comparison.v1",
+  "scope": "Self-contained opt-in isolated host-first comparison over tracked published sessions inputs plus explicit packaged Blood deltas; static/model verification only unless authorized gated host results are present",
+  "stage_overlays": [
+    {
+      "base_from": "verification/sessions/bounded-storage/inputs/deltas/quota_release/sessions_storage_tests.blood",
+      "base_sha256": "0e3b0fbaf8d7b7d58a149053603d42035237debac5039e2dd4cd84b2affb33f1",
+      "patch": "verification/sessions/bounded-storage/fixtures/quota-owner-assertion.patch",
+      "patch_sha256": "8cd56c11ae7db6fdc2ee1c15b2bf522ce7aafea56f86eb5717aa39fd6a65bcc7",
+      "patched_sha256": "4a96ec459d698764b56266284c12f4988b3eff0c0552f42e3e3b50d90742db38",
+      "reason": "Strengthen the pinned quota-owner expired-retention assertion in this isolated staged copy only: bind returned guest grant id 17, assert its live snapshot, assert revoked id 1 became a tombstone (capability None), and assert Revoked use / AlreadyRevoked revoke denial. Owner lane bytes remain untouched.",
+      "staged_name": "sessions_storage_tests.blood",
+      "variant": "quota_release"
+    }
+  ],
+  "variants": [
+    {
+      "compatible_lifetime_variants": [
+        "published_host"
+      ],
+      "expected_classification": "expected_pass_after_gated_host_run",
+      "expected_tests": 30,
+      "files": [
+        {
+          "from": "components/sessions/AGENTS.md",
+          "staged_name": "AGENTS.md"
+        },
+        {
+          "from": "components/sessions/README.md",
+          "staged_name": "README.md"
+        },
+        {
+          "from": "components/sessions/blood-lint.json",
+          "staged_name": "blood-lint.json"
+        },
+        {
+          "from": "components/sessions/demo.blood",
+          "staged_name": "demo.blood"
+        },
+        {
+          "from": "components/sessions/package.blood",
+          "staged_name": "package.blood"
+        },
+        {
+          "from": "components/sessions/sessions.blood",
+          "staged_name": "sessions.blood"
+        },
+        {
+          "from": "components/sessions/sessions_tests.blood",
+          "staged_name": "sessions_tests.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/published_host/lifetime_published_host_fixtures.blood",
+          "staged_name": "lifetime_published_host_fixtures.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/published_host/interleaving_published_host_fixtures.blood",
+          "staged_name": "interleaving_published_host_fixtures.blood"
+        }
+      ],
+      "forbidden_tokens": [
+        "GuestRealm",
+        "GenerationExhausted",
+        "initial_display_generation",
+        "RevocationTombstone",
+        "GUEST_MAX_REVOCATION_HISTORY",
+        "p_reclaim_sessions",
+        "p_reclaim_caps"
+      ],
+      "name": "published_host",
+      "policy_class": "host_unbounded_retention",
+      "source_family": "published_components_sessions",
+      "test_groups": [
+        {
+          "expected": "pass",
+          "expected_tests": 18,
+          "file": "sessions_tests.blood",
+          "name": "published_host_baseline"
+        },
+        {
+          "expected": "pass",
+          "expected_tests": 6,
+          "file": "lifetime_published_host_fixtures.blood",
+          "name": "lifetime_published_host",
+          "required_test_names": [
+            "lifetime published host long-lived grant survives revoked churn and epoch",
+            "lifetime published host close retry preserves snapshot and reuses generation",
+            "lifetime published host epoch expiry retains expired records through pressure",
+            "lifetime published host slot reuse retains identities and closed snapshots",
+            "lifetime published host retains unbounded revoked history beyond 24",
+            "lifetime published host live capability quota fails before mutation"
+          ]
+        },
+        {
+          "expected": "pass",
+          "expected_tests": 6,
+          "file": "interleaving_published_host_fixtures.blood",
+          "name": "interleaving_published_host",
+          "required_test_names": [
+            "interleaving published host delegated expiry pressure revoke retry",
+            "interleaving published host first-batch tombstone order retains later revoked",
+            "interleaving published host mixed revoked expired ambient denial",
+            "interleaving published host denied close preserves armed fault and stale reuse",
+            "interleaving published host failed sessions pinned through compaction",
+            "interleaving published host human main fault retry stale generation"
+          ],
+          "trace_ids": [
+            "DT-1",
+            "DT-2",
+            "DT-3",
+            "DT-4",
+            "DT-5",
+            "DT-6"
+          ]
+        }
+      ]
+    },
+    {
+      "compatible_lifetime_variants": [
+        "ready_host",
+        "ready_guest"
+      ],
+      "expected_classification": "expected_pass_after_gated_host_run",
+      "expected_tests": 37,
+      "files": [
+        {
+          "from": "components/sessions/blood-lint.json",
+          "staged_name": "blood-lint.json"
+        },
+        {
+          "from": "components/sessions/demo.blood",
+          "staged_name": "demo.blood"
+        },
+        {
+          "from": "components/sessions/package.blood",
+          "staged_name": "package.blood"
+        },
+        {
+          "from": "components/sessions/sessions_tests.blood",
+          "staged_name": "sessions_tests.blood"
+        },
+        {
+          "delta_patch": {
+            "base_from": "components/sessions/sessions.blood",
+            "base_sha256": "ba8aa75fd17d94fcfb22fd59e68717474d4f6e90aabce7bf41b4e3c6d9608db3",
+            "patch": "verification/sessions/bounded-storage/inputs/deltas/ready/sessions.blood.patch",
+            "patch_sha256": "e377ade0be71473836e1aa8cd40c8c9399d50e6520c9a5ff028a8e60bcdb81a3",
+            "patched_sha256": "c0e851d44d90a6d74ec0cc1a1327f094c7985396407f50f8d27f2f59aeaf5674"
+          },
+          "from": "verification/sessions/bounded-storage/inputs/deltas/ready/sessions.blood",
+          "staged_name": "sessions.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/ready/session_policy.blood",
+          "staged_name": "session_policy.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/ready/session_storage.blood",
+          "staged_name": "session_storage.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/ready/sessions_storage_tests.blood",
+          "staged_name": "sessions_storage_tests.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/ready/sessions_fix_tests.blood",
+          "staged_name": "sessions_fix_tests.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/ready/lifetime_authority_ready_fixtures.blood",
+          "staged_name": "lifetime_authority_ready_fixtures.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/ready/interleaving_ready_fixtures.blood",
+          "staged_name": "interleaving_ready_fixtures.blood"
+        }
+      ],
+      "forbidden_tokens": [
+        "GenerationExhausted",
+        "initial_display_generation",
+        "p_reclaim_sessions",
+        "p_reclaim_caps",
+        "p_revocation_tombstone",
+        "RevocationTombstone",
+        "GUEST_MAX_REVOCATION_HISTORY"
+      ],
+      "name": "ready",
+      "policy_class": "ready_bounded_one_record_reclamation_no_tombstones",
+      "source_family": "team_authority_ready",
+      "test_groups": [
+        {
+          "expected": "pass",
+          "expected_tests": 18,
+          "file": "sessions_tests.blood",
+          "name": "published_host_baseline"
+        },
+        {
+          "expected": "pass",
+          "expected_tests": 4,
+          "file": "sessions_storage_tests.blood",
+          "name": "ready_storage_differential",
+          "required_test_names": [
+            "differential exhaustion matches host and guest storage limits",
+            "differential stale handles generations and revocation cascade",
+            "differential denial atomicity leaves state ids and expiry unchanged",
+            "differential revocation teardown and display-start faults stay atomic"
+          ]
+        },
+        {
+          "expected": "pass",
+          "expected_tests": 3,
+          "file": "sessions_fix_tests.blood",
+          "name": "ready_fault_regressions",
+          "required_test_names": [
+            "fix lifetime session quota reclamation matches published host policy",
+            "fix lifetime capability quota reclaims dead leaves preserving lineage audit",
+            "fix teardown retry and display-start fault remain atomic across host and guest"
+          ]
+        },
+        {
+          "expected": "pass",
+          "expected_tests": 6,
+          "file": "lifetime_authority_ready_fixtures.blood",
+          "name": "lifetime_authority_ready",
+          "required_test_names": [
+            "lifetime ready long-lived grant survives guest dead-leaf reclamation",
+            "lifetime ready close retry compacts one closed session at a time",
+            "lifetime ready epoch expiry reclaims expired leaf only on pressure",
+            "lifetime ready slot reuse shifts records without reusing identifiers",
+            "lifetime ready has no tombstones and accepts 25th and 26th revoked churn",
+            "lifetime ready live quota and preflight failures are pre-mutation"
+          ]
+        },
+        {
+          "expected": "pass",
+          "expected_tests": 6,
+          "file": "interleaving_ready_fixtures.blood",
+          "name": "interleaving_ready",
+          "required_test_names": [
+            "interleaving ready delegated expiry pressure revoke retry",
+            "interleaving ready first-batch saturation and dead-leaf eviction",
+            "interleaving ready mixed revoked expired ambient denial",
+            "interleaving ready denied close preserves armed fault and stale reuse",
+            "interleaving ready failed sessions pinned through compaction",
+            "interleaving ready human main fault retry stale generation"
+          ],
+          "trace_ids": [
+            "DT-1",
+            "DT-2",
+            "DT-3",
+            "DT-4",
+            "DT-5",
+            "DT-6"
+          ]
+        }
+      ]
+    },
+    {
+      "compatible_lifetime_variants": [
+        "quota_host",
+        "quota_guest"
+      ],
+      "expected_classification": "expected_pass_after_gated_host_run",
+      "expected_tests": 44,
+      "files": [
+        {
+          "from": "components/sessions/blood-lint.json",
+          "staged_name": "blood-lint.json"
+        },
+        {
+          "from": "components/sessions/demo.blood",
+          "staged_name": "demo.blood"
+        },
+        {
+          "from": "components/sessions/package.blood",
+          "staged_name": "package.blood"
+        },
+        {
+          "from": "components/sessions/sessions_tests.blood",
+          "staged_name": "sessions_tests.blood"
+        },
+        {
+          "delta_patch": {
+            "base_from": "components/sessions/sessions.blood",
+            "base_sha256": "ba8aa75fd17d94fcfb22fd59e68717474d4f6e90aabce7bf41b4e3c6d9608db3",
+            "patch": "verification/sessions/bounded-storage/inputs/deltas/quota_release/sessions.blood.patch",
+            "patch_sha256": "f641aa83ca98bcdb388ca03a78e264bd00baf4aa6ea401482de527b49fc5b886",
+            "patched_sha256": "634db3893e729464a6af36eddc25fb2fa568803a93d09e4266a2c85f2400eea0"
+          },
+          "from": "verification/sessions/bounded-storage/inputs/deltas/quota_release/sessions.blood",
+          "staged_name": "sessions.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/quota_release/session_policy.blood",
+          "staged_name": "session_policy.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/quota_release/session_storage.blood",
+          "staged_name": "session_storage.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/quota_release/sessions_storage_tests.blood",
+          "staged_name": "sessions_storage_tests.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/quota_release/lifetime_quota_review_fixtures.blood",
+          "staged_name": "lifetime_quota_review_fixtures.blood"
+        },
+        {
+          "from": "verification/sessions/bounded-storage/inputs/deltas/quota_release/interleaving_quota_fixtures.blood",
+          "staged_name": "interleaving_quota_fixtures.blood"
+        }
+      ],
+      "forbidden_tokens": [
+        "p_reclaim_session(",
+        "p_reclaim_capability("
+      ],
+      "name": "quota_release",
+      "policy_class": "quota_bounded_tombstones_24_revoked_ids",
+      "source_family": "team_quota_release",
+      "test_groups": [
+        {
+          "expected": "pass",
+          "expected_tests": 18,
+          "file": "sessions_tests.blood",
+          "name": "published_host_baseline"
+        },
+        {
+          "expected": "pass",
+          "expected_tests": 13,
+          "file": "sessions_storage_tests.blood",
+          "name": "quota_release_differential",
+          "required_test_names": [
+            "differential exhaustion matches host and guest storage limits",
+            "differential stale handles generations and revocation cascade",
+            "differential denial atomicity leaves state ids and expiry unchanged",
+            "differential revocation teardown and display-start faults stay atomic",
+            "differential bounded reclamation session churn preserves stale handles and audit",
+            "differential revoked capability churn preserves bounded history and fails typed",
+            "differential expired capability retention fails typed without revocation",
+            "differential teardown failure stays atomic under reclamation pressure",
+            "differential generation wrap fails typed before mutation",
+            "differential tombstone retention beyond history keeps denial fail-closed",
+            "differential stale expired handles survive slot reuse and keep denial",
+            "differential generation exhaustion preserves ids memory and retries",
+            "differential failed teardown survives tombstone churn and retry"
+          ]
+        },
+        {
+          "expected": "pass",
+          "expected_tests": 7,
+          "file": "lifetime_quota_review_fixtures.blood",
+          "name": "lifetime_quota_review",
+          "required_test_names": [
+            "lifetime quota long-lived grant survives revoked tombstone batch",
+            "lifetime quota close retry compacts all closed session snapshots",
+            "lifetime quota epoch expiry retains expired records until revoked",
+            "lifetime quota slot reuse tombstones revoked records newest-first",
+            "lifetime quota tombstone saturation never evicts history silently",
+            "lifetime quota generation exhaustion fails typed before mutation",
+            "lifetime quota live capability and preflight denials are pre-mutation"
+          ]
+        },
+        {
+          "expected": "pass",
+          "expected_tests": 6,
+          "file": "interleaving_quota_fixtures.blood",
+          "name": "interleaving_quota_release",
+          "required_test_names": [
+            "interleaving quota delegated expiry pressure revoke retry",
+            "interleaving quota first-batch tombstone retains later revoked saturation",
+            "interleaving quota mixed revoked expired ambient denial",
+            "interleaving quota denied close preserves armed fault and stale reuse",
+            "interleaving quota failed sessions pinned through compaction",
+            "interleaving quota human main fault retry stale generation"
+          ],
+          "trace_ids": [
+            "DT-1",
+            "DT-2",
+            "DT-3",
+            "DT-4",
+            "DT-5",
+            "DT-6"
+          ]
+        }
+      ]
+    }
+  ]
+}

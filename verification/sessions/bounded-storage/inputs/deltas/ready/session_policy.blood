@@ -1,0 +1,1186 @@
+/// Shared session policy over bounded storage backends.
+///
+/// Every session/display/capability decision is implemented once here as generic
+/// operations over a `PolicyStore`. The host `Realm` supplies a Vec-backed store
+/// (preserving the published host API and behavior), while the freestanding guest
+/// `GuestRealm` supplies caller-owned fixed tables in `session_storage.blood`.
+/// This file contains no heap, `Vec`, `std`, FFI, or writable static state.
+namespace sessions;
+
+/// Internal display occupancy record (host and guest stores hold copies).
+@derive(Copy)
+priv enum DisplayRecordState {
+    Free,
+    Owned { owner: SessionId },
+    Held { owner: SessionId },
+}
+
+@derive(Copy)
+priv struct DisplayRecord {
+    number: u64,
+    generation: u64,
+    state: DisplayRecordState,
+}
+
+/// Storage interface consumed by every shared policy operation. `priv` items are
+/// visible to sibling files in the same `sessions` package.
+priv trait PolicyStore {
+    fn p_config(s: Self) -> Config
+    fn p_clock(s: Self) -> u64
+    fn p_set_clock(mut s: Self, value: u64)
+    fn p_next_session(s: Self) -> u64
+    fn p_set_next_session(mut s: Self, value: u64)
+    fn p_next_cap(s: Self) -> u64
+    fn p_set_next_cap(mut s: Self, value: u64)
+    fn p_memory_used(s: Self) -> u64
+    fn p_set_memory_used(mut s: Self, value: u64)
+    fn p_fail_start_once(s: Self) -> Option<SessionId>
+    fn p_set_fail_start_once(mut s: Self, value: Option<SessionId>)
+    fn p_fail_teardown_once(s: Self) -> Option<SessionId>
+    fn p_set_fail_teardown_once(mut s: Self, value: Option<SessionId>)
+
+    fn p_session_capacity(s: Self) -> u64
+    fn p_display_capacity(s: Self) -> u64
+    fn p_cap_capacity(s: Self) -> u64
+    fn p_sessions_len(s: Self) -> u64
+    fn p_session_at(s: Self, index: u64) -> Session
+    fn p_set_session_at(mut s: Self, index: u64, value: Session)
+    fn p_push_session(mut s: Self, value: Session)
+    fn p_displays_len(s: Self) -> u64
+    fn p_display_at(s: Self, index: u64) -> DisplayRecord
+    fn p_set_display_at(mut s: Self, index: u64, value: DisplayRecord)
+    fn p_push_display(mut s: Self, value: DisplayRecord)
+    fn p_caps_len(s: Self) -> u64
+    fn p_cap_at(s: Self, index: u64) -> Capability
+    fn p_set_cap_at(mut s: Self, index: u64, value: Capability)
+    fn p_push_cap(mut s: Self, value: Capability)
+
+    /// Reclaim one Closed session record when bounded storage is full; false if none.
+    fn p_reclaim_session(mut s: Self) -> bool
+    /// Reclaim one revoked or expired leaf capability when bounded storage is full.
+    fn p_reclaim_capability(mut s: Self, now: u64) -> bool
+    /// True when an absent issued session id was a reclaimed Closed record.
+    fn p_reclaimed_session_closed(s: Self, id: SessionId) -> bool
+}
+
+/// Sink for audit findings so host and guest backends share the same audit logic
+/// without the shared policy depending on `Vec`.
+priv trait ViolationSink {
+    fn emit(mut s: Self, violation: Violation)
+}
+
+priv fn empty_display_record() -> DisplayRecord {
+    DisplayRecord {
+        number: 0u64,
+        generation: 0u64,
+        state: DisplayRecordState.Free,
+    }
+}
+
+priv fn empty_session() -> Session {
+    Session {
+        id: SessionId.from_raw(0u64),
+        kind: SessionKind.HeadlessAgent,
+        state: SessionState.Closed,
+        display: Option.None,
+        memory_units: 0u64,
+    }
+}
+
+priv fn empty_capability() -> Capability {
+    Capability {
+        id: CapId.from_raw(0u64),
+        parent: Option.None,
+        issuer: SessionId.from_raw(0u64),
+        holder: SessionId.from_raw(0u64),
+        display: Display { number: 0u64, generation: 0u64 },
+        rights: Rights.none(),
+        depth: 0u64,
+        created_at: 0u64,
+        expires_at: 0u64,
+        revoked: false,
+    }
+}
+
+priv fn policy_validate_config(config: Config) -> () fails { Failure } {
+    if config.max_ttl_ticks == 0u64 || config.display_memory_units == 0u64 {
+        fail Failure.InvalidConfig
+    }
+    if config.first_agent_display <= config.main_display {
+        fail Failure.InvalidConfig
+    }
+    if config.max_displays > 0u64
+        && config.first_agent_display > std.u64.MAX - (config.max_displays - 1u64)
+    {
+        fail Failure.InvalidConfig
+    }
+    ()
+}
+
+priv fn policy_init_displays<S: PolicyStore>(mut s: S, config: Config) -> () fails { Failure } {
+    policy_validate_config(config)?
+    if s.p_displays_len() != 0u64 {
+        fail Failure.InvalidConfig
+    }
+    if config.max_displays > s.p_display_capacity() - 1u64 {
+        fail Failure.InvalidConfig
+    }
+    s.p_push_display(DisplayRecord {
+        number: config.main_display,
+        generation: 0u64,
+        state: DisplayRecordState.Free,
+    })
+    for offset in 0..config.max_displays {
+        s.p_push_display(DisplayRecord {
+            number: config.first_agent_display + offset,
+            generation: 0u64,
+            state: DisplayRecordState.Free,
+        })
+    }
+    ()
+}
+
+priv fn policy_tick<S: PolicyStore>(mut s: S) -> () fails { Failure } {
+    if s.p_clock() == std.u64.MAX {
+        fail Failure.ClockOverflow
+    }
+    s.p_set_clock(s.p_clock() + 1u64)
+}
+
+priv fn policy_advance<S: PolicyStore>(mut s: S, ticks: u64) -> () fails { Failure } {
+    if ticks > std.u64.MAX - s.p_clock() {
+        fail Failure.ClockOverflow
+    }
+    s.p_set_clock(s.p_clock() + ticks)
+}
+
+priv fn policy_fail_next_display_start<S: PolicyStore>(mut s: S, session: SessionId) {
+    s.p_set_fail_start_once(Option.Some(session))
+}
+
+priv fn policy_fail_next_teardown<S: PolicyStore>(mut s: S, session: SessionId) {
+    s.p_set_fail_teardown_once(Option.Some(session))
+}
+
+priv fn policy_session<S: PolicyStore>(s: S, id: SessionId) -> Option<Session> {
+    let idx = match find_session_index(s, id) {
+        .Some(i) => i,
+        .None => return Option.None,
+    }
+    Option.Some(s.p_session_at(idx))
+}
+
+priv fn policy_session_state<S: PolicyStore>(s: S, id: SessionId) -> Option<SessionState> {
+    match policy_session(s, id) {
+        .Some(rec) => Option.Some(rec.state),
+        .None => {
+            if s.p_reclaimed_session_closed(id) {
+                Option.Some(SessionState.Closed)
+            } else {
+                Option.None
+            }
+        }
+    }
+}
+
+priv fn policy_display_of<S: PolicyStore>(s: S, session: SessionId) -> Option<Display> {
+    match policy_session(s, session) {
+        .Some(rec) => rec.display,
+        .None => Option.None,
+    }
+}
+
+priv fn policy_display_status<S: PolicyStore>(s: S, display: Display) -> DisplayStatus {
+    let di = match find_display_index(s, display.number) {
+        .Some(i) => i,
+        .None => return DisplayStatus.Stale,
+    }
+    let rec = s.p_display_at(di)
+    if rec.generation != display.generation {
+        return DisplayStatus.Stale
+    }
+    match rec.state {
+        .Free => DisplayStatus.Free,
+        .Owned { owner } => DisplayStatus.Owned { owner },
+        .Held { owner } => DisplayStatus.Held { owner },
+    }
+}
+
+priv fn policy_capability<S: PolicyStore>(s: S, id: CapId) -> Option<Capability> {
+    let ci = match find_cap_index(s, id) {
+        .Some(i) => i,
+        .None => return Option.None,
+    }
+    Option.Some(s.p_cap_at(ci))
+}
+
+priv fn policy_active_capabilities<S: PolicyStore>(s: S) -> u64 {
+    active_capability_count(s)
+}
+
+priv fn policy_active_sessions<S: PolicyStore>(s: S) -> u64 {
+    active_session_count(s)
+}
+
+priv fn policy_active_displays<S: PolicyStore>(s: S) -> u64 {
+    active_agent_display_count(s)
+}
+
+priv fn policy_memory_used<S: PolicyStore>(s: S) -> u64 {
+    s.p_memory_used()
+}
+
+priv fn policy_create_session<S: PolicyStore>(
+    mut s: S,
+    kind: SessionKind,
+) -> SessionId fails { Failure } {
+    if active_session_count(s) >= s.p_config().max_sessions {
+        fail Failure.SessionLimit
+    }
+    let main_di: Option<u64> = Option.None
+    match kind {
+        .HeadlessAgent => {}
+        .Human => {
+            let di = match find_display_index(s, s.p_config().main_display) {
+                .Some(i) => i,
+                .None => fail Failure.DisplayNotFound,
+            }
+            match s.p_display_at(di).state {
+                .Free => main_di = Option.Some(di),
+                .Owned { .. } => fail Failure.MainDisplayInUse,
+                .Held { .. } => fail Failure.MainDisplayInUse,
+            }
+        }
+    }
+    // Reclaim only after all preflight validation, immediately before the single push.
+    if s.p_sessions_len() >= s.p_session_capacity() {
+        if !s.p_reclaim_session() {
+            fail Failure.SessionLimit
+        }
+    }
+    if s.p_sessions_len() >= s.p_session_capacity() {
+        fail Failure.SessionLimit
+    }
+    let id = SessionId.from_raw(s.p_next_session())
+    s.p_set_next_session(s.p_next_session() + 1u64)
+    let display: Option<Display> = Option.None
+    match main_di {
+        .Some(di) => {
+            let rec = s.p_display_at(di)
+            let generation = rec.generation + 1u64
+            rec.generation = generation
+            rec.state = DisplayRecordState.Owned { owner: id }
+            s.p_set_display_at(di, rec)
+            display = Option.Some(Display {
+                number: rec.number,
+                generation,
+            })
+        }
+        .None => {}
+    }
+    s.p_push_session(Session {
+        id,
+        kind,
+        state: SessionState.Live,
+        display,
+        memory_units: 0u64,
+    })
+    id
+}
+
+priv fn policy_open_display<S: PolicyStore>(mut s: S, session: SessionId) -> Display fails { Failure } {
+    let si = require_live_session(s, session)?
+    if s.p_session_at(si).display is .Some(_) {
+        fail Failure.DisplayAlreadyOpen
+    }
+    let free_di: Option<u64> = Option.None
+    for offset in 0..s.p_config().max_displays {
+        let number = s.p_config().first_agent_display + offset
+        let di = match find_display_index(s, number) {
+            .Some(i) => i,
+            .None => continue,
+        }
+        match s.p_display_at(di).state {
+            .Free => {
+                if free_di is .None {
+                    free_di = Option.Some(di)
+                }
+            }
+            .Owned { .. } => {}
+            .Held { .. } => {}
+        }
+    }
+    let di = match free_di {
+        .Some(i) => i,
+        .None => fail Failure.DisplayLimit,
+    }
+    let cost = s.p_config().display_memory_units
+    if s.p_memory_used() > s.p_config().memory_budget_units
+        || cost > s.p_config().memory_budget_units - s.p_memory_used()
+    {
+        fail Failure.MemoryBudgetExceeded
+    }
+    let faulted: bool = false
+    match s.p_fail_start_once() {
+        .Some(target) => {
+            if target == session {
+                faulted = true
+                s.p_set_fail_start_once(Option.None)
+            }
+        }
+        .None => {}
+    }
+    if faulted {
+        mark_session_failed(mut s, si, Option.None, SessionFailure.DisplayStartFailed)
+        fail Failure.DisplayStartFailed
+    }
+    let rec = s.p_display_at(di)
+    let generation = rec.generation + 1u64
+    rec.generation = generation
+    rec.state = DisplayRecordState.Owned { owner: session }
+    s.p_set_display_at(di, rec)
+    s.p_set_memory_used(s.p_memory_used() + cost)
+    let display = Display { number: rec.number, generation }
+    let stored = s.p_session_at(si)
+    stored.display = Option.Some(display)
+    stored.memory_units = cost
+    s.p_set_session_at(si, stored)
+    display
+}
+
+priv fn policy_close_session<S: PolicyStore>(
+    mut s: S,
+    actor: SessionId,
+    target: SessionId,
+) -> () fails { Failure } {
+    let ti = match find_session_index(s, target) {
+        .Some(i) => i,
+        .None => {
+            if s.p_reclaimed_session_closed(target) {
+                fail Failure.AlreadyClosed
+            } else {
+                fail Failure.SessionNotFound
+            }
+        }
+    }
+    match s.p_session_at(ti).state {
+        .Closed => fail Failure.AlreadyClosed,
+        .Live => {}
+        .Failed { .. } => {}
+    }
+    if actor != target {
+        let ai = require_live_session(s, actor)?
+        match s.p_session_at(ai).kind {
+            .Human => {}
+            .HeadlessAgent => fail Failure.NotAuthorized,
+        }
+        if s.p_session_at(ti).kind is SessionKind.Human {
+            fail Failure.NotAuthorized
+        }
+    }
+    let display: Option<Display> = s.p_session_at(ti).display
+    let di: u64 = match display {
+        .Some(d) => match find_display_index(s, d.number) {
+            .Some(i) => i,
+            .None => fail Failure.DisplayNotFound,
+        },
+        .None => 0u64,
+    }
+    revoke_session_capabilities(mut s, target, display)
+    match display {
+        .Some(d) => {
+            let faulted: bool = false
+            match s.p_fail_teardown_once() {
+                .Some(fid) => {
+                    if fid == target {
+                        faulted = true
+                        s.p_set_fail_teardown_once(Option.None)
+                    }
+                }
+                .None => {}
+            }
+            if faulted {
+                let rec = s.p_display_at(di)
+                rec.state = DisplayRecordState.Held { owner: target }
+                s.p_set_display_at(di, rec)
+                let stored = s.p_session_at(ti)
+                stored.state = SessionState.Failed {
+                    reason: SessionFailure.TeardownIncomplete,
+                }
+                s.p_set_session_at(ti, stored)
+                fail Failure.TeardownIncomplete
+            }
+            if d.number != s.p_config().main_display {
+                let stored = s.p_session_at(ti)
+                let units = stored.memory_units
+                if s.p_memory_used() >= units {
+                    s.p_set_memory_used(s.p_memory_used() - units)
+                } else {
+                    s.p_set_memory_used(0u64)
+                }
+                stored.memory_units = 0u64
+                s.p_set_session_at(ti, stored)
+            }
+            let rec = s.p_display_at(di)
+            rec.state = DisplayRecordState.Free
+            s.p_set_display_at(di, rec)
+            let stored = s.p_session_at(ti)
+            stored.display = Option.None
+            s.p_set_session_at(ti, stored)
+        }
+        .None => {}
+    }
+    let stored = s.p_session_at(ti)
+    stored.state = SessionState.Closed
+    s.p_set_session_at(ti, stored)
+    ()
+}
+
+priv fn policy_grant<S: PolicyStore>(
+    mut s: S,
+    owner: SessionId,
+    target: SessionId,
+    display: Display,
+    rights: Rights,
+    ttl_ticks: u64,
+) -> CapId fails { Failure } {
+    let _ = require_live_session(s, owner)?
+    validate_display_owner(s, owner, display)?
+    let _ = require_live_session(s, target)?
+    if target == owner {
+        fail Failure.InvalidTarget
+    }
+    if Rights.is_empty(rights) {
+        fail Failure.InvalidRights
+    }
+    let expires_at = checked_expiry(s, ttl_ticks)?
+    if s.p_config().max_delegation_depth == 0u64 {
+        fail Failure.DelegationDepthExceeded
+    }
+    if active_capability_count(s) >= s.p_config().max_capabilities {
+        fail Failure.CapabilityLimit
+    }
+    if s.p_caps_len() >= s.p_cap_capacity() {
+        if !s.p_reclaim_capability(s.p_clock()) {
+            fail Failure.CapabilityLimit
+        }
+    }
+    if s.p_caps_len() >= s.p_cap_capacity() {
+        fail Failure.CapabilityLimit
+    }
+    let cid = CapId.from_raw(s.p_next_cap())
+    s.p_set_next_cap(s.p_next_cap() + 1u64)
+    s.p_push_cap(Capability {
+        id: cid,
+        parent: Option.None,
+        issuer: owner,
+        holder: target,
+        display,
+        rights,
+        depth: 1u64,
+        created_at: s.p_clock(),
+        expires_at,
+        revoked: false,
+    })
+    cid
+}
+
+priv fn policy_delegate<S: PolicyStore>(
+    mut s: S,
+    actor: SessionId,
+    parent: CapId,
+    target: SessionId,
+    rights: Rights,
+    ttl_ticks: u64,
+) -> CapId fails { Failure } {
+    let _ = require_live_session(s, actor)?
+    let pi = match find_cap_index(s, parent) {
+        .Some(i) => i,
+        .None => fail Failure.CapabilityNotFound,
+    }
+    let pcap = s.p_cap_at(pi)
+    if pcap.holder != actor {
+        fail Failure.WrongHolder
+    }
+    let _ = authorize_cap(s, pcap, Right.Delegate)?
+    let _ = require_live_session(s, target)?
+    if target == actor {
+        fail Failure.InvalidTarget
+    }
+    if Rights.is_empty(rights) {
+        fail Failure.InvalidRights
+    }
+    if !Rights.is_subset_of(rights, pcap.rights) {
+        fail Failure.RightsEscalation
+    }
+    if pcap.depth >= s.p_config().max_delegation_depth {
+        fail Failure.DelegationDepthExceeded
+    }
+    let depth = pcap.depth + 1u64
+    let requested_expiry = checked_expiry(s, ttl_ticks)?
+    let expires_at = if requested_expiry < pcap.expires_at {
+        requested_expiry
+    } else {
+        pcap.expires_at
+    }
+    if active_capability_count(s) >= s.p_config().max_capabilities {
+        fail Failure.CapabilityLimit
+    }
+    if s.p_caps_len() >= s.p_cap_capacity() {
+        if !s.p_reclaim_capability(s.p_clock()) {
+            fail Failure.CapabilityLimit
+        }
+    }
+    if s.p_caps_len() >= s.p_cap_capacity() {
+        fail Failure.CapabilityLimit
+    }
+    let cid = CapId.from_raw(s.p_next_cap())
+    s.p_set_next_cap(s.p_next_cap() + 1u64)
+    s.p_push_cap(Capability {
+        id: cid,
+        parent: Option.Some(parent),
+        issuer: actor,
+        holder: target,
+        display: pcap.display,
+        rights,
+        depth,
+        created_at: s.p_clock(),
+        expires_at,
+        revoked: false,
+    })
+    cid
+}
+
+priv fn policy_revoke<S: PolicyStore>(
+    mut s: S,
+    actor: SessionId,
+    cap: CapId,
+) -> u64 fails { Failure } {
+    let _ = require_live_session(s, actor)?
+    let ci = match find_cap_index(s, cap) {
+        .Some(i) => i,
+        .None => fail Failure.CapabilityNotFound,
+    }
+    let c = s.p_cap_at(ci)
+    if c.revoked {
+        fail Failure.AlreadyRevoked
+    }
+    let authorized: bool = actor == c.holder || actor == c.issuer
+    let authorized = authorized || is_display_owner_actor(s, actor, c.display)
+    if !authorized {
+        fail Failure.NotAuthorized
+    }
+    c.revoked = true
+    s.p_set_cap_at(ci, c)
+    let count = 1u64
+    let total = count
+    let changed = true
+    while changed {
+        changed = false
+        for j in 0..s.p_caps_len() {
+            let rec = s.p_cap_at(j)
+            if !rec.revoked {
+                match rec.parent {
+                    .Some(pid) => {
+                        if cap_is_revoked(s, pid) {
+                            rec.revoked = true
+                            s.p_set_cap_at(j, rec)
+                            total += 1u64
+                            changed = true
+                        }
+                    }
+                    .None => {}
+                }
+            }
+        }
+    }
+    total
+}
+
+priv fn policy_check<S: PolicyStore>(
+    s: S,
+    actor: SessionId,
+    display: Display,
+    right: Right,
+) -> () fails { Failure } {
+    let _ = require_live_session(s, actor)?
+    let di = match find_display_index(s, display.number) {
+        .Some(i) => i,
+        .None => fail Failure.DisplayNotFound,
+    }
+    let rec = s.p_display_at(di)
+    if rec.generation != display.generation {
+        fail Failure.StaleDisplay
+    }
+    match rec.state {
+        .Free => fail Failure.StaleDisplay,
+        .Owned { owner } => {
+            if owner == actor {
+                return ()
+            }
+        }
+        .Held { .. } => {}
+    }
+    let first_error: Option<Failure> = Option.None
+    for i in 0..s.p_caps_len() {
+        let c = s.p_cap_at(i)
+        if c.holder == actor && c.display == display {
+            match (try authorize_cap(s, c, right)) {
+                .Ok(_) => return (),
+                .Err(err) => {
+                    if first_error is .None {
+                        first_error = Option.Some(err)
+                    }
+                }
+            }
+        }
+    }
+    match first_error {
+        .Some(err) => fail err,
+        .None => fail Failure.AccessDenied,
+    }
+}
+
+priv fn policy_use_capability<S: PolicyStore>(
+    s: S,
+    actor: SessionId,
+    cap: CapId,
+    right: Right,
+) -> Display fails { Failure } {
+    let _ = require_live_session(s, actor)?
+    let ci = match find_cap_index(s, cap) {
+        .Some(i) => i,
+        .None => fail Failure.CapabilityNotFound,
+    }
+    let c = s.p_cap_at(ci)
+    if c.holder != actor {
+        fail Failure.WrongHolder
+    }
+    authorize_cap(s, c, right)?
+}
+
+priv fn policy_audit<S: PolicyStore, V: ViolationSink>(s: S, mut sink: V) {
+    for i in 0..s.p_sessions_len() {
+        for j in i + 1u64..s.p_sessions_len() {
+            if s.p_session_at(i).id == s.p_session_at(j).id {
+                sink.emit(Violation.DuplicateSessionId)
+            }
+        }
+    }
+    if active_session_count(s) > s.p_config().max_sessions {
+        sink.emit(Violation.SessionCapacityExceeded)
+    }
+    if s.p_sessions_len() > s.p_session_capacity() {
+        sink.emit(Violation.SessionCapacityExceeded)
+    }
+
+    for i in 0..s.p_displays_len() {
+        for j in i + 1u64..s.p_displays_len() {
+            if s.p_display_at(i).number == s.p_display_at(j).number {
+                sink.emit(Violation.DuplicateDisplayNumber)
+            }
+        }
+    }
+    if active_agent_display_count(s) > s.p_config().max_displays {
+        sink.emit(Violation.DisplayCapacityExceeded)
+    }
+    if s.p_displays_len() > s.p_display_capacity() {
+        sink.emit(Violation.DisplayCapacityExceeded)
+    }
+
+    let expected_memory = expected_memory_used(s)
+    if expected_memory != s.p_memory_used()
+        || s.p_memory_used() > s.p_config().memory_budget_units
+    {
+        sink.emit(Violation.MemoryAccounting)
+    }
+
+    for i in 0..s.p_sessions_len() {
+        let sess = s.p_session_at(i)
+        let expected_session_memory = if sess.display is .Some(d)
+            && d.number != s.p_config().main_display
+        {
+            s.p_config().display_memory_units
+        } else {
+            0u64
+        }
+        if sess.memory_units != expected_session_memory {
+            sink.emit(Violation.MemoryAccounting)
+        }
+        match sess.state {
+            .Closed => {
+                if sess.display is .Some(_) {
+                    sink.emit(Violation.SessionDisplayMismatch)
+                }
+            }
+            .Failed { reason } => match reason {
+                .DisplayStartFailed => {
+                    if sess.display is .Some(_) {
+                        sink.emit(Violation.SessionDisplayMismatch)
+                    }
+                }
+                .TeardownIncomplete => {
+                    if sess.display is .None {
+                        sink.emit(Violation.HeldDisplayStateMismatch)
+                    }
+                }
+            },
+            .Live => {
+                match sess.kind {
+                    .Human => match sess.display {
+                        .Some(d) => {
+                            if d.number != s.p_config().main_display {
+                                sink.emit(Violation.SessionDisplayMismatch)
+                            }
+                        }
+                        .None => sink.emit(Violation.SessionDisplayMismatch),
+                    },
+                    .HeadlessAgent => {}
+                }
+            }
+        }
+        match sess.display {
+            .Some(d) => {
+                match display_record_for_handle(s, d) {
+                    .Some(di) => {
+                        let rec = s.p_display_at(di)
+                        match sess.state {
+                            .Live => match rec.state {
+                                .Owned { owner } => {
+                                    if owner != sess.id {
+                                        sink.emit(Violation.DisplayOwnerMismatch)
+                                    }
+                                }
+                                .Free => sink.emit(Violation.SessionDisplayMismatch),
+                                .Held { .. } => sink.emit(Violation.DisplayOwnerMismatch),
+                            },
+                            .Failed { reason } => match reason {
+                                .TeardownIncomplete => match rec.state {
+                                    .Held { owner } => {
+                                        if owner != sess.id {
+                                            sink.emit(Violation.DisplayOwnerMismatch)
+                                        }
+                                    }
+                                    .Owned { .. } => sink.emit(Violation.HeldDisplayStateMismatch),
+                                    .Free => sink.emit(Violation.HeldDisplayStateMismatch),
+                                },
+                                .DisplayStartFailed => {
+                                    sink.emit(Violation.SessionDisplayMismatch)
+                                }
+                            },
+                            .Closed => sink.emit(Violation.SessionDisplayMismatch),
+                        }
+                    }
+                    .None => sink.emit(Violation.SessionDisplayMismatch),
+                }
+            }
+            .None => {}
+        }
+    }
+
+    for i in 0..s.p_displays_len() {
+        let rec = s.p_display_at(i)
+        let handle = Display { number: rec.number, generation: rec.generation }
+        match rec.state {
+            .Free => {}
+            .Owned { owner } => {
+                match find_session_index(s, owner) {
+                    .Some(si) => {
+                        let sess = s.p_session_at(si)
+                        if !(sess.state is SessionState.Live)
+                            || sess.display != Option.Some(handle)
+                        {
+                            sink.emit(Violation.DisplayOwnerMismatch)
+                        }
+                        match sess.kind {
+                            .Human => {
+                                if rec.number != s.p_config().main_display {
+                                    sink.emit(Violation.DisplayOwnerMismatch)
+                                }
+                            }
+                            .HeadlessAgent => {
+                                if rec.number == s.p_config().main_display {
+                                    sink.emit(Violation.DisplayOwnerMismatch)
+                                }
+                            }
+                        }
+                    }
+                    .None => sink.emit(Violation.DisplayOwnerMismatch),
+                }
+            }
+            .Held { owner } => {
+                match find_session_index(s, owner) {
+                    .Some(si) => {
+                        let sess = s.p_session_at(si)
+                        let teardown_failed = match sess.state {
+                            .Failed { reason } => reason is SessionFailure.TeardownIncomplete,
+                            .Live => false,
+                            .Closed => false,
+                        }
+                        if !teardown_failed || sess.display != Option.Some(handle) {
+                            sink.emit(Violation.HeldDisplayStateMismatch)
+                        }
+                    }
+                    .None => sink.emit(Violation.HeldDisplayStateMismatch),
+                }
+            }
+        }
+    }
+
+    for i in 0..s.p_caps_len() {
+        for j in i + 1u64..s.p_caps_len() {
+            if s.p_cap_at(i).id == s.p_cap_at(j).id {
+                sink.emit(Violation.DuplicateCapabilityId)
+            }
+        }
+    }
+    if active_capability_count(s) > s.p_config().max_capabilities {
+        sink.emit(Violation.CapabilityLimitExceeded)
+    }
+    if s.p_caps_len() > s.p_cap_capacity() {
+        sink.emit(Violation.CapabilityLimitExceeded)
+    }
+    for i in 0..s.p_caps_len() {
+        let c = s.p_cap_at(i)
+        if c.depth == 0u64
+            || c.depth > s.p_config().max_delegation_depth
+            || Rights.is_empty(c.rights)
+            || c.expires_at <= c.created_at
+        {
+            sink.emit(Violation.CapabilityShape)
+        }
+        match c.parent {
+            .Some(pid) => {
+                match find_cap_index(s, pid) {
+                    .Some(pi) => {
+                        let p = s.p_cap_at(pi)
+                        if c.depth != p.depth + 1u64
+                            || c.display != p.display
+                            || c.issuer != p.holder
+                        {
+                            sink.emit(Violation.CapabilityLineage)
+                        }
+                        if !Rights.is_subset_of(c.rights, p.rights) {
+                            sink.emit(Violation.CapabilityRightsEscalation)
+                        }
+                        if c.expires_at > p.expires_at {
+                            sink.emit(Violation.CapabilityExpiryEscalation)
+                        }
+                        if p.revoked && !c.revoked {
+                            sink.emit(Violation.CapabilityRevokedAncestor)
+                        }
+                    }
+                    .None => sink.emit(Violation.CapabilityLineage),
+                }
+            }
+            .None => {
+                if c.depth != 1u64 {
+                    sink.emit(Violation.CapabilityLineage)
+                }
+            }
+        }
+        if !c.revoked {
+            match find_session_index(s, c.holder) {
+                .Some(hi) => {
+                    if !(s.p_session_at(hi).state is SessionState.Live) {
+                        sink.emit(Violation.CapabilityDeadHolder)
+                    }
+                }
+                .None => sink.emit(Violation.CapabilityDeadHolder),
+            }
+            match find_session_index(s, c.issuer) {
+                .Some(ii) => {
+                    if !(s.p_session_at(ii).state is SessionState.Live) {
+                        sink.emit(Violation.CapabilityDeadIssuer)
+                    }
+                }
+                .None => sink.emit(Violation.CapabilityDeadIssuer),
+            }
+            match display_record_for_handle(s, c.display) {
+                .Some(di) => {
+                    match s.p_display_at(di).state {
+                        .Owned { owner } => {
+                            if c.parent is .None && owner != c.issuer {
+                                sink.emit(Violation.CapabilityLineage)
+                            }
+                        }
+                        .Free => sink.emit(Violation.CapabilityStaleDisplay),
+                        .Held { .. } => sink.emit(Violation.CapabilityHeldDisplay),
+                    }
+                }
+                .None => sink.emit(Violation.CapabilityStaleDisplay),
+            }
+        }
+    }
+}
+
+// --- Shared internal policy helpers ---
+
+priv fn find_session_index<S: PolicyStore>(s: S, id: SessionId) -> Option<u64> {
+    let i = 0u64
+    while i < s.p_sessions_len() {
+        if s.p_session_at(i).id == id {
+            return Option.Some(i)
+        }
+        i += 1u64
+    }
+    Option.None
+}
+
+priv fn find_display_index<S: PolicyStore>(s: S, number: u64) -> Option<u64> {
+    let i = 0u64
+    while i < s.p_displays_len() {
+        if s.p_display_at(i).number == number {
+            return Option.Some(i)
+        }
+        i += 1u64
+    }
+    Option.None
+}
+
+priv fn find_cap_index<S: PolicyStore>(s: S, id: CapId) -> Option<u64> {
+    let i = 0u64
+    while i < s.p_caps_len() {
+        if s.p_cap_at(i).id == id {
+            return Option.Some(i)
+        }
+        i += 1u64
+    }
+    Option.None
+}
+
+priv fn display_record_for_handle<S: PolicyStore>(s: S, display: Display) -> Option<u64> {
+    let di = match find_display_index(s, display.number) {
+        .Some(i) => i,
+        .None => return Option.None,
+    }
+    if s.p_display_at(di).generation != display.generation {
+        return Option.None
+    }
+    Option.Some(di)
+}
+
+priv fn require_live_session<S: PolicyStore>(s: S, id: SessionId) -> u64 fails { Failure } {
+    let idx = match find_session_index(s, id) {
+        .Some(i) => i,
+        .None => {
+            if s.p_reclaimed_session_closed(id) {
+                fail Failure.SessionClosed
+            } else {
+                fail Failure.SessionNotFound
+            }
+        }
+    }
+    match s.p_session_at(idx).state {
+        .Live => idx,
+        .Closed => fail Failure.SessionClosed,
+        .Failed { .. } => fail Failure.SessionFailed,
+    }
+}
+
+priv fn active_session_count<S: PolicyStore>(s: S) -> u64 {
+    let count = 0u64
+    for i in 0..s.p_sessions_len() {
+        match s.p_session_at(i).state {
+            .Closed => {}
+            .Live => count += 1u64,
+            .Failed { .. } => count += 1u64,
+        }
+    }
+    count
+}
+
+priv fn active_agent_display_count<S: PolicyStore>(s: S) -> u64 {
+    let count = 0u64
+    for i in 0..s.p_displays_len() {
+        if s.p_display_at(i).number != s.p_config().main_display {
+            match s.p_display_at(i).state {
+                .Free => {}
+                .Owned { .. } => count += 1u64,
+                .Held { .. } => count += 1u64,
+            }
+        }
+    }
+    count
+}
+
+priv fn expected_memory_used<S: PolicyStore>(s: S) -> u64 {
+    let total = 0u64
+    for i in 0..s.p_displays_len() {
+        if s.p_display_at(i).number != s.p_config().main_display {
+            match s.p_display_at(i).state {
+                .Free => {}
+                .Owned { .. } => total += s.p_config().display_memory_units,
+                .Held { .. } => total += s.p_config().display_memory_units,
+            }
+        }
+    }
+    total
+}
+
+priv fn active_capability_count<S: PolicyStore>(s: S) -> u64 {
+    let count = 0u64
+    for i in 0..s.p_caps_len() {
+        let c = s.p_cap_at(i)
+        if !c.revoked && s.p_clock() < c.expires_at {
+            count += 1u64
+        }
+    }
+    count
+}
+
+priv fn validate_display_owner<S: PolicyStore>(
+    s: S,
+    owner: SessionId,
+    display: Display,
+) -> () fails { Failure } {
+    let di = match find_display_index(s, display.number) {
+        .Some(i) => i,
+        .None => fail Failure.DisplayNotFound,
+    }
+    let rec = s.p_display_at(di)
+    if rec.generation != display.generation {
+        fail Failure.StaleDisplay
+    }
+    match rec.state {
+        .Free => fail Failure.StaleDisplay,
+        .Owned { owner: display_owner } => {
+            if display_owner != owner {
+                fail Failure.NotDisplayOwner
+            }
+        }
+        .Held { .. } => fail Failure.NotDisplayOwner,
+    }
+}
+
+priv fn checked_expiry<S: PolicyStore>(s: S, ttl_ticks: u64) -> u64 fails { Failure } {
+    if ttl_ticks == 0u64 || ttl_ticks > s.p_config().max_ttl_ticks {
+        fail Failure.InvalidTtl
+    }
+    if s.p_clock() > std.u64.MAX - ttl_ticks {
+        fail Failure.ExpiryOverflow
+    }
+    s.p_clock() + ttl_ticks
+}
+
+priv fn validate_cap_record(c: Capability, now: u64) -> () fails { Failure } {
+    if c.revoked {
+        fail Failure.Revoked
+    }
+    if now >= c.expires_at {
+        fail Failure.Expired
+    }
+    if c.depth == 0u64 || Rights.is_empty(c.rights) {
+        fail Failure.CapabilityNotFound
+    }
+}
+
+priv fn validate_cap_lineage<S: PolicyStore>(s: S, c: Capability) -> () fails { Failure } {
+    let current = c
+    loop {
+        validate_cap_record(current, s.p_clock())?
+        let _ = require_live_session(s, current.holder)?
+        let _ = require_live_session(s, current.issuer)?
+        match current.parent {
+            .Some(pid) => {
+                let pi = match find_cap_index(s, pid) {
+                    .Some(i) => i,
+                    .None => fail Failure.CapabilityNotFound,
+                }
+                current = s.p_cap_at(pi)
+            }
+            .None => break,
+        }
+    }
+    ()
+}
+
+priv fn authorize_cap<S: PolicyStore>(s: S, c: Capability, right: Right) -> Display fails { Failure } {
+    validate_cap_lineage(s, c)?
+    if !Rights.has(c.rights, right) {
+        fail Failure.RightMissing
+    }
+    let di = match display_record_for_handle(s, c.display) {
+        .Some(i) => i,
+        .None => fail Failure.StaleDisplay,
+    }
+    match s.p_display_at(di).state {
+        .Owned { owner } => {
+            if c.parent is .None && owner != c.issuer {
+                fail Failure.NotDisplayOwner
+            }
+            c.display
+        }
+        .Free => fail Failure.StaleDisplay,
+        .Held { .. } => fail Failure.StaleDisplay,
+    }
+}
+
+priv fn cap_is_revoked<S: PolicyStore>(s: S, id: CapId) -> bool {
+    match find_cap_index(s, id) {
+        .Some(i) => s.p_cap_at(i).revoked,
+        .None => true,
+    }
+}
+
+priv fn is_display_owner_actor<S: PolicyStore>(s: S, actor: SessionId, display: Display) -> bool {
+    let di = match display_record_for_handle(s, display) {
+        .Some(i) => i,
+        .None => return false,
+    }
+    match s.p_display_at(di).state {
+        .Owned { owner } => owner == actor,
+        .Held { owner } => owner == actor,
+        .Free => false,
+    }
+}
+
+priv fn mark_session_failed<S: PolicyStore>(
+    mut s: S,
+    session_index: u64,
+    display: Option<Display>,
+    reason: SessionFailure,
+) {
+    let session = s.p_session_at(session_index).id
+    revoke_session_capabilities(mut s, session, display)
+    let rec = s.p_session_at(session_index)
+    rec.state = SessionState.Failed { reason }
+    s.p_set_session_at(session_index, rec)
+}
+
+priv fn revoke_session_capabilities<S: PolicyStore>(
+    mut s: S,
+    session: SessionId,
+    display: Option<Display>,
+) {
+    for i in 0..s.p_caps_len() {
+        let c = s.p_cap_at(i)
+        let targets_display = match display {
+            .Some(d) => c.display == d,
+            .None => false,
+        }
+        if c.holder == session || c.issuer == session || targets_display {
+            c.revoked = true
+            s.p_set_cap_at(i, c)
+        }
+    }
+    let changed = true
+    while changed {
+        changed = false
+        for j in 0..s.p_caps_len() {
+            let rec = s.p_cap_at(j)
+            if !rec.revoked {
+                match rec.parent {
+                    .Some(pid) => {
+                        if cap_is_revoked(s, pid) {
+                            rec.revoked = true
+                            s.p_set_cap_at(j, rec)
+                            changed = true
+                        }
+                    }
+                    .None => {}
+                }
+            }
+        }
+    }
+}

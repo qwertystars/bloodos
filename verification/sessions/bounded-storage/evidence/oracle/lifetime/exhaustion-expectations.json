@@ -1,0 +1,998 @@
+{
+  "expectations": {
+    "deferred_verification": [
+      "No Blood compiler/check/lint, VM/native tests, layout/stack measurement, QEMU/guest boot, promotion, or release claim is made.",
+      "Compiled execution must confirm fixture syntax/types, borrow conventions, wrap-vs-trap behavior at u64 boundary for published/ready, and guest layout."
+    ],
+    "invariants": [
+      "Typed failure before mutation: SessionLimit, CapabilityLimit, DisplayLimit, MemoryBudgetExceeded, MainDisplayInUse, and quota GenerationExhausted leave ids, counters, records, tombstones, memory, and one-shot faults unchanged (verified by oracle probes and static code paths; compile deferred).",
+      "Never silently evict revocation history: quota guest stops reclaiming when 8 tombstones are full; further revoked records stay in the 16-record table and capacity fails explicit CapabilityLimit instead of forgetting revoked identity.",
+      "Never reuse session/capability identifiers: guest storage may shift/reuse physical slots, but monotonic IDs distinguish new objects; stale handles remain denied or absent.",
+      "Never reclaim live/failed sessions, held displays, live capabilities, or referenced lineage parents; ready guest checks unreferenced dead leaves; quota relies reverse creation-order scan for revoked lineage-safe batches.",
+      "Reclaim only Closed sessions on pressure; session_state/close/require_live remain Closed/AlreadyClosed/SessionClosed via monotonic issued-id horizon while snapshot query may be None.",
+      "Fail closed on ambiguous ambient authorization: absent/tombstoned records never authorize; fallback is AccessDenied or retained first_error; success only through a retained live capability or live owner."
+    ],
+    "oracle_generation_exhaustion": {
+      "published_host": {
+        "unsupported": "no initial_display_generation/GenerationExhausted API; unchecked increment in source"
+      },
+      "quota_guest": {
+        "config": {
+          "display_memory_units": 6,
+          "first_agent_display": 101,
+          "initial_display_generation": 18446744073709551614,
+          "main_display": 99,
+          "max_capabilities": 8,
+          "max_delegation_depth": 3,
+          "max_displays": 1,
+          "max_sessions": 4,
+          "max_ttl_ticks": 30,
+          "memory_budget_units": 12
+        },
+        "final_audit": [],
+        "steps": [
+          {
+            "label": "create_human_seeded",
+            "ok": true,
+            "result": 1
+          },
+          {
+            "label": "main_display_seeded",
+            "observe": true,
+            "result": {
+              "generation": 18446744073709551615,
+              "number": 99
+            }
+          },
+          {
+            "label": "close_human",
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "create_human_exhausted_0",
+            "ok": false
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "create_human_exhausted_1",
+            "ok": false
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "create_human_exhausted_2",
+            "ok": false
+          },
+          {
+            "label": "display_seeded",
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "label": "summary_after_human_denials",
+            "observe": true,
+            "result": {
+              "active_capabilities": 0,
+              "active_sessions": 0,
+              "cap_records": 0,
+              "clock": 0,
+              "fail_start_once": null,
+              "fail_teardown_once": null,
+              "memory_used": 0,
+              "next_cap": 1,
+              "next_session": 2,
+              "session_records": 1,
+              "tombstones": 0
+            }
+          },
+          {
+            "label": "create_agent_a",
+            "ok": true,
+            "result": 2
+          },
+          {
+            "label": "open_a_display",
+            "ok": true,
+            "result": {
+              "generation": 18446744073709551615,
+              "number": 101
+            }
+          },
+          {
+            "label": "close_a",
+            "ok": true,
+            "result": null
+          },
+          {
+            "label": "create_agent_b",
+            "ok": true,
+            "result": 3
+          },
+          {
+            "label": "arm_b_display_fault",
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "open_b_exhausted_0",
+            "ok": false
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "open_b_exhausted_1",
+            "ok": false
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "open_b_exhausted_2",
+            "ok": false
+          },
+          {
+            "label": "state_b",
+            "observe": true,
+            "result": "Live"
+          },
+          {
+            "label": "display_b",
+            "observe": true,
+            "result": null
+          },
+          {
+            "label": "memory_after_denials",
+            "observe": true,
+            "result": 0
+          },
+          {
+            "label": "summary_after_display_denials",
+            "observe": true,
+            "result": {
+              "active_capabilities": 0,
+              "active_sessions": 1,
+              "cap_records": 0,
+              "clock": 0,
+              "fail_start_once": 3,
+              "fail_teardown_once": null,
+              "memory_used": 0,
+              "next_cap": 1,
+              "next_session": 4,
+              "session_records": 3,
+              "tombstones": 0
+            }
+          }
+        ],
+        "summary": {
+          "active_capabilities": 0,
+          "active_sessions": 1,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": 3,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 1,
+          "next_session": 4,
+          "session_records": 3,
+          "tombstones": 0
+        }
+      },
+      "quota_host": {
+        "config": {
+          "display_memory_units": 6,
+          "first_agent_display": 101,
+          "initial_display_generation": 18446744073709551614,
+          "main_display": 99,
+          "max_capabilities": 8,
+          "max_delegation_depth": 3,
+          "max_displays": 1,
+          "max_sessions": 4,
+          "max_ttl_ticks": 30,
+          "memory_budget_units": 12
+        },
+        "final_audit": [],
+        "steps": [
+          {
+            "label": "create_human_seeded",
+            "ok": true,
+            "result": 1
+          },
+          {
+            "label": "main_display_seeded",
+            "observe": true,
+            "result": {
+              "generation": 18446744073709551615,
+              "number": 99
+            }
+          },
+          {
+            "label": "close_human",
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "create_human_exhausted_0",
+            "ok": false
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "create_human_exhausted_1",
+            "ok": false
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "create_human_exhausted_2",
+            "ok": false
+          },
+          {
+            "label": "display_seeded",
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "label": "summary_after_human_denials",
+            "observe": true,
+            "result": {
+              "active_capabilities": 0,
+              "active_sessions": 0,
+              "cap_records": 0,
+              "clock": 0,
+              "fail_start_once": null,
+              "fail_teardown_once": null,
+              "memory_used": 0,
+              "next_cap": 1,
+              "next_session": 2,
+              "session_records": 1,
+              "tombstones": 0
+            }
+          },
+          {
+            "label": "create_agent_a",
+            "ok": true,
+            "result": 2
+          },
+          {
+            "label": "open_a_display",
+            "ok": true,
+            "result": {
+              "generation": 18446744073709551615,
+              "number": 101
+            }
+          },
+          {
+            "label": "close_a",
+            "ok": true,
+            "result": null
+          },
+          {
+            "label": "create_agent_b",
+            "ok": true,
+            "result": 3
+          },
+          {
+            "label": "arm_b_display_fault",
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "open_b_exhausted_0",
+            "ok": false
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "open_b_exhausted_1",
+            "ok": false
+          },
+          {
+            "error": "GenerationExhausted",
+            "label": "open_b_exhausted_2",
+            "ok": false
+          },
+          {
+            "label": "state_b",
+            "observe": true,
+            "result": "Live"
+          },
+          {
+            "label": "display_b",
+            "observe": true,
+            "result": null
+          },
+          {
+            "label": "memory_after_denials",
+            "observe": true,
+            "result": 0
+          },
+          {
+            "label": "summary_after_display_denials",
+            "observe": true,
+            "result": {
+              "active_capabilities": 0,
+              "active_sessions": 1,
+              "cap_records": 0,
+              "clock": 0,
+              "fail_start_once": 3,
+              "fail_teardown_once": null,
+              "memory_used": 0,
+              "next_cap": 1,
+              "next_session": 4,
+              "session_records": 3,
+              "tombstones": 0
+            }
+          }
+        ],
+        "summary": {
+          "active_capabilities": 0,
+          "active_sessions": 1,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": 3,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 1,
+          "next_session": 4,
+          "session_records": 3,
+          "tombstones": 0
+        }
+      },
+      "ready_guest": {
+        "unsupported": "no initial_display_generation/GenerationExhausted API; unchecked increment in source"
+      },
+      "ready_host": {
+        "unsupported": "no initial_display_generation/GenerationExhausted API; unchecked increment in source"
+      }
+    },
+    "oracle_internal_id_exhaustion_probe": {
+      "quota_guest": {
+        "audit": [],
+        "create_session_at_next_session_max": {
+          "after": {
+            "active_capabilities": 0,
+            "active_sessions": 2,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 1,
+            "next_session": 18446744073709551615,
+            "session_records": 2,
+            "tombstones": 0
+          },
+          "before": {
+            "active_capabilities": 0,
+            "active_sessions": 2,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 1,
+            "next_session": 18446744073709551615,
+            "session_records": 2,
+            "tombstones": 0
+          },
+          "result": {
+            "error": "GenerationExhausted"
+          },
+          "unchanged": true
+        },
+        "grant_at_next_cap_max": {
+          "after": {
+            "active_capabilities": 0,
+            "active_sessions": 2,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 18446744073709551615,
+            "next_session": 18446744073709551615,
+            "session_records": 2,
+            "tombstones": 0
+          },
+          "before": {
+            "active_capabilities": 0,
+            "active_sessions": 2,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 18446744073709551615,
+            "next_session": 18446744073709551615,
+            "session_records": 2,
+            "tombstones": 0
+          },
+          "result": {
+            "error": "GenerationExhausted"
+          },
+          "unchanged": true
+        },
+        "model_only_internal_seed": true
+      },
+      "quota_host": {
+        "audit": [],
+        "create_session_at_next_session_max": {
+          "after": {
+            "active_capabilities": 0,
+            "active_sessions": 2,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 1,
+            "next_session": 18446744073709551615,
+            "session_records": 2,
+            "tombstones": 0
+          },
+          "before": {
+            "active_capabilities": 0,
+            "active_sessions": 2,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 1,
+            "next_session": 18446744073709551615,
+            "session_records": 2,
+            "tombstones": 0
+          },
+          "result": {
+            "error": "GenerationExhausted"
+          },
+          "unchanged": true
+        },
+        "grant_at_next_cap_max": {
+          "after": {
+            "active_capabilities": 0,
+            "active_sessions": 2,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 18446744073709551615,
+            "next_session": 18446744073709551615,
+            "session_records": 2,
+            "tombstones": 0
+          },
+          "before": {
+            "active_capabilities": 0,
+            "active_sessions": 2,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 18446744073709551615,
+            "next_session": 18446744073709551615,
+            "session_records": 2,
+            "tombstones": 0
+          },
+          "result": {
+            "error": "GenerationExhausted"
+          },
+          "unchanged": true
+        },
+        "model_only_internal_seed": true
+      }
+    },
+    "policy_specific_expectations": {
+      "published_host": {
+        "expired_unrevoked": "retained indefinitely; use/check Expired; revocable after expiry",
+        "generation_exhaustion": "no typed API check; unchecked source increments; UNKNOWN runtime behavior (gap)",
+        "revoked_history": "unbounded snapshots; observer-visible revoked lifetime unbounded",
+        "storage": "unbounded Vec retention; no storage exhaustion other than configured live quotas"
+      },
+      "quota_guest": {
+        "capability_capacity": "16 retained records; full table reclaims revoked records only into up to 8 tombstones; expired-unrevoked retained; if no reclaimable space remains, CapabilityLimit pre-mutation",
+        "expired_unrevoked": "retained and observable Expired until explicitly revoked; can fill 16 slots and cause explicit CapabilityLimit",
+        "generation_exhaustion": "typed GenerationExhausted before mutation for display generation at MAX and next_session/next_cap at MAX; seeded generation retries preserve ids, memory, display state, and armed display fault",
+        "revoked_history": "bounded observer-visible history at 24 when table filled with revoked (16 retained + 8 tombstones); 25th/26th grants fail CapabilityLimit, next_cap unchanged, tombstones preserved; capacity can remain exhausted because tombstones are never cleared",
+        "session_capacity": "8 records; full table compacts all Closed on valid create; preflight failures reclaim nothing"
+      },
+      "quota_host": {
+        "expired_unrevoked": "matches published host retention/Expired/revocable",
+        "generation_exhaustion": "typed GenerationExhausted precheck for display generation, next_session, next_cap; Config.initial_display_generation seed; in-range behavior otherwise same as published host",
+        "revoked_history": "matches published host snapshots/errors for legal IDs",
+        "storage": "unbounded Vec; storage hooks no-op"
+      },
+      "ready_guest": {
+        "capability_capacity": "16 records; full table reclaims one unreferenced revoked-or-expired leaf on valid grant/delegate; otherwise CapabilityLimit",
+        "expired_unrevoked": "reclaimable under pressure; capability snapshot may become None",
+        "generation_exhaustion": "no typed check; same unchecked source increments; UNKNOWN runtime behavior (gap)",
+        "revoked_history": "no tombstones; reclaimed handles lose identity (CapabilityNotFound); 25th revoked-cycle grant succeeds after reclaim",
+        "session_capacity": "8 records; full table reclaims one first Closed on valid create; otherwise SessionLimit; preflight failures reclaim nothing"
+      },
+      "ready_host": {
+        "expired_unrevoked": "matches published host",
+        "generation_exhaustion": "no typed API check; same unchecked source increments as published; UNKNOWN runtime behavior (gap)",
+        "revoked_history": "matches published host",
+        "storage": "matches published host retention on all transcript operations"
+      }
+    },
+    "scope": "safe explicit exhaustion expectations from source/oracle; compiler and VM/native execution remain deferred",
+    "shared_bounded_guest_limits": {
+      "GUEST_MAX_CAPABILITIES": 16,
+      "GUEST_MAX_DISPLAYS": 5,
+      "GUEST_MAX_PRIVATE_DISPLAYS": 4,
+      "GUEST_MAX_REVOCATION_HISTORY_quota_only": 8,
+      "GUEST_MAX_SESSIONS": 8
+    }
+  },
+  "generation_exhaustion": {
+    "published_host": {
+      "unsupported": "no initial_display_generation/GenerationExhausted API; unchecked increment in source"
+    },
+    "quota_guest": {
+      "config": {
+        "display_memory_units": 6,
+        "first_agent_display": 101,
+        "initial_display_generation": 18446744073709551614,
+        "main_display": 99,
+        "max_capabilities": 8,
+        "max_delegation_depth": 3,
+        "max_displays": 1,
+        "max_sessions": 4,
+        "max_ttl_ticks": 30,
+        "memory_budget_units": 12
+      },
+      "final_audit": [],
+      "steps": [
+        {
+          "label": "create_human_seeded",
+          "ok": true,
+          "result": 1
+        },
+        {
+          "label": "main_display_seeded",
+          "observe": true,
+          "result": {
+            "generation": 18446744073709551615,
+            "number": 99
+          }
+        },
+        {
+          "label": "close_human",
+          "ok": true,
+          "result": null
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "create_human_exhausted_0",
+          "ok": false
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "create_human_exhausted_1",
+          "ok": false
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "create_human_exhausted_2",
+          "ok": false
+        },
+        {
+          "label": "display_seeded",
+          "observe": true,
+          "result": "Free"
+        },
+        {
+          "label": "summary_after_human_denials",
+          "observe": true,
+          "result": {
+            "active_capabilities": 0,
+            "active_sessions": 0,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 1,
+            "next_session": 2,
+            "session_records": 1,
+            "tombstones": 0
+          }
+        },
+        {
+          "label": "create_agent_a",
+          "ok": true,
+          "result": 2
+        },
+        {
+          "label": "open_a_display",
+          "ok": true,
+          "result": {
+            "generation": 18446744073709551615,
+            "number": 101
+          }
+        },
+        {
+          "label": "close_a",
+          "ok": true,
+          "result": null
+        },
+        {
+          "label": "create_agent_b",
+          "ok": true,
+          "result": 3
+        },
+        {
+          "label": "arm_b_display_fault",
+          "ok": true,
+          "result": null
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "open_b_exhausted_0",
+          "ok": false
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "open_b_exhausted_1",
+          "ok": false
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "open_b_exhausted_2",
+          "ok": false
+        },
+        {
+          "label": "state_b",
+          "observe": true,
+          "result": "Live"
+        },
+        {
+          "label": "display_b",
+          "observe": true,
+          "result": null
+        },
+        {
+          "label": "memory_after_denials",
+          "observe": true,
+          "result": 0
+        },
+        {
+          "label": "summary_after_display_denials",
+          "observe": true,
+          "result": {
+            "active_capabilities": 0,
+            "active_sessions": 1,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": 3,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 1,
+            "next_session": 4,
+            "session_records": 3,
+            "tombstones": 0
+          }
+        }
+      ],
+      "summary": {
+        "active_capabilities": 0,
+        "active_sessions": 1,
+        "cap_records": 0,
+        "clock": 0,
+        "fail_start_once": 3,
+        "fail_teardown_once": null,
+        "memory_used": 0,
+        "next_cap": 1,
+        "next_session": 4,
+        "session_records": 3,
+        "tombstones": 0
+      }
+    },
+    "quota_host": {
+      "config": {
+        "display_memory_units": 6,
+        "first_agent_display": 101,
+        "initial_display_generation": 18446744073709551614,
+        "main_display": 99,
+        "max_capabilities": 8,
+        "max_delegation_depth": 3,
+        "max_displays": 1,
+        "max_sessions": 4,
+        "max_ttl_ticks": 30,
+        "memory_budget_units": 12
+      },
+      "final_audit": [],
+      "steps": [
+        {
+          "label": "create_human_seeded",
+          "ok": true,
+          "result": 1
+        },
+        {
+          "label": "main_display_seeded",
+          "observe": true,
+          "result": {
+            "generation": 18446744073709551615,
+            "number": 99
+          }
+        },
+        {
+          "label": "close_human",
+          "ok": true,
+          "result": null
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "create_human_exhausted_0",
+          "ok": false
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "create_human_exhausted_1",
+          "ok": false
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "create_human_exhausted_2",
+          "ok": false
+        },
+        {
+          "label": "display_seeded",
+          "observe": true,
+          "result": "Free"
+        },
+        {
+          "label": "summary_after_human_denials",
+          "observe": true,
+          "result": {
+            "active_capabilities": 0,
+            "active_sessions": 0,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": null,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 1,
+            "next_session": 2,
+            "session_records": 1,
+            "tombstones": 0
+          }
+        },
+        {
+          "label": "create_agent_a",
+          "ok": true,
+          "result": 2
+        },
+        {
+          "label": "open_a_display",
+          "ok": true,
+          "result": {
+            "generation": 18446744073709551615,
+            "number": 101
+          }
+        },
+        {
+          "label": "close_a",
+          "ok": true,
+          "result": null
+        },
+        {
+          "label": "create_agent_b",
+          "ok": true,
+          "result": 3
+        },
+        {
+          "label": "arm_b_display_fault",
+          "ok": true,
+          "result": null
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "open_b_exhausted_0",
+          "ok": false
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "open_b_exhausted_1",
+          "ok": false
+        },
+        {
+          "error": "GenerationExhausted",
+          "label": "open_b_exhausted_2",
+          "ok": false
+        },
+        {
+          "label": "state_b",
+          "observe": true,
+          "result": "Live"
+        },
+        {
+          "label": "display_b",
+          "observe": true,
+          "result": null
+        },
+        {
+          "label": "memory_after_denials",
+          "observe": true,
+          "result": 0
+        },
+        {
+          "label": "summary_after_display_denials",
+          "observe": true,
+          "result": {
+            "active_capabilities": 0,
+            "active_sessions": 1,
+            "cap_records": 0,
+            "clock": 0,
+            "fail_start_once": 3,
+            "fail_teardown_once": null,
+            "memory_used": 0,
+            "next_cap": 1,
+            "next_session": 4,
+            "session_records": 3,
+            "tombstones": 0
+          }
+        }
+      ],
+      "summary": {
+        "active_capabilities": 0,
+        "active_sessions": 1,
+        "cap_records": 0,
+        "clock": 0,
+        "fail_start_once": 3,
+        "fail_teardown_once": null,
+        "memory_used": 0,
+        "next_cap": 1,
+        "next_session": 4,
+        "session_records": 3,
+        "tombstones": 0
+      }
+    },
+    "ready_guest": {
+      "unsupported": "no initial_display_generation/GenerationExhausted API; unchecked increment in source"
+    },
+    "ready_host": {
+      "unsupported": "no initial_display_generation/GenerationExhausted API; unchecked increment in source"
+    }
+  },
+  "oracle_internal_id_exhaustion_probe": {
+    "quota_guest": {
+      "audit": [],
+      "create_session_at_next_session_max": {
+        "after": {
+          "active_capabilities": 0,
+          "active_sessions": 2,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": null,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 1,
+          "next_session": 18446744073709551615,
+          "session_records": 2,
+          "tombstones": 0
+        },
+        "before": {
+          "active_capabilities": 0,
+          "active_sessions": 2,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": null,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 1,
+          "next_session": 18446744073709551615,
+          "session_records": 2,
+          "tombstones": 0
+        },
+        "result": {
+          "error": "GenerationExhausted"
+        },
+        "unchanged": true
+      },
+      "grant_at_next_cap_max": {
+        "after": {
+          "active_capabilities": 0,
+          "active_sessions": 2,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": null,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 18446744073709551615,
+          "next_session": 18446744073709551615,
+          "session_records": 2,
+          "tombstones": 0
+        },
+        "before": {
+          "active_capabilities": 0,
+          "active_sessions": 2,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": null,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 18446744073709551615,
+          "next_session": 18446744073709551615,
+          "session_records": 2,
+          "tombstones": 0
+        },
+        "result": {
+          "error": "GenerationExhausted"
+        },
+        "unchanged": true
+      },
+      "model_only_internal_seed": true
+    },
+    "quota_host": {
+      "audit": [],
+      "create_session_at_next_session_max": {
+        "after": {
+          "active_capabilities": 0,
+          "active_sessions": 2,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": null,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 1,
+          "next_session": 18446744073709551615,
+          "session_records": 2,
+          "tombstones": 0
+        },
+        "before": {
+          "active_capabilities": 0,
+          "active_sessions": 2,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": null,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 1,
+          "next_session": 18446744073709551615,
+          "session_records": 2,
+          "tombstones": 0
+        },
+        "result": {
+          "error": "GenerationExhausted"
+        },
+        "unchanged": true
+      },
+      "grant_at_next_cap_max": {
+        "after": {
+          "active_capabilities": 0,
+          "active_sessions": 2,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": null,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 18446744073709551615,
+          "next_session": 18446744073709551615,
+          "session_records": 2,
+          "tombstones": 0
+        },
+        "before": {
+          "active_capabilities": 0,
+          "active_sessions": 2,
+          "cap_records": 0,
+          "clock": 0,
+          "fail_start_once": null,
+          "fail_teardown_once": null,
+          "memory_used": 0,
+          "next_cap": 18446744073709551615,
+          "next_session": 18446744073709551615,
+          "session_records": 2,
+          "tombstones": 0
+        },
+        "result": {
+          "error": "GenerationExhausted"
+        },
+        "unchanged": true
+      },
+      "model_only_internal_seed": true
+    }
+  },
+  "schema": "bloodos.team-authority-lifetime.exhaustion.v1",
+  "scope": "independent Python oracle over published host, authority-ready, and quota-review static sources; no compiler/VM/native/QEMU claim"
+}

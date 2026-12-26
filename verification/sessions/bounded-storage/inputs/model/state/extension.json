@@ -1,0 +1,208 @@
+{
+  "new_trace_classes": [
+    {
+      "classification": "expected_semantic_divergence_fail_closed",
+      "extends_ic": [
+        "IC-2",
+        "IC-3"
+      ],
+      "id": "DT-1",
+      "name": "delegated_expiry_pressure_revoke_retry",
+      "new_behavior": "Reference-aware reclamation preserves expired parent while reclaiming unreferenced delegated child; revoke count and retry capability id differ under quota pre-mutation exhaustion."
+    },
+    {
+      "classification": "incompatible_policy_do_not_merge",
+      "extends_ic": [
+        "IC-2",
+        "IC-4"
+      ],
+      "id": "DT-2",
+      "name": "first_batch_tombstone_then_retained_revoked_saturation",
+      "new_behavior": "Filling tombstone history from the earliest revoked batch leaves later revoked records retained in the fixed table, producing Some(revoked) snapshots and Revoked ambient denial where standard newest-first saturation tombstoned them; 25th/26th denial stays pre-mutation."
+    },
+    {
+      "classification": "expected_semantic_divergence_fail_closed",
+      "extends_ic": [
+        "IC-2",
+        "IC-3"
+      ],
+      "id": "DT-3",
+      "name": "mixed_revoked_expired_ambient_first_error",
+      "new_behavior": "When a holder has an older revoked cap and a newer expired cap on one display, pressure/tombstone/reclamation changes the first matching ambient check error from Revoked (host) to Expired (bounded variants)."
+    },
+    {
+      "classification": "all_variants_expected_parity_fail_closed",
+      "extends_ic": [
+        "IC-2",
+        "IC-5"
+      ],
+      "id": "DT-4",
+      "name": "denied_close_preserves_armed_fault_held_retry_stale_reuse",
+      "new_behavior": "Unauthorized close does not consume armed one-shot teardown fault, revoke caps, or mutate display; authorized close faults Held atomically; denied retry stays Held; retry releases and reuse increments generation with stale old handles/caps denied."
+    },
+    {
+      "classification": "expected_semantic_divergence_fail_closed",
+      "extends_ic": [
+        "IC-1",
+        "IC-5"
+      ],
+      "id": "DT-5",
+      "name": "failed_sessions_pinned_through_compaction_pressure",
+      "new_behavior": "Mixed Failed(DisplayStartFailed), Failed(TeardownIncomplete Held), Closed and Live records; failed/held stay pinned under pressure, preflight MainDisplayInUse does not reclaim, ready reclaims one Closed vs quota all Closed, and stale session handles remain Closed/AlreadyClosed/SessionClosed."
+    },
+    {
+      "classification": "all_variants_expected_parity_fail_closed",
+      "extends_ic": [
+        "IC-2",
+        "IC-5"
+      ],
+      "id": "DT-6",
+      "name": "human_main_fault_retry_reuse_stale_generation",
+      "new_behavior": "Main-display teardown fault leaves Held main with unrelated private display memory intact; unauthorized/preflight denials do not consume fault or mutate; retry frees; next human gets generation 2 and old main handle/caps deny."
+    }
+  ],
+  "schema": "bloodos.verification.sessions.bounded-storage.state-extension.v1",
+  "scope": "Portable packaged extension metadata for interleaving Blood regression fixtures DT-1..DT-6; static/model only",
+  "trace_fixture_test_names": {
+    "DT-1": {
+      "published_host": "interleaving published host delegated expiry pressure revoke retry",
+      "quota_release": "interleaving quota delegated expiry pressure revoke retry",
+      "ready": "interleaving ready delegated expiry pressure revoke retry"
+    },
+    "DT-2": {
+      "published_host": "interleaving published host first-batch tombstone order retains later revoked",
+      "quota_release": "interleaving quota first-batch tombstone retains later revoked saturation",
+      "ready": "interleaving ready first-batch saturation and dead-leaf eviction"
+    },
+    "DT-3": {
+      "published_host": "interleaving published host mixed revoked expired ambient denial",
+      "quota_release": "interleaving quota mixed revoked expired ambient denial",
+      "ready": "interleaving ready mixed revoked expired ambient denial"
+    },
+    "DT-4": {
+      "published_host": "interleaving published host denied close preserves armed fault and stale reuse",
+      "quota_release": "interleaving quota denied close preserves armed fault and stale reuse",
+      "ready": "interleaving ready denied close preserves armed fault and stale reuse"
+    },
+    "DT-5": {
+      "published_host": "interleaving published host failed sessions pinned through compaction",
+      "quota_release": "interleaving quota failed sessions pinned through compaction",
+      "ready": "interleaving ready failed sessions pinned through compaction"
+    },
+    "DT-6": {
+      "published_host": "interleaving published host human main fault retry stale generation",
+      "quota_release": "interleaving quota human main fault retry stale generation",
+      "ready": "interleaving ready human main fault retry stale generation"
+    }
+  },
+  "variants": [
+    {
+      "expected_new_tests": 6,
+      "expected_total_tests_if_merged": 30,
+      "fixture_source": "tests/source/interleaving_published_host_fixtures.blood",
+      "forbidden_tokens": [
+        "GuestRealm",
+        "GenerationExhausted",
+        "initial_display_generation",
+        "RevocationTombstone",
+        "GUEST_MAX_REVOCATION_HISTORY",
+        "p_reclaim_sessions",
+        "p_reclaim_caps"
+      ],
+      "name": "published_host",
+      "namespace": "sessions.interleaving_published_tests",
+      "package": "published_host",
+      "required_tokens": [
+        "sessions.Realm.new(c)",
+        "sessions.Rights.all()",
+        "sessions.Failure.TeardownIncomplete",
+        "sessions.Failure.AlreadyClosed",
+        "sessions.Failure.MainDisplayInUse",
+        "sessions.Failure.StaleDisplay",
+        "sessions.DisplayStatus.Stale",
+        "sessions.SessionId.raw(s10) == 10u64"
+      ],
+      "source_family": "published_components_sessions",
+      "staged_name": "interleaving_published_host_fixtures.blood",
+      "trace_ids": [
+        "DT-1",
+        "DT-2",
+        "DT-3",
+        "DT-4",
+        "DT-5",
+        "DT-6"
+      ]
+    },
+    {
+      "expected_new_tests": 6,
+      "expected_total_tests_if_merged": 37,
+      "fixture_source": "tests/source/interleaving_ready_fixtures.blood",
+      "forbidden_tokens": [
+        "GenerationExhausted",
+        "initial_display_generation",
+        "RevocationTombstone",
+        "GUEST_MAX_REVOCATION_HISTORY",
+        "p_reclaim_sessions",
+        "p_reclaim_caps"
+      ],
+      "name": "ready",
+      "namespace": "sessions.interleaving_ready_tests",
+      "package": "ready",
+      "required_tokens": [
+        "sessions.GuestRealm.empty()",
+        "g.init_guest(c)?",
+        "sessions.Failure.CapabilityNotFound",
+        "sessions.Failure.AccessDenied",
+        "sessions.Failure.TeardownIncomplete",
+        "g.session(gc) is .None",
+        "g.session(gd) is .Some(_)",
+        "g.audit_ok()"
+      ],
+      "source_family": "team_authority_ready",
+      "staged_name": "interleaving_ready_fixtures.blood",
+      "trace_ids": [
+        "DT-1",
+        "DT-2",
+        "DT-3",
+        "DT-4",
+        "DT-5",
+        "DT-6"
+      ]
+    },
+    {
+      "expected_new_tests": 6,
+      "expected_total_tests_if_merged": 44,
+      "fixture_source": "tests/source/interleaving_quota_fixtures.blood",
+      "forbidden_tokens": [
+        "RevocationTombstone",
+        "GUEST_MAX_REVOCATION_HISTORY",
+        "p_reclaim_sessions",
+        "p_reclaim_caps"
+      ],
+      "name": "quota_release",
+      "namespace": "sessions.interleaving_quota_tests",
+      "package": "quota_release",
+      "required_tokens": [
+        "sessions.GuestRealm.empty()",
+        "initial_display_generation: 0u64",
+        "sessions.Failure.CapabilityLimit",
+        "sessions.Failure.Revoked",
+        "sessions.Failure.AlreadyRevoked",
+        "sessions.CapId.raw(gretry) == 17u64",
+        "g.capability(sessions.CapId.from_raw(9u64))",
+        "g.session(ga) is .Some(_)",
+        "g.audit_ok()"
+      ],
+      "source_family": "team_quota_release",
+      "staged_name": "interleaving_quota_fixtures.blood",
+      "trace_ids": [
+        "DT-1",
+        "DT-2",
+        "DT-3",
+        "DT-4",
+        "DT-5",
+        "DT-6"
+      ]
+    }
+  ]
+}

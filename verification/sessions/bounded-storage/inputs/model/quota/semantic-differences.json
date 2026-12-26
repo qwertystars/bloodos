@@ -1,0 +1,215 @@
+{
+  "schema": "bloodos.sessions-release.semantic-differences.v1",
+  "scope": "classified expected host-vs-bounded-guest semantic differences for static review and model oracle; not compiler, VM/native, or boot evidence",
+  "classifications": [
+    {
+      "id": "reclaimed-closed-snapshot",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "session(id) returns Some(Closed) retained snapshot",
+      "candidate": "reclaimed Closed session session(id) returns None",
+      "operations": ["session", "session_state", "close_session", "open_display", "grant", "check"],
+      "tests": [
+        "differential bounded reclamation session churn preserves stale handles and audit"
+      ],
+      "oracle": "fixture_reject_acceptance_after_eviction",
+      "rationale": "Closed records are compacted under bounded guest capacity; issued-id state remains Closed and all operations reject as AlreadyClosed/SessionClosed."
+    },
+    {
+      "id": "reclaimed-closed-state",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "session_state(issued-id) Some(Closed) for retained record",
+      "candidate": "session_state(issued-id) Some(Closed) reconstructed for absent issued id below next_session",
+      "operations": ["session_state", "require_live_session"],
+      "tests": [
+        "differential bounded reclamation session churn preserves stale handles and audit"
+      ],
+      "oracle": "fixture_reject_acceptance_after_eviction",
+      "rationale": "Preserves closed monotonic-id semantics without reusing session ids or reclaiming live/failed sessions."
+    },
+    {
+      "id": "tombstoned-capability-snapshot",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "capability(id) returns Some(revoked) retained record",
+      "candidate": "tombstoned capability(id) returns None; retained records still Some(revoked)",
+      "operations": ["capability", "use_capability", "delegate", "revoke", "check"],
+      "tests": [
+        "differential revoked capability churn preserves bounded history and fails typed",
+        "differential tombstone retention beyond history keeps denial fail-closed",
+        "differential stale expired handles survive slot reuse and keep denial",
+        "differential failed teardown survives tombstone churn and retry"
+      ],
+      "oracle": "fixture_tombstone_retention",
+      "rationale": "Tombstones retain only (CapId, holder); full parent/issuer/display/rights/expiry snapshots are intentionally dropped while stale handles stay denied."
+    },
+    {
+      "id": "ambient-denial-reason",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "ambient check may report Revoked while any revoked record remains",
+      "candidate": "ambient check reports AccessDenied or Expired when matching records were evicted",
+      "operations": ["check"],
+      "tests": [
+        "differential revoked capability churn preserves bounded history and fails typed",
+        "differential tombstone retention beyond history keeps denial fail-closed",
+        "differential stale expired handles survive slot reuse and keep denial",
+        "differential failed teardown survives tombstone churn and retry"
+      ],
+      "oracle": "fixture_tombstone_retention",
+      "rationale": "Failure variant may change between fail-closed denials; access is never granted and both backends remain audit-clean."
+    },
+    {
+      "id": "lifetime-capacity-bound",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "Vec storage accepts 25th/26th lifetime revoked capability record",
+      "candidate": "guest caps lifetime revoked history at 16 retained + 8 tombstones and fails new grant with CapabilityLimit before mutation",
+      "operations": ["grant", "delegate", "revoke"],
+      "tests": [
+        "differential exhaustion matches host and guest storage limits",
+        "differential revoked capability churn preserves bounded history and fails typed",
+        "differential tombstone retention beyond history keeps denial fail-closed"
+      ],
+      "oracle": "fixture_tombstone_retention",
+      "rationale": "Explicit typed capacity failure replaces unbounded Vec retention without evicting revocation history or accepting a grant beyond bounds."
+    },
+    {
+      "id": "expired-retention-limit",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "Vec retains expired unrevoked records without capacity failure",
+      "candidate": "expired unrevoked records remain retained and can fill all 16 slots, failing explicit CapabilityLimit until revoked",
+      "operations": ["advance", "capability", "use_capability", "revoke", "grant"],
+      "tests": [
+        "differential expired capability retention fails typed without revocation"
+      ],
+      "oracle": "fixture_stale_expired_reuse",
+      "rationale": "Preserves expired snapshot/query/revoke semantics; revoking an expired record makes it reclaimable."
+    },
+    {
+      "id": "generation-id-exhaustion",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "published baseline wrapped display generation/counter arithmetic",
+      "candidate": "adds Config.initial_display_generation and Failure.GenerationExhausted; ids/display generation at u64::MAX fail typed before mutation",
+      "operations": ["create_session", "open_display", "grant", "delegate"],
+      "tests": [
+        "differential generation wrap fails typed before mutation",
+        "differential generation exhaustion preserves ids memory and retries"
+      ],
+      "oracle": "fixture_generation_exhaustion",
+      "rationale": "Additive API preserves defaults; exhaustion consumes no session/cap id, memory, display state, or fault transition."
+    },
+    {
+      "id": "teardown-failed-not-reclaimed",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "Failed(TeardownIncomplete) remains active with held display/memory",
+      "candidate": "same Failed/Held/memory retention survives churn; retry closes, releases resources, and reuses display generation",
+      "operations": ["close_session", "audit", "open_display"],
+      "tests": [
+        "differential teardown failure stays atomic under reclamation pressure",
+        "differential failed teardown survives tombstone churn and retry"
+      ],
+      "oracle": "fixture_failed_teardown_churn",
+      "rationale": "Only terminal Closed records and revoked capability records are reclaimed; failed teardown is never evicted."
+    },
+    {
+      "id": "revocation-history-not-evicted",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "retains all revoked capability records",
+      "candidate": "bounded 8-entry tombstone history is never rewritten by denied grants; all prior tombstoned handles stay denied",
+      "operations": ["grant", "use_capability", "delegate", "revoke", "check"],
+      "tests": [
+        "differential tombstone retention beyond history keeps denial fail-closed"
+      ],
+      "oracle": "fixture_tombstone_retention",
+      "rationale": "Capacity pressure fails explicitly rather than silently losing revocation history or resurrecting stale handles."
+    },
+    {
+      "id": "guest-capabilities-of-absent",
+      "kind": "expected_semantic_difference",
+      "allowed": true,
+      "fail_closed": true,
+      "host": "capabilities_of(holder) Vec enumeration is available",
+      "candidate": "GuestRealm has no Vec-returning capabilities_of; callers inspect known ids via capability(id)",
+      "operations": ["capabilities_of", "capability"],
+      "tests": [],
+      "oracle": "static_source_documentation_check",
+      "rationale": "Bounded fixed storage has no heap Vec enumeration; documented parity limit in session_storage.blood."
+    }
+  ],
+  "forbidden_acceptances": [
+    {
+      "id": "accept-use-or-delegate-after-tombstone-eviction",
+      "allowed": false,
+      "rejected_by": [
+        "differential revoked capability churn preserves bounded history and fails typed",
+        "differential tombstone retention beyond history keeps denial fail-closed",
+        "differential failed teardown survives tombstone churn and retry"
+      ],
+      "oracle": "fixture_reject_acceptance_after_eviction",
+      "expectation": "Any ok/success return for use_capability, delegate, revoke, or ambient check on an evicted/tombstoned handle is a failure."
+    },
+    {
+      "id": "accept-operation-after-closed-session-reclamation",
+      "allowed": false,
+      "rejected_by": [
+        "differential bounded reclamation session churn preserves stale handles and audit"
+      ],
+      "oracle": "fixture_reject_acceptance_after_eviction",
+      "expectation": "Reclaimed closed session close/open_display/grant/check must return AlreadyClosed or SessionClosed, never success."
+    },
+    {
+      "id": "accept-expired-tombstone-slot-reuse",
+      "allowed": false,
+      "rejected_by": [
+        "differential stale expired handles survive slot reuse and keep denial"
+      ],
+      "oracle": "fixture_reject_acceptance_after_eviction",
+      "expectation": "Reused slot ids must not make reclaimed expired/revoked handles succeed again."
+    },
+    {
+      "id": "accept-grant-or-delegate-beyond-bounded-revocation-history",
+      "allowed": false,
+      "rejected_by": [
+        "differential revoked capability churn preserves bounded history and fails typed",
+        "differential tombstone retention beyond history keeps denial fail-closed"
+      ],
+      "oracle": "fixture_tombstone_retention",
+      "expectation": "25th/26th guest grants must fail CapabilityLimit before mutation; no history rewrite."
+    },
+    {
+      "id": "accept-wrap-on-exhausted-ids-or-generation",
+      "allowed": false,
+      "rejected_by": [
+        "differential generation wrap fails typed before mutation",
+        "differential generation exhaustion preserves ids memory and retries"
+      ],
+      "oracle": "fixture_generation_exhaustion",
+      "expectation": "Exhaustion must fail GenerationExhausted before consuming id/generation/memory or surfacing an armed fault."
+    },
+    {
+      "id": "accept-reclaimed-failed-teardown",
+      "allowed": false,
+      "rejected_by": [
+        "differential teardown failure stays atomic under reclamation pressure",
+        "differential failed teardown survives tombstone churn and retry"
+      ],
+      "oracle": "fixture_failed_teardown_churn",
+      "expectation": "Failed(TeardownIncomplete), held display, memory units, and revocation state survive churn until explicit retry."
+    }
+  ]
+}

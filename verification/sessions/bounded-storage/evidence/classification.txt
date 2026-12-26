@@ -1,0 +1,20 @@
+expected outcome classifications (incompatible policies kept separate)
+policy_separation_mode=separate_immutable_packages_never_merge_sources_or_fixtures
+variant=published_host classification=expected_pass_after_gated_host_run expected_tests=30 policy=Published host Vec retention: perpetual snapshots, no tombstones, expired-unrevoked retained, unchecked u64 increments (runtime overflow UNKNOWN).
+variant=ready classification=expected_pass_after_gated_host_run expected_tests=37 policy=Ready host parity plus bounded guest one-record Closed/dead-leaf reclamation, no tombstones, expired-unrevoked reclaimable on pressure, 25th/26th revoked-cycle grants accepted.
+variant=quota_release classification=expected_pass_after_gated_host_run expected_tests=44 policy=Quota host parity plus bounded guest Closed compaction, revoked-only reclamation into 8 tombstones (24 observable revoked IDs max), expired-unrevoked retained, 25th/26th grants fail CapabilityLimit, typed GenerationExhausted API.
+fixture=lifetime_published_host_fixtures.blood allowed=published_host forbidden=ready,quota_release classification=isolated_comparison_control
+fixture=lifetime_authority_ready_fixtures.blood allowed=ready forbidden=published_host,quota_release classification=incompatible_policy_do_not_merge
+fixture=lifetime_quota_review_fixtures.blood allowed=quota_release forbidden=published_host,ready classification=incompatible_policy_do_not_merge
+fixture=interleaving_published_host_fixtures.blood allowed=published_host forbidden=ready,quota_release classification=isolated_comparison_control
+fixture=interleaving_ready_fixtures.blood allowed=ready forbidden=published_host,quota_release classification=incompatible_policy_do_not_merge
+fixture=interleaving_quota_fixtures.blood allowed=quota_release forbidden=published_host,ready classification=incompatible_policy_do_not_merge
+IC-1 snapshot_vs_state_parity classification=expected_semantic_divergence_fail_closed outcome=Reclaimed Closed session or capability snapshot may be None while state/close/require-live parity stays Closed/AlreadyClosed/SessionClosed; stale access never succeeds.
+IC-2 revocation_history_identity_and_denial_codes classification=expected_semantic_divergence_fail_closed outcome=Ready loses reclaimed identity (CapabilityNotFound/AccessDenied); quota tombstones preserve Revoked/WrongHolder/AlreadyRevoked but capability(None) and ambient fallback AccessDenied; host retains full Some/Revoked records.
+IC-3 expired_unrevoked_reclamation_policy classification=incompatible_policy_do_not_merge outcome=Ready reclaims expired-unrevoked leaf on pressure; quota retains until revoked and can fail CapabilityLimit; host retains. Both deny expired use.
+IC-4 revoked_history_capacity_and_eviction classification=incompatible_policy_do_not_merge outcome=Host unbounded; ready reclaims dead leaves and accepts 25th/26th grants; quota bounds observable revoked IDs at 24 (16 retained + 8 tombstones), fails 25th/26th CapabilityLimit pre-mutation, tombstones never evicted.
+IC-5 session_compaction_granularity classification=expected_semantic_divergence_fail_closed outcome=Ready reclaims one first Closed session per pressure; quota compacts all Closed records; host retains all. State/close parity remains fail-closed.
+IC-6 typed_generation_exhaustion_api classification=incompatible_public_api_do_not_merge outcome=Quota adds Config.initial_display_generation and Failure.GenerationExhausted with pre-mutation u64 MAX checks; published/ready lack the API and unchecked increment overflow remains UNKNOWN.
+IC-7 guest_enumeration_gap classification=expected_gap_documented outcome=Guest realms lack host Vec capabilities_of; callers inspect known IDs via capability(id).
+IC-8 host_refactor_equivalence classification=expected_semantic_divergence_fail_closed outcome=Published/ready host transcripts match; quota host matches legal in-range behavior and adds only typed generation boundary/API. Compiled parity remains deferred.
+SCOPE expected classifications/manifests only; compiled host outcomes remain deferred

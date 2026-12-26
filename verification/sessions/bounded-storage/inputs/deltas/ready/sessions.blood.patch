@@ -1,0 +1,1153 @@
+--- a/sessions.blood
++++ b/sessions.blood
+@@ -1,14 +1,10 @@
+ /// Session ownership and bounded delegation model.
+ ///
+-/// The model is intentionally user-space and policy-only: each session owns at most one
+-/// display, headless sessions start with no display, human sessions own the main display,
+-/// and cross-session access requires a live delegated capability. Capability attenuation is
+-/// bounded by rights, TTL ticks, delegation depth, and a live-capability quota. Revocation and
+-/// session teardown are explicit and fail closed; display generations prevent stale handles
+-/// from reaching a reused display number.
+-///
+-/// It is not an enforcement mechanism. A host, compositor, cgroup/namespace layer, or LSM
+-/// would still have to enforce the decisions and isolate processes, sockets, files, and secrets.
++/// The policy itself lives once in `session_policy.blood` over the `PolicyStore`
++/// interface. This file preserves the published host API/behavior with a Vec-backed
++/// store; `session_storage.blood` adds the bounded caller-owned guest store. Neither
++/// file duplicates policy logic. The model remains user-space policy only: it is not
++/// an enforcement mechanism, and identifiers are not unforgeable tokens.
+ namespace sessions;
+ 
+ /// Default main (human-owned) display number. Private agent displays follow in a separate range.
+@@ -262,22 +258,12 @@
+     CapabilityHeldDisplay,
+ }
+ 
+-@derive(Copy)
+-priv enum DisplayRecordState {
+-    Free,
+-    Owned { owner: SessionId },
+-    Held { owner: SessionId },
+-}
+-
+-@derive(Copy)
+-priv struct DisplayRecord {
+-    number: u64,
+-    generation: u64,
+-    state: DisplayRecordState,
+-}
+-
+ /// The deterministic session/display/capability model realm. All state transitions take a
+ /// logical clock tick count rather than wall time, so tests can be replayable.
++///
++/// Host-storage facade: all policy decisions delegate to the shared generic policy in
++/// `session_policy.blood`; this type retains the published Vec-backed host behavior and
++/// API. Freestanding callers use `GuestRealm` in `session_storage.blood`.
+ pub struct Realm {
+     priv config: Config,
+     priv clock: u64,
+@@ -291,44 +277,79 @@
+     priv fail_teardown_once: Option<SessionId>,
+ }
+ 
++impl PolicyStore for Realm {
++    fn p_config(r: Self) -> Config { r.config }
++    fn p_clock(r: Self) -> u64 { r.clock }
++    fn p_set_clock(mut r: Self, value: u64) { r.clock = value }
++    fn p_next_session(r: Self) -> u64 { r.next_session }
++    fn p_set_next_session(mut r: Self, value: u64) { r.next_session = value }
++    fn p_next_cap(r: Self) -> u64 { r.next_cap }
++    fn p_set_next_cap(mut r: Self, value: u64) { r.next_cap = value }
++    fn p_memory_used(r: Self) -> u64 { r.memory_used }
++    fn p_set_memory_used(mut r: Self, value: u64) { r.memory_used = value }
++    fn p_fail_start_once(r: Self) -> Option<SessionId> { r.fail_start_once }
++    fn p_set_fail_start_once(mut r: Self, value: Option<SessionId>) { r.fail_start_once = value }
++    fn p_fail_teardown_once(r: Self) -> Option<SessionId> { r.fail_teardown_once }
++    fn p_set_fail_teardown_once(mut r: Self, value: Option<SessionId>) { r.fail_teardown_once = value }
++    fn p_session_capacity(r: Self) -> u64 { std.u64.MAX }
++    fn p_display_capacity(r: Self) -> u64 { std.u64.MAX }
++    fn p_cap_capacity(r: Self) -> u64 { std.u64.MAX }
++    fn p_sessions_len(r: Self) -> u64 { r.sessions.len() }
++    fn p_session_at(r: Self, index: u64) -> Session { r.sessions[index] }
++    fn p_set_session_at(mut r: Self, index: u64, value: Session) { r.sessions[index] = value }
++    fn p_push_session(mut r: Self, value: Session) { r.sessions.push(value) }
++    fn p_displays_len(r: Self) -> u64 { r.displays.len() }
++    fn p_display_at(r: Self, index: u64) -> DisplayRecord { r.displays[index] }
++    fn p_set_display_at(mut r: Self, index: u64, value: DisplayRecord) { r.displays[index] = value }
++    fn p_push_display(mut r: Self, value: DisplayRecord) { r.displays.push(value) }
++    fn p_caps_len(r: Self) -> u64 { r.caps.len() }
++    fn p_cap_at(r: Self, index: u64) -> Capability { r.caps[index] }
++    fn p_set_cap_at(mut r: Self, index: u64, value: Capability) { r.caps[index] = value }
++    fn p_push_cap(mut r: Self, value: Capability) { r.caps.push(value) }
++    /// Host Vec retention intentionally keeps all Closed/revoked records for inspection.
++    fn p_reclaim_session(mut r: Self) -> bool {
++        let retained = r.sessions.len()
++        let _ = retained
++        false
++    }
++    /// Host Vec has unbounded record retention; live-capability quota is enforced by policy.
++    fn p_reclaim_capability(mut r: Self, now: u64) -> bool {
++        let retained = r.caps.len()
++        let _ = retained
++        let _ = now
++        false
++    }
++    /// Host Vec retains every issued session record, so no absent id is a tombstone.
++    fn p_reclaimed_session_closed(r: Self, id: SessionId) -> bool {
++        let retained = r.sessions.len()
++        let _ = retained
++        let _ = id
++        false
++    }
++}
++
++impl ViolationSink for Vec<Violation> {
++    fn emit(mut v: Self, violation: Violation) {
++        v.push(violation)
++    }
++}
++
+ /// Creates an empty realm after validating the finite bounds.
+ pub fn Realm.new(config: Config) -> Realm fails { Failure } {
+-    if config.max_ttl_ticks == 0u64 || config.display_memory_units == 0u64 {
+-        fail Failure.InvalidConfig
+-    }
+-    if config.first_agent_display <= config.main_display {
+-        fail Failure.InvalidConfig
+-    }
+-    if config.max_displays > 0u64
+-        && config.first_agent_display > std.u64.MAX - (config.max_displays - 1u64)
+-    {
+-        fail Failure.InvalidConfig
+-    }
+-    let displays: Vec<DisplayRecord> = []
+-    displays.push(DisplayRecord {
+-        number: config.main_display,
+-        generation: 0u64,
+-        state: DisplayRecordState.Free,
+-    })
+-    for offset in 0..config.max_displays {
+-        displays.push(DisplayRecord {
+-            number: config.first_agent_display + offset,
+-            generation: 0u64,
+-            state: DisplayRecordState.Free,
+-        })
+-    }
+-    Realm {
++    let r = Realm {
+         config,
+         clock: 0u64,
+         next_session: 1u64,
+         next_cap: 1u64,
+         sessions: [],
+-        displays,
++        displays: [],
+         caps: [],
+         memory_used: 0u64,
+         fail_start_once: Option.None,
+         fail_teardown_once: Option.None,
+     }
++    policy_init_displays(mut r, config)?
++    r
+ }
+ 
+ /// Current logical clock tick.
+@@ -344,87 +365,55 @@
+ /// Advances the logical clock by one tick. Fails [[Failure.ClockOverflow]] without
+ /// mutating the clock when it is already at `std.u64.MAX`.
+ pub fn Realm.tick(mut r: Realm) -> () fails { Failure } {
+-    if r.clock == std.u64.MAX {
+-        fail Failure.ClockOverflow
+-    }
+-    r.clock += 1u64
++    policy_tick(mut r)?
+ }
+ 
+ /// Advances the logical clock by `ticks` (`0` is a no-op). Fails [[Failure.ClockOverflow]]
+ /// before any mutation when `clock + ticks` would overflow `u64`.
+ pub fn Realm.advance(mut r: Realm, ticks: u64) -> () fails { Failure } {
+-    if ticks > std.u64.MAX - r.clock {
+-        fail Failure.ClockOverflow
+-    }
+-    r.clock += ticks
++    policy_advance(mut r, ticks)?
+ }
+ 
+ /// Injects a one-shot display-start failure for `session` (targeted fault injection at the
+ /// resource boundary, rather than real process/X-server outages).
+ pub fn Realm.fail_next_display_start(mut r: Realm, session: SessionId) {
+-    r.fail_start_once = Option.Some(session)
++    policy_fail_next_display_start(mut r, session)
+ }
+ 
+ /// Injects a one-shot teardown failure for `session` (simulates cleanup that leaves a held
+ /// display and requires an explicit retry).
+ pub fn Realm.fail_next_teardown(mut r: Realm, session: SessionId) {
+-    r.fail_teardown_once = Option.Some(session)
++    policy_fail_next_teardown(mut r, session)
+ }
+ 
+ /// Snapshot of one session.
+ pub fn Realm.session(r: Realm, id: SessionId) -> Option<Session> {
+-    let idx = match find_session_index(r, id) {
+-        .Some(i) => i,
+-        .None => return Option.None,
+-    }
+-    Option.Some(r.sessions[idx])
++    policy_session(r, id)
+ }
+ 
+ /// Session state, if present.
+ pub fn Realm.session_state(r: Realm, id: SessionId) -> Option<SessionState> {
+-    match r.session(id) {
+-        .Some(s) => Option.Some(s.state),
+-        .None => Option.None,
+-    }
++    policy_session_state(r, id)
+ }
+ 
+ /// Display owned (or held after failed teardown) by `session`, if any.
+ pub fn Realm.display_of(r: Realm, session: SessionId) -> Option<Display> {
+-    match r.session(session) {
+-        .Some(s) => s.display,
+-        .None => Option.None,
+-    }
++    policy_display_of(r, session)
+ }
+ 
+ /// Occupancy of a display handle; a mismatched generation or unknown number is [[DisplayStatus.Stale]].
+ pub fn Realm.display_status(r: Realm, display: Display) -> DisplayStatus {
+-    let di = match find_display_index(r, display.number) {
+-        .Some(i) => i,
+-        .None => return DisplayStatus.Stale,
+-    }
+-    let rec = r.displays[di]
+-    if rec.generation != display.generation {
+-        return DisplayStatus.Stale
+-    }
+-    match rec.state {
+-        .Free => DisplayStatus.Free,
+-        .Owned { owner } => DisplayStatus.Owned { owner },
+-        .Held { owner } => DisplayStatus.Held { owner },
+-    }
++    policy_display_status(r, display)
+ }
+ 
+ /// Abstract memory units currently held by private displays.
+ pub fn Realm.memory_used(r: Realm) -> u64 {
+-    r.memory_used
++    policy_memory_used(r)
+ }
+ 
+ /// Public capability snapshot, if present.
+ pub fn Realm.capability(r: Realm, id: CapId) -> Option<Capability> {
+-    let ci = match find_cap_index(r, id) {
+-        .Some(i) => i,
+-        .None => return Option.None,
+-    }
+-    Option.Some(r.caps[ci])
++    policy_capability(r, id)
+ }
+ 
+ /// All capability records held by `holder` (live, expired, and revoked).
+@@ -440,192 +429,37 @@
+ 
+ /// Number of capabilities currently live (unrevoked and unexpired).
+ pub fn Realm.active_capabilities(r: Realm) -> u64 {
+-    active_capability_count(r)
++    policy_active_capabilities(r)
+ }
+ 
+ /// Number of non-closed sessions (live or failed awaiting cleanup).
+ pub fn Realm.active_sessions(r: Realm) -> u64 {
+-    active_session_count(r)
++    policy_active_sessions(r)
+ }
+ 
+ /// Number of private agent displays currently owned or held.
+ pub fn Realm.active_displays(r: Realm) -> u64 {
+-    active_agent_display_count(r)
++    policy_active_displays(r)
+ }
+ 
+ /// Creates a session. Headless agents start with no display; the one human session owns the
+ /// main display from creation. Failure leaves no phantom session or display.
+ pub fn Realm.create_session(mut r: Realm, kind: SessionKind) -> SessionId fails { Failure } {
+-    if active_session_count(r) >= r.config.max_sessions {
+-        fail Failure.SessionLimit
+-    }
+-    let main_di: Option<u64> = Option.None
+-    match kind {
+-        .HeadlessAgent => {}
+-        .Human => {
+-            let di = match find_display_index(r, r.config.main_display) {
+-                .Some(i) => i,
+-                .None => fail Failure.DisplayNotFound,
+-            }
+-            match r.displays[di].state {
+-                .Free => main_di = Option.Some(di),
+-                .Owned { .. } => fail Failure.MainDisplayInUse,
+-                .Held { .. } => fail Failure.MainDisplayInUse,
+-            }
+-        }
+-    }
+-    let id = SessionId.from_raw(r.next_session)
+-    r.next_session += 1u64
+-    let display: Option<Display> = Option.None
+-    match main_di {
+-        .Some(di) => {
+-            let generation = r.displays[di].generation + 1u64
+-            r.displays[di].generation = generation
+-            r.displays[di].state = DisplayRecordState.Owned { owner: id }
+-            display = Option.Some(Display {
+-                number: r.displays[di].number,
+-                generation,
+-            })
+-        }
+-        .None => {}
+-    }
+-    r.sessions.push(Session {
+-        id,
+-        kind,
+-        state: SessionState.Live,
+-        display,
+-        memory_units: 0u64,
+-    })
+-    id
++    policy_create_session(mut r, kind)?
+ }
+ 
+ /// Opens the first free private display for a headless session. Charges bounded memory and
+ /// records an explicit failed state if startup fault injection fires. Human sessions already
+ /// own the main display and cannot open a private one.
+ pub fn Realm.open_display(mut r: Realm, session: SessionId) -> Display fails { Failure } {
+-    let si = require_live_session(r, session)?
+-    if r.sessions[si].display is .Some(_) {
+-        fail Failure.DisplayAlreadyOpen
+-    }
+-    let free_di: Option<u64> = Option.None
+-    for offset in 0..r.config.max_displays {
+-        let number = r.config.first_agent_display + offset
+-        let di = match find_display_index(r, number) {
+-            .Some(i) => i,
+-            .None => continue,
+-        }
+-        match r.displays[di].state {
+-            .Free => {
+-                if free_di is .None {
+-                    free_di = Option.Some(di)
+-                }
+-            }
+-            .Owned { .. } => {}
+-            .Held { .. } => {}
+-        }
+-    }
+-    let di = match free_di {
+-        .Some(i) => i,
+-        .None => fail Failure.DisplayLimit,
+-    }
+-    let cost = r.config.display_memory_units
+-    if r.memory_used > r.config.memory_budget_units
+-        || cost > r.config.memory_budget_units - r.memory_used
+-    {
+-        fail Failure.MemoryBudgetExceeded
+-    }
+-    let faulted: bool = false
+-    match r.fail_start_once {
+-        .Some(target) => {
+-            if target == session {
+-                faulted = true
+-                r.fail_start_once = Option.None
+-            }
+-        }
+-        .None => {}
+-    }
+-    if faulted {
+-        mark_session_failed(mut r, si, Option.None, SessionFailure.DisplayStartFailed)
+-        fail Failure.DisplayStartFailed
+-    }
+-    let rec = r.displays[di]
+-    let generation = rec.generation + 1u64
+-    r.displays[di].generation = generation
+-    r.displays[di].state = DisplayRecordState.Owned { owner: session }
+-    r.memory_used += cost
+-    let display = Display { number: rec.number, generation }
+-    r.sessions[si].display = Option.Some(display)
+-    r.sessions[si].memory_units = cost
+-    display
++    policy_open_display(mut r, session)?
+ }
+ 
+ /// Ends `target`. A session may end itself; a live human session may end a headless agent.
+ /// No agent may end a human or sibling session. Teardown revokes capabilities immediately and
+ /// either releases the display or leaves it explicitly held in a failed state for retry.
+ pub fn Realm.close_session(mut r: Realm, actor: SessionId, target: SessionId) -> () fails { Failure } {
+-    let ti = match find_session_index(r, target) {
+-        .Some(i) => i,
+-        .None => fail Failure.SessionNotFound,
+-    }
+-    match r.sessions[ti].state {
+-        .Closed => fail Failure.AlreadyClosed,
+-        .Live => {}
+-        .Failed { .. } => {}
+-    }
+-    if actor != target {
+-        let ai = require_live_session(r, actor)?
+-        match r.sessions[ai].kind {
+-            .Human => {}
+-            .HeadlessAgent => fail Failure.NotAuthorized,
+-        }
+-        if r.sessions[ti].kind is SessionKind.Human {
+-            fail Failure.NotAuthorized
+-        }
+-    }
+-    let display: Option<Display> = r.sessions[ti].display
+-    let di: u64 = match display {
+-        .Some(d) => match find_display_index(r, d.number) {
+-            .Some(i) => i,
+-            .None => fail Failure.DisplayNotFound,
+-        },
+-        .None => 0u64,
+-    }
+-    revoke_session_capabilities(mut r, target, display)
+-    match display {
+-        .Some(d) => {
+-            let faulted: bool = false
+-            match r.fail_teardown_once {
+-                .Some(fid) => {
+-                    if fid == target {
+-                        faulted = true
+-                        r.fail_teardown_once = Option.None
+-                    }
+-                }
+-                .None => {}
+-            }
+-            if faulted {
+-                r.displays[di].state = DisplayRecordState.Held { owner: target }
+-                r.sessions[ti].state = SessionState.Failed {
+-                    reason: SessionFailure.TeardownIncomplete,
+-                }
+-                fail Failure.TeardownIncomplete
+-            }
+-            if d.number != r.config.main_display {
+-                let units = r.sessions[ti].memory_units
+-                if r.memory_used >= units {
+-                    r.memory_used -= units
+-                } else {
+-                    r.memory_used = 0u64
+-                }
+-                r.sessions[ti].memory_units = 0u64
+-            }
+-            r.displays[di].state = DisplayRecordState.Free
+-            r.sessions[ti].display = Option.None
+-        }
+-        .None => {}
+-    }
+-    r.sessions[ti].state = SessionState.Closed
+-    ()
++    policy_close_session(mut r, actor, target)?
+ }
+ 
+ /// Grants a bounded capability on a display owned by `owner` to a live `target` session.
+@@ -638,38 +472,7 @@
+     rights: Rights,
+     ttl_ticks: u64,
+ ) -> CapId fails { Failure } {
+-    let _ = require_live_session(r, owner)?
+-    validate_display_owner(r, owner, display)?
+-    let _ = require_live_session(r, target)?
+-    if target == owner {
+-        fail Failure.InvalidTarget
+-    }
+-    if Rights.is_empty(rights) {
+-        fail Failure.InvalidRights
+-    }
+-    let expires_at = checked_expiry(r, ttl_ticks)?
+-    if r.config.max_delegation_depth == 0u64 {
+-        fail Failure.DelegationDepthExceeded
+-    }
+-    if active_capability_count(r) >= r.config.max_capabilities {
+-        fail Failure.CapabilityLimit
+-    }
+-    let cid = CapId.from_raw(r.next_cap)
+-    r.next_cap += 1u64
+-    let cap = Capability {
+-        id: cid,
+-        parent: Option.None,
+-        issuer: owner,
+-        holder: target,
+-        display,
+-        rights,
+-        depth: 1u64,
+-        created_at: r.clock,
+-        expires_at,
+-        revoked: false,
+-    }
+-    r.caps.push(cap)
+-    cid
++    policy_grant(mut r, owner, target, display, rights, ttl_ticks)?
+ }
+ 
+ /// Delegates a subset of a held capability to another live session. Requires the Delegate
+@@ -683,137 +486,19 @@
+     rights: Rights,
+     ttl_ticks: u64,
+ ) -> CapId fails { Failure } {
+-    let _ = require_live_session(r, actor)?
+-    let pi = match find_cap_index(r, parent) {
+-        .Some(i) => i,
+-        .None => fail Failure.CapabilityNotFound,
+-    }
+-    let pcap = r.caps[pi]
+-    if pcap.holder != actor {
+-        fail Failure.WrongHolder
+-    }
+-    let _ = authorize_cap(r, pcap, Right.Delegate)?
+-    let _ = require_live_session(r, target)?
+-    if target == actor {
+-        fail Failure.InvalidTarget
+-    }
+-    if Rights.is_empty(rights) {
+-        fail Failure.InvalidRights
+-    }
+-    if !Rights.is_subset_of(rights, pcap.rights) {
+-        fail Failure.RightsEscalation
+-    }
+-    if pcap.depth >= r.config.max_delegation_depth {
+-        fail Failure.DelegationDepthExceeded
+-    }
+-    let depth = pcap.depth + 1u64
+-    let requested_expiry = checked_expiry(r, ttl_ticks)?
+-    let expires_at = if requested_expiry < pcap.expires_at {
+-        requested_expiry
+-    } else {
+-        pcap.expires_at
+-    }
+-    if active_capability_count(r) >= r.config.max_capabilities {
+-        fail Failure.CapabilityLimit
+-    }
+-    let cid = CapId.from_raw(r.next_cap)
+-    r.next_cap += 1u64
+-    let cap = Capability {
+-        id: cid,
+-        parent: Option.Some(parent),
+-        issuer: actor,
+-        holder: target,
+-        display: pcap.display,
+-        rights,
+-        depth,
+-        created_at: r.clock,
+-        expires_at,
+-        revoked: false,
+-    }
+-    r.caps.push(cap)
+-    cid
++    policy_delegate(mut r, actor, parent, target, rights, ttl_ticks)?
+ }
+ 
+ /// Revokes a capability and every descendant. A display owner, the capability issuer, or the
+ /// holder may revoke. Returns the count of newly revoked records (target plus descendants).
+ pub fn Realm.revoke(mut r: Realm, actor: SessionId, cap: CapId) -> u64 fails { Failure } {
+-    let _ = require_live_session(r, actor)?
+-    let ci = match find_cap_index(r, cap) {
+-        .Some(i) => i,
+-        .None => fail Failure.CapabilityNotFound,
+-    }
+-    let c = r.caps[ci]
+-    if c.revoked {
+-        fail Failure.AlreadyRevoked
+-    }
+-    let authorized: bool = actor == c.holder || actor == c.issuer
+-    let authorized = authorized || is_display_owner_actor(r, actor, c.display)
+-    if !authorized {
+-        fail Failure.NotAuthorized
+-    }
+-    r.caps[ci].revoked = true
+-    let count = 1u64
+-    let total = count
+-    let changed = true
+-    while changed {
+-        changed = false
+-        for j in 0..r.caps.len() {
+-            if !r.caps[j].revoked {
+-                match r.caps[j].parent {
+-                    .Some(pid) => {
+-                        if cap_is_revoked(r, pid) {
+-                            r.caps[j].revoked = true
+-                            total += 1u64
+-                            changed = true
+-                        }
+-                    }
+-                    .None => {}
+-                }
+-            }
+-        }
+-    }
+-    total
++    policy_revoke(mut r, actor, cap)?
+ }
+ 
+ /// Ambient authorization check: succeeds for the live display owner or for any live
+ /// capability held by `actor` that targets this display generation and includes `right`.
+ pub fn Realm.check(r: Realm, actor: SessionId, display: Display, right: Right) -> () fails { Failure } {
+-    let _ = require_live_session(r, actor)?
+-    let di = match find_display_index(r, display.number) {
+-        .Some(i) => i,
+-        .None => fail Failure.DisplayNotFound,
+-    }
+-    let rec = r.displays[di]
+-    if rec.generation != display.generation {
+-        fail Failure.StaleDisplay
+-    }
+-    match rec.state {
+-        .Free => fail Failure.StaleDisplay,
+-        .Owned { owner } => {
+-            if owner == actor {
+-                return ()
+-            }
+-        }
+-        .Held { .. } => {}
+-    }
+-    let first_error: Option<Failure> = Option.None
+-    for i in 0..r.caps.len() {
+-        let c = r.caps[i]
+-        if c.holder == actor && c.display == display {
+-            match (try authorize_cap(r, c, right)) {
+-                .Ok(_) => return (),
+-                .Err(err) => {
+-                    if first_error is .None {
+-                        first_error = Option.Some(err)
+-                    }
+-                }
+-            }
+-        }
+-    }
+-    match first_error {
+-        .Some(err) => fail err,
+-        .None => fail Failure.AccessDenied,
+-    }
++    policy_check(r, actor, display, right)?
+ }
+ 
+ /// Explicit-token authorization: validates that `actor` holds `cap`, its lineage is live,
+@@ -824,517 +509,13 @@
+     cap: CapId,
+     right: Right,
+ ) -> Display fails { Failure } {
+-    let _ = require_live_session(r, actor)?
+-    let ci = match find_cap_index(r, cap) {
+-        .Some(i) => i,
+-        .None => fail Failure.CapabilityNotFound,
+-    }
+-    let c = r.caps[ci]
+-    if c.holder != actor {
+-        fail Failure.WrongHolder
+-    }
+-    authorize_cap(r, c, right)?
++    policy_use_capability(r, actor, cap, right)?
+ }
+ 
+ /// Structural invariant audit. Tests assert this returns an empty vector; any entry is an
+ /// explicit model failure.
+ pub fn Realm.audit(r: Realm) -> Vec<Violation> {
+     let issues: Vec<Violation> = []
+-
+-    // Unique session ids and active-session capacity.
+-    for i in 0..r.sessions.len() {
+-        for j in i + 1u64..r.sessions.len() {
+-            if r.sessions[i].id == r.sessions[j].id {
+-                issues.push(Violation.DuplicateSessionId)
+-            }
+-        }
+-    }
+-    if active_session_count(r) > r.config.max_sessions {
+-        issues.push(Violation.SessionCapacityExceeded)
+-    }
+-
+-    // Unique display numbers and active private-display capacity.
+-    for i in 0..r.displays.len() {
+-        for j in i + 1u64..r.displays.len() {
+-            if r.displays[i].number == r.displays[j].number {
+-                issues.push(Violation.DuplicateDisplayNumber)
+-            }
+-        }
+-    }
+-    if active_agent_display_count(r) > r.config.max_displays {
+-        issues.push(Violation.DisplayCapacityExceeded)
+-    }
+-
+-    // Memory accounting from display occupancy.
+-    let expected_memory = expected_memory_used(r)
+-    if expected_memory != r.memory_used || r.memory_used > r.config.memory_budget_units {
+-        issues.push(Violation.MemoryAccounting)
+-    }
+-
+-    // Session/display pairing and per-session accounting.
+-    for i in 0..r.sessions.len() {
+-        let s = r.sessions[i]
+-        let expected_session_memory = if s.display is .Some(d) && d.number != r.config.main_display {
+-            r.config.display_memory_units
+-        } else {
+-            0u64
+-        }
+-        if s.memory_units != expected_session_memory {
+-            issues.push(Violation.MemoryAccounting)
+-        }
+-        match s.state {
+-            .Closed => {
+-                if s.display is .Some(_) {
+-                    issues.push(Violation.SessionDisplayMismatch)
+-                }
+-            }
+-            .Failed { reason } => match reason {
+-                .DisplayStartFailed => {
+-                    if s.display is .Some(_) {
+-                        issues.push(Violation.SessionDisplayMismatch)
+-                    }
+-                }
+-                .TeardownIncomplete => {
+-                    if s.display is .None {
+-                        issues.push(Violation.HeldDisplayStateMismatch)
+-                    }
+-                }
+-            },
+-            .Live => {
+-                match s.kind {
+-                    .Human => match s.display {
+-                        .Some(d) => {
+-                            if d.number != r.config.main_display {
+-                                issues.push(Violation.SessionDisplayMismatch)
+-                            }
+-                        }
+-                        .None => issues.push(Violation.SessionDisplayMismatch),
+-                    },
+-                    .HeadlessAgent => {}
+-                }
+-            }
+-        }
+-        match s.display {
+-            .Some(d) => {
+-                match display_record_for_handle(r, d) {
+-                    .Some(di) => {
+-                        let rec = r.displays[di]
+-                        match s.state {
+-                            .Live => match rec.state {
+-                                .Owned { owner } => {
+-                                    if owner != s.id {
+-                                        issues.push(Violation.DisplayOwnerMismatch)
+-                                    }
+-                                }
+-                                .Free => issues.push(Violation.SessionDisplayMismatch),
+-                                .Held { .. } => issues.push(Violation.DisplayOwnerMismatch),
+-                            },
+-                            .Failed { reason } => match reason {
+-                                .TeardownIncomplete => match rec.state {
+-                                    .Held { owner } => {
+-                                        if owner != s.id {
+-                                            issues.push(Violation.DisplayOwnerMismatch)
+-                                        }
+-                                    }
+-                                    .Owned { .. } => issues.push(Violation.HeldDisplayStateMismatch),
+-                                    .Free => issues.push(Violation.HeldDisplayStateMismatch),
+-                                },
+-                                .DisplayStartFailed => {
+-                                    issues.push(Violation.SessionDisplayMismatch)
+-                                }
+-                            },
+-                            .Closed => issues.push(Violation.SessionDisplayMismatch),
+-                        }
+-                    }
+-                    .None => issues.push(Violation.SessionDisplayMismatch),
+-                }
+-            }
+-            .None => {}
+-        }
+-    }
+-
+-    // Display records must agree with their owning session and kind.
+-    for i in 0..r.displays.len() {
+-        let rec = r.displays[i]
+-        let handle = Display { number: rec.number, generation: rec.generation }
+-        match rec.state {
+-            .Free => {}
+-            .Owned { owner } => {
+-                match find_session_index(r, owner) {
+-                    .Some(si) => {
+-                        let s = r.sessions[si]
+-                        if !(s.state is SessionState.Live) || s.display != Option.Some(handle) {
+-                            issues.push(Violation.DisplayOwnerMismatch)
+-                        }
+-                        match s.kind {
+-                            .Human => {
+-                                if rec.number != r.config.main_display {
+-                                    issues.push(Violation.DisplayOwnerMismatch)
+-                                }
+-                            }
+-                            .HeadlessAgent => {
+-                                if rec.number == r.config.main_display {
+-                                    issues.push(Violation.DisplayOwnerMismatch)
+-                                }
+-                            }
+-                        }
+-                    }
+-                    .None => issues.push(Violation.DisplayOwnerMismatch),
+-                }
+-            }
+-            .Held { owner } => {
+-                match find_session_index(r, owner) {
+-                    .Some(si) => {
+-                        let s = r.sessions[si]
+-                        let teardown_failed = match s.state {
+-                            .Failed { reason } => reason is SessionFailure.TeardownIncomplete,
+-                            .Live => false,
+-                            .Closed => false,
+-                        }
+-                        if !teardown_failed || s.display != Option.Some(handle) {
+-                            issues.push(Violation.HeldDisplayStateMismatch)
+-                        }
+-                    }
+-                    .None => issues.push(Violation.HeldDisplayStateMismatch),
+-                }
+-            }
+-        }
+-    }
+-
+-    // Capability ids, capacity, shape, attenuation, and liveness.
+-    for i in 0..r.caps.len() {
+-        for j in i + 1u64..r.caps.len() {
+-            if r.caps[i].id == r.caps[j].id {
+-                issues.push(Violation.DuplicateCapabilityId)
+-            }
+-        }
+-    }
+-    if active_capability_count(r) > r.config.max_capabilities {
+-        issues.push(Violation.CapabilityLimitExceeded)
+-    }
+-    for i in 0..r.caps.len() {
+-        let c = r.caps[i]
+-        if c.depth == 0u64
+-            || c.depth > r.config.max_delegation_depth
+-            || Rights.is_empty(c.rights)
+-            || c.expires_at <= c.created_at
+-        {
+-            issues.push(Violation.CapabilityShape)
+-        }
+-        match c.parent {
+-            .Some(pid) => {
+-                match find_cap_index(r, pid) {
+-                    .Some(pi) => {
+-                        let p = r.caps[pi]
+-                        if c.depth != p.depth + 1u64
+-                            || c.display != p.display
+-                            || c.issuer != p.holder
+-                        {
+-                            issues.push(Violation.CapabilityLineage)
+-                        }
+-                        if !Rights.is_subset_of(c.rights, p.rights) {
+-                            issues.push(Violation.CapabilityRightsEscalation)
+-                        }
+-                        if c.expires_at > p.expires_at {
+-                            issues.push(Violation.CapabilityExpiryEscalation)
+-                        }
+-                        if p.revoked && !c.revoked {
+-                            issues.push(Violation.CapabilityRevokedAncestor)
+-                        }
+-                    }
+-                    .None => issues.push(Violation.CapabilityLineage),
+-                }
+-            }
+-            .None => {
+-                if c.depth != 1u64 {
+-                    issues.push(Violation.CapabilityLineage)
+-                }
+-            }
+-        }
+-        if !c.revoked {
+-            match find_session_index(r, c.holder) {
+-                .Some(hi) => {
+-                    if !(r.sessions[hi].state is SessionState.Live) {
+-                        issues.push(Violation.CapabilityDeadHolder)
+-                    }
+-                }
+-                .None => issues.push(Violation.CapabilityDeadHolder),
+-            }
+-            match find_session_index(r, c.issuer) {
+-                .Some(ii) => {
+-                    if !(r.sessions[ii].state is SessionState.Live) {
+-                        issues.push(Violation.CapabilityDeadIssuer)
+-                    }
+-                }
+-                .None => issues.push(Violation.CapabilityDeadIssuer),
+-            }
+-            match display_record_for_handle(r, c.display) {
+-                .Some(di) => {
+-                    match r.displays[di].state {
+-                        .Owned { owner } => {
+-                            if c.parent is .None && owner != c.issuer {
+-                                issues.push(Violation.CapabilityLineage)
+-                            }
+-                        }
+-                        .Free => issues.push(Violation.CapabilityStaleDisplay),
+-                        .Held { .. } => issues.push(Violation.CapabilityHeldDisplay),
+-                    }
+-                }
+-                .None => issues.push(Violation.CapabilityStaleDisplay),
+-            }
+-        }
+-    }
++    policy_audit(r, mut issues)
+     issues
+ }
+-
+-// --- Internal helpers ---
+-
+-priv fn find_session_index(r: Realm, id: SessionId) -> Option<u64> {
+-    let i = 0u64
+-    while i < r.sessions.len() {
+-        if r.sessions[i].id == id {
+-            return Option.Some(i)
+-        }
+-        i += 1u64
+-    }
+-    Option.None
+-}
+-
+-priv fn find_display_index(r: Realm, number: u64) -> Option<u64> {
+-    let i = 0u64
+-    while i < r.displays.len() {
+-        if r.displays[i].number == number {
+-            return Option.Some(i)
+-        }
+-        i += 1u64
+-    }
+-    Option.None
+-}
+-
+-priv fn find_cap_index(r: Realm, id: CapId) -> Option<u64> {
+-    let i = 0u64
+-    while i < r.caps.len() {
+-        if r.caps[i].id == id {
+-            return Option.Some(i)
+-        }
+-        i += 1u64
+-    }
+-    Option.None
+-}
+-
+-priv fn display_record_for_handle(r: Realm, display: Display) -> Option<u64> {
+-    let di = match find_display_index(r, display.number) {
+-        .Some(i) => i,
+-        .None => return Option.None,
+-    }
+-    if r.displays[di].generation != display.generation {
+-        return Option.None
+-    }
+-    Option.Some(di)
+-}
+-
+-priv fn require_live_session(r: Realm, id: SessionId) -> u64 fails { Failure } {
+-    let idx = match find_session_index(r, id) {
+-        .Some(i) => i,
+-        .None => fail Failure.SessionNotFound,
+-    }
+-    match r.sessions[idx].state {
+-        .Live => idx,
+-        .Closed => fail Failure.SessionClosed,
+-        .Failed { .. } => fail Failure.SessionFailed,
+-    }
+-}
+-
+-priv fn active_session_count(r: Realm) -> u64 {
+-    let count = 0u64
+-    for i in 0..r.sessions.len() {
+-        match r.sessions[i].state {
+-            .Closed => {}
+-            .Live => count += 1u64,
+-            .Failed { .. } => count += 1u64,
+-        }
+-    }
+-    count
+-}
+-
+-priv fn active_agent_display_count(r: Realm) -> u64 {
+-    let count = 0u64
+-    for i in 0..r.displays.len() {
+-        if r.displays[i].number != r.config.main_display {
+-            match r.displays[i].state {
+-                .Free => {}
+-                .Owned { .. } => count += 1u64,
+-                .Held { .. } => count += 1u64,
+-            }
+-        }
+-    }
+-    count
+-}
+-
+-priv fn expected_memory_used(r: Realm) -> u64 {
+-    let total = 0u64
+-    for i in 0..r.displays.len() {
+-        if r.displays[i].number != r.config.main_display {
+-            match r.displays[i].state {
+-                .Free => {}
+-                .Owned { .. } => total += r.config.display_memory_units,
+-                .Held { .. } => total += r.config.display_memory_units,
+-            }
+-        }
+-    }
+-    total
+-}
+-
+-priv fn active_capability_count(r: Realm) -> u64 {
+-    let count = 0u64
+-    for i in 0..r.caps.len() {
+-        let c = r.caps[i]
+-        if !c.revoked && r.clock < c.expires_at {
+-            count += 1u64
+-        }
+-    }
+-    count
+-}
+-
+-priv fn validate_display_owner(r: Realm, owner: SessionId, display: Display) -> () fails { Failure } {
+-    let di = match find_display_index(r, display.number) {
+-        .Some(i) => i,
+-        .None => fail Failure.DisplayNotFound,
+-    }
+-    let rec = r.displays[di]
+-    if rec.generation != display.generation {
+-        fail Failure.StaleDisplay
+-    }
+-    match rec.state {
+-        .Free => fail Failure.StaleDisplay,
+-        .Owned { owner: display_owner } => {
+-            if display_owner != owner {
+-                fail Failure.NotDisplayOwner
+-            }
+-        }
+-        .Held { .. } => fail Failure.NotDisplayOwner,
+-    }
+-}
+-
+-priv fn checked_expiry(r: Realm, ttl_ticks: u64) -> u64 fails { Failure } {
+-    if ttl_ticks == 0u64 || ttl_ticks > r.config.max_ttl_ticks {
+-        fail Failure.InvalidTtl
+-    }
+-    if r.clock > std.u64.MAX - ttl_ticks {
+-        fail Failure.ExpiryOverflow
+-    }
+-    r.clock + ttl_ticks
+-}
+-
+-priv fn validate_cap_record(c: Capability, now: u64) -> () fails { Failure } {
+-    if c.revoked {
+-        fail Failure.Revoked
+-    }
+-    if now >= c.expires_at {
+-        fail Failure.Expired
+-    }
+-    if c.depth == 0u64 || Rights.is_empty(c.rights) {
+-        fail Failure.CapabilityNotFound
+-    }
+-}
+-
+-priv fn validate_cap_lineage(r: Realm, c: Capability) -> () fails { Failure } {
+-    let current = c
+-    loop {
+-        validate_cap_record(current, r.clock)?
+-        let _ = require_live_session(r, current.holder)?
+-        let _ = require_live_session(r, current.issuer)?
+-        match current.parent {
+-            .Some(pid) => {
+-                let pi = match find_cap_index(r, pid) {
+-                    .Some(i) => i,
+-                    .None => fail Failure.CapabilityNotFound,
+-                }
+-                current = r.caps[pi]
+-            }
+-            .None => break,
+-        }
+-    }
+-    ()
+-}
+-
+-priv fn authorize_cap(r: Realm, c: Capability, right: Right) -> Display fails { Failure } {
+-    validate_cap_lineage(r, c)?
+-    if !Rights.has(c.rights, right) {
+-        fail Failure.RightMissing
+-    }
+-    let di = match display_record_for_handle(r, c.display) {
+-        .Some(i) => i,
+-        .None => fail Failure.StaleDisplay,
+-    }
+-    match r.displays[di].state {
+-        .Owned { owner } => {
+-            if c.parent is .None && owner != c.issuer {
+-                fail Failure.NotDisplayOwner
+-            }
+-            c.display
+-        }
+-        .Free => fail Failure.StaleDisplay,
+-        .Held { .. } => fail Failure.StaleDisplay,
+-    }
+-}
+-
+-priv fn cap_is_revoked(r: Realm, id: CapId) -> bool {
+-    match find_cap_index(r, id) {
+-        .Some(i) => r.caps[i].revoked,
+-        .None => true,
+-    }
+-}
+-
+-priv fn is_display_owner_actor(r: Realm, actor: SessionId, display: Display) -> bool {
+-    let di = match display_record_for_handle(r, display) {
+-        .Some(i) => i,
+-        .None => return false,
+-    }
+-    match r.displays[di].state {
+-        .Owned { owner } => owner == actor,
+-        .Held { owner } => owner == actor,
+-        .Free => false,
+-    }
+-}
+-
+-priv fn mark_session_failed(
+-    mut r: Realm,
+-    session_index: u64,
+-    display: Option<Display>,
+-    reason: SessionFailure,
+-) {
+-    let session = r.sessions[session_index].id
+-    revoke_session_capabilities(mut r, session, display)
+-    r.sessions[session_index].state = SessionState.Failed { reason }
+-}
+-
+-priv fn revoke_session_capabilities(mut r: Realm, session: SessionId, display: Option<Display>) {
+-    for i in 0..r.caps.len() {
+-        let c = r.caps[i]
+-        let targets_display = match display {
+-            .Some(d) => c.display == d,
+-            .None => false,
+-        }
+-        if c.holder == session || c.issuer == session || targets_display {
+-            r.caps[i].revoked = true
+-        }
+-    }
+-    let changed = true
+-    while changed {
+-        changed = false
+-        for j in 0..r.caps.len() {
+-            if !r.caps[j].revoked {
+-                match r.caps[j].parent {
+-                    .Some(pid) => {
+-                        if cap_is_revoked(r, pid) {
+-                            r.caps[j].revoked = true
+-                            changed = true
+-                        }
+-                    }
+-                    .None => {}
+-                }
+-            }
+-        }
+-    }
+-}

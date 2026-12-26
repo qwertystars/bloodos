@@ -1,0 +1,477 @@
+{
+  "checks": [
+    {
+      "detail": "published has baseline typed failures and lacks GenerationExhausted (IC-6)",
+      "name": "published_failure_enum_semantics",
+      "ok": true
+    },
+    {
+      "detail": "quota adds Failure.GenerationExhausted; published/ready lack it (IC-6)",
+      "name": "quota_adds_generation_exhausted_only",
+      "ok": true
+    },
+    {
+      "detail": "published host retains Vec records, no storage reclamation hooks (IC-4)",
+      "name": "published_unbounded_vec_semantics",
+      "ok": true
+    },
+    {
+      "detail": "published enumerates host capabilities_of; no guest realm (IC-7)",
+      "name": "published_has_capabilities_of_and_no_guest",
+      "ok": true
+    },
+    {
+      "detail": "ready lacks quota generation API (IC-6)",
+      "name": "ready_host_lacks_generation_api",
+      "ok": true
+    },
+    {
+      "detail": "ready guest bounded 8/16, reclaims one Closed and revoked-or-expired unreferenced leaf (IC-1/3/4/5)",
+      "name": "ready_guest_reclaims_closed_and_dead_leaf",
+      "ok": true
+    },
+    {
+      "detail": "ready host retention hooks no-op (IC-8 host parity)",
+      "name": "ready_host_retention_noop",
+      "ok": true
+    },
+    {
+      "detail": "quota guest tombstones revoked newest-first, never expired-unrevoked, 8-history bound (IC-2/3/4)",
+      "name": "quota_guest_reclaims_revoked_only_into_tombstones",
+      "ok": true
+    },
+    {
+      "detail": "quota compacts all Closed records at capacity (IC-5)",
+      "name": "quota_guest_compacts_all_closed",
+      "ok": true
+    },
+    {
+      "detail": "quota checks display generation and next_session/next_cap at u64 MAX before mutation (IC-6)",
+      "name": "quota_generation_checks_pre_mutation",
+      "ok": true
+    },
+    {
+      "detail": "published/ready keep unchecked increments; overflow behavior UNKNOWN (IC-6/8)",
+      "name": "unchecked_increment_remains_published_ready",
+      "ok": true
+    },
+    {
+      "detail": "host Realm has capabilities_of; GuestRealm lacks it (IC-7)",
+      "name": "guest_enumeration_gap_matches_sources",
+      "ok": true
+    },
+    {
+      "detail": "IC-1..IC-8 ids/classes/classifications match published-semantics review",
+      "name": "ic1_ic8_semantics_and_classifications",
+      "ok": true
+    },
+    {
+      "detail": "all IC classifications defined in outcome_classes",
+      "name": "ic_classifications_defined",
+      "ok": true
+    },
+    {
+      "detail": "34 classified ready-vs-quota differences",
+      "name": "typed_difference_policy_uses_known_ics",
+      "ok": true
+    },
+    {
+      "detail": "",
+      "name": "expectations_fresh_deterministic",
+      "ok": true
+    },
+    {
+      "detail": "",
+      "name": "transcripts_exact_results_order_audits_poststate",
+      "ok": true
+    },
+    {
+      "detail": "golden_outcome_mismatch:long_lived_grants/published_host/use_long_live; host_parity_mismatch:long_lived_grants/ready_host:outcomes",
+      "name": "mutation_rejected:host_step_result_changed",
+      "ok": true
+    },
+    {
+      "detail": "poststate_mismatch:close_retry/published_host/next_cap:3!=2; host_parity_mismatch:close_retry/ready_host:poststate",
+      "name": "mutation_rejected:host_poststate_changed",
+      "ok": true
+    },
+    {
+      "detail": "audit_not_clean:long_lived_grants/quota_guest; golden_audit_mismatch:long_lived_grants/quota_guest",
+      "name": "mutation_rejected:audit_not_clean",
+      "ok": true
+    },
+    {
+      "detail": "golden_outcome_mismatch:epoch_expiry/quota_guest/pressure_grant; unexpected_success:epoch_expiry/quota_guest/pressure_grant",
+      "name": "mutation_rejected:collapsed_policy_difference",
+      "ok": true
+    },
+    {
+      "detail": "golden_outcome_mismatch:long_lived_grants/ready_guest/use_b_cap2; typed_difference_mismatch:long_lived_grants/use_b_cap2:error:WrongHolder|error:Revoked != error:CapabilityNotFound|error:Revoked",
+      "name": "mutation_rejected:typed_difference_changed",
+      "ok": true
+    },
+    {
+      "detail": "golden_outcome_mismatch:epoch_expiry/ready_guest/use_cap1_at_epoch; unexpected_typed_difference:epoch_expiry/use_cap1_at_epoch",
+      "name": "mutation_rejected:unexpected_guest_difference",
+      "ok": true
+    },
+    {
+      "detail": "golden_outcome_mismatch:tombstone_eviction/quota_guest/use_a_cap9_final; unexpected_success:tombstone_eviction/quota_guest/use_a_cap9_final",
+      "name": "mutation_rejected:unsafe_access_success",
+      "ok": true
+    },
+    {
+      "detail": "untyped_failure:long_lived_grants/ready_guest/use_b_cap2:NotATypedFailure; golden_outcome_mismatch:long_lived_grants/ready_guest/use_b_cap2",
+      "name": "mutation_rejected:untyped_failure",
+      "ok": true
+    },
+    {
+      "detail": "untyped_failure:epoch_expiry/ready_guest/use_cap1_at_epoch:GenerationExhausted; golden_outcome_mismatch:epoch_expiry/ready_guest/use_cap1_at_epoch",
+      "name": "mutation_rejected:wrong_variant_failure_type",
+      "ok": true
+    },
+    {
+      "detail": "poststate_mismatch:tombstone_eviction/quota_guest/tombstones:7!=8",
+      "name": "mutation_rejected:guest_poststate_changed",
+      "ok": true
+    },
+    {
+      "detail": "poststate_mismatch:long_lived_grants/ready_guest/tombstones:1!=0; policy_poststate_violation:long_lived_grants/ready_guest/tombstones:1",
+      "name": "mutation_rejected:ready_guest_tombstone_violation",
+      "ok": true
+    },
+    {
+      "detail": "step_sequence_mismatch:close_retry/ready_guest: expected 49 labels, observed 48",
+      "name": "mutation_rejected:step_dropped",
+      "ok": true
+    },
+    {
+      "detail": "step_sequence_mismatch:slot_reuse/quota_guest: expected 69 labels, observed 69",
+      "name": "mutation_rejected:step_reordered",
+      "ok": true
+    },
+    {
+      "detail": "missing_variant:close_retry/ready_host",
+      "name": "mutation_rejected:missing_variant",
+      "ok": true
+    },
+    {
+      "detail": "missing_scenario:tombstone_eviction",
+      "name": "mutation_rejected:missing_scenario",
+      "ok": true
+    },
+    {
+      "detail": "unexpected_scenario:extra_scenario",
+      "name": "mutation_rejected:unexpected_scenario",
+      "ok": true
+    },
+    {
+      "detail": "config_mismatch:slot_reuse/quota_host; host_parity_mismatch:slot_reuse/quota_host:config",
+      "name": "mutation_rejected:config_changed",
+      "ok": true
+    },
+    {
+      "detail": "malformed_step:long_lived_grants/published_host:malformed_step: missing/non-bool ok",
+      "name": "mutation_rejected:malformed_step",
+      "ok": true
+    },
+    {
+      "detail": "golden_outcome_mismatch:tombstone_eviction/quota_host/check_a_final; unexpected_denial:tombstone_eviction/quota_host/check_a_final",
+      "name": "mutation_rejected:quota_host_broken_parity",
+      "ok": true
+    },
+    {
+      "detail": "expectations_mismatch: fixture differs from regenerated pinned expectations",
+      "name": "mutation_rejected:expectations_tampered",
+      "ok": true
+    },
+    {
+      "detail": "expectations_mismatch: fixture differs from regenerated pinned expectations",
+      "name": "mutation_rejected:expectations_stale_hash",
+      "ok": true
+    }
+  ],
+  "expectations_sha256": "bcc818ab7444a57252ab7a6db092c1a28b62665abdf11dc1dfd3a740acbd6cda",
+  "failures": [],
+  "mutations": [
+    {
+      "expected_codes": [
+        "host_parity_mismatch",
+        "golden_outcome_mismatch"
+      ],
+      "failures": [
+        "golden_outcome_mismatch:long_lived_grants/published_host/use_long_live",
+        "host_parity_mismatch:long_lived_grants/ready_host:outcomes",
+        "host_parity_mismatch:long_lived_grants/quota_host:outcomes"
+      ],
+      "name": "host_step_result_changed",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "host_parity_mismatch",
+        "poststate_mismatch"
+      ],
+      "failures": [
+        "poststate_mismatch:close_retry/published_host/next_cap:3!=2",
+        "host_parity_mismatch:close_retry/ready_host:poststate",
+        "host_parity_mismatch:close_retry/quota_host:poststate"
+      ],
+      "name": "host_poststate_changed",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "audit_not_clean"
+      ],
+      "failures": [
+        "audit_not_clean:long_lived_grants/quota_guest",
+        "golden_audit_mismatch:long_lived_grants/quota_guest"
+      ],
+      "name": "audit_not_clean",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "missing_typed_difference"
+      ],
+      "failures": [
+        "golden_outcome_mismatch:epoch_expiry/quota_guest/pressure_grant",
+        "unexpected_success:epoch_expiry/quota_guest/pressure_grant",
+        "missing_typed_difference:epoch_expiry/pressure_grant"
+      ],
+      "name": "collapsed_policy_difference",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "typed_difference_mismatch"
+      ],
+      "failures": [
+        "golden_outcome_mismatch:long_lived_grants/ready_guest/use_b_cap2",
+        "typed_difference_mismatch:long_lived_grants/use_b_cap2:error:WrongHolder|error:Revoked != error:CapabilityNotFound|error:Revoked"
+      ],
+      "name": "typed_difference_changed",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "unexpected_typed_difference"
+      ],
+      "failures": [
+        "golden_outcome_mismatch:epoch_expiry/ready_guest/use_cap1_at_epoch",
+        "unexpected_typed_difference:epoch_expiry/use_cap1_at_epoch"
+      ],
+      "name": "unexpected_guest_difference",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "unexpected_success"
+      ],
+      "failures": [
+        "golden_outcome_mismatch:tombstone_eviction/quota_guest/use_a_cap9_final",
+        "unexpected_success:tombstone_eviction/quota_guest/use_a_cap9_final",
+        "typed_difference_mismatch:tombstone_eviction/use_a_cap9_final:error:CapabilityNotFound|display(99,1) != error:CapabilityNotFound|error:Revoked"
+      ],
+      "name": "unsafe_access_success",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "untyped_failure"
+      ],
+      "failures": [
+        "untyped_failure:long_lived_grants/ready_guest/use_b_cap2:NotATypedFailure",
+        "golden_outcome_mismatch:long_lived_grants/ready_guest/use_b_cap2",
+        "typed_difference_mismatch:long_lived_grants/use_b_cap2:error:NotATypedFailure|error:Revoked != error:CapabilityNotFound|error:Revoked"
+      ],
+      "name": "untyped_failure",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "untyped_failure"
+      ],
+      "failures": [
+        "untyped_failure:epoch_expiry/ready_guest/use_cap1_at_epoch:GenerationExhausted",
+        "golden_outcome_mismatch:epoch_expiry/ready_guest/use_cap1_at_epoch",
+        "unexpected_typed_difference:epoch_expiry/use_cap1_at_epoch"
+      ],
+      "name": "wrong_variant_failure_type",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "poststate_mismatch"
+      ],
+      "failures": [
+        "poststate_mismatch:tombstone_eviction/quota_guest/tombstones:7!=8"
+      ],
+      "name": "guest_poststate_changed",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "policy_poststate_violation"
+      ],
+      "failures": [
+        "poststate_mismatch:long_lived_grants/ready_guest/tombstones:1!=0",
+        "policy_poststate_violation:long_lived_grants/ready_guest/tombstones:1"
+      ],
+      "name": "ready_guest_tombstone_violation",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "step_sequence_mismatch"
+      ],
+      "failures": [
+        "step_sequence_mismatch:close_retry/ready_guest: expected 49 labels, observed 48"
+      ],
+      "name": "step_dropped",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "step_sequence_mismatch"
+      ],
+      "failures": [
+        "step_sequence_mismatch:slot_reuse/quota_guest: expected 69 labels, observed 69"
+      ],
+      "name": "step_reordered",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "missing_variant"
+      ],
+      "failures": [
+        "missing_variant:close_retry/ready_host"
+      ],
+      "name": "missing_variant",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "missing_scenario"
+      ],
+      "failures": [
+        "missing_scenario:tombstone_eviction"
+      ],
+      "name": "missing_scenario",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "unexpected_scenario"
+      ],
+      "failures": [
+        "unexpected_scenario:extra_scenario"
+      ],
+      "name": "unexpected_scenario",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "config_mismatch"
+      ],
+      "failures": [
+        "config_mismatch:slot_reuse/quota_host",
+        "host_parity_mismatch:slot_reuse/quota_host:config"
+      ],
+      "name": "config_changed",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "malformed_step"
+      ],
+      "failures": [
+        "malformed_step:long_lived_grants/published_host:malformed_step: missing/non-bool ok"
+      ],
+      "name": "malformed_step",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "host_parity_mismatch"
+      ],
+      "failures": [
+        "golden_outcome_mismatch:tombstone_eviction/quota_host/check_a_final",
+        "unexpected_denial:tombstone_eviction/quota_host/check_a_final",
+        "host_parity_mismatch:tombstone_eviction/quota_host:outcomes"
+      ],
+      "name": "quota_host_broken_parity",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "expectations_mismatch"
+      ],
+      "failures": [
+        "expectations_mismatch: fixture differs from regenerated pinned expectations"
+      ],
+      "name": "expectations_tampered",
+      "rejected": true
+    },
+    {
+      "expected_codes": [
+        "expectations_mismatch"
+      ],
+      "failures": [
+        "expectations_mismatch: fixture differs from regenerated pinned expectations"
+      ],
+      "name": "expectations_stale_hash",
+      "rejected": true
+    }
+  ],
+  "scenario_summary": {
+    "close_retry": {
+      "ics": [
+        "IC-1",
+        "IC-5"
+      ],
+      "labels": 49,
+      "typed_guest_differences": 3
+    },
+    "epoch_expiry": {
+      "ics": [
+        "IC-2",
+        "IC-3"
+      ],
+      "labels": 52,
+      "typed_guest_differences": 9
+    },
+    "long_lived_grants": {
+      "ics": [
+        "IC-2"
+      ],
+      "labels": 50,
+      "typed_guest_differences": 3
+    },
+    "slot_reuse": {
+      "ics": [
+        "IC-1",
+        "IC-2",
+        "IC-4",
+        "IC-5"
+      ],
+      "labels": 69,
+      "typed_guest_differences": 7
+    },
+    "tombstone_eviction": {
+      "ics": [
+        "IC-2",
+        "IC-4"
+      ],
+      "labels": 70,
+      "typed_guest_differences": 12
+    }
+  },
+  "schema": "bloodos.verification.sessions.bounded-storage.transcript-comparison.v1",
+  "scope": "deterministic Python transcript/poststate comparison and mutation tests over pinned model transcripts plus static source semantics; not Blood compiler/VM/native/QEMU/boot evidence",
+  "source": "verification/sessions/bounded-storage/evidence/oracle/lifetime/transcripts.json",
+  "source_sha256": "7471c1673c8a12effd218ae9ee218466592bb4448aae947f8ad3c69fedfebcdc",
+  "status": "PASS"
+}

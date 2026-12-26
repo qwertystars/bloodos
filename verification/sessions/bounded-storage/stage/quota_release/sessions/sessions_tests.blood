@@ -1,0 +1,995 @@
+/// Negative, concurrency/interference, and seeded randomized model tests.
+namespace sessions.tests;
+
+priv fn live_session(r: sessions.Realm, id: sessions.SessionId) -> bool {
+    match r.session(id) {
+        .Some(s) => s.state is sessions.SessionState.Live,
+        .None => false,
+    }
+}
+
+priv fn is_allowed(
+    r: sessions.Realm,
+    actor: sessions.SessionId,
+    display: sessions.Display,
+    right: sessions.Right,
+) -> bool {
+    match (try r.check(actor, display, right)) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+priv fn check_failure(
+    r: sessions.Realm,
+    actor: sessions.SessionId,
+    display: sessions.Display,
+    right: sessions.Right,
+) -> Option<sessions.Failure> {
+    match (try r.check(actor, display, right)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+priv fn use_failure(
+    r: sessions.Realm,
+    actor: sessions.SessionId,
+    cap: sessions.CapId,
+    right: sessions.Right,
+) -> Option<sessions.Failure> {
+    match (try r.use_capability(actor, cap, right)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+priv fn random_right(mut rng: std.rand.Rng) -> sessions.Right {
+    match rng.below(4u64) {
+        0u64 => sessions.Right.View,
+        1u64 => sessions.Right.Input,
+        2u64 => sessions.Right.Share,
+        _ => sessions.Right.Delegate,
+    }
+}
+
+priv fn random_rights(mut rng: std.rand.Rng) -> sessions.Rights {
+    let mask = rng.below(16u64)
+    sessions.Rights {
+        view: (mask & 1u64) != 0u64,
+        input: (mask & 2u64) != 0u64,
+        share: (mask & 4u64) != 0u64,
+        delegate: (mask & 8u64) != 0u64,
+    }
+}
+
+priv fn cap_grants(r: sessions.Realm, c: sessions.Capability, right: sessions.Right) -> bool {
+    if c.revoked || r.now() >= c.expires_at || !sessions.Rights.has(c.rights, right) {
+        return false
+    }
+    if !live_session(r, c.holder) || !live_session(r, c.issuer) {
+        return false
+    }
+    let cur = c
+    let done = false
+    while !done {
+        if cur.revoked || r.now() >= cur.expires_at || !sessions.Rights.has(cur.rights, right) {
+            return false
+        }
+        if !live_session(r, cur.holder) || !live_session(r, cur.issuer) {
+            return false
+        }
+        match cur.parent {
+            .Some(pid) => match r.capability(pid) {
+                .Some(parent) => cur = parent,
+                .None => return false,
+            },
+            .None => {
+                match r.display_status(c.display) {
+                    .Owned { owner } => if owner != cur.issuer { return false },
+                    .Free => return false,
+                    .Held { .. } => return false,
+                    .Stale => return false,
+                }
+                done = true
+            }
+        }
+    }
+    true
+}
+
+priv fn expected_allowed(
+    r: sessions.Realm,
+    actor: sessions.SessionId,
+    display: sessions.Display,
+    right: sessions.Right,
+) -> bool {
+    if !live_session(r, actor) {
+        return false
+    }
+    match r.display_status(display) {
+        .Owned { owner } => {
+            if owner == actor {
+                return true
+            }
+            let caps = r.capabilities_of(actor)
+            for i in 0..caps.len() {
+                let c = caps[i]
+                if c.display == display && cap_grants(r, c, right) {
+                    return true
+                }
+            }
+            false
+        }
+        .Free => false,
+        .Held { .. } => false,
+        .Stale => false,
+    }
+}
+
+priv fn expected_use(
+    r: sessions.Realm,
+    actor: sessions.SessionId,
+    cap: sessions.CapId,
+    right: sessions.Right,
+) -> bool {
+    if !live_session(r, actor) {
+        return false
+    }
+    let c = match r.capability(cap) {
+        .Some(c) => c,
+        .None => return false,
+    }
+    if c.holder != actor || !cap_grants(r, c, right) {
+        return false
+    }
+    match r.display_status(c.display) {
+        .Owned { owner } => owner == c.issuer || c.parent is .Some(_),
+        .Free => false,
+        .Held { .. } => false,
+        .Stale => false,
+    }
+}
+
+test "headless sessions start without a display while the human owns the main display" {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 4u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let agent = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let hs = match r.session(human) {
+        .Some(s) => s,
+        .None => { assert false; return },
+    }
+    let asn = match r.session(agent) {
+        .Some(s) => s,
+        .None => { assert false; return },
+    }
+    assert hs.kind is sessions.SessionKind.Human
+    assert hs.display == Option.Some(sessions.Display { number: 99u64, generation: 1u64 })
+    assert asn.kind is sessions.SessionKind.HeadlessAgent
+    assert asn.display is .None
+    assert r.display_of(agent) is .None
+    assert r.active_displays() == 0u64
+    assert r.memory_used() == 0u64
+    let main = match hs.display {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    assert r.display_status(main) == sessions.DisplayStatus.Owned { owner: human }
+    assert is_allowed(r, human, main, sessions.Right.View)
+    assert is_allowed(r, human, main, sessions.Right.Input)
+    assert check_failure(r, agent, main, sessions.Right.View) == Option.Some(sessions.Failure.AccessDenied)
+    assert check_failure(r, agent, main, sessions.Right.Input) == Option.Some(sessions.Failure.AccessDenied)
+
+    let private = r.open_display(agent)?
+    assert private.number == 101u64 && private.generation == 1u64
+    assert r.display_of(agent) == Option.Some(private)
+    assert r.display_status(private) == sessions.DisplayStatus.Owned { owner: agent }
+    assert r.active_displays() == 1u64
+    assert r.memory_used() == 6u64
+    assert check_failure(r, human, private, sessions.Right.View) == Option.Some(sessions.Failure.AccessDenied)
+    assert (try r.open_display(agent)) is .Err(sessions.Failure.DisplayAlreadyOpen)
+    assert (try r.open_display(human)) is .Err(sessions.Failure.DisplayAlreadyOpen)
+    assert r.audit().len() == 0u64
+}
+
+test "human grants and revokes bounded access without transferring ownership" {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 4u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let agent = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let cap = r.grant(human, agent, main, sessions.Rights.control(), 5u64)?
+    let expected = sessions.Capability {
+        id: cap,
+        parent: Option.None,
+        issuer: human,
+        holder: agent,
+        display: main,
+        rights: sessions.Rights.control(),
+        depth: 1u64,
+        created_at: 0u64,
+        expires_at: 5u64,
+        revoked: false,
+    }
+    assert r.capability(cap) == Option.Some(expected)
+    assert is_allowed(r, agent, main, sessions.Right.View)
+    assert is_allowed(r, agent, main, sessions.Right.Input)
+    assert check_failure(r, agent, main, sessions.Right.Share) == Option.Some(sessions.Failure.RightMissing)
+    assert r.use_capability(agent, cap, sessions.Right.Input)? == sessions.Display {
+        number: 99u64,
+        generation: 1u64,
+    }
+    assert (try r.close_session(agent, human)) is .Err(sessions.Failure.NotAuthorized)
+    assert r.display_status(main) == sessions.DisplayStatus.Owned { owner: human }
+    assert r.revoke(human, cap)? == 1u64
+    let expected_revoked = sessions.Capability {
+        id: cap,
+        parent: Option.None,
+        issuer: human,
+        holder: agent,
+        display: main,
+        rights: sessions.Rights.control(),
+        depth: 1u64,
+        created_at: 0u64,
+        expires_at: 5u64,
+        revoked: true,
+    }
+    assert r.capability(cap) == Option.Some(expected_revoked)
+    assert check_failure(r, agent, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, agent, cap, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert (try r.revoke(human, cap)) is .Err(sessions.Failure.AlreadyRevoked)
+    assert r.display_status(main) == sessions.DisplayStatus.Owned { owner: human }
+    assert r.audit().len() == 0u64
+}
+
+test "agent private display isolates siblings and stale handles cannot reach reused numbers" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_displays: 1u64,
+        memory_budget_units: 6u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let first = r.open_display(a)?
+    assert first.number == 101u64 && first.generation == 1u64
+    assert (try r.open_display(b)) is .Err(sessions.Failure.DisplayLimit)
+    assert r.session_state(b) == Option.Some(sessions.SessionState.Live)
+    assert r.display_of(b) is .None
+    assert r.active_displays() == 1u64
+    assert r.memory_used() == 6u64
+    let cap = r.grant(a, b, first, sessions.Rights.view_only(), 10u64)?
+    assert is_allowed(r, b, first, sessions.Right.View)
+    assert (try r.close_session(a, a)) is .Ok(())
+    assert r.session_state(a) == Option.Some(sessions.SessionState.Closed)
+    assert r.display_of(a) is .None
+    assert r.display_status(first) == sessions.DisplayStatus.Free
+    assert use_failure(r, b, cap, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, first, sessions.Right.View) == Option.Some(sessions.Failure.StaleDisplay)
+    assert r.active_displays() == 0u64 && r.memory_used() == 0u64
+
+    let second = r.open_display(b)?
+    assert second.number == 101u64 && second.generation == 2u64
+    assert r.display_of(b) == Option.Some(second)
+    assert r.display_status(first) == sessions.DisplayStatus.Stale
+    assert r.display_status(second) == sessions.DisplayStatus.Owned { owner: b }
+    assert check_failure(r, human, first, sessions.Right.View) == Option.Some(sessions.Failure.StaleDisplay)
+    assert check_failure(r, b, first, sessions.Right.View) == Option.Some(sessions.Failure.StaleDisplay)
+    assert check_failure(r, a, second, sessions.Right.View) == Option.Some(sessions.Failure.SessionClosed)
+    assert r.audit().len() == 0u64
+}
+
+test "delegation chain bounds rights, expiry, and depth" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_delegation_depth: 2u64,
+        max_ttl_ticks: 5u64,
+        max_capabilities: 16u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let root = r.grant(human, a, main, sessions.Rights { view: true, delegate: true }, 2u64)?
+    assert use_failure(r, a, root, sessions.Right.Input) == Option.Some(sessions.Failure.RightMissing)
+    assert (try r.delegate(a, root, b, sessions.Rights { view: true, share: true }, 4u64))
+        is .Err(sessions.Failure.RightsEscalation)
+    let child = r.delegate(a, root, b, sessions.Rights.view_only(), 4u64)?
+    let cc = match r.capability(child) {
+        .Some(cap) => cap,
+        .None => { assert false; return },
+    }
+    assert cc.parent == Option.Some(root)
+    assert cc.depth == 2u64 && cc.expires_at == 2u64
+    assert cc.issuer == a && cc.holder == b
+    assert is_allowed(r, b, main, sessions.Right.View)
+    assert check_failure(r, b, main, sessions.Right.Input) == Option.Some(sessions.Failure.RightMissing)
+    assert use_failure(r, b, child, sessions.Right.Input) == Option.Some(sessions.Failure.RightMissing)
+    assert (try r.delegate(b, child, c, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.RightMissing)
+    let depth_child = r.delegate(a, root, b, sessions.Rights { view: true, delegate: true }, 4u64)?
+    assert (try r.delegate(b, depth_child, c, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.DelegationDepthExceeded)
+    assert (try r.delegate(a, root, c, sessions.Rights.view_only(), 0u64))
+        is .Err(sessions.Failure.InvalidTtl)
+    assert (try r.delegate(a, root, c, sessions.Rights.view_only(), 6u64))
+        is .Err(sessions.Failure.InvalidTtl)
+    assert (try r.delegate(a, root, c, sessions.Rights.none(), 1u64))
+        is .Err(sessions.Failure.InvalidRights)
+    assert (try r.delegate(a, root, c, sessions.Rights { view: true, share: true }, 1u64))
+        is .Err(sessions.Failure.RightsEscalation)
+    assert r.revoke(a, child)? == 1u64
+    assert r.revoke(a, depth_child)? == 1u64
+    assert use_failure(r, b, child, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert r.audit().len() == 0u64
+}
+
+test "revocation cascades through a bounded delegation chain and parent expiry clips descendants" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 16u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(dsp) => dsp,
+        .None => { assert false; return },
+    }
+    let root = r.grant(human, a, main, sessions.Rights.all(), 8u64)?
+    let mid = r.delegate(a, root, b, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let leaf = r.delegate(b, mid, c, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let leaf_cap = match r.capability(leaf) {
+        .Some(cap) => cap,
+        .None => { assert false; return },
+    }
+    assert leaf_cap.depth == 3u64 && leaf_cap.expires_at == 8u64
+    assert (try r.delegate(c, leaf, d, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.DelegationDepthExceeded)
+    assert (try r.delegate(human, root, d, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.WrongHolder)
+    assert (try r.revoke(d, root)) is .Err(sessions.Failure.NotAuthorized)
+    assert r.revoke(human, root)? == 3u64
+    assert use_failure(r, a, root, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, b, mid, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, c, leaf, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert is_allowed(r, human, main, sessions.Right.View)
+    assert r.audit().len() == 0u64
+
+    let r2 = sessions.Realm.new(sessions.Config {
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 16u64,
+    })?
+    let h2 = r2.create_session(sessions.SessionKind.Human)?
+    let x = r2.create_session(sessions.SessionKind.HeadlessAgent)?
+    let y = r2.create_session(sessions.SessionKind.HeadlessAgent)?
+    let z = r2.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main2 = match r2.display_of(h2) {
+        .Some(dsp) => dsp,
+        .None => { assert false; return },
+    }
+    let rp = r2.grant(h2, x, main2, sessions.Rights.all(), 2u64)?
+    let ch = r2.delegate(x, rp, y, sessions.Rights.all(), 9u64)?
+    let gc = r2.delegate(y, ch, z, sessions.Rights.view_only(), 9u64)?
+    let ch_cap = match r2.capability(ch) {
+        .Some(cap) => cap,
+        .None => { assert false; return },
+    }
+    let gc_cap = match r2.capability(gc) {
+        .Some(cap) => cap,
+        .None => { assert false; return },
+    }
+    assert ch_cap.expires_at == 2u64 && gc_cap.expires_at == 2u64
+    assert is_allowed(r2, y, main2, sessions.Right.View)
+    r2.tick()?
+    assert is_allowed(r2, y, main2, sessions.Right.View)
+    r2.tick()?
+    assert use_failure(r2, x, rp, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    assert use_failure(r2, y, ch, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    assert use_failure(r2, z, gc, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    assert r2.audit().len() == 0u64
+}
+
+test "capabilities are holder-scoped, bounded by quota, and failures are explicit" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_ttl_ticks: 10u64,
+        max_capabilities: 2u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let c1 = r.grant(human, a, main, sessions.Rights.view_only(), 5u64)?
+    let c2 = r.grant(human, b, main, sessions.Rights.control(), 5u64)?
+    assert (try r.grant(human, c, main, sessions.Rights.view_only(), 5u64))
+        is .Err(sessions.Failure.CapabilityLimit)
+    assert r.active_capabilities() == 2u64
+    assert use_failure(r, b, c1, sessions.Right.View) == Option.Some(sessions.Failure.WrongHolder)
+    assert use_failure(r, a, sessions.CapId.from_raw(999u64), sessions.Right.View)
+        == Option.Some(sessions.Failure.CapabilityNotFound)
+    assert (try r.grant(a, b, main, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.NotDisplayOwner)
+    assert (try r.grant(human, b, main, sessions.Rights.none(), 1u64))
+        is .Err(sessions.Failure.InvalidRights)
+    assert (try r.grant(human, human, main, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.InvalidTarget)
+    assert (try r.grant(human, b, main, sessions.Rights.view_only(), 0u64))
+        is .Err(sessions.Failure.InvalidTtl)
+    assert (try r.grant(human, b, main, sessions.Rights.view_only(), 11u64))
+        is .Err(sessions.Failure.InvalidTtl)
+    assert (try r.grant(human, sessions.SessionId.from_raw(999u64), main, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.SessionNotFound)
+    assert (try r.grant(human, b, sessions.Display { number: 99u64, generation: 9u64 }, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.StaleDisplay)
+    assert r.revoke(human, c1)? == 1u64
+    assert r.active_capabilities() == 1u64
+    let c3 = r.grant(human, c, main, sessions.Rights.view_only(), 2u64)?
+    assert r.active_capabilities() == 2u64
+    assert r.revoke(human, c2)? == 1u64
+    assert r.active_capabilities() == 1u64
+    r.advance(2u64)?
+    assert r.active_capabilities() == 0u64
+    assert check_failure(r, c, main, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    assert use_failure(r, c, c3, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    assert r.audit().len() == 0u64
+}
+
+test "display limits and the memory budget fail closed without phantom ownership" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_displays: 4u64,
+        display_memory_units: 6u64,
+        memory_budget_units: 12u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    assert r.display_of(human) is .Some(_)
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let da = r.open_display(a)?
+    let db = r.open_display(b)?
+    assert da.number == 101u64 && db.number == 102u64
+    assert r.memory_used() == 12u64
+    assert (try r.open_display(c)) is .Err(sessions.Failure.MemoryBudgetExceeded)
+    assert r.session_state(c) == Option.Some(sessions.SessionState.Live)
+    assert r.display_of(c) is .None
+    assert r.active_displays() == 2u64
+    assert (try r.close_session(b, b)) is .Ok(())
+    assert r.memory_used() == 6u64
+    let dc = r.open_display(c)?
+    assert dc.number == 102u64 && dc.generation == 2u64
+    assert r.display_status(db) == sessions.DisplayStatus.Stale
+    assert r.display_status(dc) == sessions.DisplayStatus.Owned { owner: c }
+    assert r.memory_used() == 12u64
+    assert r.audit().len() == 0u64
+
+    let r2 = sessions.Realm.new(sessions.Config { max_sessions: 2u64 })? 
+    let h2 = r2.create_session(sessions.SessionKind.Human)?
+    assert r2.display_of(h2) is .Some(_)
+    let x = r2.create_session(sessions.SessionKind.HeadlessAgent)?
+    assert (try r2.create_session(sessions.SessionKind.HeadlessAgent))
+        is .Err(sessions.Failure.SessionLimit)
+    assert (try r2.close_session(x, x)) is .Ok(())
+    let y = r2.create_session(sessions.SessionKind.HeadlessAgent)?
+    assert r2.session_state(y) == Option.Some(sessions.SessionState.Live)
+    assert r2.active_sessions() == 2u64
+    assert r2.audit().len() == 0u64
+}
+
+test "display startup fault marks an explicit failed state and rolls back allocation" {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 2u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    assert r.display_of(human) is .Some(_)
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    r.fail_next_display_start(a)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed { reason: sessions.SessionFailure.DisplayStartFailed })
+    assert r.display_of(a) is .None
+    assert r.memory_used() == 0u64
+    assert r.active_displays() == 0u64
+    assert (try r.open_display(a)) is .Err(sessions.Failure.SessionFailed)
+    assert (try r.close_session(a, a)) is .Ok(())
+    assert r.session_state(a) == Option.Some(sessions.SessionState.Closed)
+    assert r.active_sessions() == 1u64
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let db = r.open_display(b)?
+    assert db.number == 101u64 && db.generation == 1u64
+    assert r.audit().len() == 0u64
+}
+
+test "teardown fault holds the display in an explicit failed state until retry" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_displays: 1u64,
+        display_memory_units: 6u64,
+        memory_budget_units: 6u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    assert r.display_of(human) is .Some(_)
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = r.open_display(a)?
+    let cap = r.grant(a, b, d, sessions.Rights.view_only(), 10u64)?
+    assert is_allowed(r, b, d, sessions.Right.View)
+    r.fail_next_teardown(a)
+    assert (try r.close_session(a, a)) is .Err(sessions.Failure.TeardownIncomplete)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed { reason: sessions.SessionFailure.TeardownIncomplete })
+    assert r.display_status(d) == sessions.DisplayStatus.Held { owner: a }
+    assert r.display_of(a) == Option.Some(d)
+    assert r.memory_used() == 6u64
+    assert r.active_displays() == 1u64
+    assert use_failure(r, b, cap, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, d, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert (try r.open_display(b)) is .Err(sessions.Failure.DisplayLimit)
+    assert r.audit().len() == 0u64
+    assert (try r.close_session(a, a)) is .Ok(())
+    assert r.session_state(a) == Option.Some(sessions.SessionState.Closed)
+    assert r.display_status(d) == sessions.DisplayStatus.Free
+    assert r.memory_used() == 0u64
+    assert r.active_displays() == 0u64
+    let d2 = r.open_display(b)?
+    assert d2.number == 101u64 && d2.generation == 2u64
+    assert r.display_status(d) == sessions.DisplayStatus.Stale
+    assert r.audit().len() == 0u64
+}
+
+test "session ownership keeps agents from closing human or sibling sessions" {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 2u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    assert (try r.close_session(a, human)) is .Err(sessions.Failure.NotAuthorized)
+    assert (try r.close_session(a, b)) is .Err(sessions.Failure.NotAuthorized)
+    assert (try r.close_session(b, a)) is .Err(sessions.Failure.NotAuthorized)
+    assert r.session_state(human) == Option.Some(sessions.SessionState.Live)
+    assert (try r.close_session(human, a)) is .Ok(())
+    assert r.session_state(a) == Option.Some(sessions.SessionState.Closed)
+    assert r.session_state(human) == Option.Some(sessions.SessionState.Live)
+    assert (try r.close_session(a, a)) is .Err(sessions.Failure.AlreadyClosed)
+    assert (try r.close_session(sessions.SessionId.from_raw(999u64), human))
+        is .Err(sessions.Failure.SessionNotFound)
+    r.fail_next_teardown(human)
+    assert (try r.close_session(human, human)) is .Err(sessions.Failure.TeardownIncomplete)
+    assert r.display_status(main) == sessions.DisplayStatus.Held { owner: human }
+    assert (try r.create_session(sessions.SessionKind.Human)) is .Err(sessions.Failure.MainDisplayInUse)
+    assert (try r.close_session(human, human)) is .Ok(())
+    let human2 = r.create_session(sessions.SessionKind.Human)?
+    let main2 = match r.display_of(human2) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    assert main2.number == 99u64 && main2.generation == 2u64
+    assert r.display_status(main) == sessions.DisplayStatus.Stale
+    assert r.session_state(human) == Option.Some(sessions.SessionState.Closed)
+    assert r.audit().len() == 0u64
+}
+
+test "invalid configuration and unknown entities produce explicit failures" {
+    assert (try sessions.Realm.new(sessions.Config { max_ttl_ticks: 0u64 }))
+        is .Err(sessions.Failure.InvalidConfig)
+    assert (try sessions.Realm.new(sessions.Config { display_memory_units: 0u64 }))
+        is .Err(sessions.Failure.InvalidConfig)
+    assert (try sessions.Realm.new(sessions.Config { first_agent_display: 99u64 }))
+        is .Err(sessions.Failure.InvalidConfig)
+    let r = sessions.Realm.new(sessions.Config { max_displays: 2u64 })? 
+    assert (try r.close_session(sessions.SessionId.from_raw(7u64), sessions.SessionId.from_raw(7u64)))
+        is .Err(sessions.Failure.SessionNotFound)
+    assert (try r.open_display(sessions.SessionId.from_raw(7u64)))
+        is .Err(sessions.Failure.SessionNotFound)
+    let human = r.create_session(sessions.SessionKind.Human)?
+    assert (try r.create_session(sessions.SessionKind.Human)) is .Err(sessions.Failure.MainDisplayInUse)
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    assert (try r.use_capability(human, sessions.CapId.from_raw(7u64), sessions.Right.View))
+        is .Err(sessions.Failure.CapabilityNotFound)
+    assert check_failure(r, human, sessions.Display { number: 777u64, generation: 1u64 }, sessions.Right.View)
+        == Option.Some(sessions.Failure.DisplayNotFound)
+    assert check_failure(r, human, sessions.Display { number: 99u64, generation: 9u64 }, sessions.Right.View)
+        == Option.Some(sessions.Failure.StaleDisplay)
+    assert is_allowed(r, human, main, sessions.Right.Share)
+    assert r.audit().len() == 0u64
+}
+
+test "regression counterexample: failed display start revokes pre-existing caps and audits clean" {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 2u64, max_ttl_ticks: 10u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let root = r.grant(human, a, main, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let child = r.delegate(a, root, b, sessions.Rights.view_only(), 10u64)?
+    r.fail_next_display_start(a)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed { reason: sessions.SessionFailure.DisplayStartFailed })
+    assert r.audit().len() == 0u64
+    assert r.active_capabilities() == 0u64
+    assert use_failure(r, a, root, sessions.Right.View) == Option.Some(sessions.Failure.SessionFailed)
+    assert use_failure(r, b, child, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert r.display_of(a) is .None
+    assert r.close_session(a, a)? == ()
+    assert r.session_state(a) == Option.Some(sessions.SessionState.Closed)
+    assert r.audit().len() == 0u64
+}
+
+test "regression counterexample: descendant capability cannot survive failed issuer" {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 2u64, max_ttl_ticks: 10u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let root = r.grant(human, a, main, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let child = r.delegate(a, root, b, sessions.Rights.view_only(), 10u64)?
+    r.fail_next_display_start(a)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    assert (try r.use_capability(b, child, sessions.Right.View)) is .Err(sessions.Failure.Revoked)
+    assert (try r.check(b, main, sessions.Right.View)) is .Err(sessions.Failure.Revoked)
+    assert r.audit().len() == 0u64
+}
+
+test "failed display start atomically revokes deep descendants while preserving unrelated grants" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_displays: 2u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 10u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(x) => x,
+        .None => { assert false; return },
+    }
+    let root = r.grant(human, a, main, sessions.Rights.all(), 10u64)?
+    let child = r.delegate(a, root, b, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let grandchild = r.delegate(b, child, c, sessions.Rights.view_only(), 10u64)?
+    let unrelated = r.grant(human, d, main, sessions.Rights.view_only(), 10u64)?
+    assert r.active_capabilities() == 4u64
+    assert is_allowed(r, c, main, sessions.Right.View)
+    r.fail_next_display_start(a)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed { reason: sessions.SessionFailure.DisplayStartFailed })
+    assert r.audit().len() == 0u64
+    assert r.active_capabilities() == 1u64
+    assert r.memory_used() == 0u64 && r.active_displays() == 0u64
+    match r.capability(root) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(child) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(grandchild) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(unrelated) {
+        .Some(cap) => assert !cap.revoked,
+        .None => assert false,
+    }
+    assert use_failure(r, a, root, sessions.Right.View) == Option.Some(sessions.Failure.SessionFailed)
+    assert use_failure(r, b, child, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, c, grandchild, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, c, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert is_allowed(r, d, main, sessions.Right.View)
+    assert r.use_capability(d, unrelated, sessions.Right.View)? == main
+    assert (try r.open_display(a)) is .Err(sessions.Failure.SessionFailed)
+    assert r.close_session(a, a)? == ()
+    assert r.audit().len() == 0u64
+}
+
+test "teardown failure atomically revokes deep descendants while preserving unrelated grants" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_displays: 2u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 16u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(x) => x,
+        .None => { assert false; return },
+    }
+    let private = r.open_display(a)?
+    let root = r.grant(human, a, main, sessions.Rights.all(), 10u64)?
+    let child = r.delegate(a, root, b, sessions.Rights { view: true, delegate: true }, 10u64)?
+    let grandchild = r.delegate(b, child, c, sessions.Rights.view_only(), 10u64)?
+    let display_cap = r.grant(a, b, private, sessions.Rights.view_only(), 10u64)?
+    let unrelated = r.grant(human, d, main, sessions.Rights.view_only(), 10u64)?
+    assert r.active_capabilities() == 5u64
+    r.fail_next_teardown(a)
+    assert (try r.close_session(a, a)) is .Err(sessions.Failure.TeardownIncomplete)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed { reason: sessions.SessionFailure.TeardownIncomplete })
+    assert r.display_status(private) == sessions.DisplayStatus.Held { owner: a }
+    assert r.audit().len() == 0u64
+    assert r.active_capabilities() == 1u64
+    assert r.memory_used() == 6u64 && r.active_displays() == 1u64
+    match r.capability(root) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(child) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(grandchild) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(display_cap) {
+        .Some(cap) => assert cap.revoked,
+        .None => assert false,
+    }
+    match r.capability(unrelated) {
+        .Some(cap) => assert !cap.revoked,
+        .None => assert false,
+    }
+    assert use_failure(r, a, root, sessions.Right.View) == Option.Some(sessions.Failure.SessionFailed)
+    assert use_failure(r, b, child, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, c, grandchild, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert use_failure(r, b, display_cap, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, b, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert check_failure(r, c, main, sessions.Right.View) == Option.Some(sessions.Failure.Revoked)
+    assert is_allowed(r, d, main, sessions.Right.View)
+    assert r.close_session(a, a)? == ()
+    assert r.session_state(a) == Option.Some(sessions.SessionState.Closed)
+    assert r.display_status(private) == sessions.DisplayStatus.Free
+    assert r.memory_used() == 0u64 && r.active_displays() == 0u64
+    assert r.audit().len() == 0u64
+}
+
+test "clock advance and tick fail typed at u64::MAX without mutating state" {
+    let r = sessions.Realm.new(sessions.Config { max_ttl_ticks: 10u64 })? 
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let agent = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let cap = r.grant(human, agent, main, sessions.Rights.view_only(), 5u64)?
+    let cap_before = r.capability(cap)
+    assert r.advance(std.u64.MAX)? == ()
+    assert r.now() == std.u64.MAX
+    assert use_failure(r, agent, cap, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    assert r.active_capabilities() == 0u64
+    assert r.advance(0u64)? == ()
+    assert (try r.advance(1u64)) is .Err(sessions.Failure.ClockOverflow)
+    assert r.now() == std.u64.MAX
+    assert (try r.tick()) is .Err(sessions.Failure.ClockOverflow)
+    assert r.now() == std.u64.MAX
+    assert r.capability(cap) == cap_before
+    assert r.memory_used() == 0u64
+    assert r.audit().len() == 0u64
+
+    let r2 = sessions.Realm.new(sessions.Config { max_ttl_ticks: 10u64 })? 
+    assert r2.advance(std.u64.MAX - 1u64)? == ()
+    assert r2.now() == std.u64.MAX - 1u64
+    assert (try r2.advance(2u64)) is .Err(sessions.Failure.ClockOverflow)
+    assert r2.now() == std.u64.MAX - 1u64
+    assert r2.tick()? == ()
+    assert r2.now() == std.u64.MAX
+    assert (try r2.tick()) is .Err(sessions.Failure.ClockOverflow)
+    assert r2.audit().len() == 0u64
+}
+
+test "expiry arithmetic overflow fails typed without consuming capability ids or mutating grants" {
+    let r = sessions.Realm.new(sessions.Config {
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 10u64,
+        max_capabilities: 16u64,
+    })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    assert r.advance(std.u64.MAX - 3u64)? == ()
+    let root = r.grant(human, a, main, sessions.Rights { view: true, delegate: true }, 3u64)?
+    let root_cap = match r.capability(root) {
+        .Some(cap) => cap,
+        .None => { assert false; return },
+    }
+    assert root_cap.expires_at == std.u64.MAX
+    assert r.advance(2u64)? == ()
+    assert r.now() == std.u64.MAX - 1u64
+    assert r.active_capabilities() == 1u64
+    assert (try r.grant(human, b, main, sessions.Rights.view_only(), 2u64))
+        is .Err(sessions.Failure.ExpiryOverflow)
+    assert (try r.delegate(a, root, b, sessions.Rights.view_only(), 2u64))
+        is .Err(sessions.Failure.ExpiryOverflow)
+    assert r.active_capabilities() == 1u64
+    assert r.audit().len() == 0u64
+    let leaf = r.delegate(a, root, b, sessions.Rights.view_only(), 1u64)?
+    assert sessions.CapId.raw(leaf) == sessions.CapId.raw(root) + 1u64
+    match r.capability(leaf) {
+        .Some(cap) => assert cap.expires_at == std.u64.MAX,
+        .None => assert false,
+    }
+    assert r.active_capabilities() == 2u64
+    assert r.use_capability(b, leaf, sessions.Right.View)? == main
+    assert r.advance(1u64)? == ()
+    assert r.now() == std.u64.MAX
+    assert r.active_capabilities() == 0u64
+    assert use_failure(r, a, root, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    assert use_failure(r, b, leaf, sessions.Right.View) == Option.Some(sessions.Failure.Expired)
+    assert (try r.grant(human, c, main, sessions.Rights.view_only(), 1u64))
+        is .Err(sessions.Failure.ExpiryOverflow)
+    assert r.active_capabilities() == 0u64
+    assert r.audit().len() == 0u64
+}
+
+test "randomized interleavings preserve isolation, attenuation, accounting, and revocation invariants" (seed: u64) {
+    let cfg = sessions.Config {
+        max_sessions: 12u64,
+        max_displays: 6u64,
+        memory_budget_units: 18u64,
+        max_delegation_depth: 3u64,
+        max_capabilities: 24u64,
+        max_ttl_ticks: 8u64,
+    }
+    let r = sessions.Realm.new(cfg)?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let all_sessions: Vec<sessions.SessionId> = [human]
+    for _ in 0..3u64 {
+        let id = r.create_session(sessions.SessionKind.HeadlessAgent)?
+        all_sessions.push(id)
+    }
+    let handles: Vec<sessions.Display> = []
+    match r.display_of(human) {
+        .Some(d) => handles.push(d),
+        .None => assert false,
+    }
+    let caps: Vec<sessions.CapId> = []
+    let rng = std.rand.seeded(seed ^ 0x9e37_79b9_7f4a_7c15u64)
+    for _step in 0..180u64 {
+        let op = rng.below(10u64)
+        if op == 0u64 {
+            match (try r.create_session(sessions.SessionKind.HeadlessAgent)) {
+                .Ok(id) => all_sessions.push(id),
+                .Err(_) => {}
+            }
+        } else if op == 1u64 {
+            let sid = all_sessions[rng.below(all_sessions.len())]
+            match (try r.open_display(sid)) {
+                .Ok(d) => handles.push(d),
+                .Err(_) => {}
+            }
+        } else if op == 2u64 {
+            let owner = all_sessions[rng.below(all_sessions.len())]
+            let target = all_sessions[rng.below(all_sessions.len())]
+            match r.display_of(owner) {
+                .Some(d) => {
+                    let rights = random_rights(mut rng)
+                    let ttl = 1u64 + rng.below(8u64)
+                    match (try r.grant(owner, target, d, rights, ttl)) {
+                        .Ok(cid) => caps.push(cid),
+                        .Err(_) => {}
+                    }
+                }
+                .None => {}
+            }
+        } else if op == 3u64 {
+            if caps.len() > 0u64 {
+                let cid = caps[rng.below(caps.len())]
+                match r.capability(cid) {
+                    .Some(c) => {
+                        let target = all_sessions[rng.below(all_sessions.len())]
+                        let rights = random_rights(mut rng)
+                        let ttl = 1u64 + rng.below(8u64)
+                        match (try r.delegate(c.holder, cid, target, rights, ttl)) {
+                            .Ok(ncid) => caps.push(ncid),
+                            .Err(_) => {}
+                        }
+                    }
+                    .None => {}
+                }
+            }
+        } else if op == 4u64 {
+            if caps.len() > 0u64 {
+                let cid = caps[rng.below(caps.len())]
+                let actor = all_sessions[rng.below(all_sessions.len())]
+                match (try r.revoke(actor, cid)) {
+                    .Ok(_) => {},
+                    .Err(_) => {}
+                }
+            }
+        } else if op == 5u64 {
+            match (try r.advance(1u64 + rng.below(3u64))) {
+                .Ok(_) => {},
+                .Err(_) => {}
+            }
+        } else if op == 6u64 {
+            if rng.below(4u64) == 0u64 {
+                let sid = all_sessions[rng.below(all_sessions.len())]
+                if rng.below(2u64) == 0u64 {
+                    r.fail_next_display_start(sid)
+                } else {
+                    r.fail_next_teardown(sid)
+                }
+            }
+        } else if op == 7u64 {
+            let target = all_sessions[rng.below(all_sessions.len())]
+            let actor = if rng.below(3u64) == 0u64 { human } else { target }
+            match (try r.close_session(actor, target)) {
+                .Ok(_) => {},
+                .Err(_) => {}
+            }
+        } else if op == 8u64 {
+            if handles.len() > 0u64 {
+                let actor = all_sessions[rng.below(all_sessions.len())]
+                let display = handles[rng.below(handles.len())]
+                let right = random_right(mut rng)
+                let expected = expected_allowed(r, actor, display, right)
+                assert is_allowed(r, actor, display, right) == expected
+            }
+        } else {
+            if caps.len() > 0u64 {
+                let cid = caps[rng.below(caps.len())]
+                let actor = all_sessions[rng.below(all_sessions.len())]
+                let right = random_right(mut rng)
+                let expected = expected_use(r, actor, cid, right)
+                let actual = match (try r.use_capability(actor, cid, right)) {
+                    .Ok(_) => true,
+                    .Err(_) => false,
+                }
+                assert actual == expected
+            }
+        }
+        assert r.audit().len() == 0u64
+    }
+    // Close everything twice: the first pass may consume an injected teardown fault and leave
+    // a held display; the second pass confirms cleanup and releases any held resource.
+    for _pass in 0..2u64 {
+        for i in 0..all_sessions.len() {
+            let sid = all_sessions[i]
+            match (try r.close_session(sid, sid)) {
+                .Ok(_) => {},
+                .Err(_) => {}
+            }
+        }
+    }
+    assert r.active_sessions() == 0u64
+    assert r.active_displays() == 0u64
+    assert r.memory_used() == 0u64
+    assert r.active_capabilities() == 0u64
+    assert r.audit().len() == 0u64
+}

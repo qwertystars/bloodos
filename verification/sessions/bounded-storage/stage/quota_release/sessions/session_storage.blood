@@ -1,0 +1,412 @@
+/// Bounded caller-owned session storage for freestanding guest use.
+///
+/// `GuestRealm` is a fixed-size value with the same public session policy operations
+/// as host `Realm`. The caller places it in fixed non-stack memory and initializes it
+/// in place with [[GuestRealm.init_guest]] to avoid large by-value aggregate
+/// temporaries on a guest stack. Policy decisions are never reimplemented here: every
+/// operation delegates to the shared generic policy in `session_policy.blood`.
+///
+/// Storage bounds cover the authority adapter's fixed binding tables (8 session
+/// bindings, 4 private displays, 16 live capability links). Config values exceeding
+/// those bounds fail explicitly with `Failure.InvalidConfig`; total record exhaustion
+/// fails closed with `SessionLimit` / `CapabilityLimit` before any mutation.
+///
+/// Bounded reclamation removes terminal `Closed` session records and revoked
+/// capability records from the fixed tables when capacity is needed. Closed session
+/// IDs are never reused and remain identifiable as Closed while below the monotonic
+/// session counter (`session_state` reports Closed; `session` cannot reconstruct the
+/// dropped snapshot). Reclaimed revoked capability IDs are retained in a fixed
+/// revocation-history tombstone table until it fills; beyond that, revoked records
+/// stay in the capability table and capacity fails explicitly with `CapabilityLimit`
+/// rather than silently forgetting revocation history. Tombstoned handles still fail
+/// use/delegate/revoke checks with `Revoked`/`WrongHolder`/`AlreadyRevoked`, while
+/// `capability(id)` returns `None` and ambient `check` with no retained matching record
+/// falls back to fail-closed `AccessDenied` (documented bounded-history parity limits).
+/// Expired but unrevoked
+/// capability records are intentionally retained so snapshot/queries and
+/// revoke-after-expiry semantics remain observable; they consume fixed storage until
+/// revoked, and exhaustion is an explicit typed `CapabilityLimit`. Live/failed
+/// sessions, held displays, live capabilities, and non-revoked expired records are
+/// never reclaimed. This file has no heap, standard runtime, FFI, or writable static
+/// state. Parity limit: `GuestRealm` has no `Vec`-returning `capabilities_of`
+/// enumeration; callers inspect individual handles via `capability(id)`.
+namespace sessions;
+
+/// Maximum total session records held by caller-owned guest storage.
+pub const GUEST_MAX_SESSIONS: u64 = 8u64;
+
+/// Maximum private agent displays in caller-owned guest storage (plus one main display).
+pub const GUEST_MAX_PRIVATE_DISPLAYS: u64 = 4u64;
+
+/// Maximum total display records (main + private) in caller-owned guest storage.
+pub const GUEST_MAX_DISPLAYS: u64 = 5u64;
+
+/// Maximum total capability records held by caller-owned guest storage.
+pub const GUEST_MAX_CAPABILITIES: u64 = 16u64;
+
+/// Maximum reclaimed revoked capability handles retained in the bounded revocation
+/// history. Together with the fixed capability table this bounds observer-visible
+/// revocation history to `GUEST_MAX_CAPABILITIES + GUEST_MAX_REVOCATION_HISTORY`
+/// lifetime revoked records; further pressure fails explicitly with `CapabilityLimit`
+/// before mutation.
+pub const GUEST_MAX_REVOCATION_HISTORY: u64 = 8u64;
+
+@derive(Copy)
+priv struct RevocationTombstone {
+    id: CapId,
+    holder: SessionId,
+}
+
+priv fn empty_revocation_tombstone() -> RevocationTombstone {
+    RevocationTombstone {
+        id: CapId.from_raw(0u64),
+        holder: SessionId.from_raw(0u64),
+    }
+}
+
+/// Caller-owned bounded session policy storage. Not thread-safe and not an enforcement
+/// boundary; identifiers remain model handles rather than unforgeable capabilities.
+pub struct GuestRealm {
+    priv config: Config,
+    priv clock: u64,
+    priv next_session: u64,
+    priv next_cap: u64,
+    priv sessions: [Session; 8],
+    priv session_count: u64,
+    priv displays: [DisplayRecord; 5],
+    priv display_count: u64,
+    priv caps: [Capability; 16],
+    priv cap_count: u64,
+    priv memory_used: u64,
+    priv fail_start_once: Option<SessionId>,
+    priv fail_teardown_once: Option<SessionId>,
+    priv revocation_history: [RevocationTombstone; 8],
+    priv revocation_history_count: u64,
+}
+
+impl PolicyStore for GuestRealm {
+    fn p_config(g: Self) -> Config { g.config }
+    fn p_clock(g: Self) -> u64 { g.clock }
+    fn p_set_clock(mut g: Self, value: u64) { g.clock = value }
+    fn p_next_session(g: Self) -> u64 { g.next_session }
+    fn p_set_next_session(mut g: Self, value: u64) { g.next_session = value }
+    fn p_next_cap(g: Self) -> u64 { g.next_cap }
+    fn p_set_next_cap(mut g: Self, value: u64) { g.next_cap = value }
+    fn p_memory_used(g: Self) -> u64 { g.memory_used }
+    fn p_set_memory_used(mut g: Self, value: u64) { g.memory_used = value }
+    fn p_fail_start_once(g: Self) -> Option<SessionId> { g.fail_start_once }
+    fn p_set_fail_start_once(mut g: Self, value: Option<SessionId>) { g.fail_start_once = value }
+    fn p_fail_teardown_once(g: Self) -> Option<SessionId> { g.fail_teardown_once }
+    fn p_set_fail_teardown_once(mut g: Self, value: Option<SessionId>) { g.fail_teardown_once = value }
+    fn p_session_capacity(g: Self) -> u64 { GUEST_MAX_SESSIONS }
+    fn p_display_capacity(g: Self) -> u64 { GUEST_MAX_DISPLAYS }
+    fn p_cap_capacity(g: Self) -> u64 { GUEST_MAX_CAPABILITIES }
+    fn p_sessions_len(g: Self) -> u64 { g.session_count }
+    fn p_session_at(g: Self, index: u64) -> Session { g.sessions[index] }
+    fn p_set_session_at(mut g: Self, index: u64, value: Session) { g.sessions[index] = value }
+    fn p_push_session(mut g: Self, value: Session) {
+        if g.session_count < GUEST_MAX_SESSIONS {
+            g.sessions[g.session_count] = value
+            g.session_count += 1u64
+        }
+    }
+    fn p_displays_len(g: Self) -> u64 { g.display_count }
+    fn p_display_at(g: Self, index: u64) -> DisplayRecord { g.displays[index] }
+    fn p_set_display_at(mut g: Self, index: u64, value: DisplayRecord) { g.displays[index] = value }
+    fn p_push_display(mut g: Self, value: DisplayRecord) {
+        if g.display_count < GUEST_MAX_DISPLAYS {
+            g.displays[g.display_count] = value
+            g.display_count += 1u64
+        }
+    }
+    fn p_caps_len(g: Self) -> u64 { g.cap_count }
+    fn p_cap_at(g: Self, index: u64) -> Capability { g.caps[index] }
+    fn p_set_cap_at(mut g: Self, index: u64, value: Capability) { g.caps[index] = value }
+    fn p_push_cap(mut g: Self, value: Capability) {
+        if g.cap_count < GUEST_MAX_CAPABILITIES {
+            g.caps[g.cap_count] = value
+            g.cap_count += 1u64
+        }
+    }
+    fn p_reclaim_sessions(mut g: Self) {
+        let write = 0u64
+        let read = 0u64
+        while read < g.session_count {
+            let s = g.sessions[read]
+            if !(s.state is SessionState.Closed) {
+                if write != read {
+                    g.sessions[write] = s
+                }
+                write += 1u64
+            }
+            read += 1u64
+        }
+        let clear = write
+        while clear < GUEST_MAX_SESSIONS {
+            g.sessions[clear] = empty_session()
+            clear += 1u64
+        }
+        g.session_count = write
+    }
+    fn p_reclaim_caps(mut g: Self, now: u64) {
+        let _ = now
+        let read = g.cap_count
+        while read > 0u64 {
+            read -= 1u64
+            let c = g.caps[read]
+            if c.revoked && g.revocation_history_count < GUEST_MAX_REVOCATION_HISTORY {
+                g.revocation_history[g.revocation_history_count] = RevocationTombstone {
+                    id: c.id,
+                    holder: c.holder,
+                }
+                g.revocation_history_count += 1u64
+                let shift = read
+                while shift + 1u64 < g.cap_count {
+                    g.caps[shift] = g.caps[shift + 1u64]
+                    shift += 1u64
+                }
+                g.cap_count -= 1u64
+                g.caps[g.cap_count] = empty_capability()
+            }
+        }
+    }
+    fn p_revocation_tombstone(g: Self, id: CapId) -> Option<SessionId> {
+        let i = 0u64
+        while i < g.revocation_history_count {
+            let t = g.revocation_history[i]
+            if t.id == id {
+                return Option.Some(t.holder)
+            }
+            i += 1u64
+        }
+        Option.None
+    }
+}
+
+@derive(Copy)
+priv struct GuestAuditSink {
+    count: u64,
+    first: Option<Violation>,
+}
+
+impl ViolationSink for GuestAuditSink {
+    fn emit(mut sink: Self, violation: Violation) {
+        if sink.count == 0u64 {
+            sink.first = Option.Some(violation)
+        }
+        sink.count += 1u64
+    }
+}
+
+/// Host-test constructor only. Freestanding guests place `GuestRealm` in fixed
+/// memory and call [[GuestRealm.init_guest]] in place instead of returning a large
+/// aggregate temporary through this helper.
+pub fn GuestRealm.empty() -> GuestRealm {
+    GuestRealm {
+        config: Config {},
+        clock: 0u64,
+        next_session: 0u64,
+        next_cap: 0u64,
+        sessions: [empty_session(); 8],
+        session_count: 0u64,
+        displays: [empty_display_record(); 5],
+        display_count: 0u64,
+        caps: [empty_capability(); 16],
+        cap_count: 0u64,
+        memory_used: 0u64,
+        fail_start_once: Option.None,
+        fail_teardown_once: Option.None,
+        revocation_history: [empty_revocation_tombstone(); 8],
+        revocation_history_count: 0u64,
+    }
+}
+
+/// Initialize caller-owned guest storage in place. Rejects configurations that exceed
+/// fixed table bounds before mutating any table or consuming an identifier.
+pub fn GuestRealm.init_guest(mut g: GuestRealm, config: Config) -> () fails { Failure } {
+    policy_validate_config(config)?
+    if config.max_sessions > GUEST_MAX_SESSIONS
+        || config.max_displays > GUEST_MAX_PRIVATE_DISPLAYS
+        || config.max_capabilities > GUEST_MAX_CAPABILITIES
+    {
+        fail Failure.InvalidConfig
+    }
+    g.config = config
+    g.clock = 0u64
+    g.next_session = 1u64
+    g.next_cap = 1u64
+    g.memory_used = 0u64
+    g.fail_start_once = Option.None
+    g.fail_teardown_once = Option.None
+    for i in 0..GUEST_MAX_SESSIONS {
+        g.sessions[i] = empty_session()
+    }
+    g.session_count = 0u64
+    for i in 0..GUEST_MAX_DISPLAYS {
+        g.displays[i] = empty_display_record()
+    }
+    g.display_count = 0u64
+    for i in 0..GUEST_MAX_CAPABILITIES {
+        g.caps[i] = empty_capability()
+    }
+    g.cap_count = 0u64
+    for i in 0..GUEST_MAX_REVOCATION_HISTORY {
+        g.revocation_history[i] = empty_revocation_tombstone()
+    }
+    g.revocation_history_count = 0u64
+    policy_init_displays(mut g, config)?
+    ()
+}
+
+/// Current logical clock tick.
+pub fn GuestRealm.now(g: GuestRealm) -> u64 {
+    g.clock
+}
+
+/// Configuration this guest realm was built with.
+pub fn GuestRealm.config(g: GuestRealm) -> Config {
+    g.config
+}
+
+/// Advances the logical clock by one tick through the shared policy.
+pub fn GuestRealm.tick(mut g: GuestRealm) -> () fails { Failure } {
+    policy_tick(mut g)?
+}
+
+/// Advances the logical clock by `ticks` through the shared policy.
+pub fn GuestRealm.advance(mut g: GuestRealm, ticks: u64) -> () fails { Failure } {
+    policy_advance(mut g, ticks)?
+}
+
+/// One-shot display-start fault injection.
+pub fn GuestRealm.fail_next_display_start(mut g: GuestRealm, session: SessionId) {
+    policy_fail_next_display_start(mut g, session)
+}
+
+/// One-shot teardown fault injection.
+pub fn GuestRealm.fail_next_teardown(mut g: GuestRealm, session: SessionId) {
+    policy_fail_next_teardown(mut g, session)
+}
+
+/// Snapshot of one session.
+pub fn GuestRealm.session(g: GuestRealm, id: SessionId) -> Option<Session> {
+    policy_session(g, id)
+}
+
+/// Session state, if present.
+pub fn GuestRealm.session_state(g: GuestRealm, id: SessionId) -> Option<SessionState> {
+    policy_session_state(g, id)
+}
+
+/// Display owned (or held after failed teardown) by `session`, if any.
+pub fn GuestRealm.display_of(g: GuestRealm, session: SessionId) -> Option<Display> {
+    policy_display_of(g, session)
+}
+
+/// Occupancy of a display handle; mismatched generations report `Stale`.
+pub fn GuestRealm.display_status(g: GuestRealm, display: Display) -> DisplayStatus {
+    policy_display_status(g, display)
+}
+
+/// Abstract memory units currently held by private displays.
+pub fn GuestRealm.memory_used(g: GuestRealm) -> u64 {
+    policy_memory_used(g)
+}
+
+/// Public capability snapshot, if present.
+pub fn GuestRealm.capability(g: GuestRealm, id: CapId) -> Option<Capability> {
+    policy_capability(g, id)
+}
+
+/// Number of capabilities currently live (unrevoked and unexpired).
+pub fn GuestRealm.active_capabilities(g: GuestRealm) -> u64 {
+    policy_active_capabilities(g)
+}
+
+/// Number of non-closed sessions.
+pub fn GuestRealm.active_sessions(g: GuestRealm) -> u64 {
+    policy_active_sessions(g)
+}
+
+/// Number of private agent displays currently owned or held.
+pub fn GuestRealm.active_displays(g: GuestRealm) -> u64 {
+    policy_active_displays(g)
+}
+
+/// Creates a session within bounded storage and the shared session policy.
+pub fn GuestRealm.create_session(mut g: GuestRealm, kind: SessionKind) -> SessionId fails { Failure } {
+    policy_create_session(mut g, kind)?
+}
+
+/// Opens the first free private display within bounded storage.
+pub fn GuestRealm.open_display(mut g: GuestRealm, session: SessionId) -> Display fails { Failure } {
+    policy_open_display(mut g, session)?
+}
+
+/// Ends a session within bounded storage through the shared teardown policy.
+pub fn GuestRealm.close_session(mut g: GuestRealm, actor: SessionId, target: SessionId) -> () fails { Failure } {
+    policy_close_session(mut g, actor, target)?
+}
+
+/// Grants a bounded capability through the shared delegation policy.
+pub fn GuestRealm.grant(
+    mut g: GuestRealm,
+    owner: SessionId,
+    target: SessionId,
+    display: Display,
+    rights: Rights,
+    ttl_ticks: u64,
+) -> CapId fails { Failure } {
+    policy_grant(mut g, owner, target, display, rights, ttl_ticks)?
+}
+
+/// Delegates an attenuated capability through the shared delegation policy.
+pub fn GuestRealm.delegate(
+    mut g: GuestRealm,
+    actor: SessionId,
+    parent: CapId,
+    target: SessionId,
+    rights: Rights,
+    ttl_ticks: u64,
+) -> CapId fails { Failure } {
+    policy_delegate(mut g, actor, parent, target, rights, ttl_ticks)?
+}
+
+/// Revokes a capability and its descendants through the shared revocation policy.
+pub fn GuestRealm.revoke(mut g: GuestRealm, actor: SessionId, cap: CapId) -> u64 fails { Failure } {
+    policy_revoke(mut g, actor, cap)?
+}
+
+/// Ambient authorization check implemented by the shared policy.
+pub fn GuestRealm.check(g: GuestRealm, actor: SessionId, display: Display, right: Right) -> () fails { Failure } {
+    policy_check(g, actor, display, right)?
+}
+
+/// Explicit-token authorization implemented by the shared policy.
+pub fn GuestRealm.use_capability(
+    g: GuestRealm,
+    actor: SessionId,
+    cap: CapId,
+    right: Right,
+) -> Display fails { Failure } {
+    policy_use_capability(g, actor, cap, right)?
+}
+
+/// Shared-policy audit violation count. Zero is healthy.
+pub fn GuestRealm.audit_count(g: GuestRealm) -> u64 {
+    let sink = GuestAuditSink { count: 0u64, first: Option.None }
+    policy_audit(g, mut sink)
+    sink.count
+}
+
+/// First shared-policy audit violation, if any.
+pub fn GuestRealm.audit_first(g: GuestRealm) -> Option<Violation> {
+    let sink = GuestAuditSink { count: 0u64, first: Option.None }
+    policy_audit(g, mut sink)
+    sink.first
+}
+
+/// Whether the shared structural audit is clean.
+pub fn GuestRealm.audit_ok(g: GuestRealm) -> bool {
+    g.audit_count() == 0u64
+}

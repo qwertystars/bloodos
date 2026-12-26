@@ -1938,7 +1938,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "components/sessions implements an actual deterministic native Blood Realm model (display ownership/generations, rights, bounded delegation/attenuation, revocation, expiry, quota, explicit failures, audit, fault injection). Independent verification REPORT.md recorded Defect 1 and Limit 2; independent RECHECK.md confirms both specific findings fixed and closed at policy-model scope (original REPORT.md/evidence preserved byte-identically). It remains policy-only, not enforcement or booted OS evidence: no kernel/ABI/scheduler, compositor, uid/namespace/LSM/cgroup, socket peer credentials, secret broker, real transport/remote identity, thread/preemption safety, DISPLAY/environment injection, persistence/audit log, or guest/OS integration.",
+      "summary": "components/sessions implements an actual deterministic native Blood Realm model (display ownership/generations, rights, bounded delegation/attenuation, revocation, expiry, quota, explicit failures, audit, fault injection). Independent verification REPORT.md recorded Defect 1 and Limit 2; independent RECHECK.md confirms both specific findings fixed and closed at policy-model scope (original REPORT.md/evidence preserved byte-identically). It remains policy-only, not enforcement or booted OS evidence: no kernel/ABI/scheduler, compositor, uid/namespace/LSM/cgroup, socket peer credentials, secret broker, real transport/remote identity, thread/preemption safety, DISPLAY/environment injection, persistence/audit log, or guest/OS integration. The opt-in verification/sessions/bounded-storage/ package compares the tracked baseline with isolated ready and quota_release variants using static/model, snapshot/staging, oracle, refusal, and mocked-command evidence only; runtime status remains UNRUN with evidence/gated absent and no compiler, VM/native, QEMU, enforcement, booted-OS, or release claim.",
       "source_ids": [],
       "evidence": [
         {
@@ -1995,6 +1995,26 @@
         },
         {
           "path": "verification/sessions/tests_recheck/recheck_requirements_tests.blood"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/README.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/STATUS.md",
+          "contains": "runtime status UNRUN"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/evidence/lightweight-verify.txt",
+          "contains": "ALL CHECKS PASSED"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/evidence/fixture-discovery.txt",
+          "contains": "published_host: total=30 expected=30"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/evidence/snapshot-verification.txt",
+          "contains": "PASS clean snapshot verified failures=0"
         }
       ],
       "tests": [
@@ -2017,6 +2037,12 @@
           "path": "verification/sessions/tests/adversarial_tests.blood",
           "contains": "adversarial randomized interleavings match independent oracle and stay audited",
           "state": "present"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/tests/test_mocked_gated.py",
+          "contains": "ALL {len(CHECKS)} CHECKS PASSED",
+          "state": "present",
+          "purpose": "Synthetic mocked-command controls only; no real compiler, build, VM/native, QEMU, scope, or runtime evidence."
         },
         {
           "path": "verification/security/tests/test_session_enforcement.py",

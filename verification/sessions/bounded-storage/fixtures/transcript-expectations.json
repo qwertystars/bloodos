@@ -1,0 +1,8914 @@
+{
+  "guest_variants": [
+    "ready_guest",
+    "quota_guest"
+  ],
+  "host_variants": [
+    "published_host",
+    "ready_host",
+    "quota_host"
+  ],
+  "required_scenarios": [
+    "long_lived_grants",
+    "close_retry",
+    "epoch_expiry",
+    "slot_reuse",
+    "tombstone_eviction"
+  ],
+  "required_variants": [
+    "published_host",
+    "ready_host",
+    "quota_host",
+    "ready_guest",
+    "quota_guest"
+  ],
+  "scenarios": {
+    "close_retry": {
+      "config": {
+        "display_memory_units": 6,
+        "first_agent_display": 101,
+        "initial_display_generation": 0,
+        "main_display": 99,
+        "max_capabilities": 16,
+        "max_delegation_depth": 3,
+        "max_displays": 2,
+        "max_sessions": 8,
+        "max_ttl_ticks": 40,
+        "memory_budget_units": 12
+      },
+      "final_audits": {
+        "published_host": [],
+        "quota_guest": [],
+        "quota_host": [],
+        "ready_guest": [],
+        "ready_host": []
+      },
+      "guest_differences": [
+        {
+          "ic": "IC-5",
+          "label": "sessions_after_pressure",
+          "quota": "observe:2",
+          "ready": "observe:8"
+        },
+        {
+          "ic": "IC-1",
+          "label": "snapshot_session_3",
+          "quota": "none",
+          "ready": "session(id=3,state=Closed)"
+        },
+        {
+          "ic": "IC-1",
+          "label": "snapshot_session_8",
+          "quota": "none",
+          "ready": "session(id=8,state=Closed)"
+        }
+      ],
+      "labels": [
+        "create_human",
+        "create_agent_a",
+        "create_agent_b",
+        "create_agent_c",
+        "human_display",
+        "open_a_display",
+        "grant_a_to_b",
+        "arm_a_teardown_fault",
+        "close_a_faulted",
+        "state_a_faulted",
+        "snapshot_a_faulted",
+        "display_a_faulted",
+        "memory_faulted",
+        "cap1_faulted",
+        "use_cap1_faulted",
+        "close_a_retry",
+        "state_a_closed",
+        "snapshot_a_closed",
+        "display_a_after_retry",
+        "memory_after_retry",
+        "close_a_again",
+        "close_never_issued",
+        "open_display_closed_a",
+        "open_b_display_reuse",
+        "old_display_handle",
+        "new_display_handle",
+        "close_b",
+        "close_c",
+        "create_d",
+        "close_d",
+        "create_e",
+        "close_e",
+        "create_f",
+        "close_f",
+        "create_g",
+        "close_g",
+        "sessions_before_pressure",
+        "create_i_at_full",
+        "sessions_after_pressure",
+        "snapshot_session_2",
+        "snapshot_session_3",
+        "snapshot_session_8",
+        "state_session_2",
+        "state_session_3",
+        "close_session_2",
+        "open_display_session_2",
+        "display_b_closed",
+        "snapshot_new_session",
+        "active_sessions"
+      ],
+      "outcomes": {
+        "published_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 101
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "TeardownIncomplete",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": "Failed(TeardownIncomplete)"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 6,
+              "reason": "TeardownIncomplete",
+              "state": "Failed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Held:2"
+          },
+          {
+            "observe": true,
+            "result": 6
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 1,
+              "issuer": 2,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": 0
+          },
+          {
+            "error": "AlreadyClosed",
+            "ok": false
+          },
+          {
+            "error": "SessionNotFound",
+            "ok": false
+          },
+          {
+            "error": "SessionClosed",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 2,
+              "number": 101
+            }
+          },
+          {
+            "observe": true,
+            "result": "Stale"
+          },
+          {
+            "observe": true,
+            "result": "Owned:3"
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 3,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 8,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 9,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Live"
+            }
+          },
+          {
+            "observe": true,
+            "result": 2
+          }
+        ],
+        "quota_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 101
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "TeardownIncomplete",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": "Failed(TeardownIncomplete)"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 6,
+              "reason": "TeardownIncomplete",
+              "state": "Failed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Held:2"
+          },
+          {
+            "observe": true,
+            "result": 6
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 1,
+              "issuer": 2,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": 0
+          },
+          {
+            "error": "AlreadyClosed",
+            "ok": false
+          },
+          {
+            "error": "SessionNotFound",
+            "ok": false
+          },
+          {
+            "error": "SessionClosed",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 2,
+              "number": 101
+            }
+          },
+          {
+            "observe": true,
+            "result": "Stale"
+          },
+          {
+            "observe": true,
+            "result": "Owned:3"
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 2
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 9,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Live"
+            }
+          },
+          {
+            "observe": true,
+            "result": 2
+          }
+        ],
+        "quota_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 101
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "TeardownIncomplete",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": "Failed(TeardownIncomplete)"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 6,
+              "reason": "TeardownIncomplete",
+              "state": "Failed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Held:2"
+          },
+          {
+            "observe": true,
+            "result": 6
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 1,
+              "issuer": 2,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": 0
+          },
+          {
+            "error": "AlreadyClosed",
+            "ok": false
+          },
+          {
+            "error": "SessionNotFound",
+            "ok": false
+          },
+          {
+            "error": "SessionClosed",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 2,
+              "number": 101
+            }
+          },
+          {
+            "observe": true,
+            "result": "Stale"
+          },
+          {
+            "observe": true,
+            "result": "Owned:3"
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 3,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 8,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 9,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Live"
+            }
+          },
+          {
+            "observe": true,
+            "result": 2
+          }
+        ],
+        "ready_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 101
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "TeardownIncomplete",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": "Failed(TeardownIncomplete)"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 6,
+              "reason": "TeardownIncomplete",
+              "state": "Failed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Held:2"
+          },
+          {
+            "observe": true,
+            "result": 6
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 1,
+              "issuer": 2,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": 0
+          },
+          {
+            "error": "AlreadyClosed",
+            "ok": false
+          },
+          {
+            "error": "SessionNotFound",
+            "ok": false
+          },
+          {
+            "error": "SessionClosed",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 2,
+              "number": 101
+            }
+          },
+          {
+            "observe": true,
+            "result": "Stale"
+          },
+          {
+            "observe": true,
+            "result": "Owned:3"
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 3,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 8,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 9,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Live"
+            }
+          },
+          {
+            "observe": true,
+            "result": 2
+          }
+        ],
+        "ready_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 101
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "TeardownIncomplete",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": "Failed(TeardownIncomplete)"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 6,
+              "reason": "TeardownIncomplete",
+              "state": "Failed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Held:2"
+          },
+          {
+            "observe": true,
+            "result": 6
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 101
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 1,
+              "issuer": 2,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": 0
+          },
+          {
+            "error": "AlreadyClosed",
+            "ok": false
+          },
+          {
+            "error": "SessionNotFound",
+            "ok": false
+          },
+          {
+            "error": "SessionClosed",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 2,
+              "number": 101
+            }
+          },
+          {
+            "observe": true,
+            "result": "Stale"
+          },
+          {
+            "observe": true,
+            "result": "Owned:3"
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 2,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 3,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 8,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "observe": true,
+            "result": "Free"
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 9,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Live"
+            }
+          },
+          {
+            "observe": true,
+            "result": 2
+          }
+        ]
+      },
+      "poststate": {
+        "published_host": [
+          0,
+          2,
+          1,
+          0,
+          null,
+          null,
+          0,
+          2,
+          10,
+          9,
+          0
+        ],
+        "quota_guest": [
+          0,
+          2,
+          1,
+          0,
+          null,
+          null,
+          0,
+          2,
+          10,
+          2,
+          0
+        ],
+        "quota_host": [
+          0,
+          2,
+          1,
+          0,
+          null,
+          null,
+          0,
+          2,
+          10,
+          9,
+          0
+        ],
+        "ready_guest": [
+          0,
+          2,
+          1,
+          0,
+          null,
+          null,
+          0,
+          2,
+          10,
+          8,
+          0
+        ],
+        "ready_host": [
+          0,
+          2,
+          1,
+          0,
+          null,
+          null,
+          0,
+          2,
+          10,
+          9,
+          0
+        ]
+      }
+    },
+    "epoch_expiry": {
+      "config": {
+        "display_memory_units": 6,
+        "first_agent_display": 101,
+        "initial_display_generation": 0,
+        "main_display": 99,
+        "max_capabilities": 16,
+        "max_delegation_depth": 3,
+        "max_displays": 2,
+        "max_sessions": 4,
+        "max_ttl_ticks": 30,
+        "memory_budget_units": 12
+      },
+      "final_audits": {
+        "published_host": [],
+        "quota_guest": [],
+        "quota_host": [],
+        "ready_guest": [],
+        "ready_host": []
+      },
+      "guest_differences": [
+        {
+          "ic": "IC-3",
+          "label": "pressure_grant",
+          "quota": "error:CapabilityLimit",
+          "ready": "ok:17"
+        },
+        {
+          "ic": "IC-3",
+          "label": "cap1_after_pressure",
+          "quota": "capability(id=1,holder=2,revoked=false,expires_at=4)",
+          "ready": "none"
+        },
+        {
+          "ic": "IC-3",
+          "label": "use_a_cap1_after_pressure",
+          "quota": "error:Expired",
+          "ready": "error:CapabilityNotFound"
+        },
+        {
+          "ic": "IC-3",
+          "label": "check_a_after_pressure",
+          "quota": "error:Expired",
+          "ready": "error:AccessDenied"
+        },
+        {
+          "ic": "IC-3",
+          "label": "revoke_cap1",
+          "quota": "ok:1",
+          "ready": "error:CapabilityNotFound"
+        },
+        {
+          "ic": "IC-3",
+          "label": "retry_grant",
+          "quota": "ok:17",
+          "ready": "ok:18"
+        },
+        {
+          "ic": "IC-2",
+          "label": "use_a_cap1_final",
+          "quota": "error:Revoked",
+          "ready": "error:CapabilityNotFound"
+        },
+        {
+          "ic": "IC-2",
+          "label": "revoke_cap1_final",
+          "quota": "error:AlreadyRevoked",
+          "ready": "error:CapabilityNotFound"
+        },
+        {
+          "ic": "IC-3",
+          "label": "cap18_final",
+          "quota": "none",
+          "ready": "capability(id=18,holder=4,revoked=false,expires_at=25)"
+        }
+      ],
+      "labels": [
+        "create_human",
+        "create_agent_a",
+        "create_agent_b",
+        "create_agent_c",
+        "main_display",
+        "grant_cap1_ttl4",
+        "grant_cap2_ttl5",
+        "advance_3",
+        "use_cap1_before_epoch",
+        "check_a_before_epoch",
+        "use_cap2_before_epoch",
+        "advance_to_epoch_4",
+        "use_cap1_at_epoch",
+        "check_a_at_epoch",
+        "cap1_at_epoch",
+        "advance_to_epoch_5",
+        "use_cap2_at_epoch",
+        "check_b_at_epoch",
+        "cap2_at_epoch",
+        "grant_live_03",
+        "grant_live_04",
+        "grant_live_05",
+        "grant_live_06",
+        "grant_live_07",
+        "grant_live_08",
+        "grant_live_09",
+        "grant_live_10",
+        "grant_live_11",
+        "grant_live_12",
+        "grant_live_13",
+        "grant_live_14",
+        "grant_live_15",
+        "grant_live_16",
+        "pressure_grant",
+        "cap1_after_pressure",
+        "cap2_after_pressure",
+        "use_a_cap1_after_pressure",
+        "check_a_after_pressure",
+        "use_b_cap2_after_pressure",
+        "check_b_after_pressure",
+        "revoke_cap1",
+        "revoke_cap2",
+        "retry_grant",
+        "cap1_final",
+        "cap2_final",
+        "use_a_cap1_final",
+        "check_a_final",
+        "revoke_cap1_final",
+        "cap17_final",
+        "cap18_final",
+        "use_c_cap17_final",
+        "check_c_final"
+      ],
+      "outcomes": {
+        "published_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 18
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 5,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 25,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 5,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 25,
+              "holder": 4,
+              "id": 18,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ],
+        "quota_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "error": "CapabilityLimit",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AccessDenied",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 5,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 25,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ],
+        "quota_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 18
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 5,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 25,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 5,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 25,
+              "holder": 4,
+              "id": 18,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ],
+        "ready_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "error": "AccessDenied",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 18
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "error": "AccessDenied",
+            "ok": false
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 5,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 25,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 5,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 25,
+              "holder": 4,
+              "id": 18,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ],
+        "ready_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "error": "Expired",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 18
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 4,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 5,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 5,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 25,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 5,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 25,
+              "holder": 4,
+              "id": 18,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ]
+      },
+      "poststate": {
+        "published_host": [
+          16,
+          4,
+          18,
+          5,
+          null,
+          null,
+          0,
+          19,
+          5,
+          4,
+          0
+        ],
+        "quota_guest": [
+          15,
+          4,
+          15,
+          5,
+          null,
+          null,
+          0,
+          18,
+          5,
+          4,
+          2
+        ],
+        "quota_host": [
+          16,
+          4,
+          18,
+          5,
+          null,
+          null,
+          0,
+          19,
+          5,
+          4,
+          0
+        ],
+        "ready_guest": [
+          16,
+          4,
+          16,
+          5,
+          null,
+          null,
+          0,
+          19,
+          5,
+          4,
+          0
+        ],
+        "ready_host": [
+          16,
+          4,
+          18,
+          5,
+          null,
+          null,
+          0,
+          19,
+          5,
+          4,
+          0
+        ]
+      }
+    },
+    "long_lived_grants": {
+      "config": {
+        "display_memory_units": 6,
+        "first_agent_display": 101,
+        "initial_display_generation": 0,
+        "main_display": 99,
+        "max_capabilities": 16,
+        "max_delegation_depth": 3,
+        "max_displays": 2,
+        "max_sessions": 4,
+        "max_ttl_ticks": 100,
+        "memory_budget_units": 12
+      },
+      "final_audits": {
+        "published_host": [],
+        "quota_guest": [],
+        "quota_host": [],
+        "ready_guest": [],
+        "ready_host": []
+      },
+      "guest_differences": [
+        {
+          "ic": "IC-2",
+          "label": "capability_2",
+          "quota": "capability(id=2,holder=3,revoked=true,expires_at=10)",
+          "ready": "none"
+        },
+        {
+          "ic": "IC-2",
+          "label": "use_b_cap2",
+          "quota": "error:Revoked",
+          "ready": "error:CapabilityNotFound"
+        },
+        {
+          "ic": "IC-2",
+          "label": "revoke_b_cap2",
+          "quota": "error:AlreadyRevoked",
+          "ready": "error:CapabilityNotFound"
+        }
+      ],
+      "labels": [
+        "create_human",
+        "create_agent_a",
+        "create_agent_b",
+        "create_agent_c",
+        "main_display",
+        "grant_long_lived",
+        "grant_short_02",
+        "revoke_short_02",
+        "grant_short_03",
+        "revoke_short_03",
+        "grant_short_04",
+        "revoke_short_04",
+        "grant_short_05",
+        "revoke_short_05",
+        "grant_short_06",
+        "revoke_short_06",
+        "grant_short_07",
+        "revoke_short_07",
+        "grant_short_08",
+        "revoke_short_08",
+        "grant_short_09",
+        "revoke_short_09",
+        "grant_short_10",
+        "revoke_short_10",
+        "grant_short_11",
+        "revoke_short_11",
+        "grant_short_12",
+        "revoke_short_12",
+        "grant_short_13",
+        "revoke_short_13",
+        "grant_short_14",
+        "revoke_short_14",
+        "grant_short_15",
+        "revoke_short_15",
+        "grant_short_16",
+        "revoke_short_16",
+        "capability_long",
+        "use_long_live",
+        "check_long_ambient",
+        "pressure_grant",
+        "capability_long_after_pressure",
+        "use_long_after_pressure",
+        "capability_2",
+        "use_b_cap2",
+        "revoke_b_cap2",
+        "check_b_ambient",
+        "capability_17",
+        "use_c_cap17",
+        "use_a_cap17_wrong_holder",
+        "check_c_ambient"
+      ],
+      "outcomes": {
+        "published_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 10,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 10,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ],
+        "quota_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 10,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 10,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ],
+        "quota_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 10,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 10,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ],
+        "ready_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 10,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ],
+        "ready_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 100,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 10,
+              "holder": 3,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 10,
+              "holder": 4,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          }
+        ]
+      },
+      "poststate": {
+        "published_host": [
+          2,
+          4,
+          17,
+          0,
+          null,
+          null,
+          0,
+          18,
+          5,
+          4,
+          0
+        ],
+        "quota_guest": [
+          2,
+          4,
+          9,
+          0,
+          null,
+          null,
+          0,
+          18,
+          5,
+          4,
+          8
+        ],
+        "quota_host": [
+          2,
+          4,
+          17,
+          0,
+          null,
+          null,
+          0,
+          18,
+          5,
+          4,
+          0
+        ],
+        "ready_guest": [
+          2,
+          4,
+          16,
+          0,
+          null,
+          null,
+          0,
+          18,
+          5,
+          4,
+          0
+        ],
+        "ready_host": [
+          2,
+          4,
+          17,
+          0,
+          null,
+          null,
+          0,
+          18,
+          5,
+          4,
+          0
+        ]
+      }
+    },
+    "slot_reuse": {
+      "config": {
+        "display_memory_units": 6,
+        "first_agent_display": 101,
+        "initial_display_generation": 0,
+        "main_display": 99,
+        "max_capabilities": 16,
+        "max_delegation_depth": 3,
+        "max_displays": 2,
+        "max_sessions": 8,
+        "max_ttl_ticks": 30,
+        "memory_budget_units": 12
+      },
+      "final_audits": {
+        "published_host": [],
+        "quota_guest": [],
+        "quota_host": [],
+        "ready_guest": [],
+        "ready_host": []
+      },
+      "guest_differences": [
+        {
+          "ic": "IC-5",
+          "label": "sessions_after_reclaim",
+          "quota": "observe:3",
+          "ready": "observe:8"
+        },
+        {
+          "ic": "IC-1",
+          "label": "snapshot_session_4",
+          "quota": "none",
+          "ready": "session(id=4,state=Closed)"
+        },
+        {
+          "ic": "IC-4",
+          "label": "caps_after_reclaim",
+          "quota": "observe:9",
+          "ready": "observe:16"
+        },
+        {
+          "ic": "IC-1",
+          "label": "capability_1",
+          "quota": "capability(id=1,holder=2,revoked=true,expires_at=20)",
+          "ready": "none"
+        },
+        {
+          "ic": "IC-1",
+          "label": "capability_9",
+          "quota": "none",
+          "ready": "capability(id=9,holder=2,revoked=true,expires_at=20)"
+        },
+        {
+          "ic": "IC-2",
+          "label": "use_a_cap1",
+          "quota": "error:Revoked",
+          "ready": "error:CapabilityNotFound"
+        },
+        {
+          "ic": "IC-2",
+          "label": "revoke_cap1",
+          "quota": "error:AlreadyRevoked",
+          "ready": "error:CapabilityNotFound"
+        }
+      ],
+      "labels": [
+        "create_human",
+        "create_agent_a",
+        "create_agent_b",
+        "create_agent_c",
+        "create_agent_d",
+        "create_agent_e",
+        "create_agent_f",
+        "create_agent_g",
+        "main_display",
+        "grant_revoked_01",
+        "revoke_revoked_01",
+        "grant_revoked_02",
+        "revoke_revoked_02",
+        "grant_revoked_03",
+        "revoke_revoked_03",
+        "grant_revoked_04",
+        "revoke_revoked_04",
+        "grant_revoked_05",
+        "revoke_revoked_05",
+        "grant_revoked_06",
+        "revoke_revoked_06",
+        "grant_revoked_07",
+        "revoke_revoked_07",
+        "grant_revoked_08",
+        "revoke_revoked_08",
+        "grant_revoked_09",
+        "revoke_revoked_09",
+        "grant_revoked_10",
+        "revoke_revoked_10",
+        "grant_revoked_11",
+        "revoke_revoked_11",
+        "grant_revoked_12",
+        "revoke_revoked_12",
+        "grant_revoked_13",
+        "revoke_revoked_13",
+        "grant_revoked_14",
+        "revoke_revoked_14",
+        "grant_revoked_15",
+        "revoke_revoked_15",
+        "grant_revoked_16",
+        "revoke_revoked_16",
+        "caps_before_session_reclaim",
+        "close_b",
+        "close_c",
+        "close_d",
+        "close_e",
+        "close_f",
+        "close_g",
+        "sessions_before_reclaim",
+        "create_i",
+        "sessions_after_reclaim",
+        "snapshot_session_3",
+        "snapshot_session_4",
+        "state_session_3",
+        "close_session_3",
+        "open_display_session_3",
+        "grant_17_pressure",
+        "caps_after_reclaim",
+        "capability_1",
+        "capability_2",
+        "capability_9",
+        "capability_17",
+        "use_a_cap1",
+        "revoke_cap1",
+        "use_a_cap9",
+        "revoke_cap9",
+        "check_a_ambient",
+        "use_new_cap_holder",
+        "use_a_new_cap_wrong_holder"
+      ],
+      "outcomes": {
+        "published_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 3,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 4,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 9,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          }
+        ],
+        "quota_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 3
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 9,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          }
+        ],
+        "quota_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 3,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 4,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 9,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          }
+        ],
+        "ready_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 4,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": 16
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 9,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          }
+        ],
+        "ready_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": 9
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 3,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "display": null,
+              "id": 4,
+              "kind": "HeadlessAgent",
+              "memory_units": 0,
+              "reason": null,
+              "state": "Closed"
+            }
+          },
+          {
+            "observe": true,
+            "result": "Closed"
+          },
+          {
+            "error": "AlreadyClosed",
+            "observe": true
+          },
+          {
+            "error": "SessionClosed",
+            "observe": true
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": 17
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 2,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 9,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "error": "WrongHolder",
+            "ok": false
+          }
+        ]
+      },
+      "poststate": {
+        "published_host": [
+          1,
+          3,
+          17,
+          0,
+          null,
+          null,
+          0,
+          18,
+          10,
+          9,
+          0
+        ],
+        "quota_guest": [
+          1,
+          3,
+          9,
+          0,
+          null,
+          null,
+          0,
+          18,
+          10,
+          3,
+          8
+        ],
+        "quota_host": [
+          1,
+          3,
+          17,
+          0,
+          null,
+          null,
+          0,
+          18,
+          10,
+          9,
+          0
+        ],
+        "ready_guest": [
+          1,
+          3,
+          16,
+          0,
+          null,
+          null,
+          0,
+          18,
+          10,
+          8,
+          0
+        ],
+        "ready_host": [
+          1,
+          3,
+          17,
+          0,
+          null,
+          null,
+          0,
+          18,
+          10,
+          9,
+          0
+        ]
+      }
+    },
+    "tombstone_eviction": {
+      "config": {
+        "display_memory_units": 6,
+        "first_agent_display": 101,
+        "initial_display_generation": 0,
+        "main_display": 99,
+        "max_capabilities": 16,
+        "max_delegation_depth": 3,
+        "max_displays": 1,
+        "max_sessions": 4,
+        "max_ttl_ticks": 30,
+        "memory_budget_units": 6
+      },
+      "final_audits": {
+        "published_host": [],
+        "quota_guest": [],
+        "quota_host": [],
+        "ready_guest": [],
+        "ready_host": []
+      },
+      "guest_differences": [
+        {
+          "ic": "IC-4",
+          "label": "capability_1_after_24",
+          "quota": "capability(id=1,holder=4,revoked=true,expires_at=20)",
+          "ready": "none"
+        },
+        {
+          "ic": "IC-2",
+          "label": "capability_9_after_24",
+          "quota": "none",
+          "ready": "capability(id=9,holder=2,revoked=true,expires_at=20)"
+        },
+        {
+          "ic": "IC-2",
+          "label": "use_c_cap1",
+          "quota": "error:Revoked",
+          "ready": "error:CapabilityNotFound"
+        },
+        {
+          "ic": "IC-2",
+          "label": "check_c_ambient",
+          "quota": "error:Revoked",
+          "ready": "error:AccessDenied"
+        },
+        {
+          "ic": "IC-2",
+          "label": "check_a_ambient",
+          "quota": "error:AccessDenied",
+          "ready": "error:Revoked"
+        },
+        {
+          "ic": "IC-4",
+          "label": "grant_attempt_25",
+          "quota": "error:CapabilityLimit",
+          "ready": "ok:25"
+        },
+        {
+          "ic": "IC-4",
+          "label": "grant_attempt_26",
+          "quota": "error:CapabilityLimit",
+          "ready": "ok:26"
+        },
+        {
+          "ic": "IC-4",
+          "label": "capability_25_final",
+          "quota": "none",
+          "ready": "capability(id=25,holder=2,revoked=false,expires_at=20)"
+        },
+        {
+          "ic": "IC-4",
+          "label": "capability_26_final",
+          "quota": "none",
+          "ready": "capability(id=26,holder=2,revoked=false,expires_at=20)"
+        },
+        {
+          "ic": "IC-2",
+          "label": "use_a_cap9_final",
+          "quota": "error:Revoked",
+          "ready": "error:CapabilityNotFound"
+        },
+        {
+          "ic": "IC-2",
+          "label": "revoke_cap9_final",
+          "quota": "error:AlreadyRevoked",
+          "ready": "error:CapabilityNotFound"
+        },
+        {
+          "ic": "IC-4",
+          "label": "check_a_final",
+          "quota": "error:AccessDenied",
+          "ready": "ok:null"
+        }
+      ],
+      "labels": [
+        "create_human",
+        "create_agent_a",
+        "create_agent_b",
+        "create_agent_c",
+        "main_display",
+        "grant_cycle_01",
+        "revoke_cycle_01",
+        "grant_cycle_02",
+        "revoke_cycle_02",
+        "grant_cycle_03",
+        "revoke_cycle_03",
+        "grant_cycle_04",
+        "revoke_cycle_04",
+        "grant_cycle_05",
+        "revoke_cycle_05",
+        "grant_cycle_06",
+        "revoke_cycle_06",
+        "grant_cycle_07",
+        "revoke_cycle_07",
+        "grant_cycle_08",
+        "revoke_cycle_08",
+        "grant_cycle_09",
+        "revoke_cycle_09",
+        "grant_cycle_10",
+        "revoke_cycle_10",
+        "grant_cycle_11",
+        "revoke_cycle_11",
+        "grant_cycle_12",
+        "revoke_cycle_12",
+        "grant_cycle_13",
+        "revoke_cycle_13",
+        "grant_cycle_14",
+        "revoke_cycle_14",
+        "grant_cycle_15",
+        "revoke_cycle_15",
+        "grant_cycle_16",
+        "revoke_cycle_16",
+        "grant_cycle_17",
+        "revoke_cycle_17",
+        "grant_cycle_18",
+        "revoke_cycle_18",
+        "grant_cycle_19",
+        "revoke_cycle_19",
+        "grant_cycle_20",
+        "revoke_cycle_20",
+        "grant_cycle_21",
+        "revoke_cycle_21",
+        "grant_cycle_22",
+        "revoke_cycle_22",
+        "grant_cycle_23",
+        "revoke_cycle_23",
+        "grant_cycle_24",
+        "revoke_cycle_24",
+        "capability_1_after_24",
+        "capability_9_after_24",
+        "capability_17_after_24",
+        "use_c_cap1",
+        "use_a_cap9",
+        "check_c_ambient",
+        "check_a_ambient",
+        "revoke_cap9",
+        "grant_attempt_25",
+        "grant_attempt_26",
+        "capability_9_final",
+        "capability_25_final",
+        "capability_26_final",
+        "use_a_cap9_final",
+        "revoke_cap9_final",
+        "check_a_final",
+        "check_b_final"
+      ],
+      "outcomes": {
+        "published_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 18
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 19
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 20
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 21
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 22
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 23
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 24
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 4,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": 25
+          },
+          {
+            "ok": true,
+            "result": 26
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 25,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 26,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          }
+        ],
+        "quota_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 18
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 19
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 20
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 21
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 22
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 23
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 24
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 4,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AccessDenied",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "CapabilityLimit",
+            "ok": false
+          },
+          {
+            "error": "CapabilityLimit",
+            "ok": false
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "error": "AccessDenied",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          }
+        ],
+        "quota_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 18
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 19
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 20
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 21
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 22
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 23
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 24
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 4,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": 25
+          },
+          {
+            "ok": true,
+            "result": 26
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 25,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 26,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          }
+        ],
+        "ready_guest": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 18
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 19
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 20
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 21
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 22
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 23
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 24
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AccessDenied",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": 25
+          },
+          {
+            "ok": true,
+            "result": 26
+          },
+          {
+            "observe": true,
+            "result": null
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 25,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 26,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "error": "CapabilityNotFound",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          }
+        ],
+        "ready_host": [
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "observe": true,
+            "result": {
+              "generation": 1,
+              "number": 99
+            }
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 2
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 3
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 4
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 5
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 6
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 7
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 8
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 9
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 10
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 11
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 12
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 13
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 14
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 15
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 16
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 17
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 18
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 19
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 20
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 21
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 22
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 23
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "ok": true,
+            "result": 24
+          },
+          {
+            "ok": true,
+            "result": 1
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 4,
+              "id": 1,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 3,
+              "id": 17,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": 25
+          },
+          {
+            "ok": true,
+            "result": 26
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 9,
+              "issuer": 1,
+              "parent": null,
+              "revoked": true,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 25,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "observe": true,
+            "result": {
+              "created_at": 0,
+              "depth": 1,
+              "display": {
+                "generation": 1,
+                "number": 99
+              },
+              "expires_at": 20,
+              "holder": 2,
+              "id": 26,
+              "issuer": 1,
+              "parent": null,
+              "revoked": false,
+              "rights": [
+                "View"
+              ]
+            }
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          },
+          {
+            "error": "AlreadyRevoked",
+            "ok": false
+          },
+          {
+            "ok": true,
+            "result": null
+          },
+          {
+            "error": "Revoked",
+            "ok": false
+          }
+        ]
+      },
+      "poststate": {
+        "published_host": [
+          2,
+          4,
+          26,
+          0,
+          null,
+          null,
+          0,
+          27,
+          5,
+          4,
+          0
+        ],
+        "quota_guest": [
+          0,
+          4,
+          16,
+          0,
+          null,
+          null,
+          0,
+          25,
+          5,
+          4,
+          8
+        ],
+        "quota_host": [
+          2,
+          4,
+          26,
+          0,
+          null,
+          null,
+          0,
+          27,
+          5,
+          4,
+          0
+        ],
+        "ready_guest": [
+          2,
+          4,
+          16,
+          0,
+          null,
+          null,
+          0,
+          27,
+          5,
+          4,
+          0
+        ],
+        "ready_host": [
+          2,
+          4,
+          26,
+          0,
+          null,
+          null,
+          0,
+          27,
+          5,
+          4,
+          0
+        ]
+      }
+    }
+  },
+  "schema": "bloodos.verification.sessions.bounded-storage.transcript-expectations.v1",
+  "scope": "generated deterministic golden snapshot of pinned lifetime transcript operation outcomes, poststate summaries, and classified typed guest policy differences; Python/model evidence only, not Blood compiler/runtime evidence",
+  "source": "verification/sessions/bounded-storage/evidence/oracle/lifetime/transcripts.json",
+  "source_sha256": "7471c1673c8a12effd218ae9ee218466592bb4448aae947f8ad3c69fedfebcdc",
+  "summary_columns": [
+    "active_capabilities",
+    "active_sessions",
+    "cap_records",
+    "clock",
+    "fail_start_once",
+    "fail_teardown_once",
+    "memory_used",
+    "next_cap",
+    "next_session",
+    "session_records",
+    "tombstones"
+  ]
+}

@@ -193,7 +193,13 @@ The validator is stdlib-only, offline, and read-only. It checks:
   scope (`RC-COMP-SESS-02` closed — failed display start capability/audit leak;
   `RC-COMP-SESS-03` closed — typed clock/expiry overflow without mutation) while
   the original report/evidence remain preserved and enforcement/OS gaps remain
-  open under `RC-COMP-SESS-01`. Independent recovery verification
+  open under `RC-COMP-SESS-01`. The opt-in
+  [`verification/sessions/bounded-storage/`](../verification/sessions/bounded-storage/README.md)
+  package compares the tracked sessions baseline with isolated `ready` and
+  `quota_release` variants using static/model, snapshot/staging, oracle,
+  refusal, and mocked-command checks only; runtime status remains **UNRUN**
+  with no compiler, VM/native, QEMU, enforcement, booted-OS, or release claim.
+  Independent recovery verification
   [`verification/recovery/REPORT.md`](../verification/recovery/REPORT.md),
   [`RECHECK.md`](../verification/recovery/RECHECK.md), and
   [`D2-RECHECK.md`](../verification/recovery/D2-RECHECK.md) confirm
@@ -537,10 +543,13 @@ checks must route through the mandatory gate (none were run for this update).
    `toolchain/contract-provider-candidate/`
    static candidate package and evidence, standalone static
    `verification/toolchain/contract-provider-candidate/` verification package
-   and evidence, frozen evaluation
+   and evidence, opt-in static/model-only
+   `verification/sessions/bounded-storage/` package (runtime **UNRUN**; no
+   `evidence/gated/`), frozen evaluation
    results/V2+V3 handoffs/schema, and manifests). Do not stage `.bloodos/`,
    unrelated concurrent untracked overlays (including
-   `verification/boot/stack-analysis/`, and generated `__pycache__/`),
+   `verification/boot/stack-analysis/`, concurrent guest overlays, and
+   generated `__pycache__/`),
    ongoing cold-provisioning work, or superseded failed evaluation attempt
    directories; published `verification/serial` remains outside the
    orchestration preserve/profile set.

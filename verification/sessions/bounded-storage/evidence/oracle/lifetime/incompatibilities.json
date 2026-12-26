@@ -1,0 +1,141 @@
+{
+  "classes": [
+    {
+      "class": "snapshot_vs_state_parity",
+      "evidence": [
+        "close_retry.snapshot_session_*",
+        "slot_reuse.capability_*"
+      ],
+      "guest": "reclaimed Closed session snapshot is None while session_state=Closed and close=AlreadyClosed; reclaimed/tombstoned capability snapshot may be None",
+      "host": "session(id) retains Some(Closed) snapshot; capability(id) retains full revoked/expired record",
+      "id": "IC-1",
+      "security": "fail-closed; no stale authorization",
+      "severity": "visible_api_difference",
+      "variants": [
+        "ready_guest",
+        "quota_guest"
+      ]
+    },
+    {
+      "class": "revocation_history_identity_and_denial_codes",
+      "evidence": [
+        "long_lived_grants.use_b_cap2",
+        "slot_reuse.use_a_cap1",
+        "tombstone_eviction.check_*_ambient"
+      ],
+      "host": "revoked records retained: use=Revoked/WrongHolder, revoke=AlreadyRevoked, capability=Some, ambient retains first_error (often Revoked)",
+      "id": "IC-2",
+      "quota_guest": "8 tombstones preserve id/holder: use=Revoked/WrongHolder, revoke=AlreadyRevoked for tombstoned handles; capability=None; ambient ignores tombstones and can fall back AccessDenied; retained revoked records still exact",
+      "ready_guest": "no revoke identity/tombstone: missing handle use/delegate/revoke=CapabilityNotFound, capability=None, ambient may fall back AccessDenied",
+      "security": "all deny; codes differ and must not be silently unified",
+      "severity": "visible_error_taxonomy_difference",
+      "variants": [
+        "ready_guest",
+        "quota_guest"
+      ]
+    },
+    {
+      "class": "expired_unrevoked_reclamation_policy",
+      "evidence": [
+        "epoch_expiry.pressure_grant",
+        "epoch_expiry.capability_1_after_pressure",
+        "epoch_expiry.check_a_after_pressure"
+      ],
+      "host": "expired unrevoked record retained with full snapshot; use/check=Expired; revocable after expiry; storage unbounded",
+      "id": "IC-3",
+      "quota_guest": "expired unrevoked record deliberately retained; no reclaim until revoked; table pressure fails explicit CapabilityLimit",
+      "ready_guest": "expired unrevoked leaf is reclaimable on capability pressure; old handle becomes CapabilityNotFound and ambient may fall back AccessDenied",
+      "security": "both fail-closed; lifetime/availability and error codes incompatible",
+      "severity": "incompatible_lifetime_policy",
+      "variants": [
+        "ready_guest",
+        "quota_guest"
+      ]
+    },
+    {
+      "class": "revoked_history_capacity_and_eviction",
+      "evidence": [
+        "tombstone_eviction.grant_attempt_25",
+        "tombstone_eviction.grant_attempt_26",
+        "tombstone_eviction.summary"
+      ],
+      "host": "unbounded Vec retains all revoked records",
+      "id": "IC-4",
+      "quota_guest": "capacity 16 + 8 tombstones = at most 24 observer-visible revoked IDs when full; 25th grant fails CapabilityLimit pre-mutation; tombstones never evicted; denied grants do not rewrite tombstones; realm may remain capacity-exhausted",
+      "ready_guest": "capacity 16; on pressure reclaims one oldest unreferenced dead leaf (revoked or expired); 25th revoked-cycle grant succeeds",
+      "security": "explicit fail-closed exhaustion, but quota fails frozen authority fixture expectation of 25th grant; do not merge",
+      "severity": "incompatible_lifetime_policy",
+      "variants": [
+        "ready_guest",
+        "quota_guest"
+      ]
+    },
+    {
+      "class": "session_compaction_granularity",
+      "evidence": [
+        "close_retry.snapshot_session_3",
+        "slot_reuse.snapshot_session_4"
+      ],
+      "host": "all session records retained",
+      "id": "IC-5",
+      "quota_guest": "all Closed records compacted on create at 8-record capacity",
+      "ready_guest": "one first Closed record reclaimed per create at 8-record capacity",
+      "security": "state/close/require-live parity via monotonic next_session; snapshots differ",
+      "severity": "visible_snapshot_retention_difference",
+      "variants": [
+        "ready_guest",
+        "quota_guest"
+      ]
+    },
+    {
+      "class": "typed_generation_exhaustion_api",
+      "evidence": [
+        "generation_exhaustion",
+        "id_exhaustion_probe (model-only internal seed)"
+      ],
+      "host_published_ready": "no Config.initial_display_generation and no Failure.GenerationExhausted; source uses unchecked u64 + 1 increments; runtime overflow behavior UNKNOWN/unverified",
+      "id": "IC-6",
+      "quota": "adds Config.initial_display_generation and Failure.GenerationExhausted; prechecks display generation and next_session/next_cap at u64 MAX before mutation; seeded display exhaustion verified by oracle/static fixture",
+      "security": "quota policy is explicit and fail-closed; published/ready lack a typed exhaustion contract, so compatibility cannot be assumed and must not be silently merged",
+      "severity": "incompatible_public_api",
+      "variants": [
+        "quota_host",
+        "quota_guest"
+      ]
+    },
+    {
+      "class": "guest_enumeration_gap",
+      "evidence": [
+        "session_storage.blood doc comments",
+        "source diff"
+      ],
+      "guest": "no Vec-returning capabilities_of; callers inspect known IDs via capability(id)",
+      "host": "capabilities_of(holder) enumerates Vec records",
+      "id": "IC-7",
+      "security": "not a policy bypass; callers must not assume enumeration exists",
+      "severity": "known_api_gap",
+      "variants": [
+        "ready_guest",
+        "quota_guest"
+      ]
+    },
+    {
+      "class": "host_refactor_equivalence",
+      "evidence": [
+        "all scenarios runs *.published_host/*.ready_host",
+        "generation_exhaustion"
+      ],
+      "id": "IC-8",
+      "observation": "published host vs ready host match on all five transcripts; quota host matches published/ready on all legal in-range operations and differs only at typed generation boundary/API extension",
+      "security": "static/model parity only; compiler/VM/native verification deferred",
+      "severity": "compatible_subject_to_deferred_compile",
+      "variants": [
+        "published_host",
+        "ready_host",
+        "quota_host"
+      ]
+    }
+  ],
+  "schema": "bloodos.team-authority-lifetime.incompatibilities.v1",
+  "scope": "independent Python oracle over published host, authority-ready, and quota-review static sources; no compiler/VM/native/QEMU claim"
+}

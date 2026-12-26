@@ -491,6 +491,7 @@ class JournalGuestConfigTests(unittest.TestCase):
         self.assertIn("toolchain/guest-decoder-v1/README.md", candidate_files)
         self.assertIn("toolchain/contract-provider-candidate/README.md", candidate_files)
         self.assertIn("boot/vm-guest-v1/README.md", candidate_files)
+        self.assertIn("verification/sessions/bounded-storage/README.md", candidate_files)
 
     def test_decoder_publication_regeneration_documented(self) -> None:
         coord_readme = (ROOT / "coordination" / "evidence" / "orchestration" / "README.md").read_text(

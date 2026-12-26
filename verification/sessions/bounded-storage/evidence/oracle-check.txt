@@ -1,0 +1,53 @@
+deterministic combined oracle verification
+scope: Python source-model only; not Blood compiler/VM/native/QEMU/boot evidence
+
+oracle output hashes (generated twice and compared byte-for-byte):
+4bb8d5fabebc2e3be0cc8425948bd65e0b055cb0d065a00e454ed73d3b3f3b33  lifetime/exhaustion-expectations.json
+88ad175dbfc1190ad4517ba8f2697db26911eb59d2c756247e9c664e8f0c39f6  lifetime/incompatibilities.json
+b1fd4cab2cb5140c51aca1a6ca7eeced753e2732e44dba5fb7d7e21aa6ca1722  lifetime/oracle.txt
+7471c1673c8a12effd218ae9ee218466592bb4448aae947f8ad3c69fedfebcdc  lifetime/transcripts.json
+9b99891136d0991dd134d6c5e19dca6147f6c1041340494cd5816b43423ad926  oracle.json
+28489305ca585fab81b21fe08b09b58aa78847c40e96092752265048d4e63eec  quota-model.txt
+97dcc053b2f669310a9cc98a7a60e70851c9e4878847982623c3a40a0f71d3f4  state/denial-poststate.txt
+9b30d971a4b8c2dc4ce88f9793eb8a1fe882404bc42eb1aedb2efa23d9a7d0c9  state/exploration.json
+1c6de745552aac21a0be5b5ed630fdc95aad53cef666f3cf5d05744e4349d2b8  state/exploration.txt
+c7d67922459a524bc563c1111c3d7288835a4170ab15e28d3aa4504bd2bbe15c  state/minimal-traces.txt
+fbb8412c3cf282d001d113d8ecaada9dfffd766655eb62f22546cf70a517d8eb  state/regression-traces.json
+ce9fa0fada13a6d170dbfe61d6cc93fe73f4d50ff8d044719c3680f37523c655  state/stale-handle.txt
+
+scenario classification:
+  close_retry: host_variants_identical=True guest_variants_identical=False guest_diffs=3 audits_clean=True
+  epoch_expiry: host_variants_identical=True guest_variants_identical=False guest_diffs=9 audits_clean=True
+  long_lived_grants: host_variants_identical=True guest_variants_identical=False guest_diffs=3 audits_clean=True
+  slot_reuse: host_variants_identical=True guest_variants_identical=False guest_diffs=7 audits_clean=True
+  tombstone_eviction: host_variants_identical=True guest_variants_identical=False guest_diffs=12 audits_clean=True
+
+state exploration reconciliation (packaged frozen state model):
+  safety_totals={"audit_checks": 20760, "issues": 0, "poststate_checks": 20760, "stale_handle_probes": 1109984}
+  seeds=7 minimal_pair_traces=35 host_only_pairs=0 guest_pairs=35
+  DT-1: steps=33 host_parity=True guest_diffs=7 denial_poststate_all_ok=True audits_clean=True
+  DT-2: steps=56 host_parity=True guest_diffs=9 denial_poststate_all_ok=True audits_clean=True
+  DT-3: steps=30 host_parity=True guest_diffs=2 denial_poststate_all_ok=True audits_clean=True
+  DT-4: steps=32 host_parity=True guest_diffs=0 denial_poststate_all_ok=True audits_clean=True
+  DT-5: steps=40 host_parity=True guest_diffs=5 denial_poststate_all_ok=True audits_clean=True
+  DT-6: steps=28 host_parity=True guest_diffs=0 denial_poststate_all_ok=True audits_clean=True
+
+incompatibility classes:
+  IC-1 snapshot_vs_state_parity severity=visible_api_difference classification=expected_semantic_divergence_fail_closed
+  IC-2 revocation_history_identity_and_denial_codes severity=visible_error_taxonomy_difference classification=expected_semantic_divergence_fail_closed
+  IC-3 expired_unrevoked_reclamation_policy severity=incompatible_lifetime_policy classification=incompatible_policy_do_not_merge
+  IC-4 revoked_history_capacity_and_eviction severity=incompatible_lifetime_policy classification=incompatible_policy_do_not_merge
+  IC-5 session_compaction_granularity severity=visible_snapshot_retention_difference classification=expected_semantic_divergence_fail_closed
+  IC-6 typed_generation_exhaustion_api severity=incompatible_public_api classification=incompatible_public_api_do_not_merge
+  IC-7 guest_enumeration_gap severity=known_api_gap classification=expected_gap_documented
+  IC-8 host_refactor_equivalence severity=compatible_subject_to_deferred_compile classification=expected_semantic_divergence_fail_closed
+
+quota model oracle lines:
+  PASS model host quota matches published host baseline (120x180)
+  PASS model guest random churn audit-clean (160x180)
+  PASS model tombstone retention beyond history fail-closed
+  PASS model stale expired slot reuse denial
+  PASS model generation exhaustion preserves ids/memory
+  PASS model failed teardown survives tombstone churn
+  PASS model rejects accidental acceptance after eviction (session/cap/tombstone)
+SCOPE deterministic model/static verification only; compiled results require gated host-first run

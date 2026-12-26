@@ -1,0 +1,521 @@
+/// Session ownership and bounded delegation model.
+///
+/// The policy itself lives once in `session_policy.blood` over the `PolicyStore`
+/// interface. This file preserves the published host API/behavior with a Vec-backed
+/// store; `session_storage.blood` adds the bounded caller-owned guest store. Neither
+/// file duplicates policy logic. The model remains user-space policy only: it is not
+/// an enforcement mechanism, and identifiers are not unforgeable tokens.
+namespace sessions;
+
+/// Default main (human-owned) display number. Private agent displays follow in a separate range.
+pub const MAIN_DISPLAY: u64 = 99u64;
+
+/// Default first private headless-agent display number (matching T3OS's `:101` range start).
+pub const FIRST_AGENT_DISPLAY: u64 = 101u64;
+
+/// Configuration for a [[Realm]]; every bound is explicit and finite.
+@derive(Eq, Show, Copy)
+pub struct Config {
+    /// Maximum number of non-closed session records (live or failed awaiting cleanup).
+    pub max_sessions: u64 = 64u64,
+    /// Maximum number of private agent displays (the main display is separate).
+    pub max_displays: u64 = 40u64,
+    /// Display number owned by the human session.
+    pub main_display: u64 = MAIN_DISPLAY,
+    /// First display number in the private-agent display range.
+    pub first_agent_display: u64 = FIRST_AGENT_DISPLAY,
+    /// Abstract memory units charged per private agent display.
+    pub display_memory_units: u64 = 6u64,
+    /// Finite global memory budget for private agent displays.
+    pub memory_budget_units: u64 = 240u64,
+    /// Maximum delegation hops from a display owner (root grant is depth 1).
+    pub max_delegation_depth: u64 = 2u64,
+    /// Maximum number of currently live (unrevoked, unexpired) capabilities.
+    pub max_capabilities: u64 = 128u64,
+    /// Maximum TTL in logical ticks accepted for a new grant or delegation.
+    pub max_ttl_ticks: u64 = 1000u64,
+}
+
+/// Session kind. Headless agents start with no display; humans own the main display.
+@derive(Eq, Show, Copy)
+pub enum SessionKind {
+    HeadlessAgent,
+    Human,
+}
+
+/// Operation right on a display. Ownership is not a delegable right.
+@derive(Eq, Show, Copy)
+pub enum Right {
+    View,
+    Input,
+    Share,
+    Delegate,
+}
+
+/// A set of display rights. Empty is rejected by grants and delegations.
+@derive(Eq, Show, Copy)
+pub struct Rights {
+    pub view: bool = false,
+    pub input: bool = false,
+    pub share: bool = false,
+    pub delegate: bool = false,
+}
+
+/// No rights.
+pub fn Rights.none() -> Rights {
+    Rights {}
+}
+
+/// Read-only observation.
+pub fn Rights.view_only() -> Rights {
+    Rights { view: true }
+}
+
+/// View and input control, no exposure or further delegation.
+pub fn Rights.control() -> Rights {
+    Rights { view: true, input: true }
+}
+
+/// All four rights.
+pub fn Rights.all() -> Rights {
+    Rights { view: true, input: true, share: true, delegate: true }
+}
+
+/// Whether the set is empty.
+pub fn Rights.is_empty(rights: Rights) -> bool {
+    !rights.view && !rights.input && !rights.share && !rights.delegate
+}
+
+/// Whether `rights` contains one right.
+pub fn Rights.has(rights: Rights, right: Right) -> bool {
+    match right {
+        .View => rights.view,
+        .Input => rights.input,
+        .Share => rights.share,
+        .Delegate => rights.delegate,
+    }
+}
+
+/// Attenuation predicate: every right in `child` also appears in `parent`.
+pub fn Rights.is_subset_of(child: Rights, parent: Rights) -> bool {
+    (!child.view || parent.view)
+        && (!child.input || parent.input)
+        && (!child.share || parent.share)
+        && (!child.delegate || parent.delegate)
+}
+
+/// Opaque session identifier.
+@derive(Eq, Show, Copy)
+pub struct SessionId {
+    priv raw: u64,
+}
+
+/// Builds a session identifier from a raw value (for probes and persistence models).
+pub fn SessionId.from_raw(raw: u64) -> SessionId {
+    SessionId { raw }
+}
+
+/// Raw value of `id`.
+pub fn SessionId.raw(id: SessionId) -> u64 {
+    id.raw
+}
+
+/// Opaque capability identifier.
+@derive(Eq, Show, Copy)
+pub struct CapId {
+    priv raw: u64,
+}
+
+/// Builds a capability identifier from a raw value.
+pub fn CapId.from_raw(raw: u64) -> CapId {
+    CapId { raw }
+}
+
+/// Raw value of `id`.
+pub fn CapId.raw(id: CapId) -> u64 {
+    id.raw
+}
+
+/// A display handle `(number, generation)`. Reusing a number increments `generation`, so a
+/// stale handle or stale capability cannot reach the new owner.
+@derive(Eq, Show, Copy)
+pub struct Display {
+    pub number: u64,
+    pub generation: u64,
+}
+
+/// Why a session entered an explicit failed state.
+@derive(Eq, Show, Copy)
+pub enum SessionFailure {
+    /// The private display could not be started; allocation was rolled back and the session
+    /// failed instead of continuing in a misleading healthy state.
+    DisplayStartFailed,
+    /// Teardown could not release the display; the display remains held and the session
+    /// stays failed until cleanup is retried successfully.
+    TeardownIncomplete,
+}
+
+/// Explicit lifecycle state of a session.
+@derive(Eq, Show, Copy)
+pub enum SessionState {
+    Live,
+    Failed { reason: SessionFailure },
+    Closed,
+}
+
+/// Public snapshot of a session record.
+@derive(Eq, Show, Copy)
+pub struct Session {
+    pub id: SessionId,
+    pub kind: SessionKind,
+    pub state: SessionState,
+    pub display: Option<Display>,
+    pub memory_units: u64,
+}
+
+/// Public display occupancy for queries.
+@derive(Eq, Show, Copy)
+pub enum DisplayStatus {
+    Free,
+    Owned { owner: SessionId },
+    Held { owner: SessionId },
+    Stale,
+}
+
+/// Public snapshot of a capability record.
+@derive(Eq, Show, Copy)
+pub struct Capability {
+    pub id: CapId,
+    pub parent: Option<CapId>,
+    pub issuer: SessionId,
+    pub holder: SessionId,
+    pub display: Display,
+    pub rights: Rights,
+    pub depth: u64,
+    pub created_at: u64,
+    pub expires_at: u64,
+    pub revoked: bool,
+}
+
+/// Explicit failure results for model operations.
+@derive(Eq, Show, Copy)
+pub enum Failure {
+    InvalidConfig,
+    SessionLimit,
+    MainDisplayInUse,
+    SessionNotFound,
+    SessionClosed,
+    SessionFailed,
+    DisplayLimit,
+    MemoryBudgetExceeded,
+    DisplayAlreadyOpen,
+    DisplayStartFailed,
+    DisplayNotFound,
+    StaleDisplay,
+    NotDisplayOwner,
+    NotAuthorized,
+    InvalidTarget,
+    InvalidRights,
+    InvalidTtl,
+    ClockOverflow,
+    ExpiryOverflow,
+    RightMissing,
+    AccessDenied,
+    RightsEscalation,
+    DelegationDepthExceeded,
+    CapabilityLimit,
+    CapabilityNotFound,
+    WrongHolder,
+    Revoked,
+    Expired,
+    AlreadyRevoked,
+    AlreadyClosed,
+    TeardownIncomplete,
+}
+
+/// Structural invariant violations reported by [[Realm.audit]]. Empty means the model's
+/// invariants hold; a non-empty list is an explicit model failure, never a quiet skip.
+@derive(Eq, Show, Copy)
+pub enum Violation {
+    DuplicateSessionId,
+    DuplicateDisplayNumber,
+    SessionCapacityExceeded,
+    DisplayCapacityExceeded,
+    MemoryAccounting,
+    SessionDisplayMismatch,
+    DisplayOwnerMismatch,
+    HeldDisplayStateMismatch,
+    DuplicateCapabilityId,
+    CapabilityLimitExceeded,
+    CapabilityShape,
+    CapabilityLineage,
+    CapabilityRightsEscalation,
+    CapabilityExpiryEscalation,
+    CapabilityRevokedAncestor,
+    CapabilityDeadHolder,
+    CapabilityDeadIssuer,
+    CapabilityStaleDisplay,
+    CapabilityHeldDisplay,
+}
+
+/// The deterministic session/display/capability model realm. All state transitions take a
+/// logical clock tick count rather than wall time, so tests can be replayable.
+///
+/// Host-storage facade: all policy decisions delegate to the shared generic policy in
+/// `session_policy.blood`; this type retains the published Vec-backed host behavior and
+/// API. Freestanding callers use `GuestRealm` in `session_storage.blood`.
+pub struct Realm {
+    priv config: Config,
+    priv clock: u64,
+    priv next_session: u64,
+    priv next_cap: u64,
+    priv sessions: Vec<Session>,
+    priv displays: Vec<DisplayRecord>,
+    priv caps: Vec<Capability>,
+    priv memory_used: u64,
+    priv fail_start_once: Option<SessionId>,
+    priv fail_teardown_once: Option<SessionId>,
+}
+
+impl PolicyStore for Realm {
+    fn p_config(r: Self) -> Config { r.config }
+    fn p_clock(r: Self) -> u64 { r.clock }
+    fn p_set_clock(mut r: Self, value: u64) { r.clock = value }
+    fn p_next_session(r: Self) -> u64 { r.next_session }
+    fn p_set_next_session(mut r: Self, value: u64) { r.next_session = value }
+    fn p_next_cap(r: Self) -> u64 { r.next_cap }
+    fn p_set_next_cap(mut r: Self, value: u64) { r.next_cap = value }
+    fn p_memory_used(r: Self) -> u64 { r.memory_used }
+    fn p_set_memory_used(mut r: Self, value: u64) { r.memory_used = value }
+    fn p_fail_start_once(r: Self) -> Option<SessionId> { r.fail_start_once }
+    fn p_set_fail_start_once(mut r: Self, value: Option<SessionId>) { r.fail_start_once = value }
+    fn p_fail_teardown_once(r: Self) -> Option<SessionId> { r.fail_teardown_once }
+    fn p_set_fail_teardown_once(mut r: Self, value: Option<SessionId>) { r.fail_teardown_once = value }
+    fn p_session_capacity(r: Self) -> u64 { std.u64.MAX }
+    fn p_display_capacity(r: Self) -> u64 { std.u64.MAX }
+    fn p_cap_capacity(r: Self) -> u64 { std.u64.MAX }
+    fn p_sessions_len(r: Self) -> u64 { r.sessions.len() }
+    fn p_session_at(r: Self, index: u64) -> Session { r.sessions[index] }
+    fn p_set_session_at(mut r: Self, index: u64, value: Session) { r.sessions[index] = value }
+    fn p_push_session(mut r: Self, value: Session) { r.sessions.push(value) }
+    fn p_displays_len(r: Self) -> u64 { r.displays.len() }
+    fn p_display_at(r: Self, index: u64) -> DisplayRecord { r.displays[index] }
+    fn p_set_display_at(mut r: Self, index: u64, value: DisplayRecord) { r.displays[index] = value }
+    fn p_push_display(mut r: Self, value: DisplayRecord) { r.displays.push(value) }
+    fn p_caps_len(r: Self) -> u64 { r.caps.len() }
+    fn p_cap_at(r: Self, index: u64) -> Capability { r.caps[index] }
+    fn p_set_cap_at(mut r: Self, index: u64, value: Capability) { r.caps[index] = value }
+    fn p_push_cap(mut r: Self, value: Capability) { r.caps.push(value) }
+    /// Host Vec retention intentionally keeps all Closed/revoked records for inspection.
+    fn p_reclaim_session(mut r: Self) -> bool {
+        let retained = r.sessions.len()
+        let _ = retained
+        false
+    }
+    /// Host Vec has unbounded record retention; live-capability quota is enforced by policy.
+    fn p_reclaim_capability(mut r: Self, now: u64) -> bool {
+        let retained = r.caps.len()
+        let _ = retained
+        let _ = now
+        false
+    }
+    /// Host Vec retains every issued session record, so no absent id is a tombstone.
+    fn p_reclaimed_session_closed(r: Self, id: SessionId) -> bool {
+        let retained = r.sessions.len()
+        let _ = retained
+        let _ = id
+        false
+    }
+}
+
+impl ViolationSink for Vec<Violation> {
+    fn emit(mut v: Self, violation: Violation) {
+        v.push(violation)
+    }
+}
+
+/// Creates an empty realm after validating the finite bounds.
+pub fn Realm.new(config: Config) -> Realm fails { Failure } {
+    let r = Realm {
+        config,
+        clock: 0u64,
+        next_session: 1u64,
+        next_cap: 1u64,
+        sessions: [],
+        displays: [],
+        caps: [],
+        memory_used: 0u64,
+        fail_start_once: Option.None,
+        fail_teardown_once: Option.None,
+    }
+    policy_init_displays(mut r, config)?
+    r
+}
+
+/// Current logical clock tick.
+pub fn Realm.now(r: Realm) -> u64 {
+    r.clock
+}
+
+/// Configuration this realm was built with.
+pub fn Realm.config(r: Realm) -> Config {
+    r.config
+}
+
+/// Advances the logical clock by one tick. Fails [[Failure.ClockOverflow]] without
+/// mutating the clock when it is already at `std.u64.MAX`.
+pub fn Realm.tick(mut r: Realm) -> () fails { Failure } {
+    policy_tick(mut r)?
+}
+
+/// Advances the logical clock by `ticks` (`0` is a no-op). Fails [[Failure.ClockOverflow]]
+/// before any mutation when `clock + ticks` would overflow `u64`.
+pub fn Realm.advance(mut r: Realm, ticks: u64) -> () fails { Failure } {
+    policy_advance(mut r, ticks)?
+}
+
+/// Injects a one-shot display-start failure for `session` (targeted fault injection at the
+/// resource boundary, rather than real process/X-server outages).
+pub fn Realm.fail_next_display_start(mut r: Realm, session: SessionId) {
+    policy_fail_next_display_start(mut r, session)
+}
+
+/// Injects a one-shot teardown failure for `session` (simulates cleanup that leaves a held
+/// display and requires an explicit retry).
+pub fn Realm.fail_next_teardown(mut r: Realm, session: SessionId) {
+    policy_fail_next_teardown(mut r, session)
+}
+
+/// Snapshot of one session.
+pub fn Realm.session(r: Realm, id: SessionId) -> Option<Session> {
+    policy_session(r, id)
+}
+
+/// Session state, if present.
+pub fn Realm.session_state(r: Realm, id: SessionId) -> Option<SessionState> {
+    policy_session_state(r, id)
+}
+
+/// Display owned (or held after failed teardown) by `session`, if any.
+pub fn Realm.display_of(r: Realm, session: SessionId) -> Option<Display> {
+    policy_display_of(r, session)
+}
+
+/// Occupancy of a display handle; a mismatched generation or unknown number is [[DisplayStatus.Stale]].
+pub fn Realm.display_status(r: Realm, display: Display) -> DisplayStatus {
+    policy_display_status(r, display)
+}
+
+/// Abstract memory units currently held by private displays.
+pub fn Realm.memory_used(r: Realm) -> u64 {
+    policy_memory_used(r)
+}
+
+/// Public capability snapshot, if present.
+pub fn Realm.capability(r: Realm, id: CapId) -> Option<Capability> {
+    policy_capability(r, id)
+}
+
+/// All capability records held by `holder` (live, expired, and revoked).
+pub fn Realm.capabilities_of(r: Realm, holder: SessionId) -> Vec<Capability> {
+    let out: Vec<Capability> = []
+    for i in 0..r.caps.len() {
+        if r.caps[i].holder == holder {
+            out.push(r.caps[i])
+        }
+    }
+    out
+}
+
+/// Number of capabilities currently live (unrevoked and unexpired).
+pub fn Realm.active_capabilities(r: Realm) -> u64 {
+    policy_active_capabilities(r)
+}
+
+/// Number of non-closed sessions (live or failed awaiting cleanup).
+pub fn Realm.active_sessions(r: Realm) -> u64 {
+    policy_active_sessions(r)
+}
+
+/// Number of private agent displays currently owned or held.
+pub fn Realm.active_displays(r: Realm) -> u64 {
+    policy_active_displays(r)
+}
+
+/// Creates a session. Headless agents start with no display; the one human session owns the
+/// main display from creation. Failure leaves no phantom session or display.
+pub fn Realm.create_session(mut r: Realm, kind: SessionKind) -> SessionId fails { Failure } {
+    policy_create_session(mut r, kind)?
+}
+
+/// Opens the first free private display for a headless session. Charges bounded memory and
+/// records an explicit failed state if startup fault injection fires. Human sessions already
+/// own the main display and cannot open a private one.
+pub fn Realm.open_display(mut r: Realm, session: SessionId) -> Display fails { Failure } {
+    policy_open_display(mut r, session)?
+}
+
+/// Ends `target`. A session may end itself; a live human session may end a headless agent.
+/// No agent may end a human or sibling session. Teardown revokes capabilities immediately and
+/// either releases the display or leaves it explicitly held in a failed state for retry.
+pub fn Realm.close_session(mut r: Realm, actor: SessionId, target: SessionId) -> () fails { Failure } {
+    policy_close_session(mut r, actor, target)?
+}
+
+/// Grants a bounded capability on a display owned by `owner` to a live `target` session.
+/// The root grant has depth 1; rights must be non-empty and TTL must be within bounds.
+pub fn Realm.grant(
+    mut r: Realm,
+    owner: SessionId,
+    target: SessionId,
+    display: Display,
+    rights: Rights,
+    ttl_ticks: u64,
+) -> CapId fails { Failure } {
+    policy_grant(mut r, owner, target, display, rights, ttl_ticks)?
+}
+
+/// Delegates a subset of a held capability to another live session. Requires the Delegate
+/// right, enforces rights attenuation, depth bound, TTL clipping to the parent expiry, and
+/// the live-capability quota.
+pub fn Realm.delegate(
+    mut r: Realm,
+    actor: SessionId,
+    parent: CapId,
+    target: SessionId,
+    rights: Rights,
+    ttl_ticks: u64,
+) -> CapId fails { Failure } {
+    policy_delegate(mut r, actor, parent, target, rights, ttl_ticks)?
+}
+
+/// Revokes a capability and every descendant. A display owner, the capability issuer, or the
+/// holder may revoke. Returns the count of newly revoked records (target plus descendants).
+pub fn Realm.revoke(mut r: Realm, actor: SessionId, cap: CapId) -> u64 fails { Failure } {
+    policy_revoke(mut r, actor, cap)?
+}
+
+/// Ambient authorization check: succeeds for the live display owner or for any live
+/// capability held by `actor` that targets this display generation and includes `right`.
+pub fn Realm.check(r: Realm, actor: SessionId, display: Display, right: Right) -> () fails { Failure } {
+    policy_check(r, actor, display, right)?
+}
+
+/// Explicit-token authorization: validates that `actor` holds `cap`, its lineage is live,
+/// it includes `right`, and its target display generation is current and owned.
+pub fn Realm.use_capability(
+    r: Realm,
+    actor: SessionId,
+    cap: CapId,
+    right: Right,
+) -> Display fails { Failure } {
+    policy_use_capability(r, actor, cap, right)?
+}
+
+/// Structural invariant audit. Tests assert this returns an empty vector; any entry is an
+/// explicit model failure.
+pub fn Realm.audit(r: Realm) -> Vec<Violation> {
+    let issues: Vec<Violation> = []
+    policy_audit(r, mut issues)
+    issues
+}

@@ -1,0 +1,560 @@
+/// Actual Blood regression fixtures for the team-quota-release host + bounded
+/// tombstoning guest variant. Beyond IC-1..IC-8: close/revoke/reuse/expiry/
+/// fault-retry interleavings, first-batch tombstone ordering, denial poststate,
+/// and stale-handle safety. Compiler/VM/native execution is deferred; see
+/// STATUS.md in verification/sessions/bounded-storage/.
+namespace sessions.interleaving_quota_tests;
+
+priv fn cfg(
+    max_sessions: u64,
+    max_displays: u64,
+    budget: u64,
+    max_depth: u64,
+    max_ttl: u64,
+    max_caps: u64,
+) -> sessions.Config {
+    sessions.Config {
+        max_sessions,
+        max_displays,
+        display_memory_units: 6u64,
+        memory_budget_units: budget,
+        max_delegation_depth: max_depth,
+        max_ttl_ticks: max_ttl,
+        max_capabilities: max_caps,
+        initial_display_generation: 0u64,
+    }
+}
+
+priv fn guest(c: sessions.Config) -> sessions.GuestRealm fails { sessions.Failure } {
+    let g = sessions.GuestRealm.empty()
+    g.init_guest(c)?
+    g
+}
+
+priv fn main_of(r: sessions.Realm, who: sessions.SessionId) -> sessions.Display {
+    match r.display_of(who) {
+        .Some(d) => d,
+        .None => {
+            assert false
+            sessions.Display { number: 0u64, generation: 0u64 }
+        }
+    }
+}
+
+priv fn gmain_of(g: sessions.GuestRealm, who: sessions.SessionId) -> sessions.Display {
+    match g.display_of(who) {
+        .Some(d) => d,
+        .None => {
+            assert false
+            sessions.Display { number: 0u64, generation: 0u64 }
+        }
+    }
+}
+
+test "interleaving quota delegated expiry pressure revoke retry" {
+    let c = cfg(4u64, 1u64, 6u64, 3u64, 30u64, 16u64)
+    let r = sessions.Realm.new(c)?
+    let g = guest(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let gh = g.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let ga = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gb = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    assert h == gh && a == ga && b == gb && c0 == gc
+    let main = main_of(r, h)
+    let gmain = gmain_of(g, gh)
+    let cap1 = r.grant(h, a, main, sessions.Rights.all(), 4u64)?
+    let gcap1 = g.grant(gh, ga, gmain, sessions.Rights.all(), 4u64)?
+    let cap2 = r.delegate(a, cap1, b, sessions.Rights.view_only(), 4u64)?
+    let gcap2 = g.delegate(ga, gcap1, gb, sessions.Rights.view_only(), 4u64)?
+    assert cap1 == gcap1 && cap2 == gcap2
+    let i = 0u64
+    while i < 14u64 {
+        let live = r.grant(h, a, main, sessions.Rights.view_only(), 20u64)?
+        let glive = g.grant(gh, ga, gmain, sessions.Rights.view_only(), 20u64)?
+        assert live == glive && sessions.CapId.raw(live) == i + 3u64
+        i += 1u64
+    }
+    r.advance(4u64)?
+    g.advance(4u64)?
+    // Expired-unrevoked parent and child are retained by both host and quota guest.
+    match g.capability(gcap1) {
+        .Some(record) => { assert !record.revoked; assert record.expires_at == 4u64 }
+        .None => assert false,
+    }
+    match g.capability(gcap2) {
+        .Some(record) => { assert !record.revoked; assert record.expires_at == 4u64 }
+        .None => assert false,
+    }
+    let pressure = r.grant(h, c0, main, sessions.Rights.view_only(), 20u64)?
+    assert sessions.CapId.raw(pressure) == 17u64
+    assert (try g.grant(gh, gc, gmain, sessions.Rights.view_only(), 20u64))
+        is .Err(sessions.Failure.CapabilityLimit)
+    assert g.capability(sessions.CapId.from_raw(17u64)) is .None
+    assert g.capability(gcap1) is .Some(_)
+    assert g.capability(gcap2) is .Some(_)
+    assert r.revoke(h, cap1)? == 2u64
+    assert g.revoke(gh, gcap1)? == 2u64
+    match g.capability(gcap2) {
+        .Some(record) => assert record.revoked
+        .None => assert false,
+    }
+    let retry = r.grant(h, c0, main, sessions.Rights.view_only(), 20u64)?
+    let gretry = g.grant(gh, gc, gmain, sessions.Rights.view_only(), 20u64)?
+    assert sessions.CapId.raw(retry) == 18u64
+    assert sessions.CapId.raw(gretry) == 17u64
+    // Retry reclaims both revoked records into the fixed 8-slot tombstone history.
+    assert g.capability(gcap1) is .None
+    assert g.capability(gcap2) is .None
+    assert (try r.use_capability(b, cap2, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.use_capability(gb, gcap2, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try r.revoke(h, cap1)) is .Err(sessions.Failure.AlreadyRevoked)
+    assert (try g.revoke(gh, gcap1)) is .Err(sessions.Failure.AlreadyRevoked)
+    assert (try r.check(b, main, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.check(gb, gmain, sessions.Right.View))
+        is .Err(sessions.Failure.AccessDenied)
+    assert r.capability(cap1) is .Some(_)
+    assert r.capability(cap2) is .Some(_)
+    assert r.audit().len() == 0u64 && g.audit_ok()
+}
+
+test "interleaving quota first-batch tombstone retains later revoked saturation" {
+    let c = cfg(4u64, 1u64, 6u64, 3u64, 30u64, 16u64)
+    let r = sessions.Realm.new(c)?
+    let g = guest(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let gh = g.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let ga = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gb = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_of(r, h)
+    let gmain = gmain_of(g, gh)
+    let cid = 1u64
+    while cid <= 16u64 {
+        let target = if cid <= 8u64 { c0 } else { a }
+        let gtarget = if cid <= 8u64 { gc } else { ga }
+        let cap = r.grant(h, target, main, sessions.Rights.view_only(), 20u64)?
+        let gcap = g.grant(gh, gtarget, gmain, sessions.Rights.view_only(), 20u64)?
+        assert cap == gcap && sessions.CapId.raw(cap) == cid
+        cid += 1u64
+    }
+    let early = 1u64
+    while early <= 8u64 {
+        assert r.revoke(h, sessions.CapId.from_raw(early))? == 1u64
+        assert g.revoke(gh, sessions.CapId.from_raw(early))? == 1u64
+        early += 1u64
+    }
+    let pressure = r.grant(h, b, main, sessions.Rights.view_only(), 20u64)?
+    let gpressure = g.grant(gh, gb, gmain, sessions.Rights.view_only(), 20u64)?
+    assert pressure == gpressure && sessions.CapId.raw(pressure) == 17u64
+    // First tombstone batch is oldest revoked ids 1..8; later revoked 9..16 stay retained.
+    assert g.capability(sessions.CapId.from_raw(1u64)) is .None
+    assert g.capability(sessions.CapId.from_raw(8u64)) is .None
+    assert g.capability(sessions.CapId.from_raw(9u64)) is .Some(_)
+    let late = 9u64
+    while late <= 16u64 {
+        assert r.revoke(h, sessions.CapId.from_raw(late))? == 1u64
+        assert g.revoke(gh, sessions.CapId.from_raw(late))? == 1u64
+        late += 1u64
+    }
+    let next = 18u64
+    while next <= 24u64 {
+        let live = r.grant(h, b, main, sessions.Rights.view_only(), 20u64)?
+        let glive = g.grant(gh, gb, gmain, sessions.Rights.view_only(), 20u64)?
+        assert live == glive && sessions.CapId.raw(live) == next
+        next += 1u64
+    }
+    let cap25 = r.grant(h, a, main, sessions.Rights.view_only(), 20u64)?
+    assert sessions.CapId.raw(cap25) == 25u64
+    assert (try g.grant(gh, ga, gmain, sessions.Rights.view_only(), 20u64))
+        is .Err(sessions.Failure.CapabilityLimit)
+    let cap26 = r.grant(h, a, main, sessions.Rights.view_only(), 20u64)?
+    assert sessions.CapId.raw(cap26) == 26u64
+    assert (try g.grant(gh, ga, gmain, sessions.Rights.view_only(), 20u64))
+        is .Err(sessions.Failure.CapabilityLimit)
+    // Host retains all 1..26; quota tombstones only 1..8, so later revoked id9
+    // remains a live-table revoked snapshot (Some) and still denies fail-closed.
+    match r.capability(sessions.CapId.from_raw(1u64)) {
+        .Some(record) => assert record.revoked
+        .None => assert false,
+    }
+    match r.capability(sessions.CapId.from_raw(9u64)) {
+        .Some(record) => assert record.revoked
+        .None => assert false,
+    }
+    match g.capability(sessions.CapId.from_raw(9u64)) {
+        .Some(record) => assert record.revoked
+        .None => assert false,
+    }
+    match g.capability(sessions.CapId.from_raw(11u64)) {
+        .Some(record) => assert record.revoked
+        .None => assert false,
+    }
+    assert g.capability(sessions.CapId.from_raw(25u64)) is .None
+    assert g.capability(sessions.CapId.from_raw(26u64)) is .None
+    assert r.capability(cap25) is .Some(_)
+    assert r.capability(cap26) is .Some(_)
+    assert (try r.use_capability(a, sessions.CapId.from_raw(9u64), sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.use_capability(ga, sessions.CapId.from_raw(9u64), sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try r.use_capability(b, sessions.CapId.from_raw(9u64), sessions.Right.View))
+        is .Err(sessions.Failure.WrongHolder)
+    assert (try g.use_capability(gb, sessions.CapId.from_raw(9u64), sessions.Right.View))
+        is .Err(sessions.Failure.WrongHolder)
+    assert (try r.revoke(h, sessions.CapId.from_raw(9u64)))
+        is .Err(sessions.Failure.AlreadyRevoked)
+    assert (try g.revoke(gh, sessions.CapId.from_raw(9u64)))
+        is .Err(sessions.Failure.AlreadyRevoked)
+    assert r.check(a, main, sessions.Right.View)? == ()
+    assert (try g.check(ga, gmain, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try r.check(c0, main, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.check(gc, gmain, sessions.Right.View))
+        is .Err(sessions.Failure.AccessDenied)
+    assert r.audit().len() == 0u64 && g.audit_ok()
+}
+
+test "interleaving quota mixed revoked expired ambient denial" {
+    let c = cfg(4u64, 1u64, 6u64, 3u64, 30u64, 16u64)
+    let r = sessions.Realm.new(c)?
+    let g = guest(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let gh = g.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let ga = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gb = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_of(r, h)
+    let gmain = gmain_of(g, gh)
+    let cap1 = r.grant(h, a, main, sessions.Rights.view_only(), 5u64)?
+    let gcap1 = g.grant(gh, ga, gmain, sessions.Rights.view_only(), 5u64)?
+    let cap2 = r.grant(h, a, main, sessions.Rights.view_only(), 4u64)?
+    let gcap2 = g.grant(gh, ga, gmain, sessions.Rights.view_only(), 4u64)?
+    assert cap1 == gcap1 && cap2 == gcap2
+    let i = 0u64
+    while i < 14u64 {
+        let live = r.grant(h, c0, main, sessions.Rights.view_only(), 20u64)?
+        let glive = g.grant(gh, gc, gmain, sessions.Rights.view_only(), 20u64)?
+        assert live == glive && sessions.CapId.raw(live) == i + 3u64
+        i += 1u64
+    }
+    r.advance(4u64)?
+    g.advance(4u64)?
+    assert r.revoke(h, cap1)? == 1u64
+    assert g.revoke(gh, gcap1)? == 1u64
+    let pressure = r.grant(h, b, main, sessions.Rights.view_only(), 20u64)?
+    let gpressure = g.grant(gh, gb, gmain, sessions.Rights.view_only(), 20u64)?
+    assert pressure == gpressure && sessions.CapId.raw(pressure) == 17u64
+    // Quota tombstones revoked cap1; retained expired cap2 becomes the first match.
+    match r.capability(cap1) {
+        .Some(record) => assert record.revoked
+        .None => assert false,
+    }
+    assert g.capability(gcap1) is .None
+    match g.capability(gcap2) {
+        .Some(record) => { assert !record.revoked; assert record.expires_at == 4u64 }
+        .None => assert false,
+    }
+    assert (try r.use_capability(a, cap1, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.use_capability(ga, gcap1, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try r.use_capability(a, cap2, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+    assert (try g.use_capability(ga, gcap2, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+    assert (try r.revoke(h, cap1)) is .Err(sessions.Failure.AlreadyRevoked)
+    assert (try g.revoke(gh, gcap1)) is .Err(sessions.Failure.AlreadyRevoked)
+    assert (try r.check(a, main, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.check(ga, gmain, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+    assert r.audit().len() == 0u64 && g.audit_ok()
+}
+
+test "interleaving quota denied close preserves armed fault and stale reuse" {
+    let c = cfg(4u64, 1u64, 6u64, 3u64, 10u64, 8u64)
+    let r = sessions.Realm.new(c)?
+    let g = guest(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let gh = g.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let ga = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gb = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_of(r, h)
+    let gmain = gmain_of(g, gh)
+    let da = r.open_display(a)?
+    let gda = g.open_display(ga)?
+    assert da == gda && da.number == 101u64 && da.generation == 1u64
+    let cap1 = r.grant(h, b, main, sessions.Rights.all(), 8u64)?
+    let gcap1 = g.grant(gh, gb, gmain, sessions.Rights.all(), 8u64)?
+    let cap2 = r.grant(a, b, da, sessions.Rights.view_only(), 8u64)?
+    let gcap2 = g.grant(ga, gb, gda, sessions.Rights.view_only(), 8u64)?
+    let cap3 = r.delegate(b, cap1, c0, sessions.Rights.view_only(), 8u64)?
+    let gcap3 = g.delegate(gb, gcap1, gc, sessions.Rights.view_only(), 8u64)?
+    let cap4 = r.grant(h, a, main, sessions.Rights.view_only(), 8u64)?
+    let gcap4 = g.grant(gh, ga, gmain, sessions.Rights.view_only(), 8u64)?
+    assert cap1 == gcap1 && cap2 == gcap2 && cap3 == gcap3 && cap4 == gcap4
+    r.fail_next_teardown(a)
+    g.fail_next_teardown(ga)
+    assert (try r.close_session(b, a)) is .Err(sessions.Failure.NotAuthorized)
+    assert (try g.close_session(gb, ga)) is .Err(sessions.Failure.NotAuthorized)
+    assert r.display_status(da) == sessions.DisplayStatus.Owned { owner: a }
+    assert g.display_status(gda) == sessions.DisplayStatus.Owned { owner: ga }
+    assert r.use_capability(b, cap2, sessions.Right.View)? == da
+    assert g.use_capability(gb, gcap2, sessions.Right.View)? == gda
+    assert (try r.close_session(h, a)) is .Err(sessions.Failure.TeardownIncomplete)
+    assert (try g.close_session(gh, ga)) is .Err(sessions.Failure.TeardownIncomplete)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed {
+            reason: sessions.SessionFailure.TeardownIncomplete,
+        })
+    assert g.session_state(ga)
+        == Option.Some(sessions.SessionState.Failed {
+            reason: sessions.SessionFailure.TeardownIncomplete,
+        })
+    assert r.display_status(da) == sessions.DisplayStatus.Held { owner: a }
+    assert g.display_status(gda) == sessions.DisplayStatus.Held { owner: ga }
+    assert r.memory_used() == 6u64 && g.memory_used() == 6u64
+    assert (try r.use_capability(b, cap2, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.use_capability(gb, gcap2, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try r.use_capability(a, cap4, sessions.Right.View))
+        is .Err(sessions.Failure.SessionFailed)
+    assert (try g.use_capability(ga, gcap4, sessions.Right.View))
+        is .Err(sessions.Failure.SessionFailed)
+    assert r.use_capability(c0, cap3, sessions.Right.View)? == main
+    assert g.use_capability(gc, gcap3, sessions.Right.View)? == gmain
+    assert (try r.check(b, da, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.check(gb, gda, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try r.close_session(b, a)) is .Err(sessions.Failure.NotAuthorized)
+    assert (try g.close_session(gb, ga)) is .Err(sessions.Failure.NotAuthorized)
+    assert r.display_status(da) == sessions.DisplayStatus.Held { owner: a }
+    assert g.display_status(gda) == sessions.DisplayStatus.Held { owner: ga }
+    r.close_session(a, a)?
+    g.close_session(ga, ga)?
+    assert r.display_status(da) == sessions.DisplayStatus.Free
+    assert g.display_status(gda) == sessions.DisplayStatus.Free
+    assert r.memory_used() == 0u64 && g.memory_used() == 0u64
+    assert (try r.close_session(a, a)) is .Err(sessions.Failure.AlreadyClosed)
+    assert (try g.close_session(ga, ga)) is .Err(sessions.Failure.AlreadyClosed)
+    let da2 = r.open_display(b)?
+    let gda2 = g.open_display(gb)?
+    assert da2 == gda2 && da2.number == 101u64 && da2.generation == 2u64
+    assert r.display_status(da) == sessions.DisplayStatus.Stale
+    assert g.display_status(gda) == sessions.DisplayStatus.Stale
+    assert (try r.open_display(b)) is .Err(sessions.Failure.DisplayAlreadyOpen)
+    assert (try g.open_display(gb)) is .Err(sessions.Failure.DisplayAlreadyOpen)
+    assert (try r.use_capability(b, cap2, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.use_capability(gb, gcap2, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert r.audit().len() == 0u64 && g.audit_ok()
+}
+
+test "interleaving quota failed sessions pinned through compaction" {
+    let c = cfg(8u64, 2u64, 12u64, 3u64, 10u64, 8u64)
+    let r = sessions.Realm.new(c)?
+    let g = guest(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let gh = g.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let ga = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    r.fail_next_display_start(a)
+    g.fail_next_display_start(ga)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    assert (try g.open_display(ga)) is .Err(sessions.Failure.DisplayStartFailed)
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gb = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let db = r.open_display(b)?
+    let gdb = g.open_display(gb)?
+    assert db == gdb && db.number == 101u64 && db.generation == 1u64
+    r.fail_next_teardown(b)
+    g.fail_next_teardown(gb)
+    assert (try r.close_session(b, b)) is .Err(sessions.Failure.TeardownIncomplete)
+    assert (try g.close_session(gb, gb)) is .Err(sessions.Failure.TeardownIncomplete)
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    r.close_session(c0, c0)?
+    g.close_session(gc, gc)?
+    let d = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gd = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    r.close_session(d, d)?
+    g.close_session(gd, gd)?
+    let e = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let ge = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    r.close_session(e, e)?
+    g.close_session(ge, ge)?
+    let f = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gf = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let g0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gg = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    assert f == gf && g0 == gg
+    assert (try r.create_session(sessions.SessionKind.Human))
+        is .Err(sessions.Failure.MainDisplayInUse)
+    assert (try g.create_session(sessions.SessionKind.Human))
+        is .Err(sessions.Failure.MainDisplayInUse)
+    assert r.session(c0) is .Some(_) && g.session(gc) is .Some(_)
+    let s9 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gs9 = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    assert s9 == gs9 && sessions.SessionId.raw(s9) == 9u64
+    // Host retains all; quota guest compacts all Closed records (ids 4,5,6).
+    assert r.session(c0) is .Some(_) && r.session(d) is .Some(_) && r.session(e) is .Some(_)
+    assert g.session(gc) is .None && g.session(gd) is .None && g.session(ge) is .None
+    assert g.session_state(gc) == Option.Some(sessions.SessionState.Closed)
+    assert (try r.close_session(c0, c0)) is .Err(sessions.Failure.AlreadyClosed)
+    assert (try g.close_session(gc, gc)) is .Err(sessions.Failure.AlreadyClosed)
+    assert (try r.open_display(c0)) is .Err(sessions.Failure.SessionClosed)
+    assert (try g.open_display(gc)) is .Err(sessions.Failure.SessionClosed)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed {
+            reason: sessions.SessionFailure.DisplayStartFailed,
+        })
+    assert g.session_state(ga)
+        == Option.Some(sessions.SessionState.Failed {
+            reason: sessions.SessionFailure.DisplayStartFailed,
+        })
+    assert r.session_state(b)
+        == Option.Some(sessions.SessionState.Failed {
+            reason: sessions.SessionFailure.TeardownIncomplete,
+        })
+    assert g.session_state(gb)
+        == Option.Some(sessions.SessionState.Failed {
+            reason: sessions.SessionFailure.TeardownIncomplete,
+        })
+    assert r.display_status(db) == sessions.DisplayStatus.Held { owner: b }
+    assert g.display_status(gdb) == sessions.DisplayStatus.Held { owner: gb }
+    r.close_session(a, a)?
+    g.close_session(ga, ga)?
+    r.close_session(b, b)?
+    g.close_session(gb, gb)?
+    assert r.display_status(db) == sessions.DisplayStatus.Free
+    assert g.display_status(gdb) == sessions.DisplayStatus.Free
+    assert r.memory_used() == 0u64 && g.memory_used() == 0u64
+    let s10 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gs10 = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    assert s10 == gs10 && sessions.SessionId.raw(s10) == 10u64
+    // Fixed table is below its 8-record pressure threshold for quota here, so
+    // Closed ids 2 and 3 remain observable snapshots while 5 and 6 stay compacted.
+    assert r.session(a) is .Some(_) && g.session(ga) is .Some(_)
+    assert r.session(b) is .Some(_) && g.session(gb) is .Some(_)
+    assert g.session(gd) is .None && g.session(ge) is .None
+    assert g.session_state(ga) == Option.Some(sessions.SessionState.Closed)
+    assert g.session_state(gb) == Option.Some(sessions.SessionState.Closed)
+    assert (try g.close_session(sessions.SessionId.from_raw(5u64), sessions.SessionId.from_raw(5u64)))
+        is .Err(sessions.Failure.AlreadyClosed)
+    assert (try g.open_display(sessions.SessionId.from_raw(5u64)))
+        is .Err(sessions.Failure.SessionClosed)
+    assert (try r.close_session(sessions.SessionId.from_raw(5u64), sessions.SessionId.from_raw(5u64)))
+        is .Err(sessions.Failure.AlreadyClosed)
+    assert (try r.open_display(sessions.SessionId.from_raw(5u64)))
+        is .Err(sessions.Failure.SessionClosed)
+    assert r.audit().len() == 0u64 && g.audit_ok()
+}
+
+test "interleaving quota human main fault retry stale generation" {
+    let c = cfg(8u64, 1u64, 6u64, 3u64, 10u64, 8u64)
+    let r = sessions.Realm.new(c)?
+    let g = guest(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let gh = g.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let ga = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gb = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_of(r, h)
+    let gmain = gmain_of(g, gh)
+    let cap1 = r.grant(h, a, main, sessions.Rights.view_only(), 8u64)?
+    let gcap1 = g.grant(gh, ga, gmain, sessions.Rights.view_only(), 8u64)?
+    let cap2 = r.grant(h, b, main, sessions.Rights.view_only(), 8u64)?
+    let gcap2 = g.grant(gh, gb, gmain, sessions.Rights.view_only(), 8u64)?
+    let da = r.open_display(a)?
+    let gda = g.open_display(ga)?
+    let cap3 = r.grant(a, b, da, sessions.Rights.view_only(), 8u64)?
+    let gcap3 = g.grant(ga, gb, gda, sessions.Rights.view_only(), 8u64)?
+    assert cap1 == gcap1 && cap2 == gcap2 && cap3 == gcap3
+    r.fail_next_teardown(h)
+    g.fail_next_teardown(gh)
+    assert (try r.close_session(a, h)) is .Err(sessions.Failure.NotAuthorized)
+    assert (try g.close_session(ga, gh)) is .Err(sessions.Failure.NotAuthorized)
+    assert r.display_status(main) == sessions.DisplayStatus.Owned { owner: h }
+    assert g.display_status(gmain) == sessions.DisplayStatus.Owned { owner: gh }
+    assert r.use_capability(a, cap1, sessions.Right.View)? == main
+    assert g.use_capability(ga, gcap1, sessions.Right.View)? == gmain
+    assert (try r.close_session(h, h)) is .Err(sessions.Failure.TeardownIncomplete)
+    assert (try g.close_session(gh, gh)) is .Err(sessions.Failure.TeardownIncomplete)
+    assert r.session_state(h)
+        == Option.Some(sessions.SessionState.Failed {
+            reason: sessions.SessionFailure.TeardownIncomplete,
+        })
+    assert g.session_state(gh)
+        == Option.Some(sessions.SessionState.Failed {
+            reason: sessions.SessionFailure.TeardownIncomplete,
+        })
+    assert r.display_status(main) == sessions.DisplayStatus.Held { owner: h }
+    assert g.display_status(gmain) == sessions.DisplayStatus.Held { owner: gh }
+    assert r.memory_used() == 6u64 && g.memory_used() == 6u64
+    assert (try r.use_capability(a, cap1, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.use_capability(ga, gcap1, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert r.use_capability(b, cap3, sessions.Right.View)? == da
+    assert g.use_capability(gb, gcap3, sessions.Right.View)? == gda
+    assert (try r.create_session(sessions.SessionKind.Human))
+        is .Err(sessions.Failure.MainDisplayInUse)
+    assert (try g.create_session(sessions.SessionKind.Human))
+        is .Err(sessions.Failure.MainDisplayInUse)
+    r.close_session(h, h)?
+    g.close_session(gh, gh)?
+    assert r.display_status(main) == sessions.DisplayStatus.Free
+    assert g.display_status(gmain) == sessions.DisplayStatus.Free
+    assert r.memory_used() == 6u64 && g.memory_used() == 6u64
+    let h2 = r.create_session(sessions.SessionKind.Human)?
+    let gh2 = g.create_session(sessions.SessionKind.Human)?
+    assert h2 == gh2 && sessions.SessionId.raw(h2) == 5u64
+    assert r.display_status(main) == sessions.DisplayStatus.Stale
+    assert g.display_status(gmain) == sessions.DisplayStatus.Stale
+    let main2 = main_of(r, h2)
+    let gmain2 = gmain_of(g, gh2)
+    assert main2 == gmain2 && main2.number == 99u64 && main2.generation == 2u64
+    assert (try r.check(a, main, sessions.Right.View))
+        is .Err(sessions.Failure.StaleDisplay)
+    assert (try g.check(ga, gmain, sessions.Right.View))
+        is .Err(sessions.Failure.StaleDisplay)
+    assert (try r.use_capability(a, cap1, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try g.use_capability(ga, gcap1, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    match r.capability(cap2) {
+        .Some(record) => assert record.revoked
+        .None => assert false,
+    }
+    match g.capability(gcap2) {
+        .Some(record) => assert record.revoked
+        .None => assert false,
+    }
+    assert r.use_capability(b, cap3, sessions.Right.View)? == da
+    assert g.use_capability(gb, gcap3, sessions.Right.View)? == gda
+    assert r.audit().len() == 0u64 && g.audit_ok()
+}

@@ -589,8 +589,23 @@ class RepositoryCoordinationTests(unittest.TestCase):
             "verification/sessions/tests_recheck/recheck_requirements_tests.blood",
             "verification/sessions/tests_recheck/adversarial_recheck_tests.blood",
             "verification/sessions/run_recheck.sh",
+            "verification/sessions/bounded-storage/README.md",
+            "verification/sessions/bounded-storage/STATUS.md",
+            "verification/sessions/bounded-storage/HANDOFF.md",
+            "verification/sessions/bounded-storage/evidence/lightweight-verify.txt",
+            "verification/sessions/bounded-storage/evidence/fixture-discovery.txt",
+            "verification/sessions/bounded-storage/tests/test_mocked_gated.py",
         ):
             self.assertTrue((ROOT / path).is_file(), path)
+        bounded_status = (ROOT / "verification/sessions/bounded-storage/STATUS.md").read_text(encoding="utf-8")
+        self.assertIn("runtime status UNRUN", bounded_status)
+        self.assertFalse((ROOT / "verification/sessions/bounded-storage/evidence/gated").exists())
+        self.assertTrue(
+            any(
+                ref.get("path") == "verification/sessions/bounded-storage/README.md"
+                for ref in by_id["RC-COMP-SESS-01"]["evidence"]
+            )
+        )
 
         graph = v.load_json(ROOT, "coordination/dependency-graph.json")
         sessions_node = next(n for n in graph["nodes"] if n["id"] == "sessions-component-prototype")
@@ -609,6 +624,14 @@ class RepositoryCoordinationTests(unittest.TestCase):
         self.assertIn("Defect 1", verification_repo["scope"])
         self.assertIn("Limit 2", verification_repo["scope"])
         self.assertIn("enforcement", verification_repo["scope"].lower())
+        self.assertIn("bounded-storage", verification_repo["scope"])
+        graph_repo = next(n for n in graph["nodes"] if n["id"] == "sessions-component-prototype")
+        self.assertTrue(
+            any(
+                ref.get("path") == "verification/sessions/bounded-storage/STATUS.md"
+                for ref in graph_repo["evidence"]
+            )
+        )
 
         criteria = v.load_json(ROOT, "coordination/release-criteria.json")
         blocked = {rid for gate in criteria["gates"] for rid in gate["blocked_by_root_causes"]}

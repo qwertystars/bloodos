@@ -93,7 +93,13 @@ likewise adds no orchestration suite and remains outside preserve profiles;
 its 22 synthetic tests, 22 independent controls, fixture identity,
 clean-snapshot portability, privacy checks, and real rc=1 refusal are static
 Python/unittest evidence only, with no activation, build, QEMU, runtime, or
-release claim. The additive
+release claim. The opt-in static/model-only
+`verification/sessions/bounded-storage/` package adds no new orchestration
+suite and is covered via the existing `verification/sessions` preserve-path
+hash with no heavy or gated run; its mocked-command checks and snapshot/model
+refusals are synthetic static evidence only, runtime status is **UNRUN** with
+`evidence/gated/` absent, and no compiler, VM/native, QEMU, enforcement,
+booted-OS, or release claim follows. The additive
 `boot/task-guest-v1/` lightweight scheduler/IPC
 overlay also adds no orchestration suite; its host-static runner stays
 lightweight/outside heavy orchestration and only the existing `boot` preserve
@@ -172,9 +178,11 @@ or silently skipped.
   and current config/orchestrator hashes. The latest refresh was generated from
   an isolated clean hydrated tree at the intended snapshot containing tracked
   decoder/vm/task/serial/journal lanes, the published static/stage-only
-  map-guest-v1 overlay, and the contract-provider-candidate package, excluding
-  concurrent untracked stack-analysis overlays, generated `__pycache__/`, and
-  runner logs. Staged/committed clean-export parity
+  map-guest-v1 overlay, the contract-provider-candidate package, and the
+  opt-in static/model-only bounded-storage package under
+  `verification/sessions/`, excluding concurrent untracked guest/stack-analysis
+  overlays, generated `__pycache__/`, and runner logs. Staged/committed
+  clean-export parity
   is intentionally left for the Git owner after staging; do not edit historical
   orchestration outputs to force parity. Sanitization changed only historical
   coordination evidence private home-path text (`/home/<actual-user>` ->
@@ -452,7 +460,8 @@ after any later serial/VM integration):
    concurrent untracked overlays. Materialize a clean isolated tree from
    tracked files (`git ls-files`/`git archive` at the published commit, or
    read-only `GIT_DIR`/`GIT_WORK_TREE`) plus only intentionally unpublished
-   overlay directories (`boot/journal-guest-v1`, `boot/map-guest-v1`, or
+   overlay directories (`boot/journal-guest-v1`, `boot/map-guest-v1`,
+   `verification/sessions/bounded-storage`, or
    `toolchain/contract-provider-candidate` before their own publication;
    tracked published decoder/vm/task/serial/journal lanes are already included
    by the published commit). Hardlink or copy only the pinned hydrated compatibility

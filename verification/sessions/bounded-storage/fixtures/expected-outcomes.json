@@ -1,0 +1,407 @@
+{
+  "cross_variant_fixture_isolation": [
+    {
+      "allowed_variant": "published_host",
+      "classification": "isolated_comparison_control",
+      "fixture": "lifetime_published_host_fixtures.blood",
+      "forbidden_variants": [
+        "ready",
+        "quota_release"
+      ],
+      "reason": "Published host fixtures are a separate control package; keep host retention assertions isolated from guest reclamation policies."
+    },
+    {
+      "allowed_variant": "ready",
+      "classification": "incompatible_policy_do_not_merge",
+      "fixture": "lifetime_authority_ready_fixtures.blood",
+      "forbidden_variants": [
+        "published_host",
+        "quota_release"
+      ],
+      "reason": "Expects ready guest dead-leaf reclamation, no tombstones, expired-unrevoked reclaim on pressure, and 25th/26th revoked grants; quota retains expired-unrevoked, tombstones newest revoked batch, and fails 25th grant CapabilityLimit."
+    },
+    {
+      "allowed_variant": "quota_release",
+      "classification": "incompatible_policy_do_not_merge",
+      "fixture": "lifetime_quota_review_fixtures.blood",
+      "forbidden_variants": [
+        "published_host",
+        "ready"
+      ],
+      "reason": "Requires quota-only GenerationExhausted/initial_display_generation API and expects retained expired-unrevoked plus tombstone saturation and 25th/26th CapabilityLimit; incompatible with ready source/API."
+    },
+    {
+      "allowed_variant": "published_host",
+      "classification": "isolated_comparison_control",
+      "fixture": "interleaving_published_host_fixtures.blood",
+      "forbidden_variants": [
+        "ready",
+        "quota_release"
+      ],
+      "reason": "Published host interleaving fixture uses only published host API and host retention/tombstone denials; no GuestRealm or quota API."
+    },
+    {
+      "allowed_variant": "ready",
+      "classification": "incompatible_policy_do_not_merge",
+      "fixture": "interleaving_ready_fixtures.blood",
+      "forbidden_variants": [
+        "published_host",
+        "quota_release"
+      ],
+      "reason": "Ready interleaving fixture expects dead-leaf reclamation, no tombstones, expired-unrevoked reclamation on pressure, and 25th/26th grant acceptance; quota retains/tombstones and rejects without quota-only API."
+    },
+    {
+      "allowed_variant": "quota_release",
+      "classification": "incompatible_policy_do_not_merge",
+      "fixture": "interleaving_quota_fixtures.blood",
+      "forbidden_variants": [
+        "published_host",
+        "ready"
+      ],
+      "reason": "Quota interleaving fixture uses initial_display_generation and expects tombstone/retained-revoked saturation and CapabilityLimit pre-mutation; incompatible with published/ready source and API."
+    }
+  ],
+  "expected_scenario_outcomes": {
+    "close_retry": {
+      "published_host": "fault -> Failed(Held,memory=6), retry -> Closed/Free/memory=0; host retains all 9 records at pressure",
+      "quota_release": "same fail-closed retry/display generation; quota_guest compacts all Closed snapshots at 8-record pressure",
+      "ready": "same fail-closed retry/display generation; ready_guest reclaims only first Closed id2 at 8-record pressure"
+    },
+    "epoch_expiry": {
+      "published_host": "now >= expires_at -> Expired; expired-unrevoked retained; pressure grants id17 then post-revoke retry id18",
+      "quota_release": "quota_host matches published; quota_guest retains expired-unrevoked and fails explicit CapabilityLimit pre-mutation; failed attempt consumes no id",
+      "ready": "ready_host matches published; ready_guest reclaims expired-unrevoked leaf on pressure and grants id17"
+    },
+    "long_lived_grants": {
+      "published_host": "live long-lived grant retained; revoked snapshots retained; host accepts pressure id17",
+      "quota_release": "quota_host matches published for legal ids; quota_guest tombstones newest revoked batch (8 tombstones), retains 9 records, and denies stale handles fail-closed",
+      "ready": "ready_host matches published; ready_guest reclaims dead leaf id2 (use/revoke report CapabilityNotFound; holder-b ambient check stays Revoked via retained revoked ids 3..16); quota_guest tombstones ids 9..16 and retains id2 revoked"
+    },
+    "slot_reuse": {
+      "published_host": "all records retained; new ids monotonic; stale handles denied",
+      "quota_release": "quota_host matches ready/published host; quota_guest tombstones ids 9..16, retains 1..8 revoked, compacts all Closed snapshots; new cap17 holder-only",
+      "ready": "ready_host retains all 9 session records and 17 cap records; ready_guest reclaims cap1 only and one Closed session snapshot (id3 removed, id4 Closed snapshot retained); new cap17 holder-only"
+    },
+    "tombstone_eviction": {
+      "published_host": "all 24 revoked retained; hosts accept 25th/26th grants",
+      "quota_release": "host parity; quota_guest tombstones 9..16, retains 1..8 and 17..24 revoked, rejects 25th/26th with CapabilityLimit pre-mutation and keeps next_cap=25",
+      "ready": "host parity; ready_guest evicts oldest dead leaves, keeps 9..24 revoked, accepts 25th/26th grants"
+    }
+  },
+  "incompatibility_classes": [
+    {
+      "class": "snapshot_vs_state_parity",
+      "classification": "expected_semantic_divergence_fail_closed",
+      "id": "IC-1",
+      "outcome": "Reclaimed Closed session or capability snapshot may be None while state/close/require-live parity stays Closed/AlreadyClosed/SessionClosed; stale access never succeeds."
+    },
+    {
+      "class": "revocation_history_identity_and_denial_codes",
+      "classification": "expected_semantic_divergence_fail_closed",
+      "id": "IC-2",
+      "outcome": "Ready loses reclaimed identity (CapabilityNotFound/AccessDenied); quota tombstones preserve Revoked/WrongHolder/AlreadyRevoked but capability(None) and ambient fallback AccessDenied; host retains full Some/Revoked records."
+    },
+    {
+      "class": "expired_unrevoked_reclamation_policy",
+      "classification": "incompatible_policy_do_not_merge",
+      "id": "IC-3",
+      "outcome": "Ready reclaims expired-unrevoked leaf on pressure; quota retains until revoked and can fail CapabilityLimit; host retains. Both deny expired use."
+    },
+    {
+      "class": "revoked_history_capacity_and_eviction",
+      "classification": "incompatible_policy_do_not_merge",
+      "id": "IC-4",
+      "outcome": "Host unbounded; ready reclaims dead leaves and accepts 25th/26th grants; quota bounds observable revoked IDs at 24 (16 retained + 8 tombstones), fails 25th/26th CapabilityLimit pre-mutation, tombstones never evicted."
+    },
+    {
+      "class": "session_compaction_granularity",
+      "classification": "expected_semantic_divergence_fail_closed",
+      "id": "IC-5",
+      "outcome": "Ready reclaims one first Closed session per pressure; quota compacts all Closed records; host retains all. State/close parity remains fail-closed."
+    },
+    {
+      "class": "typed_generation_exhaustion_api",
+      "classification": "incompatible_public_api_do_not_merge",
+      "id": "IC-6",
+      "outcome": "Quota adds Config.initial_display_generation and Failure.GenerationExhausted with pre-mutation u64 MAX checks; published/ready lack the API and unchecked increment overflow remains UNKNOWN."
+    },
+    {
+      "class": "guest_enumeration_gap",
+      "classification": "expected_gap_documented",
+      "id": "IC-7",
+      "outcome": "Guest realms lack host Vec capabilities_of; callers inspect known IDs via capability(id)."
+    },
+    {
+      "class": "host_refactor_equivalence",
+      "classification": "expected_semantic_divergence_fail_closed",
+      "id": "IC-8",
+      "outcome": "Published/ready host transcripts match; quota host matches legal in-range behavior and adds only typed generation boundary/API. Compiled parity remains deferred."
+    }
+  ],
+  "outcome_classes": {
+    "all_variants_expected_parity_fail_closed": {
+      "acceptance": "Requires generated state-trace comparison PASS with zero guest differences and all-variant parity on current pinned frozen state traces.",
+      "meaning": "This interleaving trace has identical results, counters, audits, and final observations across all five variants; stale/denied operations still fail closed."
+    },
+    "expected_gap_documented": {
+      "meaning": "Known API gap documented without claiming parity; not a policy bypass."
+    },
+    "expected_pass_after_gated_host_run": {
+      "acceptance": "Requires fresh gated results matching current pinned input and stage hashes, exact expected test counts, zero failures, and PASS status.",
+      "meaning": "Intended fixtures for this isolated package are expected to compile and pass pinned Blood check/lint/VM/native in an authorized heavy slot; static/model evidence is not compiled evidence."
+    },
+    "expected_semantic_divergence_fail_closed": {
+      "meaning": "Different user-visible snapshots or denial codes are expected between host/ready/quota policies, but every stale, revoked, expired, or evicted access must fail closed."
+    },
+    "incompatible_policy_do_not_merge": {
+      "meaning": "Observed policy semantics differ incompatibly; keep in separate staged packages and separate fixtures. Cross-mixing is refused, not tested as compatible."
+    },
+    "incompatible_public_api_do_not_merge": {
+      "meaning": "Observed public API/type surface (for example Config field or Failure variant) differs incompatibly; keep in separate staged packages and never assume source compatibility without a separate owner decision."
+    },
+    "refuse_missing_result": {
+      "meaning": "Missing gated result document or required variant/command entry is refused."
+    },
+    "refuse_stale_result": {
+      "meaning": "Result bound to different input hashes, stage manifest hash, or compiler pin is refused as stale."
+    }
+  },
+  "result_acceptance": {
+    "bounded_log_acceptance": "Every gated command log is bounded to <= max_log_bytes with a deterministic truncation marker; results record log_sha256, log_bytes, truncated, and elapsed_s",
+    "compiler_refusal": "REFUSE compiler_mismatch if version or sha256 differs from pinned Blood 0.0.23",
+    "genuine_results_refusal": "REFUSE missing_log, unsafe_log_path, malformed_log, log_hash_mismatch, log_size_mismatch, log_exit_mismatch, log_count_mismatch, log_header_mismatch, log_truncation_mismatch, or bounded_log_violation if a referenced gated log is missing/symlinked/oversized, does not hash-match the recorded sha256, has the wrong variant/command/compiler/stage/exit header, or does not contain matching ok listed/picked/executed/passed/failed/skipped/refused counts",
+    "missing_result_refusal": "REFUSE missing_result if result file is absent or required variant/command/count keys are absent",
+    "outcome_refusal": "REFUSE unexpected_outcome or unexpected_count if any variant command exits nonzero, fails, skips, refuses, or executes a count other than the classified expected total",
+    "policy_isolation_refusal": "Refuse any staged variant containing a cross-variant fixture or forbidden policy token",
+    "schema": "bloodos.verification.sessions.bounded-storage.gated-results.v1",
+    "stale_result_refusal": "REFUSE stale_inputs, stale_stage, or stale_contract if result input_sha256, stage_manifest_sha256, pins, comparison manifest, expected outcomes, or generated transcript expectations hashes differ from current contract"
+  },
+  "schema": "bloodos.verification.sessions.bounded-storage.expected-outcomes.v1",
+  "scope": "Classified expected outcomes for portable isolated host-first comparison packages regenerated from published host inputs plus explicit packaged Blood deltas; incompatible ready and quota policies remain separate and are never silently merged",
+  "state_transcript_comparison": {
+    "difference_classes": {
+      "DT-1": {
+        "23": "IC-3",
+        "25": "IC-2",
+        "26": "IC-2",
+        "27": "IC-2",
+        "28": "IC-3",
+        "29": "IC-2",
+        "30": "IC-2"
+      },
+      "DT-2": {
+        "44": "IC-4",
+        "45": "IC-4",
+        "47": "IC-2",
+        "48": "IC-2",
+        "49": "IC-2",
+        "50": "IC-2",
+        "51": "IC-2",
+        "53": "IC-4",
+        "54": "IC-4"
+      },
+      "DT-3": {
+        "25": "IC-2",
+        "27": "IC-2"
+      },
+      "DT-4": {},
+      "DT-5": {
+        "20": "IC-1",
+        "21": "IC-1",
+        "33": "IC-1",
+        "35": "IC-1",
+        "36": "IC-1"
+      },
+      "DT-6": {}
+    },
+    "expectations_file": "fixtures/state-transcript-expectations.json",
+    "expected_guest_difference_counts": {
+      "DT-1": 7,
+      "DT-2": 9,
+      "DT-3": 2,
+      "DT-4": 0,
+      "DT-5": 5,
+      "DT-6": 0
+    },
+    "frozen_source": "verification/sessions/bounded-storage/inputs/frozen/state/regression-traces.json",
+    "frozen_upstream": "verification/sessions/bounded-storage/inputs/model/state/regression-traces.json",
+    "guest_variants": [
+      "ready_guest",
+      "quota_guest"
+    ],
+    "host_variants": [
+      "published_host",
+      "ready_host",
+      "quota_host"
+    ],
+    "required_traces": [
+      "DT-1",
+      "DT-2",
+      "DT-3",
+      "DT-4",
+      "DT-5",
+      "DT-6"
+    ],
+    "required_variants": [
+      "published_host",
+      "ready_host",
+      "quota_host",
+      "ready_guest",
+      "quota_guest"
+    ],
+    "schema": "bloodos.verification.sessions.bounded-storage.state-transcript-policy.v1",
+    "summary_columns": [
+      "active_capabilities",
+      "active_displays",
+      "active_sessions",
+      "cap_records",
+      "memory_used",
+      "next_cap",
+      "next_session",
+      "now",
+      "session_records",
+      "tombstones"
+    ],
+    "trace_classifications": {
+      "DT-1": "expected_semantic_divergence_fail_closed",
+      "DT-2": "incompatible_policy_do_not_merge",
+      "DT-3": "expected_semantic_divergence_fail_closed",
+      "DT-4": "all_variants_expected_parity_fail_closed",
+      "DT-5": "expected_semantic_divergence_fail_closed",
+      "DT-6": "all_variants_expected_parity_fail_closed"
+    }
+  },
+  "transcript_comparison": {
+    "difference_classes": {
+      "close_retry": {
+        "sessions_after_pressure": "IC-5",
+        "snapshot_session_3": "IC-1",
+        "snapshot_session_8": "IC-1"
+      },
+      "epoch_expiry": {
+        "cap18_final": "IC-3",
+        "cap1_after_pressure": "IC-3",
+        "check_a_after_pressure": "IC-3",
+        "pressure_grant": "IC-3",
+        "retry_grant": "IC-3",
+        "revoke_cap1": "IC-3",
+        "revoke_cap1_final": "IC-2",
+        "use_a_cap1_after_pressure": "IC-3",
+        "use_a_cap1_final": "IC-2"
+      },
+      "long_lived_grants": {
+        "capability_2": "IC-2",
+        "revoke_b_cap2": "IC-2",
+        "use_b_cap2": "IC-2"
+      },
+      "slot_reuse": {
+        "capability_1": "IC-1",
+        "capability_9": "IC-1",
+        "caps_after_reclaim": "IC-4",
+        "revoke_cap1": "IC-2",
+        "sessions_after_reclaim": "IC-5",
+        "snapshot_session_4": "IC-1",
+        "use_a_cap1": "IC-2"
+      },
+      "tombstone_eviction": {
+        "capability_1_after_24": "IC-4",
+        "capability_25_final": "IC-4",
+        "capability_26_final": "IC-4",
+        "capability_9_after_24": "IC-2",
+        "check_a_ambient": "IC-2",
+        "check_a_final": "IC-4",
+        "check_c_ambient": "IC-2",
+        "grant_attempt_25": "IC-4",
+        "grant_attempt_26": "IC-4",
+        "revoke_cap9_final": "IC-2",
+        "use_a_cap9_final": "IC-2",
+        "use_c_cap1": "IC-2"
+      }
+    },
+    "expectations_file": "fixtures/transcript-expectations.json",
+    "failure_enum_sources": {
+      "published": "components/sessions/sessions.blood",
+      "quota": "verification/sessions/bounded-storage/inputs/deltas/quota_release/sessions.blood",
+      "ready": "verification/sessions/bounded-storage/inputs/deltas/ready/sessions.blood"
+    },
+    "guest_variants": [
+      "ready_guest",
+      "quota_guest"
+    ],
+    "host_variants": [
+      "published_host",
+      "ready_host",
+      "quota_host"
+    ],
+    "required_scenarios": [
+      "long_lived_grants",
+      "close_retry",
+      "epoch_expiry",
+      "slot_reuse",
+      "tombstone_eviction"
+    ],
+    "required_variants": [
+      "published_host",
+      "ready_host",
+      "quota_host",
+      "ready_guest",
+      "quota_guest"
+    ],
+    "schema": "bloodos.verification.sessions.bounded-storage.transcript-policy.v1",
+    "summary_columns": [
+      "active_capabilities",
+      "active_sessions",
+      "cap_records",
+      "clock",
+      "fail_start_once",
+      "fail_teardown_once",
+      "memory_used",
+      "next_cap",
+      "next_session",
+      "session_records",
+      "tombstones"
+    ],
+    "variant_failure_source": {
+      "published_host": "published",
+      "quota_guest": "quota",
+      "quota_host": "quota",
+      "ready_guest": "ready",
+      "ready_host": "ready"
+    }
+  },
+  "variant_expectations": {
+    "published_host": {
+      "classification": "expected_pass_after_gated_host_run",
+      "expected_commands": {
+        "check": "pass",
+        "lint": "pass",
+        "native": "pass",
+        "vm": "pass"
+      },
+      "expected_tests": 30,
+      "policy_summary": "Published host Vec retention: perpetual snapshots, no tombstones, expired-unrevoked retained, unchecked u64 increments (runtime overflow UNKNOWN)."
+    },
+    "quota_release": {
+      "classification": "expected_pass_after_gated_host_run",
+      "expected_commands": {
+        "check": "pass",
+        "lint": "pass",
+        "native": "pass",
+        "vm": "pass"
+      },
+      "expected_tests": 44,
+      "policy_summary": "Quota host parity plus bounded guest Closed compaction, revoked-only reclamation into 8 tombstones (24 observable revoked IDs max), expired-unrevoked retained, 25th/26th grants fail CapabilityLimit, typed GenerationExhausted API."
+    },
+    "ready": {
+      "classification": "expected_pass_after_gated_host_run",
+      "expected_commands": {
+        "check": "pass",
+        "lint": "pass",
+        "native": "pass",
+        "vm": "pass"
+      },
+      "expected_tests": 37,
+      "policy_summary": "Ready host parity plus bounded guest one-record Closed/dead-leaf reclamation, no tombstones, expired-unrevoked reclaimable on pressure, 25th/26th revoked-cycle grants accepted."
+    }
+  }
+}

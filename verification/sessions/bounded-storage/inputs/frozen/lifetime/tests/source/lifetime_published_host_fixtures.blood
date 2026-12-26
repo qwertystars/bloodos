@@ -1,0 +1,330 @@
+/// Actual Blood fixtures for the published host sessions implementation.
+/// Covers long-lived grants, close/retry, logical-clock epoch expiry, slot reuse
+/// (host retains every record), tombstone-absent unbounded revoked history, and
+/// explicit live-quota exhaustion. Compiler/VM/native execution is deferred; see
+/// STATUS.md in verification/sessions/bounded-storage/.
+namespace sessions.lifetime_published_tests;
+
+priv fn cfg(
+    max_sessions: u64,
+    max_displays: u64,
+    budget: u64,
+    max_depth: u64,
+    max_ttl: u64,
+    max_caps: u64,
+) -> sessions.Config {
+    sessions.Config {
+        max_sessions,
+        max_displays,
+        display_memory_units: 6u64,
+        memory_budget_units: budget,
+        max_delegation_depth: max_depth,
+        max_ttl_ticks: max_ttl,
+        max_capabilities: max_caps,
+    }
+}
+
+priv fn main_of(r: sessions.Realm, who: sessions.SessionId) -> sessions.Display {
+    match r.display_of(who) {
+        .Some(d) => d,
+        .None => {
+            assert false
+            sessions.Display { number: 0u64, generation: 0u64 }
+        }
+    }
+}
+
+test "lifetime published host long-lived grant survives revoked churn and epoch" {
+    let c = cfg(4u64, 2u64, 12u64, 3u64, 100u64, 16u64)
+    let r = sessions.Realm.new(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    assert h == sessions.SessionId.from_raw(1u64)
+    assert a == sessions.SessionId.from_raw(2u64)
+    assert b == sessions.SessionId.from_raw(3u64)
+    assert c0 == sessions.SessionId.from_raw(4u64)
+    let main = main_of(r, h)
+    assert main.number == 99u64 && main.generation == 1u64
+    let long = r.grant(h, a, main, sessions.Rights.view_only(), 100u64)?
+    assert long == sessions.CapId.from_raw(1u64)
+
+    let i = 0u64
+    while i < 15u64 {
+        let short = r.grant(h, b, main, sessions.Rights.view_only(), 10u64)?
+        assert sessions.CapId.raw(short) == i + 2u64
+        assert r.revoke(h, short)? == 1u64
+        i += 1u64
+    }
+    // Live long-lived grant remains usable across revoked-neighbor pressure.
+    assert r.use_capability(a, long, sessions.Right.View)? == main
+    assert r.check(a, main, sessions.Right.View)? == ()
+    let pressure = r.grant(h, c0, main, sessions.Rights.view_only(), 10u64)?
+    assert pressure == sessions.CapId.from_raw(17u64)
+
+    match r.capability(long) {
+        .Some(record) => {
+            assert !record.revoked
+            assert record.expires_at == 100u64
+        }
+        .None => assert false,
+    }
+    // Published host Vec retains the first revoked record and its exact denial code.
+    match r.capability(sessions.CapId.from_raw(2u64)) {
+        .Some(record) => assert record.revoked,
+        .None => assert false,
+    }
+    assert (try r.use_capability(b, sessions.CapId.from_raw(2u64), sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try r.revoke(h, sessions.CapId.from_raw(2u64)))
+        is .Err(sessions.Failure.AlreadyRevoked)
+    assert (try r.check(b, main, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert r.use_capability(c0, pressure, sessions.Right.View)? == main
+    assert (try r.use_capability(a, pressure, sessions.Right.View))
+        is .Err(sessions.Failure.WrongHolder)
+
+    // Logical-clock epoch boundary: expiry is inclusive at now >= expires_at.
+    r.advance(100u64)?
+    assert r.now() == 100u64
+    assert (try r.use_capability(a, long, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+    assert (try r.check(a, main, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+    match r.capability(long) {
+        .Some(record) => {
+            assert !record.revoked
+            assert record.expires_at == 100u64
+        }
+        .None => assert false,
+    }
+    // Expired-unrevoked records are retained and remain revocable.
+    assert r.revoke(h, long)? == 1u64
+    assert (try r.use_capability(a, long, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert r.audit().len() == 0u64
+}
+
+test "lifetime published host close retry preserves snapshot and reuses generation" {
+    let c = cfg(8u64, 2u64, 12u64, 3u64, 40u64, 16u64)
+    let r = sessions.Realm.new(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _main = main_of(r, h)
+    let da = r.open_display(a)?
+    assert da.number == 101u64 && da.generation == 1u64
+    let cap = r.grant(a, b, da, sessions.Rights.view_only(), 20u64)?
+
+    r.fail_next_teardown(a)
+    assert (try r.close_session(a, a))
+        is .Err(sessions.Failure.TeardownIncomplete)
+    assert r.session_state(a)
+        == Option.Some(sessions.SessionState.Failed {
+            reason: sessions.SessionFailure.TeardownIncomplete,
+        })
+    assert r.display_status(da) == sessions.DisplayStatus.Held { owner: a }
+    assert r.memory_used() == 6u64
+    assert (try r.use_capability(b, cap, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert r.audit().len() == 0u64
+
+    r.close_session(a, a)?
+    assert r.session_state(a) == Option.Some(sessions.SessionState.Closed)
+    assert r.session(a) is .Some(_)
+    assert r.display_status(da) == sessions.DisplayStatus.Free
+    assert r.memory_used() == 0u64
+    assert (try r.close_session(a, a)) is .Err(sessions.Failure.AlreadyClosed)
+    assert (try r.close_session(sessions.SessionId.from_raw(99u64), sessions.SessionId.from_raw(99u64)))
+        is .Err(sessions.Failure.SessionNotFound)
+    assert (try r.open_display(a)) is .Err(sessions.Failure.SessionClosed)
+
+    let db = r.open_display(b)?
+    assert db.number == 101u64 && db.generation == 2u64
+    assert r.display_status(da) == sessions.DisplayStatus.Stale
+    assert r.display_status(db) == sessions.DisplayStatus.Owned { owner: b }
+    r.close_session(b, b)?
+    r.close_session(c0, c0)?
+    assert r.display_status(db) == sessions.DisplayStatus.Free
+
+    // Fill the eight-record table with Closed entries; host retains every snapshot.
+    let closed_seed = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    r.close_session(closed_seed, closed_seed)?
+    let k = 0u64
+    while k < 3u64 {
+        let s = r.create_session(sessions.SessionKind.HeadlessAgent)?
+        r.close_session(s, s)?
+        k += 1u64
+    }
+    assert r.session(a) is .Some(_)
+    assert r.session(b) is .Some(_)
+    let last = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    assert last == sessions.SessionId.from_raw(9u64)
+    assert r.session(a) is .Some(_)
+    assert r.session(sessions.SessionId.from_raw(2u64)) is .Some(_)
+    assert r.session_state(sessions.SessionId.from_raw(2u64))
+        == Option.Some(sessions.SessionState.Closed)
+    assert (try r.close_session(sessions.SessionId.from_raw(2u64), sessions.SessionId.from_raw(2u64)))
+        is .Err(sessions.Failure.AlreadyClosed)
+    assert r.audit().len() == 0u64
+}
+
+test "lifetime published host epoch expiry retains expired records through pressure" {
+    let c = cfg(4u64, 2u64, 12u64, 3u64, 30u64, 16u64)
+    let r = sessions.Realm.new(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_of(r, h)
+    let cap1 = r.grant(h, a, main, sessions.Rights.view_only(), 4u64)?
+    let cap2 = r.grant(h, b, main, sessions.Rights.view_only(), 5u64)?
+    r.advance(3u64)?
+    assert r.use_capability(a, cap1, sessions.Right.View)? == main
+    assert r.check(a, main, sessions.Right.View)? == ()
+    r.advance(1u64)?
+    assert r.now() == 4u64
+    assert (try r.use_capability(a, cap1, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+    assert (try r.check(a, main, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+    match r.capability(cap1) {
+        .Some(record) => {
+            assert !record.revoked
+            assert record.expires_at == 4u64
+        }
+        .None => assert false,
+    }
+    r.advance(1u64)?
+    assert (try r.use_capability(b, cap2, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+    assert (try r.check(b, main, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+
+    let i = 0u64
+    while i < 14u64 {
+        let live = r.grant(h, c0, main, sessions.Rights.view_only(), 20u64)?
+        assert sessions.CapId.raw(live) == i + 3u64
+        i += 1u64
+    }
+    // Full fixed guest table would block quota; published host accepts id 17.
+    let pressure = r.grant(h, c0, main, sessions.Rights.view_only(), 20u64)?
+    assert pressure == sessions.CapId.from_raw(17u64)
+    assert r.capability(cap1) is .Some(_)
+    assert (try r.use_capability(a, cap1, sessions.Right.View))
+        is .Err(sessions.Failure.Expired)
+    assert r.revoke(h, cap1)? == 1u64
+    assert r.revoke(h, cap2)? == 1u64
+    match r.capability(cap1) {
+        .Some(record) => assert record.revoked,
+        .None => assert false,
+    }
+    let retry = r.grant(h, c0, main, sessions.Rights.view_only(), 20u64)?
+    assert retry == sessions.CapId.from_raw(18u64)
+    assert (try r.use_capability(a, cap1, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try r.check(a, main, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert r.capability(pressure) is .Some(_)
+    assert r.capability(retry) is .Some(_)
+    assert r.audit().len() == 0u64
+}
+
+test "lifetime published host slot reuse retains identities and closed snapshots" {
+    let c = cfg(8u64, 2u64, 12u64, 3u64, 30u64, 16u64)
+    let r = sessions.Realm.new(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let e = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let f = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let g = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_of(r, h)
+
+    let cid = 1u64
+    while cid <= 16u64 {
+        let cap = r.grant(h, a, main, sessions.Rights.view_only(), 20u64)?
+        assert sessions.CapId.raw(cap) == cid
+        assert r.revoke(h, cap)? == 1u64
+        cid += 1u64
+    }
+    r.close_session(b, b)?
+    r.close_session(c0, c0)?
+    r.close_session(d, d)?
+    r.close_session(e, e)?
+    r.close_session(f, f)?
+    r.close_session(g, g)?
+    let i = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    assert i == sessions.SessionId.from_raw(9u64)
+    assert r.session(sessions.SessionId.from_raw(3u64)) is .Some(_)
+    assert r.session(sessions.SessionId.from_raw(4u64)) is .Some(_)
+
+    let cap17 = r.grant(h, i, main, sessions.Rights.view_only(), 20u64)?
+    assert cap17 == sessions.CapId.from_raw(17u64)
+    match r.capability(sessions.CapId.from_raw(1u64)) {
+        .Some(record) => assert record.revoked,
+        .None => assert false,
+    }
+    match r.capability(sessions.CapId.from_raw(9u64)) {
+        .Some(record) => assert record.revoked,
+        .None => assert false,
+    }
+    assert (try r.use_capability(a, sessions.CapId.from_raw(1u64), sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert (try r.revoke(h, sessions.CapId.from_raw(1u64)))
+        is .Err(sessions.Failure.AlreadyRevoked)
+    assert r.use_capability(i, cap17, sessions.Right.View)? == main
+    assert (try r.use_capability(a, cap17, sessions.Right.View))
+        is .Err(sessions.Failure.WrongHolder)
+    assert r.audit().len() == 0u64
+}
+
+test "lifetime published host retains unbounded revoked history beyond 24" {
+    let c = cfg(4u64, 1u64, 6u64, 3u64, 30u64, 16u64)
+    let r = sessions.Realm.new(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_of(r, h)
+    let cid = 1u64
+    while cid <= 24u64 {
+        let target = if cid <= 8u64 { c0 } else { if cid <= 16u64 { a } else { b } }
+        let cap = r.grant(h, target, main, sessions.Rights.view_only(), 20u64)?
+        assert sessions.CapId.raw(cap) == cid
+        assert r.revoke(h, cap)? == 1u64
+        cid += 1u64
+    }
+    let cap25 = r.grant(h, a, main, sessions.Rights.view_only(), 20u64)?
+    let cap26 = r.grant(h, a, main, sessions.Rights.view_only(), 20u64)?
+    assert sessions.CapId.raw(cap25) == 25u64
+    assert sessions.CapId.raw(cap26) == 26u64
+    assert r.capability(sessions.CapId.from_raw(1u64)) is .Some(_)
+    assert r.capability(sessions.CapId.from_raw(9u64)) is .Some(_)
+    assert r.capability(cap25) is .Some(_)
+    assert r.capability(cap26) is .Some(_)
+    assert (try r.check(c0, main, sessions.Right.View))
+        is .Err(sessions.Failure.Revoked)
+    assert r.check(a, main, sessions.Right.View)? == ()
+    assert r.audit().len() == 0u64
+}
+
+test "lifetime published host live capability quota fails before mutation" {
+    let c = cfg(4u64, 1u64, 6u64, 3u64, 10u64, 2u64)
+    let r = sessions.Realm.new(c)?
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_of(r, h)
+    let _one = r.grant(h, a, main, sessions.Rights.view_only(), 10u64)?
+    let _two = r.grant(h, a, main, sessions.Rights.view_only(), 10u64)?
+    assert r.active_capabilities() == 2u64
+    assert (try r.grant(h, a, main, sessions.Rights.view_only(), 10u64))
+        is .Err(sessions.Failure.CapabilityLimit)
+    assert r.active_capabilities() == 2u64
+    assert r.capability(sessions.CapId.from_raw(3u64)) is .None
+    assert r.audit().len() == 0u64
+}

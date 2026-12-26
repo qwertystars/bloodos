@@ -1,0 +1,275 @@
+{
+  "schema": "bloodos.sessions-release.fixtures.v1",
+  "scope": "portable candidate differential test manifest over published components/sessions baseline; static discovery/model only, not compiler/VM/native evidence",
+  "source": "sessions_storage_tests.blood",
+  "expected_baseline_published_tests": 18,
+  "expected_candidate_differential_tests": 13,
+  "expected_candidate_total_tests": 31,
+  "required_tasks": [
+    "churn",
+    "tombstone_eviction",
+    "id_exhaustion",
+    "revoked_handles",
+    "teardown_failure",
+    "fail_closed_after_eviction",
+    "reject_acceptance_after_eviction",
+    "semantic_differences"
+  ],
+  "fixtures": [
+    {
+      "name": "exhaustion_matches_host_guest_limits",
+      "test": "differential exhaustion matches host and guest storage limits",
+      "tasks": [
+        "id_exhaustion",
+        "revoked_handles",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "lifetime-capacity-bound"
+      ],
+      "must_contain": [
+        "sessions.Failure.SessionLimit",
+        "sessions.Failure.CapabilityLimit",
+        "assert r.audit().len() == 0u64",
+        "assert g.audit_ok()"
+      ]
+    },
+    {
+      "name": "stale_handles_generations_cascade",
+      "test": "differential stale handles generations and revocation cascade",
+      "tasks": [
+        "revoked_handles",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [],
+      "must_contain": [
+        "sessions.Failure.StaleDisplay",
+        "sessions.Failure.Revoked",
+        "assert r.audit().len() == 0u64",
+        "assert g.audit_ok()"
+      ]
+    },
+    {
+      "name": "denial_atomicity",
+      "test": "differential denial atomicity leaves state ids and expiry unchanged",
+      "tasks": [
+        "revoked_handles",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [],
+      "must_contain": [
+        "sessions.Failure.Expired",
+        "sessions.Failure.InvalidTtl",
+        "assert r.audit().len() == 0u64",
+        "assert g.audit_ok()"
+      ]
+    },
+    {
+      "name": "revocation_teardown_start_faults",
+      "test": "differential revocation teardown and display-start faults stay atomic",
+      "tasks": [
+        "revoked_handles",
+        "teardown_failure",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [],
+      "must_contain": [
+        "sessions.Failure.TeardownIncomplete",
+        "sessions.Failure.DisplayStartFailed",
+        "sessions.Failure.Revoked"
+      ]
+    },
+    {
+      "name": "bounded_reclamation_session_churn",
+      "test": "differential bounded reclamation session churn preserves stale handles and audit",
+      "tasks": [
+        "churn",
+        "fail_closed_after_eviction",
+        "reject_acceptance_after_eviction",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "reclaimed-closed-snapshot",
+        "reclaimed-closed-state"
+      ],
+      "must_contain": [
+        "assert r.session(hs0) is .Some(_)",
+        "assert g.session(hs0) is .None",
+        "sessions.Failure.AlreadyClosed",
+        "sessions.Failure.StaleDisplay"
+      ]
+    },
+    {
+      "name": "revoked_capability_churn_bound",
+      "test": "differential revoked capability churn preserves bounded history and fails typed",
+      "tasks": [
+        "churn",
+        "tombstone_eviction",
+        "revoked_handles",
+        "id_exhaustion",
+        "fail_closed_after_eviction",
+        "reject_acceptance_after_eviction",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "tombstoned-capability-snapshot",
+        "lifetime-capacity-bound",
+        "ambient-denial-reason"
+      ],
+      "must_contain": [
+        "assert g.capability(gmid) is .None",
+        "sessions.Failure.CapabilityLimit",
+        "Option.Some(sessions.Failure.Revoked)",
+        "Option.Some(sessions.Failure.WrongHolder)",
+        "sessions.Failure.AlreadyRevoked"
+      ]
+    },
+    {
+      "name": "expired_capability_retention",
+      "test": "differential expired capability retention fails typed without revocation",
+      "tasks": [
+        "revoked_handles",
+        "id_exhaustion",
+        "fail_closed_after_eviction",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "expired-retention-limit"
+      ],
+      "must_contain": [
+        "Option.Some(sessions.Failure.Expired)",
+        "sessions.Failure.CapabilityLimit"
+      ]
+    },
+    {
+      "name": "teardown_failure_reclamation_pressure",
+      "test": "differential teardown failure stays atomic under reclamation pressure",
+      "tasks": [
+        "churn",
+        "teardown_failure",
+        "revoked_handles",
+        "fail_closed_after_eviction",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "teardown-failed-not-reclaimed"
+      ],
+      "must_contain": [
+        "sessions.Failure.TeardownIncomplete",
+        "sessions.Failure.Revoked",
+        "sessions.Failure.AlreadyClosed"
+      ]
+    },
+    {
+      "name": "generation_wrap_fails_typed",
+      "test": "differential generation wrap fails typed before mutation",
+      "tasks": [
+        "id_exhaustion",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "generation-id-exhaustion"
+      ],
+      "must_contain": [
+        "sessions.Failure.GenerationExhausted",
+        "initial_display_generation"
+      ]
+    },
+    {
+      "name": "tombstone_retention_beyond_history",
+      "test": "differential tombstone retention beyond history keeps denial fail-closed",
+      "tasks": [
+        "churn",
+        "tombstone_eviction",
+        "revoked_handles",
+        "id_exhaustion",
+        "fail_closed_after_eviction",
+        "reject_acceptance_after_eviction",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "tombstoned-capability-snapshot",
+        "lifetime-capacity-bound",
+        "ambient-denial-reason",
+        "revocation-history-not-evicted"
+      ],
+      "must_contain": [
+        "assert g.capability(gtomb) is .None",
+        "assert (try g.delegate(ga, gtomb, gb, sessions.Rights.view_only(), 20u64))",
+        "is .Err(sessions.Failure.Revoked)",
+        "assert guest_check_error(g, ga, gmain, sessions.Right.View)",
+        "Option.Some(sessions.Failure.AccessDenied)",
+        "sessions.CapId.raw(h25) == 25u64",
+        "sessions.CapId.raw(h26) == 26u64",
+        "sessions.Failure.CapabilityLimit"
+      ]
+    },
+    {
+      "name": "stale_expired_slot_reuse",
+      "test": "differential stale expired handles survive slot reuse and keep denial",
+      "tasks": [
+        "churn",
+        "tombstone_eviction",
+        "revoked_handles",
+        "fail_closed_after_eviction",
+        "reject_acceptance_after_eviction",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "tombstoned-capability-snapshot",
+        "ambient-denial-reason"
+      ],
+      "must_contain": [
+        "assert g.capability(gstale) is .None",
+        "sessions.CapId.raw(h18) == 18u64",
+        "Option.Some(sessions.Failure.Expired)",
+        "Option.Some(sessions.Failure.Revoked)",
+        "sessions.Failure.AlreadyRevoked"
+      ]
+    },
+    {
+      "name": "generation_exhaustion_retry",
+      "test": "differential generation exhaustion preserves ids memory and retries",
+      "tasks": [
+        "id_exhaustion",
+        "fail_closed_after_eviction",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "generation-id-exhaustion"
+      ],
+      "must_contain": [
+        "initial_display_generation: std.u64.MAX - 1u64",
+        "sessions.Failure.GenerationExhausted",
+        "assert r.display_of(b) is .None",
+        "assert g.display_of(gb) is .None"
+      ]
+    },
+    {
+      "name": "failed_teardown_tombstone_churn",
+      "test": "differential failed teardown survives tombstone churn and retry",
+      "tasks": [
+        "churn",
+        "tombstone_eviction",
+        "revoked_handles",
+        "teardown_failure",
+        "fail_closed_after_eviction",
+        "reject_acceptance_after_eviction",
+        "semantic_differences"
+      ],
+      "semantic_difference_ids": [
+        "tombstoned-capability-snapshot",
+        "ambient-denial-reason",
+        "teardown-failed-not-reclaimed"
+      ],
+      "must_contain": [
+        "sessions.Failure.TeardownIncomplete",
+        "assert g.capability(gcap_held) is .None",
+        "assert guest_check_error(g, gwatcher, gvd, sessions.Right.View)",
+        "Option.Some(sessions.Failure.AccessDenied)",
+        "sessions.Failure.AlreadyRevoked",
+        "assert nvd == gnvd && nvd.number == vd.number && nvd.generation == 2u64"
+      ]
+    }
+  ]
+}

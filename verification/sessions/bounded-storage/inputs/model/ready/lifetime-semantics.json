@@ -1,0 +1,59 @@
+{
+  "schema": "bloodos.team-authority-ready.lifetime-semantics.v1",
+  "scope": "explicit static comparison of frozen team-authority-fix semantics, compiled team-session-runtime API, and unmerged team-session-quota reclamation candidate; no compiler or runtime claim",
+  "variants": {
+    "frozen_team_authority_fix": {
+      "session_reclaim": "one Closed record reclaimed on capacity pressure; reclaimed issued id remains Closed for state/close/require-live; session(id) snapshot becomes None",
+      "capability_reclaim": "one unreferenced leaf capability reclaimed when revoked OR expired at now; no revocation tombstone/history; reclaimed handle loses identity and fails CapabilityNotFound/AccessDenied",
+      "capability_lifetime": "unbounded revoked/expired leaf churn within fixed 16-record slab; host Vec retains all records",
+      "expired_unrevoked": "reclaimable as a dead leaf when table is full",
+      "generation_and_id_wrap": "unchecked u64 increment (no GenerationExhausted or Config seeding)",
+      "api_borrow_syntax": "static-only mut self receivers, mut read helpers, and dropped ? propagation did not match compiled compiler rules",
+      "host_hooks": "Vec retention no-ops"
+    },
+    "compiled_team_session_runtime": {
+      "session_reclaim": "none; fixed 8-record guest table fails SessionLimit while host Vec accepts more",
+      "capability_reclaim": "none; fixed 16-record guest table fails CapabilityLimit while host Vec accepts more",
+      "expired_unrevoked": "retained until explicitly revoked",
+      "generation_and_id_wrap": "unchecked",
+      "api_borrow_syntax": "named trait/impl receivers s/r/g/sink, explicit ? propagation in facades, mut at helper call sites, try around expected test failures, read parameters kept as read borrows; check/lint/VM/native passed with pinned Blood 0.0.23",
+      "host_hooks": "not present"
+    },
+    "candidate_team_session_quota": {
+      "session_reclaim": "compacts all Closed records on pressure; reclaimed issued id still Closed; snapshot None",
+      "capability_reclaim": "revoked-only reclaim with fixed GUEST_MAX_REVOCATION_HISTORY=8 tombstones storing (CapId, holder); retained+tombstoned observable revoked lifetime bounded at 24, 25th fails CapabilityLimit before mutation",
+      "capability_lifetime": "bounded 24 revoked records; tombstones preserve Revoked/WrongHolder/AlreadyRevoked stale-handle denials",
+      "expired_unrevoked": "deliberately retained (can fill fixed table and fail CapabilityLimit until revoked); snapshot/Expired/revoke-after-expiry parity preserved",
+      "generation_and_id_wrap": "adds Config.initial_display_generation, Failure.GenerationExhausted, and MAX checks for display generation and session/cap ids",
+      "api_borrow_syntax": "built on compiled runtime base but reclamation hooks/tests never compiled or VM/native executed",
+      "host_hooks": "p_reclaim_sessions/p_reclaim_caps/p_revocation_tombstone no-ops"
+    }
+  },
+  "reconciliation_decision": {
+    "merged_from_frozen_fix": [
+      "close-session endpoint-fault atomicity and authorized pending-cleanup retry in host and guest authority adapters",
+      "pending-closing slot state surviving reclaimed Closed records and audit cleanliness",
+      "bounded guest storage reclamation for Closed sessions and dead-leaf capabilities with host Vec retention no-ops",
+      "real fault fixtures and differential tests, corrected 16,360 B entry-RSP stack accounting"
+    ],
+    "merged_from_compiled_runtime": [
+      "named receiver parameters instead of self",
+      "explicit ? propagation in every fails facade",
+      "mut call-site/method conventions at helper and test call sites",
+      "try around expected failure assertions and leaf actor fixture naming",
+      "compiled read-borrow API surface retained for sessions (no speculative pervasive mut receiver rewrite)"
+    ],
+    "not_merged_from_quota": {
+      "decision": "do not merge quota reclamation or generation-exhaustion API into this candidate",
+      "reasons": [
+        "quota preserves expired unrevoked capabilities and fails the frozen guest fixture that expects expired leaves to be reclaimed",
+        "quota bounds observable revoked lifetime at 24 and fails the 25th grant, while frozen authority-fix tests perform 24 revoked cycles followed by a 25th grant",
+        "quota uses different hook names (p_reclaim_sessions/p_reclaim_caps/p_revocation_tombstone) and adds Config/Failure variants that are unverified by compilation",
+        "merging it would change tested lifetime parity limits without compiled evidence"
+      ],
+      "deferred_owner_decision": "quota candidate stays read-only/unmerged until an owner chooses lifetime-history parity policy and compiles both variants"
+    },
+    "ipc_borrow_rewrite_not_merged": "published ipc.blood compiled clean in team-session-runtime; authority-fix's mut-receiver helper rewrite is unverified API churn and is not part of this candidate",
+    "stack_safety_proven_now": false
+  }
+}

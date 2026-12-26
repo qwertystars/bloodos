@@ -1,0 +1,169 @@
+{
+  "schema": "bloodos.team-authority-ready.regressions.v1",
+  "scope": "lightweight descriptor of baseline differential tests, real fault fixtures, and static regression predicates; compiled/VM/native/QEMU execution is deferred to the gated host-first command",
+  "required_categories": [
+    "baseline_differential",
+    "baseline_adapter_integration",
+    "close_session_endpoint_fault",
+    "teardown_retry_atomicity",
+    "reclaimed_pending_cleanup",
+    "multi_endpoint_partial_cleanup",
+    "lifetime_session_quota",
+    "lifetime_capability_quota",
+    "bounded_stack_corrected_unknown"
+  ],
+  "cases": [
+    {
+      "name": "baseline_exhaustion_stale_revocation_denial_differential",
+      "category": "baseline_differential",
+      "sessions_tests": [
+        "differential exhaustion matches host and guest storage limits",
+        "differential stale handles generations and revocation cascade",
+        "differential denial atomicity leaves state ids and expiry unchanged",
+        "differential revocation teardown and display-start faults stay atomic"
+      ],
+      "tokens": [
+        "differential exhaustion matches host and guest storage limits",
+        "differential stale handles generations and revocation cascade",
+        "differential denial atomicity leaves state ids and expiry unchanged",
+        "differential revocation teardown and display-start faults stay atomic",
+        "host_use_error(mut r",
+        "guest_use_error(mut g",
+        "(try r.revoke(human, root))"
+      ]
+    },
+    {
+      "name": "baseline_adapter_integration_unchanged_published_ipc",
+      "category": "baseline_adapter_integration",
+      "authority_tests": [
+        "adapter integration preserves denial atomicity revocation and audit cleanliness"
+      ],
+      "tokens": [
+        "adapter integration preserves denial atomicity revocation and audit cleanliness",
+        "authority.Authority.new(policy_config(), ipc_config())?"
+      ]
+    },
+    {
+      "name": "close_session_endpoint_fault_retains_binding",
+      "category": "close_session_endpoint_fault",
+      "host_test": "fix close_session endpoint fault retains binding and authorizes supervisor retry",
+      "guest_phase": "fix_endpoint_fault",
+      "tokens": [
+        "authority.Failure.Ipc(ipc.Failure.TeardownIncomplete)",
+        "authority.GrantState.Revoked",
+        "ipc.EndpointStatus.Live",
+        "Failure.Session(sessions.Failure.AlreadyClosed)",
+        "actor_of(owner) is .Some(_)",
+        "audit_ok()"
+      ]
+    },
+    {
+      "name": "teardown_and_endpoint_double_fault_retry",
+      "category": "teardown_retry_atomicity",
+      "sessions_test": "fix teardown retry and display-start fault remain atomic across host and guest",
+      "host_test": "fix close_session double teardown and endpoint faults stay retryable",
+      "guest_phase": "fix_double_and_partial_faults",
+      "tokens": [
+        "sessions.Failure.TeardownIncomplete",
+        "sessions.SessionFailure.TeardownIncomplete",
+        "fail_next_teardown",
+        "fail_next_close_once",
+        "sessions.SessionState.Closed",
+        "audit_ok()"
+      ]
+    },
+    {
+      "name": "reclaimed_closed_session_pending_cleanup_retry",
+      "category": "reclaimed_pending_cleanup",
+      "guest_phase": "fix_reclaimed_pending_cleanup",
+      "tokens": [
+        "session(target) is .None",
+        "actor_of(target) is .Some(_)",
+        "endpoint_status(endpoint) is ipc.EndpointStatus.Live",
+        "closing",
+        "audit_ok()"
+      ]
+    },
+    {
+      "name": "multi_endpoint_monotone_partial_cleanup",
+      "category": "multi_endpoint_partial_cleanup",
+      "host_test": "fix close_session partial multi-endpoint cleanup is monotone and recoverable",
+      "guest_phase": "fix_double_and_partial_faults",
+      "tokens": [
+        "endpoint_status(ep1) == ipc.EndpointStatus.Stale",
+        "endpoint_status(ep2) is ipc.EndpointStatus.Live",
+        "actor_of(target2) is .Some(_)",
+        "audit_ok()"
+      ]
+    },
+    {
+      "name": "lifetime_session_churn_reconciles_host_policy",
+      "category": "lifetime_session_quota",
+      "sessions_test": "fix lifetime session quota reclamation matches published host policy",
+      "host_test": "fix authority lifetime session and capability churn matches published host policy",
+      "guest_phase": "fix_lifetime_churn",
+      "tokens": [
+        "p_reclaim_session",
+        "session(gfirst) is .None",
+        "active_sessions() == 0u64",
+        "audit_ok()"
+      ]
+    },
+    {
+      "name": "lifetime_capability_leaf_reclaim_reconciles_host_policy",
+      "category": "lifetime_capability_quota",
+      "sessions_test": "fix lifetime capability quota reclaims dead leaves preserving lineage audit",
+      "host_test": "fix authority lifetime session and capability churn matches published host policy",
+      "guest_phase": "fix_lifetime_churn",
+      "tokens": [
+        "p_reclaim_capability",
+        "if pid == c.id",
+        "capability(gfirst) is .None",
+        "revoke_display_capability(h2, root)",
+        "audit_ok()"
+      ]
+    },
+    {
+      "name": "compiled_api_conventions_and_stack_still_unknown",
+      "category": "bounded_stack_corrected_unknown",
+      "tokens": [
+        "fn p_config(s: Self) -> Config",
+        "fn p_config(r: Self) -> Config",
+        "fn p_config(g: Self) -> Config",
+        "fn p_reclaim_session(mut s: Self) -> bool",
+        "policy_tick(mut r)?",
+        "policy_tick(mut g)?",
+        "priv const STACK_ENTRY_RSP: u64 = 0x2004fe8u64;",
+        "available_stack_bytes_before_guard",
+        "stack_safety_proven_now"
+      ]
+    }
+  ],
+  "forbidden_patterns": [
+    {
+      "name": "self_receiver_not_a_blood_name",
+      "pattern": "fn [A-Za-z0-9_.]+\\([^)]*\\bself\\b",
+      "input": "fn p_config(self) -> Config { self.config }"
+    },
+    {
+      "name": "unpropagated_facade_call",
+      "pattern": "policy_tick\\(mut [rg]\\)\\n",
+      "input": "pub fn Realm.tick(mut r: Realm) -> () fails { Failure } {\n    policy_tick(mut r)\n}"
+    },
+    {
+      "name": "quota_candidate_hook_names_must_not_merge",
+      "pattern": "p_reclaim_sessions|p_reclaim_caps|p_revocation_tombstone|RevocationTombstone|GUEST_MAX_REVOCATION_HISTORY|GenerationExhausted|initial_display_generation",
+      "input": "fn p_reclaim_sessions(mut s: Self)"
+    },
+    {
+      "name": "by_value_ipc_mut_rewrite_not_merged",
+      "pattern": "pub fn Realm.audit\\(mut r: Realm\\)",
+      "input": "pub fn Realm.audit(mut r: Realm) -> AuditReport"
+    },
+    {
+      "name": "upstream_16368_stack_claim",
+      "pattern": "0x02004FF0 - 0x02001000|0x2004FF0 - 0x2001000",
+      "input": "V3_MAPPED_STACK_BYTES = 0x02004FF0 - 0x02001000"
+    }
+  ]
+}

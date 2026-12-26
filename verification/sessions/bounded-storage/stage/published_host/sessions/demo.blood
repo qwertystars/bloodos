@@ -1,0 +1,49 @@
+/// Small runnable smoke path for the pure model. Exit 0 means the demo scenario and audit
+/// held; exit 1 means a model operation or invariant failed. Tests in `sessions_tests.blood`
+/// are the detailed verification surface.
+namespace sessions.demo;
+
+priv fn require(ok: bool) -> () fails { sessions.Failure } {
+    if !ok {
+        fail sessions.Failure.InvalidConfig
+    }
+}
+
+priv fn run() -> () fails { sessions.Failure } {
+    let r = sessions.Realm.new(sessions.Config { max_displays: 2u64 })?
+    let human = r.create_session(sessions.SessionKind.Human)?
+    let agent = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match r.display_of(human) {
+        .Some(d) => d,
+        .None => fail sessions.Failure.DisplayNotFound,
+    }
+    require(r.display_of(agent) is .None)?
+    let denied = match (try r.check(agent, main, sessions.Right.View)) {
+        .Ok(_) => false,
+        .Err(_) => true,
+    }
+    require(denied)?
+    let private = r.open_display(agent)?
+    let cap = r.grant(human, agent, main, sessions.Rights.view_only(), 4u64)?
+    r.check(agent, main, sessions.Right.View)?
+    require((try r.use_capability(agent, cap, sessions.Right.View)).is_ok())?
+    require(r.revoke(human, cap)? == 1u64)?
+    let revoked = match (try r.use_capability(agent, cap, sessions.Right.View)) {
+        .Ok(_) => false,
+        .Err(_) => true,
+    }
+    require(revoked)?
+    r.close_session(agent, agent)?
+    require(r.display_status(private) == sessions.DisplayStatus.Free)?
+    r.close_session(human, human)?
+    require(r.active_sessions() == 0u64)?
+    require(r.memory_used() == 0u64)?
+    require(r.audit().len() == 0u64)?
+}
+
+pub fn main() -> u8 {
+    match (try run()) {
+        .Ok(_) => 0u8,
+        .Err(_) => 1u8,
+    }
+}

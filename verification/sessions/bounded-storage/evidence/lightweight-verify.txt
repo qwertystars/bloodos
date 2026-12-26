@@ -1,0 +1,845 @@
+verification/sessions/bounded-storage lightweight verification
+Scope: static Python/Blood inspection + deterministic Python model oracle only;
+no Blood compiler, lint, VM/native test, build, QEMU, scope, heavy job, Git write,
+external scratch, delegation, or compiler/release claim.
+
+PASS lane_path_exact
+PASS dir:scripts
+PASS dir:fixtures
+PASS dir:evidence
+PASS required:README.md
+PASS required:STATUS.md
+PASS required:scripts/compare_lib.py
+PASS required:scripts/oracle.py
+PASS required:scripts/make_pins.py
+PASS required:scripts/stage.py
+PASS required:scripts/validate_results.py
+PASS required:scripts/run_gated.py
+PASS required:scripts/verify_lightweight.py
+PASS required:scripts/compare_transcripts.py
+PASS required:scripts/make_transcript_expectations.py
+PASS required:scripts/compare_state_transcripts.py
+PASS required:scripts/make_state_transcript_expectations.py
+PASS required:scripts/make_snapshot.py
+PASS required:scripts/verify_snapshot.py
+PASS required:scripts/snapshot_lib.py
+PASS required:scripts/internal/lifetime_oracle.py
+PASS required:scripts/internal/quota_model_oracle.py
+PASS required:scripts/internal/state_explore.py
+PASS required:scripts/internal/state_model.py
+PASS required:fixtures/comparison.json
+PASS required:fixtures/expected-outcomes.json
+PASS required:fixtures/transcript-expectations.json
+PASS required:fixtures/state-transcript-expectations.json
+PASS required:fixtures/quota-owner-assertion.patch
+PASS required:inputs/deltas/ready/sessions.blood.patch
+PASS required:inputs/deltas/quota_release/sessions.blood.patch
+PASS required:inputs/deltas/published_host/interleaving_published_host_fixtures.blood
+PASS required:inputs/deltas/ready/interleaving_ready_fixtures.blood
+PASS required:inputs/deltas/quota_release/interleaving_quota_fixtures.blood
+PASS required:snapshot/MANIFEST.sha256
+PASS required:pins.json
+PASS required:tests/test_mocked_gated.py
+PASS python_syntax:compare_lib.py
+PASS python_syntax:compare_state_transcripts.py
+PASS python_syntax:compare_transcripts.py
+PASS python_syntax:make_pins.py
+PASS python_syntax:make_snapshot.py
+PASS python_syntax:make_state_transcript_expectations.py
+PASS python_syntax:make_transcript_expectations.py
+PASS python_syntax:oracle.py
+PASS python_syntax:run_gated.py
+PASS python_syntax:snapshot_lib.py
+PASS python_syntax:stage.py
+PASS python_syntax:validate_results.py
+PASS python_syntax:verify_lightweight.py
+PASS python_syntax:verify_snapshot.py
+PASS python_syntax:tests/test_mocked_gated.py
+PASS no_pycache_in_lane
+PASS self_contained_no_private_scratch_refs
+PASS snapshot_manifest_generated_fresh
+PASS clean_snapshot_verified
+PASS snapshot_clean_copy_accepted
+PASS snapshot_tamper_delta_rejected
+PASS snapshot_cross_variant_delta_tamper_rejected
+PASS snapshot_manifest_tamper_rejected
+PASS comparison_schema
+PASS expected_outcomes_schema
+PASS three_isolated_variants
+PASS policy_separation_declared
+PASS opt_in_execution_policy
+PASS expected_variant_classifications_cover_all
+PASS eight_incompatibility_classes_classified
+PASS five_scenario_outcomes_classified
+PASS result_schema_classified
+PASS outcome_class:expected_pass_after_gated_host_run
+PASS outcome_class:expected_semantic_divergence_fail_closed
+PASS outcome_class:incompatible_policy_do_not_merge
+PASS outcome_class:incompatible_public_api_do_not_merge
+PASS outcome_class:expected_gap_documented
+PASS outcome_class:refuse_missing_result
+PASS outcome_class:refuse_stale_result
+PASS outcome_class:all_variants_expected_parity_fail_closed
+PASS all_ic_classifications_declared_in_outcome_classes
+PASS transcript_comparison_policy_schema
+PASS transcript_expectations_file_bound
+PASS state_transcript_comparison_policy_schema
+PASS state_transcript_expectations_file_bound
+PASS state_transcript_required_traces
+PASS state_transcript_expected_difference_counts
+PASS reconciliation_baseline_and_integrated_totals
+PASS reconciliation_integrated_fixtures_and_traces
+PASS variant_classification:published_host
+PASS variant_expected_test_total:published_host
+PASS variant_integrated_interleaving_group:published_host
+PASS variant_fixture_groups_expected_pass:published_host
+PASS variant_forbidden_tokens:published_host
+PASS variant_classification:ready
+PASS variant_expected_test_total:ready
+PASS variant_integrated_interleaving_group:ready
+PASS variant_fixture_groups_expected_pass:ready
+PASS variant_forbidden_tokens:ready
+PASS variant_classification:quota_release
+PASS variant_expected_test_total:quota_release
+PASS variant_integrated_interleaving_group:quota_release
+PASS variant_fixture_groups_expected_pass:quota_release
+PASS variant_forbidden_tokens:quota_release
+PASS fixture_isolation:lifetime_published_host_fixtures.blood
+PASS fixture_isolation:lifetime_authority_ready_fixtures.blood
+PASS fixture_isolation:lifetime_quota_review_fixtures.blood
+PASS fixture_isolation:interleaving_published_host_fixtures.blood
+PASS fixture_isolation:interleaving_ready_fixtures.blood
+PASS fixture_isolation:interleaving_quota_fixtures.blood
+PASS pins_schema
+PASS manifest_inputs_relative_safe
+PASS manifest_provenance_relative_safe
+PASS pinned_inputs_fresh
+PASS pinned_provenance_fresh
+PASS pinned_compiler_present
+PASS pinned_compiler_hash_fresh
+PASS pinned_policy_mode
+PASS pinned_expected_tests
+PASS all_manifest_inputs_regular_files
+PASS stage_build_deterministic_rerun
+PASS stage_manifest_bytes_verified
+PASS fixture_discovery
+PASS fixture_discovery_total:published_host
+PASS fixture_group_count:published_host:sessions_tests.blood
+PASS fixture_group_count:published_host:lifetime_published_host_fixtures.blood
+PASS fixture_group_count:published_host:interleaving_published_host_fixtures.blood
+PASS fixture_discovery_total:ready
+PASS fixture_group_count:ready:sessions_tests.blood
+PASS fixture_group_count:ready:sessions_storage_tests.blood
+PASS fixture_group_count:ready:sessions_fix_tests.blood
+PASS fixture_group_count:ready:lifetime_authority_ready_fixtures.blood
+PASS fixture_group_count:ready:interleaving_ready_fixtures.blood
+PASS fixture_discovery_total:quota_release
+PASS fixture_group_count:quota_release:sessions_tests.blood
+PASS fixture_group_count:quota_release:sessions_storage_tests.blood
+PASS fixture_group_count:quota_release:lifetime_quota_review_fixtures.blood
+PASS fixture_group_count:quota_release:interleaving_quota_fixtures.blood
+PASS staged_sources_not_symlink
+PASS no_duplicate_test_declarations:published_host:sessions_tests.blood
+PASS non_vacuous_test:published_host:sessions_tests.blood:headless sessions start without a display while the human owns the main display
+PASS non_vacuous_test:published_host:sessions_tests.blood:human grants and revokes bounded access without transferring ownership
+PASS non_vacuous_test:published_host:sessions_tests.blood:agent private display isolates siblings and stale handles cannot reach reused numbers
+PASS non_vacuous_test:published_host:sessions_tests.blood:delegation chain bounds rights, expiry, and depth
+PASS non_vacuous_test:published_host:sessions_tests.blood:revocation cascades through a bounded delegation chain and parent expiry clips descendants
+PASS non_vacuous_test:published_host:sessions_tests.blood:capabilities are holder-scoped, bounded by quota, and failures are explicit
+PASS non_vacuous_test:published_host:sessions_tests.blood:display limits and the memory budget fail closed without phantom ownership
+PASS non_vacuous_test:published_host:sessions_tests.blood:display startup fault marks an explicit failed state and rolls back allocation
+PASS non_vacuous_test:published_host:sessions_tests.blood:teardown fault holds the display in an explicit failed state until retry
+PASS non_vacuous_test:published_host:sessions_tests.blood:session ownership keeps agents from closing human or sibling sessions
+PASS non_vacuous_test:published_host:sessions_tests.blood:invalid configuration and unknown entities produce explicit failures
+PASS non_vacuous_test:published_host:sessions_tests.blood:regression counterexample: failed display start revokes pre-existing caps and audits clean
+PASS non_vacuous_test:published_host:sessions_tests.blood:regression counterexample: descendant capability cannot survive failed issuer
+PASS non_vacuous_test:published_host:sessions_tests.blood:failed display start atomically revokes deep descendants while preserving unrelated grants
+PASS non_vacuous_test:published_host:sessions_tests.blood:teardown failure atomically revokes deep descendants while preserving unrelated grants
+PASS non_vacuous_test:published_host:sessions_tests.blood:clock advance and tick fail typed at u64::MAX without mutating state
+PASS non_vacuous_test:published_host:sessions_tests.blood:expiry arithmetic overflow fails typed without consuming capability ids or mutating grants
+PASS non_vacuous_test:published_host:sessions_tests.blood:randomized interleavings preserve isolation, attenuation, accounting, and revocation invariants
+PASS no_duplicate_test_declarations:published_host:lifetime_published_host_fixtures.blood
+PASS non_vacuous_test:published_host:lifetime_published_host_fixtures.blood:lifetime published host long-lived grant survives revoked churn and epoch
+PASS non_vacuous_test:published_host:lifetime_published_host_fixtures.blood:lifetime published host close retry preserves snapshot and reuses generation
+PASS non_vacuous_test:published_host:lifetime_published_host_fixtures.blood:lifetime published host epoch expiry retains expired records through pressure
+PASS non_vacuous_test:published_host:lifetime_published_host_fixtures.blood:lifetime published host slot reuse retains identities and closed snapshots
+PASS non_vacuous_test:published_host:lifetime_published_host_fixtures.blood:lifetime published host retains unbounded revoked history beyond 24
+PASS non_vacuous_test:published_host:lifetime_published_host_fixtures.blood:lifetime published host live capability quota fails before mutation
+PASS no_duplicate_test_declarations:published_host:interleaving_published_host_fixtures.blood
+PASS non_vacuous_test:published_host:interleaving_published_host_fixtures.blood:interleaving published host delegated expiry pressure revoke retry
+PASS non_vacuous_test:published_host:interleaving_published_host_fixtures.blood:interleaving published host first-batch tombstone order retains later revoked
+PASS non_vacuous_test:published_host:interleaving_published_host_fixtures.blood:interleaving published host mixed revoked expired ambient denial
+PASS non_vacuous_test:published_host:interleaving_published_host_fixtures.blood:interleaving published host denied close preserves armed fault and stale reuse
+PASS non_vacuous_test:published_host:interleaving_published_host_fixtures.blood:interleaving published host failed sessions pinned through compaction
+PASS non_vacuous_test:published_host:interleaving_published_host_fixtures.blood:interleaving published host human main fault retry stale generation
+PASS no_duplicate_test_declarations:ready:sessions_tests.blood
+PASS non_vacuous_test:ready:sessions_tests.blood:headless sessions start without a display while the human owns the main display
+PASS non_vacuous_test:ready:sessions_tests.blood:human grants and revokes bounded access without transferring ownership
+PASS non_vacuous_test:ready:sessions_tests.blood:agent private display isolates siblings and stale handles cannot reach reused numbers
+PASS non_vacuous_test:ready:sessions_tests.blood:delegation chain bounds rights, expiry, and depth
+PASS non_vacuous_test:ready:sessions_tests.blood:revocation cascades through a bounded delegation chain and parent expiry clips descendants
+PASS non_vacuous_test:ready:sessions_tests.blood:capabilities are holder-scoped, bounded by quota, and failures are explicit
+PASS non_vacuous_test:ready:sessions_tests.blood:display limits and the memory budget fail closed without phantom ownership
+PASS non_vacuous_test:ready:sessions_tests.blood:display startup fault marks an explicit failed state and rolls back allocation
+PASS non_vacuous_test:ready:sessions_tests.blood:teardown fault holds the display in an explicit failed state until retry
+PASS non_vacuous_test:ready:sessions_tests.blood:session ownership keeps agents from closing human or sibling sessions
+PASS non_vacuous_test:ready:sessions_tests.blood:invalid configuration and unknown entities produce explicit failures
+PASS non_vacuous_test:ready:sessions_tests.blood:regression counterexample: failed display start revokes pre-existing caps and audits clean
+PASS non_vacuous_test:ready:sessions_tests.blood:regression counterexample: descendant capability cannot survive failed issuer
+PASS non_vacuous_test:ready:sessions_tests.blood:failed display start atomically revokes deep descendants while preserving unrelated grants
+PASS non_vacuous_test:ready:sessions_tests.blood:teardown failure atomically revokes deep descendants while preserving unrelated grants
+PASS non_vacuous_test:ready:sessions_tests.blood:clock advance and tick fail typed at u64::MAX without mutating state
+PASS non_vacuous_test:ready:sessions_tests.blood:expiry arithmetic overflow fails typed without consuming capability ids or mutating grants
+PASS non_vacuous_test:ready:sessions_tests.blood:randomized interleavings preserve isolation, attenuation, accounting, and revocation invariants
+PASS no_duplicate_test_declarations:ready:sessions_storage_tests.blood
+PASS non_vacuous_test:ready:sessions_storage_tests.blood:differential exhaustion matches host and guest storage limits
+PASS non_vacuous_test:ready:sessions_storage_tests.blood:differential stale handles generations and revocation cascade
+PASS non_vacuous_test:ready:sessions_storage_tests.blood:differential denial atomicity leaves state ids and expiry unchanged
+PASS non_vacuous_test:ready:sessions_storage_tests.blood:differential revocation teardown and display-start faults stay atomic
+PASS no_duplicate_test_declarations:ready:sessions_fix_tests.blood
+PASS non_vacuous_test:ready:sessions_fix_tests.blood:fix lifetime session quota reclamation matches published host policy
+PASS non_vacuous_test:ready:sessions_fix_tests.blood:fix lifetime capability quota reclaims dead leaves preserving lineage audit
+PASS non_vacuous_test:ready:sessions_fix_tests.blood:fix teardown retry and display-start fault remain atomic across host and guest
+PASS no_duplicate_test_declarations:ready:lifetime_authority_ready_fixtures.blood
+PASS non_vacuous_test:ready:lifetime_authority_ready_fixtures.blood:lifetime ready long-lived grant survives guest dead-leaf reclamation
+PASS non_vacuous_test:ready:lifetime_authority_ready_fixtures.blood:lifetime ready close retry compacts one closed session at a time
+PASS non_vacuous_test:ready:lifetime_authority_ready_fixtures.blood:lifetime ready epoch expiry reclaims expired leaf only on pressure
+PASS non_vacuous_test:ready:lifetime_authority_ready_fixtures.blood:lifetime ready slot reuse shifts records without reusing identifiers
+PASS non_vacuous_test:ready:lifetime_authority_ready_fixtures.blood:lifetime ready has no tombstones and accepts 25th and 26th revoked churn
+PASS non_vacuous_test:ready:lifetime_authority_ready_fixtures.blood:lifetime ready live quota and preflight failures are pre-mutation
+PASS no_duplicate_test_declarations:ready:interleaving_ready_fixtures.blood
+PASS non_vacuous_test:ready:interleaving_ready_fixtures.blood:interleaving ready delegated expiry pressure revoke retry
+PASS non_vacuous_test:ready:interleaving_ready_fixtures.blood:interleaving ready first-batch saturation and dead-leaf eviction
+PASS non_vacuous_test:ready:interleaving_ready_fixtures.blood:interleaving ready mixed revoked expired ambient denial
+PASS non_vacuous_test:ready:interleaving_ready_fixtures.blood:interleaving ready denied close preserves armed fault and stale reuse
+PASS non_vacuous_test:ready:interleaving_ready_fixtures.blood:interleaving ready failed sessions pinned through compaction
+PASS non_vacuous_test:ready:interleaving_ready_fixtures.blood:interleaving ready human main fault retry stale generation
+PASS no_duplicate_test_declarations:quota_release:sessions_tests.blood
+PASS non_vacuous_test:quota_release:sessions_tests.blood:headless sessions start without a display while the human owns the main display
+PASS non_vacuous_test:quota_release:sessions_tests.blood:human grants and revokes bounded access without transferring ownership
+PASS non_vacuous_test:quota_release:sessions_tests.blood:agent private display isolates siblings and stale handles cannot reach reused numbers
+PASS non_vacuous_test:quota_release:sessions_tests.blood:delegation chain bounds rights, expiry, and depth
+PASS non_vacuous_test:quota_release:sessions_tests.blood:revocation cascades through a bounded delegation chain and parent expiry clips descendants
+PASS non_vacuous_test:quota_release:sessions_tests.blood:capabilities are holder-scoped, bounded by quota, and failures are explicit
+PASS non_vacuous_test:quota_release:sessions_tests.blood:display limits and the memory budget fail closed without phantom ownership
+PASS non_vacuous_test:quota_release:sessions_tests.blood:display startup fault marks an explicit failed state and rolls back allocation
+PASS non_vacuous_test:quota_release:sessions_tests.blood:teardown fault holds the display in an explicit failed state until retry
+PASS non_vacuous_test:quota_release:sessions_tests.blood:session ownership keeps agents from closing human or sibling sessions
+PASS non_vacuous_test:quota_release:sessions_tests.blood:invalid configuration and unknown entities produce explicit failures
+PASS non_vacuous_test:quota_release:sessions_tests.blood:regression counterexample: failed display start revokes pre-existing caps and audits clean
+PASS non_vacuous_test:quota_release:sessions_tests.blood:regression counterexample: descendant capability cannot survive failed issuer
+PASS non_vacuous_test:quota_release:sessions_tests.blood:failed display start atomically revokes deep descendants while preserving unrelated grants
+PASS non_vacuous_test:quota_release:sessions_tests.blood:teardown failure atomically revokes deep descendants while preserving unrelated grants
+PASS non_vacuous_test:quota_release:sessions_tests.blood:clock advance and tick fail typed at u64::MAX without mutating state
+PASS non_vacuous_test:quota_release:sessions_tests.blood:expiry arithmetic overflow fails typed without consuming capability ids or mutating grants
+PASS non_vacuous_test:quota_release:sessions_tests.blood:randomized interleavings preserve isolation, attenuation, accounting, and revocation invariants
+PASS no_duplicate_test_declarations:quota_release:sessions_storage_tests.blood
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential exhaustion matches host and guest storage limits
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential stale handles generations and revocation cascade
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential denial atomicity leaves state ids and expiry unchanged
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential revocation teardown and display-start faults stay atomic
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential bounded reclamation session churn preserves stale handles and audit
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential revoked capability churn preserves bounded history and fails typed
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential expired capability retention fails typed without revocation
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential teardown failure stays atomic under reclamation pressure
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential generation wrap fails typed before mutation
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential tombstone retention beyond history keeps denial fail-closed
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential stale expired handles survive slot reuse and keep denial
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential generation exhaustion preserves ids memory and retries
+PASS non_vacuous_test:quota_release:sessions_storage_tests.blood:differential failed teardown survives tombstone churn and retry
+PASS no_duplicate_test_declarations:quota_release:lifetime_quota_review_fixtures.blood
+PASS non_vacuous_test:quota_release:lifetime_quota_review_fixtures.blood:lifetime quota long-lived grant survives revoked tombstone batch
+PASS non_vacuous_test:quota_release:lifetime_quota_review_fixtures.blood:lifetime quota close retry compacts all closed session snapshots
+PASS non_vacuous_test:quota_release:lifetime_quota_review_fixtures.blood:lifetime quota epoch expiry retains expired records until revoked
+PASS non_vacuous_test:quota_release:lifetime_quota_review_fixtures.blood:lifetime quota slot reuse tombstones revoked records newest-first
+PASS non_vacuous_test:quota_release:lifetime_quota_review_fixtures.blood:lifetime quota tombstone saturation never evicts history silently
+PASS non_vacuous_test:quota_release:lifetime_quota_review_fixtures.blood:lifetime quota generation exhaustion fails typed before mutation
+PASS non_vacuous_test:quota_release:lifetime_quota_review_fixtures.blood:lifetime quota live capability and preflight denials are pre-mutation
+PASS no_duplicate_test_declarations:quota_release:interleaving_quota_fixtures.blood
+PASS non_vacuous_test:quota_release:interleaving_quota_fixtures.blood:interleaving quota delegated expiry pressure revoke retry
+PASS non_vacuous_test:quota_release:interleaving_quota_fixtures.blood:interleaving quota first-batch tombstone retains later revoked saturation
+PASS non_vacuous_test:quota_release:interleaving_quota_fixtures.blood:interleaving quota mixed revoked expired ambient denial
+PASS non_vacuous_test:quota_release:interleaving_quota_fixtures.blood:interleaving quota denied close preserves armed fault and stale reuse
+PASS non_vacuous_test:quota_release:interleaving_quota_fixtures.blood:interleaving quota failed sessions pinned through compaction
+PASS non_vacuous_test:quota_release:interleaving_quota_fixtures.blood:interleaving quota human main fault retry stale generation
+PASS no_forbidden_policy_token:published_host:GuestRealm
+PASS no_forbidden_policy_token:published_host:GenerationExhausted
+PASS no_forbidden_policy_token:published_host:initial_display_generation
+PASS no_forbidden_policy_token:published_host:RevocationTombstone
+PASS no_forbidden_policy_token:published_host:GUEST_MAX_REVOCATION_HISTORY
+PASS no_forbidden_policy_token:published_host:p_reclaim_sessions
+PASS no_forbidden_policy_token:published_host:p_reclaim_caps
+PASS required_policy_token:published_host:pub enum Failure
+PASS required_policy_token:published_host:Realm.audit
+PASS required_policy_token:published_host:Failure.Revoked
+PASS required_policy_token:published_host:Failure.AlreadyRevoked
+PASS no_forbidden_policy_token:ready:GenerationExhausted
+PASS no_forbidden_policy_token:ready:initial_display_generation
+PASS no_forbidden_policy_token:ready:p_reclaim_sessions
+PASS no_forbidden_policy_token:ready:p_reclaim_caps
+PASS no_forbidden_policy_token:ready:p_revocation_tombstone
+PASS no_forbidden_policy_token:ready:RevocationTombstone
+PASS no_forbidden_policy_token:ready:GUEST_MAX_REVOCATION_HISTORY
+PASS required_policy_token:ready:p_reclaim_session
+PASS required_policy_token:ready:p_reclaim_capability
+PASS required_policy_token:ready:Failure.CapabilityNotFound
+PASS required_policy_token:ready:Failure.AccessDenied
+PASS no_forbidden_policy_token:quota_release:p_reclaim_session(
+PASS no_forbidden_policy_token:quota_release:p_reclaim_capability(
+PASS required_policy_token:quota_release:GenerationExhausted
+PASS required_policy_token:quota_release:initial_display_generation
+PASS required_policy_token:quota_release:p_reclaim_sessions
+PASS required_policy_token:quota_release:p_reclaim_caps
+PASS required_policy_token:quota_release:p_revocation_tombstone
+PASS required_policy_token:quota_release:GUEST_MAX_REVOCATION_HISTORY
+PASS fixture_only_in_allowed_variant:lifetime_published_host_fixtures.blood
+PASS fixture_absent_from_forbidden:lifetime_published_host_fixtures.blood:ready
+PASS fixture_absent_from_forbidden:lifetime_published_host_fixtures.blood:quota_release
+PASS fixture_only_in_allowed_variant:lifetime_authority_ready_fixtures.blood
+PASS fixture_absent_from_forbidden:lifetime_authority_ready_fixtures.blood:published_host
+PASS fixture_absent_from_forbidden:lifetime_authority_ready_fixtures.blood:quota_release
+PASS fixture_only_in_allowed_variant:lifetime_quota_review_fixtures.blood
+PASS fixture_absent_from_forbidden:lifetime_quota_review_fixtures.blood:published_host
+PASS fixture_absent_from_forbidden:lifetime_quota_review_fixtures.blood:ready
+PASS fixture_only_in_allowed_variant:interleaving_published_host_fixtures.blood
+PASS fixture_absent_from_forbidden:interleaving_published_host_fixtures.blood:ready
+PASS fixture_absent_from_forbidden:interleaving_published_host_fixtures.blood:quota_release
+PASS fixture_only_in_allowed_variant:interleaving_ready_fixtures.blood
+PASS fixture_absent_from_forbidden:interleaving_ready_fixtures.blood:published_host
+PASS fixture_absent_from_forbidden:interleaving_ready_fixtures.blood:quota_release
+PASS fixture_only_in_allowed_variant:interleaving_quota_fixtures.blood
+PASS fixture_absent_from_forbidden:interleaving_quota_fixtures.blood:published_host
+PASS fixture_absent_from_forbidden:interleaving_quota_fixtures.blood:ready
+PASS ready_source_no_quota_symbol:GenerationExhausted
+PASS ready_source_no_quota_symbol:initial_display_generation
+PASS ready_source_no_quota_symbol:p_reclaim_sessions
+PASS ready_source_no_quota_symbol:p_reclaim_caps
+PASS ready_source_no_quota_symbol:p_revocation_tombstone
+PASS ready_source_no_quota_symbol:RevocationTombstone
+PASS ready_source_no_quota_symbol:GUEST_MAX_REVOCATION_HISTORY
+PASS quota_source_has_quota_symbol:GenerationExhausted
+PASS quota_source_has_quota_symbol:initial_display_generation
+PASS quota_source_has_quota_symbol:p_reclaim_sessions
+PASS quota_source_has_quota_symbol:p_reclaim_caps
+PASS quota_source_has_quota_symbol:p_revocation_tombstone
+PASS quota_source_has_quota_symbol:GUEST_MAX_REVOCATION_HISTORY
+PASS state_extension_variant_order
+PASS state_extension_trace_classes_dt1_dt6
+PASS reconciled_fixture_matches_frozen:published_host
+PASS reconciled_fixture_staged:published_host
+PASS interleaving_cross_variant_absent:published_host:interleaving_quota_fixtures.blood
+PASS interleaving_cross_fixture_text_absent:published_host:interleaving_quota_fixtures.blood
+PASS interleaving_cross_variant_absent:published_host:interleaving_ready_fixtures.blood
+PASS interleaving_cross_fixture_text_absent:published_host:interleaving_ready_fixtures.blood
+PASS interleaving_fixture_namespace:published_host
+PASS interleaving_fixture_balanced:published_host
+PASS interleaving_fixture_no_let_mut:published_host
+PASS interleaving_fixture_test_count:published_host
+PASS interleaving_fixture_test_names:published_host
+PASS interleaving_required_token:published_host:sessions.Realm.new(c)
+PASS interleaving_required_token:published_host:sessions.Rights.all()
+PASS interleaving_required_token:published_host:sessions.Failure.TeardownIncomplete
+PASS interleaving_required_token:published_host:sessions.Failure.AlreadyClosed
+PASS interleaving_required_token:published_host:sessions.Failure.MainDisplayInUse
+PASS interleaving_required_token:published_host:sessions.Failure.StaleDisplay
+PASS interleaving_required_token:published_host:sessions.DisplayStatus.Stale
+PASS interleaving_required_token:published_host:sessions.SessionId.raw(s10) == 10u64
+PASS interleaving_forbidden_token:published_host:GuestRealm
+PASS interleaving_forbidden_token:published_host:GenerationExhausted
+PASS interleaving_forbidden_token:published_host:initial_display_generation
+PASS interleaving_forbidden_token:published_host:RevocationTombstone
+PASS interleaving_forbidden_token:published_host:GUEST_MAX_REVOCATION_HISTORY
+PASS interleaving_forbidden_token:published_host:p_reclaim_sessions
+PASS interleaving_forbidden_token:published_host:p_reclaim_caps
+PASS interleaving_fixture_api_symbols:published_host
+PASS interleaving_fixture_nonvacuous:published_host:DT-1
+PASS interleaving_trace_token:published_host:DT-1:Failure.AlreadyRevoked
+PASS interleaving_trace_token:published_host:DT-1:use_capability(b, cap2
+PASS interleaving_trace_token:published_host:DT-1:raw(retry) == 18u64
+PASS interleaving_fixture_nonvacuous:published_host:DT-2
+PASS interleaving_trace_token:published_host:DT-2:Failure.WrongHolder
+PASS interleaving_trace_token:published_host:DT-2:raw(cap26) == 26u64
+PASS interleaving_trace_token:published_host:DT-2:check(a, main
+PASS interleaving_fixture_nonvacuous:published_host:DT-3
+PASS interleaving_trace_token:published_host:DT-3:active_capabilities() == 15u64
+PASS interleaving_trace_token:published_host:DT-3:Failure.Expired
+PASS interleaving_trace_token:published_host:DT-3:Failure.Revoked
+PASS interleaving_fixture_nonvacuous:published_host:DT-4
+PASS interleaving_trace_token:published_host:DT-4:fail_next_teardown(a)
+PASS interleaving_trace_token:published_host:DT-4:Failure.NotAuthorized
+PASS interleaving_trace_token:published_host:DT-4:Failure.TeardownIncomplete
+PASS interleaving_trace_token:published_host:DT-4:DisplayStatus.Stale
+PASS interleaving_trace_token:published_host:DT-4:Failure.DisplayAlreadyOpen
+PASS interleaving_fixture_nonvacuous:published_host:DT-5
+PASS interleaving_trace_token:published_host:DT-5:Failure.MainDisplayInUse
+PASS interleaving_trace_token:published_host:DT-5:Failure.DisplayStartFailed
+PASS interleaving_trace_token:published_host:DT-5:Failure.SessionClosed
+PASS interleaving_trace_token:published_host:DT-5:sessions.SessionId.raw(s10) == 10u64
+PASS interleaving_fixture_nonvacuous:published_host:DT-6
+PASS interleaving_trace_token:published_host:DT-6:Failure.TeardownIncomplete
+PASS interleaving_trace_token:published_host:DT-6:Failure.MainDisplayInUse
+PASS interleaving_trace_token:published_host:DT-6:StaleDisplay
+PASS interleaving_trace_token:published_host:DT-6:generation == 2u64
+PASS interleaving_trace_token:published_host:DT-6:memory_used() == 6u64
+PASS reconciled_fixture_matches_frozen:ready
+PASS reconciled_fixture_staged:ready
+PASS interleaving_cross_variant_absent:ready:interleaving_published_host_fixtures.blood
+PASS interleaving_cross_fixture_text_absent:ready:interleaving_published_host_fixtures.blood
+PASS interleaving_cross_variant_absent:ready:interleaving_quota_fixtures.blood
+PASS interleaving_cross_fixture_text_absent:ready:interleaving_quota_fixtures.blood
+PASS interleaving_fixture_namespace:ready
+PASS interleaving_fixture_balanced:ready
+PASS interleaving_fixture_no_let_mut:ready
+PASS interleaving_fixture_test_count:ready
+PASS interleaving_fixture_test_names:ready
+PASS interleaving_required_token:ready:sessions.GuestRealm.empty()
+PASS interleaving_required_token:ready:g.init_guest(c)?
+PASS interleaving_required_token:ready:sessions.Failure.CapabilityNotFound
+PASS interleaving_required_token:ready:sessions.Failure.AccessDenied
+PASS interleaving_required_token:ready:sessions.Failure.TeardownIncomplete
+PASS interleaving_required_token:ready:g.session(gc) is .None
+PASS interleaving_required_token:ready:g.session(gd) is .Some(_)
+PASS interleaving_required_token:ready:g.audit_ok()
+PASS interleaving_forbidden_token:ready:GenerationExhausted
+PASS interleaving_forbidden_token:ready:initial_display_generation
+PASS interleaving_forbidden_token:ready:RevocationTombstone
+PASS interleaving_forbidden_token:ready:GUEST_MAX_REVOCATION_HISTORY
+PASS interleaving_forbidden_token:ready:p_reclaim_sessions
+PASS interleaving_forbidden_token:ready:p_reclaim_caps
+PASS interleaving_fixture_api_symbols:ready
+PASS interleaving_fixture_nonvacuous:ready:DT-1
+PASS interleaving_trace_token:ready:DT-1:g.capability(gcap2) is .None
+PASS interleaving_trace_token:ready:DT-1:g.revoke(gh, gcap1)? == 1u64
+PASS interleaving_trace_token:ready:DT-1:Failure.CapabilityNotFound
+PASS interleaving_trace_token:ready:DT-1:Failure.AccessDenied
+PASS interleaving_trace_token:ready:DT-1:raw(retry) == 18u64
+PASS interleaving_fixture_nonvacuous:ready:DT-2
+PASS interleaving_trace_token:ready:DT-2:raw(cap25) == 25u64
+PASS interleaving_trace_token:ready:DT-2:raw(cap26) == 26u64
+PASS interleaving_trace_token:ready:DT-2:g.capability(sessions.CapId.from_raw(9u64)) is .None
+PASS interleaving_trace_token:ready:DT-2:Failure.WrongHolder
+PASS interleaving_fixture_nonvacuous:ready:DT-3
+PASS interleaving_trace_token:ready:DT-3:g.capability(gcap1) is .None
+PASS interleaving_trace_token:ready:DT-3:Failure.CapabilityNotFound
+PASS interleaving_trace_token:ready:DT-3:Failure.Expired
+PASS interleaving_fixture_nonvacuous:ready:DT-4
+PASS interleaving_trace_token:ready:DT-4:g.fail_next_teardown(ga)
+PASS interleaving_trace_token:ready:DT-4:Failure.TeardownIncomplete
+PASS interleaving_trace_token:ready:DT-4:g.display_status(gda) == sessions.DisplayStatus.Held { owner: ga }
+PASS interleaving_trace_token:ready:DT-4:DisplayStatus.Stale
+PASS interleaving_fixture_nonvacuous:ready:DT-5
+PASS interleaving_trace_token:ready:DT-5:g.session(gc) is .None
+PASS interleaving_trace_token:ready:DT-5:g.session(gd) is .Some(_)
+PASS interleaving_trace_token:ready:DT-5:g.session(ga) is .None
+PASS interleaving_trace_token:ready:DT-5:Failure.MainDisplayInUse
+PASS interleaving_fixture_nonvacuous:ready:DT-6
+PASS interleaving_trace_token:ready:DT-6:g.display_status(gmain) == sessions.DisplayStatus.Held { owner: gh }
+PASS interleaving_trace_token:ready:DT-6:StaleDisplay
+PASS interleaving_trace_token:ready:DT-6:g.audit_ok()
+PASS reconciled_fixture_matches_frozen:quota_release
+PASS reconciled_fixture_staged:quota_release
+PASS interleaving_cross_variant_absent:quota_release:interleaving_published_host_fixtures.blood
+PASS interleaving_cross_fixture_text_absent:quota_release:interleaving_published_host_fixtures.blood
+PASS interleaving_cross_variant_absent:quota_release:interleaving_ready_fixtures.blood
+PASS interleaving_cross_fixture_text_absent:quota_release:interleaving_ready_fixtures.blood
+PASS interleaving_fixture_namespace:quota_release
+PASS interleaving_fixture_balanced:quota_release
+PASS interleaving_fixture_no_let_mut:quota_release
+PASS interleaving_fixture_test_count:quota_release
+PASS interleaving_fixture_test_names:quota_release
+PASS interleaving_required_token:quota_release:sessions.GuestRealm.empty()
+PASS interleaving_required_token:quota_release:initial_display_generation: 0u64
+PASS interleaving_required_token:quota_release:sessions.Failure.CapabilityLimit
+PASS interleaving_required_token:quota_release:sessions.Failure.Revoked
+PASS interleaving_required_token:quota_release:sessions.Failure.AlreadyRevoked
+PASS interleaving_required_token:quota_release:sessions.CapId.raw(gretry) == 17u64
+PASS interleaving_required_token:quota_release:g.capability(sessions.CapId.from_raw(9u64))
+PASS interleaving_required_token:quota_release:g.session(ga) is .Some(_)
+PASS interleaving_required_token:quota_release:g.audit_ok()
+PASS interleaving_forbidden_token:quota_release:RevocationTombstone
+PASS interleaving_forbidden_token:quota_release:GUEST_MAX_REVOCATION_HISTORY
+PASS interleaving_forbidden_token:quota_release:p_reclaim_sessions
+PASS interleaving_forbidden_token:quota_release:p_reclaim_caps
+PASS interleaving_fixture_api_symbols:quota_release
+PASS interleaving_fixture_nonvacuous:quota_release:DT-1
+PASS interleaving_trace_token:quota_release:DT-1:Failure.CapabilityLimit
+PASS interleaving_trace_token:quota_release:DT-1:raw(gretry) == 17u64
+PASS interleaving_trace_token:quota_release:DT-1:g.capability(gcap1) is .None
+PASS interleaving_trace_token:quota_release:DT-1:Failure.AccessDenied
+PASS interleaving_fixture_nonvacuous:quota_release:DT-2
+PASS interleaving_trace_token:quota_release:DT-2:g.capability(sessions.CapId.from_raw(9u64))
+PASS interleaving_trace_token:quota_release:DT-2:Failure.CapabilityLimit
+PASS interleaving_trace_token:quota_release:DT-2:g.capability(sessions.CapId.from_raw(11u64))
+PASS interleaving_trace_token:quota_release:DT-2:Failure.WrongHolder
+PASS interleaving_fixture_nonvacuous:quota_release:DT-3
+PASS interleaving_trace_token:quota_release:DT-3:g.capability(gcap1) is .None
+PASS interleaving_trace_token:quota_release:DT-3:Failure.Expired
+PASS interleaving_trace_token:quota_release:DT-3:Failure.Revoked
+PASS interleaving_trace_token:quota_release:DT-3:Failure.AlreadyRevoked
+PASS interleaving_fixture_nonvacuous:quota_release:DT-4
+PASS interleaving_trace_token:quota_release:DT-4:g.fail_next_teardown(ga)
+PASS interleaving_trace_token:quota_release:DT-4:Failure.TeardownIncomplete
+PASS interleaving_trace_token:quota_release:DT-4:DisplayStatus.Stale
+PASS interleaving_trace_token:quota_release:DT-4:Failure.AlreadyClosed
+PASS interleaving_fixture_nonvacuous:quota_release:DT-5
+PASS interleaving_trace_token:quota_release:DT-5:g.session(gc) is .None && g.session(gd) is .None
+PASS interleaving_trace_token:quota_release:DT-5:g.session(ga) is .Some(_)
+PASS interleaving_trace_token:quota_release:DT-5:Failure.SessionClosed
+PASS interleaving_fixture_nonvacuous:quota_release:DT-6
+PASS interleaving_trace_token:quota_release:DT-6:Failure.MainDisplayInUse
+PASS interleaving_trace_token:quota_release:DT-6:StaleDisplay
+PASS interleaving_trace_token:quota_release:DT-6:g.use_capability(gb, gcap3, sessions.Right.View)? == gda
+PASS interleaving_trace_token:quota_release:DT-6:g.audit_ok()
+PASS interleaving_published_fixture_no_guest_api
+PASS interleaving_guest_audit_assertions_present
+PASS interleaving_quota_only_api_isolation
+PASS single_quota_owner_assertion_overlay
+PASS quota_owner_overlay_base_binding
+PASS quota_owner_input_unchanged
+PASS quota_owner_base_weak_assertion_documented
+PASS quota_owner_staged_matches_overlay
+PASS quota_owner_weak_assertion_removed_from_stage
+PASS quota_owner_assertion_strengthened:let guest_next = g.grant(ghuman, ga, gmain, sessions.Rights.view_only(), 1u64)?
+PASS quota_owner_assertion_strengthened:assert sessions.CapId.raw(guest_next) == 17u64
+PASS quota_owner_assertion_strengthened:assert g.capability(guest_next) is .Some(_)
+PASS quota_owner_assertion_strengthened:assert g.capability(gfirst) is .None
+PASS quota_owner_assertion_strengthened:assert (try g.use_capability(ga, gfirst, sessions.Right.View))
+PASS quota_owner_assertion_strengthened:assert (try g.revoke(ghuman, gfirst))
+PASS ic_contract_all_eight_present
+PASS ic_fixture_evidence:IC-1:snapshot_vs_state_parity
+PASS ic_classification:IC-1
+PASS ic_fixture_evidence:IC-2:revocation_history_identity_and_denial_codes
+PASS ic_classification:IC-2
+PASS ic_fixture_evidence:IC-3:expired_unrevoked_reclamation_policy
+PASS ic_classification:IC-3
+PASS ic_fixture_evidence:IC-4:revoked_history_capacity_and_eviction
+PASS ic_classification:IC-4
+PASS ic_fixture_evidence:IC-5:session_compaction_granularity
+PASS ic_classification:IC-5
+PASS ic_fixture_evidence:IC-6:typed_generation_exhaustion_api
+PASS ic_classification:IC-6
+PASS ic_fixture_evidence:IC-7:guest_enumeration_gap
+PASS ic_classification:IC-7
+PASS ic_fixture_evidence:IC-8:host_refactor_equivalence
+PASS ic_classification:IC-8
+PASS ic6_api_absent:published_host/sessions.blood
+PASS ic6_api_absent:published_host/session_policy.blood
+PASS ic6_api_absent:ready/sessions.blood
+PASS ic6_api_absent:ready/session_policy.blood
+PASS ic6_fixture_api_absent:published_host/lifetime_published_host_fixtures.blood
+PASS ic6_fixture_api_absent:ready/lifetime_authority_ready_fixtures.blood
+PASS ic8_host_fixture_baseline_parity
+PASS oracle_first_run
+PASS oracle_second_run
+PASS oracle_deterministic_rerun
+PASS oracle_outputs_match_pins
+PASS oracle_schema
+PASS oracle_input_binding
+PASS oracle_package_mapping
+PASS oracle_five_scenarios
+PASS oracle_host_parity:close_retry
+PASS oracle_guest_divergence:close_retry
+PASS oracle_audit_clean:close_retry
+PASS oracle_steps_present:close_retry
+PASS oracle_five_variants:close_retry
+PASS oracle_nonvacuous_digests:close_retry
+PASS oracle_nonvacuous_classified_differences:close_retry
+PASS oracle_host_parity:epoch_expiry
+PASS oracle_guest_divergence:epoch_expiry
+PASS oracle_audit_clean:epoch_expiry
+PASS oracle_steps_present:epoch_expiry
+PASS oracle_five_variants:epoch_expiry
+PASS oracle_nonvacuous_digests:epoch_expiry
+PASS oracle_nonvacuous_classified_differences:epoch_expiry
+PASS oracle_host_parity:long_lived_grants
+PASS oracle_guest_divergence:long_lived_grants
+PASS oracle_audit_clean:long_lived_grants
+PASS oracle_steps_present:long_lived_grants
+PASS oracle_five_variants:long_lived_grants
+PASS oracle_nonvacuous_digests:long_lived_grants
+PASS oracle_nonvacuous_classified_differences:long_lived_grants
+PASS oracle_host_parity:slot_reuse
+PASS oracle_guest_divergence:slot_reuse
+PASS oracle_audit_clean:slot_reuse
+PASS oracle_steps_present:slot_reuse
+PASS oracle_five_variants:slot_reuse
+PASS oracle_nonvacuous_digests:slot_reuse
+PASS oracle_nonvacuous_classified_differences:slot_reuse
+PASS oracle_host_parity:tombstone_eviction
+PASS oracle_guest_divergence:tombstone_eviction
+PASS oracle_audit_clean:tombstone_eviction
+PASS oracle_steps_present:tombstone_eviction
+PASS oracle_five_variants:tombstone_eviction
+PASS oracle_nonvacuous_digests:tombstone_eviction
+PASS oracle_nonvacuous_classified_differences:tombstone_eviction
+PASS oracle_total_guest_differences_nonvacuous
+PASS oracle_incompatibility_ids
+PASS oracle_classes_classified
+PASS oracle_quota_model_lines
+PASS oracle_quota_model_pass_lines
+PASS oracle_state_safety_nonvacuous
+PASS oracle_state_exploration_nonvacuous
+PASS oracle_state_six_traces
+PASS oracle_state_trace_nonvacuous:DT-1
+PASS oracle_state_trace_parity_flag:DT-1
+PASS oracle_state_trace_nonvacuous:DT-2
+PASS oracle_state_trace_parity_flag:DT-2
+PASS oracle_state_trace_nonvacuous:DT-3
+PASS oracle_state_trace_parity_flag:DT-3
+PASS oracle_state_trace_nonvacuous:DT-4
+PASS oracle_state_trace_parity_flag:DT-4
+PASS oracle_state_trace_nonvacuous:DT-5
+PASS oracle_state_trace_parity_flag:DT-5
+PASS oracle_state_trace_nonvacuous:DT-6
+PASS oracle_state_trace_parity_flag:DT-6
+PASS oracle_matches_upstream_evidence:lifetime/transcripts.json
+PASS oracle_matches_upstream_evidence:lifetime/incompatibilities.json
+PASS oracle_matches_upstream_evidence:lifetime/exhaustion-expectations.json
+PASS oracle_matches_upstream_evidence:lifetime/oracle.txt
+PASS oracle_matches_upstream_evidence:state/exploration.json
+PASS oracle_matches_upstream_evidence:state/regression-traces.json
+PASS oracle_matches_upstream_evidence:state/exploration.txt
+PASS oracle_matches_upstream_evidence:state/minimal-traces.txt
+PASS oracle_matches_upstream_evidence:state/denial-poststate.txt
+PASS oracle_matches_upstream_evidence:state/stale-handle.txt
+PASS transcript_expectations_generated_fresh
+PASS transcript_comparison_runner
+PASS transcript_comparison_report_schema
+PASS transcript_comparison_passed
+PASS transcript:published_failure_enum_semantics
+PASS transcript:quota_adds_generation_exhausted_only
+PASS transcript:published_unbounded_vec_semantics
+PASS transcript:published_has_capabilities_of_and_no_guest
+PASS transcript:ready_host_lacks_generation_api
+PASS transcript:ready_guest_reclaims_closed_and_dead_leaf
+PASS transcript:ready_host_retention_noop
+PASS transcript:quota_guest_reclaims_revoked_only_into_tombstones
+PASS transcript:quota_guest_compacts_all_closed
+PASS transcript:quota_generation_checks_pre_mutation
+PASS transcript:unchecked_increment_remains_published_ready
+PASS transcript:guest_enumeration_gap_matches_sources
+PASS transcript:ic1_ic8_semantics_and_classifications
+PASS transcript:ic_classifications_defined
+PASS transcript:typed_difference_policy_uses_known_ics
+PASS transcript:expectations_fresh_deterministic
+PASS transcript:transcripts_exact_results_order_audits_poststate
+PASS transcript:mutation_rejected:host_step_result_changed
+PASS transcript:mutation_rejected:host_poststate_changed
+PASS transcript:mutation_rejected:audit_not_clean
+PASS transcript:mutation_rejected:collapsed_policy_difference
+PASS transcript:mutation_rejected:typed_difference_changed
+PASS transcript:mutation_rejected:unexpected_guest_difference
+PASS transcript:mutation_rejected:unsafe_access_success
+PASS transcript:mutation_rejected:untyped_failure
+PASS transcript:mutation_rejected:wrong_variant_failure_type
+PASS transcript:mutation_rejected:guest_poststate_changed
+PASS transcript:mutation_rejected:ready_guest_tombstone_violation
+PASS transcript:mutation_rejected:step_dropped
+PASS transcript:mutation_rejected:step_reordered
+PASS transcript:mutation_rejected:missing_variant
+PASS transcript:mutation_rejected:missing_scenario
+PASS transcript:mutation_rejected:unexpected_scenario
+PASS transcript:mutation_rejected:config_changed
+PASS transcript:mutation_rejected:malformed_step
+PASS transcript:mutation_rejected:quota_host_broken_parity
+PASS transcript:mutation_rejected:expectations_tampered
+PASS transcript:mutation_rejected:expectations_stale_hash
+PASS transcript_21_mutation_cases_all_rejected
+PASS state_transcript_expectations_generated_fresh
+PASS state_transcript_comparison_runner
+PASS state_transcript_comparison_report_schema
+PASS state_transcript_comparison_passed
+PASS state_transcript:state_trace_classifications_defined
+PASS state_transcript:state_traces_nonvacuous_steps_and_safety
+PASS state_transcript:state_guest_differences_nonvacuous
+PASS state_transcript:state_typed_difference_policy_known_ics
+PASS state_transcript:state_host_and_parity_traces_declared
+PASS state_transcript:state_expectations_fresh_deterministic
+PASS state_transcript:state_traces_exact_actions_results_order_audits_poststate
+PASS state_transcript:mutation_rejected:trace_host_result_changed
+PASS state_transcript:mutation_rejected:trace_host_counters_changed
+PASS state_transcript:mutation_rejected:trace_guest_counters_changed
+PASS state_transcript:mutation_rejected:trace_audit_not_clean
+PASS state_transcript:mutation_rejected:trace_denial_poststate_false
+PASS state_transcript:mutation_rejected:trace_safety_issue_present
+PASS state_transcript:mutation_rejected:trace_collapsed_policy_difference
+PASS state_transcript:mutation_rejected:trace_typed_difference_changed
+PASS state_transcript:mutation_rejected:trace_unexpected_guest_difference
+PASS state_transcript:mutation_rejected:trace_unsafe_access_success
+PASS state_transcript:mutation_rejected:trace_untyped_failure
+PASS state_transcript:mutation_rejected:trace_step_dropped
+PASS state_transcript:mutation_rejected:trace_step_reordered
+PASS state_transcript:mutation_rejected:trace_missing_variant
+PASS state_transcript:mutation_rejected:trace_missing_trace
+PASS state_transcript:mutation_rejected:trace_unexpected_trace
+PASS state_transcript:mutation_rejected:trace_config_changed
+PASS state_transcript:mutation_rejected:trace_malformed_step
+PASS state_transcript:mutation_rejected:trace_malformed_denial_flag
+PASS state_transcript:mutation_rejected:trace_ready_tombstone_violation
+PASS state_transcript:mutation_rejected:state_expectations_tampered
+PASS state_transcript:mutation_rejected:state_expectations_stale_hash
+PASS state_transcript_six_trace_summary
+PASS state_transcript_summary:DT-1
+PASS state_transcript_summary:DT-2
+PASS state_transcript_summary:DT-3
+PASS state_transcript_summary:DT-4
+PASS state_transcript_summary:DT-5
+PASS state_transcript_summary:DT-6
+PASS state_transcript_22_mutation_cases_all_rejected
+PASS result_validator_positive_control
+PASS refusal:missing_result
+PASS refusal:unexpected_count
+PASS refusal:stale_inputs
+PASS refusal:stale_stage
+PASS refusal:stale_contract
+PASS refusal:stale_transcript_expectations
+PASS refusal:stale_state_transcript_expectations
+PASS refusal:stale_snapshot_manifest
+PASS refusal:malformed_variant_record
+PASS refusal:malformed_command_record
+PASS refusal:malformed_commands_container:published_host
+PASS refusal:malformed_command_entry:published_host/check
+PASS refusal:missing_command_entry:published_host/check
+PASS refusal:malformed_command_exit:published_host/check
+PASS refusal:malformed_command_log_sha:published_host/check
+PASS refusal:bounded_log_violation:published_host/check
+PASS refusal:malformed_command_truncated:published_host/check
+PASS refusal:malformed_command_elapsed:published_host/check
+PASS refusal:malformed_command_entry:published_host/lint
+PASS refusal:missing_command_entry:published_host/lint
+PASS refusal:malformed_command_exit:published_host/lint
+PASS refusal:malformed_command_log_sha:published_host/lint
+PASS refusal:bounded_log_violation:published_host/lint
+PASS refusal:malformed_command_truncated:published_host/lint
+PASS refusal:malformed_command_elapsed:published_host/lint
+PASS refusal:malformed_command_entry:published_host/vm
+PASS refusal:missing_command_entry:published_host/vm
+PASS refusal:malformed_command_exit:published_host/vm
+PASS refusal:malformed_command_log_sha:published_host/vm
+PASS refusal:bounded_log_violation:published_host/vm
+PASS refusal:malformed_command_truncated:published_host/vm
+PASS refusal:malformed_command_elapsed:published_host/vm
+PASS refusal:malformed_command_entry:published_host/native
+PASS refusal:missing_command_entry:published_host/native
+PASS refusal:malformed_command_exit:published_host/native
+PASS refusal:malformed_command_log_sha:published_host/native
+PASS refusal:bounded_log_violation:published_host/native
+PASS refusal:malformed_command_truncated:published_host/native
+PASS refusal:malformed_command_elapsed:published_host/native
+PASS refusal:malformed_commands_container:ready
+PASS refusal:malformed_command_entry:ready/check
+PASS refusal:missing_command_entry:ready/check
+PASS refusal:malformed_command_exit:ready/check
+PASS refusal:malformed_command_log_sha:ready/check
+PASS refusal:bounded_log_violation:ready/check
+PASS refusal:malformed_command_truncated:ready/check
+PASS refusal:malformed_command_elapsed:ready/check
+PASS refusal:malformed_command_entry:ready/lint
+PASS refusal:missing_command_entry:ready/lint
+PASS refusal:malformed_command_exit:ready/lint
+PASS refusal:malformed_command_log_sha:ready/lint
+PASS refusal:bounded_log_violation:ready/lint
+PASS refusal:malformed_command_truncated:ready/lint
+PASS refusal:malformed_command_elapsed:ready/lint
+PASS refusal:malformed_command_entry:ready/vm
+PASS refusal:missing_command_entry:ready/vm
+PASS refusal:malformed_command_exit:ready/vm
+PASS refusal:malformed_command_log_sha:ready/vm
+PASS refusal:bounded_log_violation:ready/vm
+PASS refusal:malformed_command_truncated:ready/vm
+PASS refusal:malformed_command_elapsed:ready/vm
+PASS refusal:malformed_command_entry:ready/native
+PASS refusal:missing_command_entry:ready/native
+PASS refusal:malformed_command_exit:ready/native
+PASS refusal:malformed_command_log_sha:ready/native
+PASS refusal:bounded_log_violation:ready/native
+PASS refusal:malformed_command_truncated:ready/native
+PASS refusal:malformed_command_elapsed:ready/native
+PASS refusal:malformed_commands_container:quota_release
+PASS refusal:malformed_command_entry:quota_release/check
+PASS refusal:missing_command_entry:quota_release/check
+PASS refusal:malformed_command_exit:quota_release/check
+PASS refusal:malformed_command_log_sha:quota_release/check
+PASS refusal:bounded_log_violation:quota_release/check
+PASS refusal:malformed_command_truncated:quota_release/check
+PASS refusal:malformed_command_elapsed:quota_release/check
+PASS refusal:malformed_command_entry:quota_release/lint
+PASS refusal:missing_command_entry:quota_release/lint
+PASS refusal:malformed_command_exit:quota_release/lint
+PASS refusal:malformed_command_log_sha:quota_release/lint
+PASS refusal:bounded_log_violation:quota_release/lint
+PASS refusal:malformed_command_truncated:quota_release/lint
+PASS refusal:malformed_command_elapsed:quota_release/lint
+PASS refusal:malformed_command_entry:quota_release/vm
+PASS refusal:missing_command_entry:quota_release/vm
+PASS refusal:malformed_command_exit:quota_release/vm
+PASS refusal:malformed_command_log_sha:quota_release/vm
+PASS refusal:bounded_log_violation:quota_release/vm
+PASS refusal:malformed_command_truncated:quota_release/vm
+PASS refusal:malformed_command_elapsed:quota_release/vm
+PASS refusal:malformed_command_entry:quota_release/native
+PASS refusal:missing_command_entry:quota_release/native
+PASS refusal:malformed_command_exit:quota_release/native
+PASS refusal:malformed_command_log_sha:quota_release/native
+PASS refusal:bounded_log_violation:quota_release/native
+PASS refusal:malformed_command_truncated:quota_release/native
+PASS refusal:malformed_command_elapsed:quota_release/native
+PASS refusal:unexpected_check_counts
+PASS refusal:non_object_result_document
+PASS refusal:compiler_mismatch
+PASS refusal:compiler_version_mismatch
+PASS refusal:compiler_identity_missing
+PASS refusal:compiler_identity_non_object
+PASS refusal:missing_variant
+PASS refusal:missing_command
+PASS refusal:unexpected_outcome
+PASS refusal:status_not_pass
+PASS refusal:unsafe_log_path
+PASS refusal:schema_mismatch
+PASS genuine_log_positive_control
+PASS log_refusal:missing_log
+PASS log_refusal:symlink_log
+PASS log_refusal:oversized_log
+PASS log_refusal:log_hash_mismatch
+PASS log_refusal:log_size_mismatch
+PASS log_refusal:log_exit_mismatch
+PASS log_refusal:log_header_mismatch
+PASS log_refusal:log_count_mismatch
+PASS log_refusal:log_truncation_mismatch
+PASS log_refusal:unsafe_log_content
+PASS log_refusal:malformed_log
+PASS log_refusal:log_compiler_identity_mismatch
+PASS log_refusal:partial_log_missing_stderr_marker
+PASS log_refusal:partial_log_missing_ok_summary
+PASS log_refusal:partial_log_header_cut
+PASS log_refusal:cross_variant_log_content
+PASS log_refusal:cross_variant_result_record
+PASS log_refusal:cross_variant_count_log
+PASS log_refusal:partial_variant_commands
+PASS log_refusal:unsafe_result_layout
+PASS cli_refuses_missing_result
+PASS cli_refuses_stale_result
+PASS cli_accepts_fresh_result
+PASS refusal:malformed_result
+PASS refusal:unsafe_result_symlink
+PASS bound_log_text_head_tail_marker
+PASS bound_log_text_small_unchanged
+PASS bounded_capture_real_child
+PASS gated_results_absent_deferred
+PASS gated_runner_refuses_direct_invocation
+PASS runner_token:BLOODOS_HEAVY_SERIAL
+PASS runner_token:coordination/scripts/heavy_job.py
+PASS runner_token:BLOOD_CACHE_DIR
+PASS runner_token:BLOOD_PKG_CACHE
+PASS runner_token:validate_results_file
+PASS runner_token:MAX_LOG_BYTES
+PASS runner_token:bound_log_text
+PASS runner_token:parse_ok_counts
+PASS runner_token:render_log_header
+PASS runner_has_host_commands
+PASS runner_has_no_qemu_phase
+PASS runner_log_path_under_package
+PASS runner_scratch_under_checkout_bloodos_tmp
+PASS no_pycache_after_checks
+
+ALL CHECKS PASSED

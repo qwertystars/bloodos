@@ -1,0 +1,18 @@
+--- a/sessions_storage_tests.blood
++++ b/sessions_storage_tests.blood
+@@ -552,7 +552,14 @@
+     assert r.audit().len() == 0u64 && g.audit_ok()
+     // Revoking an expired record makes it reclaimable even while expired records fill
+     // the table; host already consumed id 17 above, so only guest success is asserted.
+-    let _guest_next = g.grant(ghuman, ga, gmain, sessions.Rights.view_only(), 1u64)?
++    let guest_next = g.grant(ghuman, ga, gmain, sessions.Rights.view_only(), 1u64)?
++    assert sessions.CapId.raw(guest_next) == 17u64
++    assert g.capability(guest_next) is .Some(_)
++    assert g.capability(gfirst) is .None
++    assert (try g.use_capability(ga, gfirst, sessions.Right.View))
++        is .Err(sessions.Failure.Revoked)
++    assert (try g.revoke(ghuman, gfirst))
++        is .Err(sessions.Failure.AlreadyRevoked)
+     assert g.audit_ok()
+ }
+ 
