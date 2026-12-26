@@ -615,10 +615,90 @@ def check_no_duplicated_source(pkg: Path) -> int:
     return count
 
 
+GENERIC_HOST_USER_NAMES = frozenset({
+    "root", "home", "user", "users", "admin", "guest", "test", "runner",
+    "ubuntu", "nobody",
+})
+
+
+def _host_privacy_identity(root: Path) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    """Collect authoritative host account names, home paths, and checkout paths.
+
+    A redirected/synthetic HOME is a scratch/workspace directory, not a host
+    identity; deriving a user token from its basename rejects ordinary package
+    prose, legitimate workspace-relative values, and symlink aliases.  Use the
+    UID's account database entry instead, falling back to OS login variables
+    only where pwd is unavailable.  Treat HOME as a private path alias only
+    when it actually resolves to the account home directory.
+    """
+    names: set[str] = set()
+    home_paths: set[str] = set()
+    getuid = getattr(os, "getuid", None)
+    pwd = None
+    if getuid is not None:
+        try:
+            import pwd
+        except ImportError:
+            pwd = None
+    if pwd is not None and getuid is not None:
+        try:
+            pw = pwd.getpwuid(getuid())
+        except (KeyError, OSError, OverflowError):
+            pw = None
+        if pw is not None:
+            if isinstance(pw.pw_name, str) and pw.pw_name:
+                names.add(pw.pw_name)
+            try:
+                pw_home = Path(pw.pw_dir)
+            except TypeError:
+                pw_home = None
+            if pw_home is not None and pw_home.is_absolute() and len(pw_home.parts) > 1:
+                home_paths.add(str(pw_home))
+                try:
+                    home_paths.add(str(pw_home.resolve()))
+                except (OSError, RuntimeError):
+                    pass
+    if not names:
+        for key in ("LOGNAME", "USER", "USERNAME"):
+            value = os.environ.get(key, "")
+            if value:
+                names.add(value)
+                break
+    try:
+        home = Path.home()
+        resolved_home = home.resolve()
+    except (KeyError, OSError, RuntimeError):
+        home = None
+        resolved_home = None
+    if (
+        home is not None
+        and resolved_home is not None
+        and home.is_absolute()
+        and len(home.parts) > 1
+        and str(resolved_home) in home_paths
+    ):
+        home_paths.add(str(home))
+    root_paths: set[str] = set()
+    root_candidates = [root]
+    try:
+        root_candidates.append(root.resolve())
+    except (OSError, RuntimeError):
+        pass
+    for candidate in root_candidates:
+        try:
+            if candidate.is_absolute() and len(candidate.parts) > 1:
+                root_paths.add(str(candidate))
+        except (OSError, RuntimeError):
+            pass
+    users = tuple(sorted(
+        name for name in names
+        if name and len(name) >= 4 and name.lower() not in GENERIC_HOST_USER_NAMES
+    ))
+    return users, tuple(sorted(home_paths)), tuple(sorted(root_paths))
+
+
 def check_privacy(pkg: Path, root: Path) -> int:
-    root_text = str(root.resolve())
-    home = Path.home()
-    user = home.name
+    users, home_paths, root_paths = _host_privacy_identity(root)
     tokens = [
         "/" + "home/",
         "/" + "Users/",
@@ -628,6 +708,7 @@ def check_privacy(pkg: Path, root: Path) -> int:
         "team-" + "contract-provider",
         "team-" + "contract-review",
         "team-" + "contract-integration",
+        *home_paths,
     ]
     checked = 0
     for p in sorted(pkg.rglob("*")):
@@ -657,10 +738,12 @@ def check_privacy(pkg: Path, root: Path) -> int:
                 resolved != ".." and not resolved.startswith("../"),
                 f"privacy: sibling-lane reference in package file: {rel}",
             )
-        if root_text and root_text in text:
-            raise VerifyFail(f"privacy: absolute checkout path in package file: {rel}")
-        if user and len(user) >= 4 and re.search(rf"\b{re.escape(user)}\b", text):
-            raise VerifyFail(f"privacy: host user name in package file: {rel}")
+        for root_path in root_paths:
+            if root_path and root_path in text:
+                raise VerifyFail(f"privacy: absolute checkout path in package file: {rel}")
+        for user in users:
+            if re.search(rf"\b{re.escape(user)}\b", text):
+                raise VerifyFail(f"privacy: host user name in package file: {rel}")
         checked += 1
     return checked
 

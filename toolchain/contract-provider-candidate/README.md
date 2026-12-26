@@ -148,8 +148,9 @@ copies and never write accepted state to this package.
 - Output is deterministic and contains only relative labels/hashes, no host paths. Package
   text is scanned for host/user paths, private scratch tokens, generalized sibling-lane
   references (`team-*` names, concrete `.bloodos/work/<lane>` paths, and relative sibling
-  directory paths); a leak fails verification while legitimate package/own-scratch relative
-  paths remain accepted.
+  directory paths); host account names come from the account database, never a synthetic or
+  symlink-aliased HOME basename, so isolated HOME directories and legitimate workspace-relative
+  values remain accepted while real private paths/user names fail verification.
 
 ## Reproduce lightweight checks
 

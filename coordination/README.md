@@ -284,7 +284,7 @@ The validator is stdlib-only, offline, and read-only. It checks:
   provisioner, and warm compiler/std-store pins unchanged) provides a portable
   three-file delta for the freestanding standalone `__blood_blame` provider,
   deterministic owner generator/verifier, manifest, privacy/no-duplication
-  checks, and 52 tamper/provenance/refusal/privacy regressions; acceptance is
+  checks, and 56 tamper/provenance/refusal/privacy regressions (including synthetic/symlink HOME alias controls and preserved real-path/account-name refusals); acceptance is
   explicitly blocked with null measured hashes and `gated_validation=not_run`,
   and synthetic receipt mechanics stay confined to disposable copies. Owner
   activation, cold measurement, gated contract/journal/compiler validation,

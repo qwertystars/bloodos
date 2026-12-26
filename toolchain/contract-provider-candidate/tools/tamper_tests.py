@@ -61,7 +61,13 @@ def record(label: str) -> None:
     CASES.append(label)
 
 
-def run_tool(script: Path, args: list[str], cwd: Path, scratch: Path) -> subprocess.CompletedProcess:
+def run_tool(
+    script: Path,
+    args: list[str],
+    cwd: Path,
+    scratch: Path,
+    extra_env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess:
     env = {
         "PATH": "/usr/bin:/bin",
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -69,6 +75,8 @@ def run_tool(script: Path, args: list[str], cwd: Path, scratch: Path) -> subproc
         "TMP": str(scratch),
         "TEMP": str(scratch),
     }
+    if extra_env:
+        env.update(extra_env)
     return subprocess.run(
         [sys.executable, "-B", str(script), *args],
         capture_output=True,
@@ -149,6 +157,25 @@ def residue(root: Path) -> list[str]:
         if p.is_dir() and (p.name.startswith("gen-") or p.name.startswith("verify-") or p.name.startswith("tamper-")):
             bad.append(str(p.relative_to(root)))
     return bad
+
+
+def host_account_name() -> str:
+    getuid = getattr(os, "getuid", None)
+    if getuid is not None:
+        try:
+            import pwd
+        except ImportError:
+            pwd = None
+        else:
+            try:
+                return pwd.getpwuid(getuid()).pw_name
+            except (KeyError, OSError, OverflowError):
+                pass
+    for key in ("LOGNAME", "USER", "USERNAME"):
+        value = os.environ.get(key, "")
+        if value:
+            return value
+    return ""
 
 
 def main() -> int:
@@ -516,6 +543,114 @@ def main() -> int:
                 f"tamper_tests: FAIL: legitimate relative paths rejected: {r.stdout}{r.stderr}"
             )
         print("tamper privacy_legitimate_relative_paths: ACCEPTED")
+
+        # Isolated/synthetic HOME basenames and symlink aliases are workspace
+        # paths, not host identities: clean verification must stay accepted.
+        homes_root = tmp / "synthetic-homes"
+        homes_root.mkdir()
+        synthetic_homes: dict[str, Path] = {}
+        for name in ("home", "root", "user", "h", "contract-provider-candidate"):
+            home_dir = homes_root / name
+            home_dir.mkdir()
+            synthetic_homes[name] = home_dir
+            r = run_tool(
+                VERIFIER_PATH,
+                ["--package", str(PKG), "--root", str(root), "--tarball", str(tarball),
+                 "--scratch", str(scratch)],
+                other_cwd,
+                scratch,
+                {"HOME": str(home_dir)},
+            )
+            if r.returncode != 0 or "privacy: clean" not in r.stdout:
+                raise SystemExit(
+                    f"tamper_tests: FAIL: synthetic HOME {name!r} false positive: "
+                    f"{r.stdout}{r.stderr}"
+                )
+        record("privacy_synthetic_home_isolated")
+        print("tamper privacy_synthetic_home_isolated: ACCEPTED (5 basenames)")
+
+        alias_target = homes_root / "synthetic-home-target"
+        alias_target.mkdir()
+        alias_parent = tmp / "synthetic-home-aliases"
+        alias_parent.mkdir()
+        synthetic_alias = alias_parent / "contract-provider-candidate"
+        synthetic_alias.symlink_to(alias_target, target_is_directory=True)
+        r = run_tool(
+            VERIFIER_PATH,
+            ["--package", str(PKG), "--root", str(root), "--tarball", str(tarball),
+             "--scratch", str(scratch)],
+            other_cwd,
+            scratch,
+            {"HOME": str(synthetic_alias)},
+        )
+        if r.returncode != 0 or "privacy: clean" not in r.stdout:
+            raise SystemExit(
+                f"tamper_tests: FAIL: symlink HOME alias false positive: {r.stdout}{r.stderr}"
+            )
+        record("privacy_symlink_home_alias_isolated")
+        print("tamper privacy_symlink_home_alias_isolated: ACCEPTED")
+
+        # Real private paths/account names must still be refused under both
+        # isolated HOME and symlink-alias HOME.
+        account = host_account_name()
+        leak_variants: list[tuple[str, str]] = [
+            ("private_home_path", "/" + "home/" + (account or "example") + "/private/secret.txt"),
+            ("private_users_path", "/" + "Users/" + (account or "example") + "/Library/secret"),
+            ("private_root_path", "/" + "root/private/secret"),
+            ("absolute_checkout_path", str(root / "toolchain/contract-provider-candidate/README.md")),
+        ]
+        generic_names = {"root", "home", "user", "users", "admin", "guest", "test",
+                         "runner", "ubuntu", "nobody"}
+        if account and len(account) >= 4 and account.lower() not in generic_names:
+            leak_variants.append(("host_account_name", account))
+        leak_checks = 0
+        for home_label, home_dir in (
+            ("isolated-home", synthetic_homes["home"]),
+            ("symlink-alias-home", synthetic_alias),
+        ):
+            for leak_label, leak_text in leak_variants:
+                pkg_leak = copy_package(tmp, f"pkg-privacy-{home_label}-{leak_label}")
+                with (pkg_leak / "README.md").open("a", encoding="utf-8") as fh:
+                    fh.write("\n" + leak_text + "\n")
+                r = run_tool(
+                    VERIFIER_PATH,
+                    ["--package", str(pkg_leak), "--root", str(root), "--tarball", str(tarball),
+                     "--scratch", str(scratch)],
+                    other_cwd,
+                    scratch,
+                    {"HOME": str(home_dir)},
+                )
+                text = r.stdout + r.stderr
+                if r.returncode == 0 or "privacy" not in text.lower():
+                    raise SystemExit(
+                        f"tamper_tests: FAIL: {leak_label} not refused under {home_label}: "
+                        f"rc={r.returncode} out={text.strip()}"
+                    )
+                leak_checks += 1
+        record("privacy_real_leak_isolated_or_alias_home")
+        print(f"tamper privacy_real_leak_isolated_or_alias_home: REJECTED ({leak_checks} checks)")
+
+        # Legitimate workspace-relative values stay accepted even when HOME
+        # uses a matching basename or symlink alias.
+        for home_label, home_dir in (
+            ("workspace-basename-home", synthetic_homes["contract-provider-candidate"]),
+            ("symlink-alias-home", synthetic_alias),
+        ):
+            r = run_tool(
+                VERIFIER_PATH,
+                ["--package", str(pkg_relative), "--root", str(root), "--tarball", str(tarball),
+                 "--scratch", str(scratch)],
+                other_cwd,
+                scratch,
+                {"HOME": str(home_dir)},
+            )
+            if r.returncode != 0 or "privacy: clean" not in r.stdout:
+                raise SystemExit(
+                    f"tamper_tests: FAIL: legitimate relative values rejected under "
+                    f"{home_label}: {r.stdout}{r.stderr}"
+                )
+        record("privacy_legitimate_relative_isolated_home")
+        print("tamper privacy_legitimate_relative_isolated_home: ACCEPTED")
 
         # Acceptance gate / activation refusals and synthetic positive mechanics.
         rc_acc = make_root_copy(tmp, "rootcopy-accept")

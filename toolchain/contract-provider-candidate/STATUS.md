@@ -1,8 +1,9 @@
 # contract-provider-candidate STATUS
 
-Checkpoint: 2026-12-27 (public-audit corrections and generalized sibling-path privacy
-detection integrated; uncompiled opt-in candidate, activation blocked pending independent
-measured hashes and gated validation evidence)
+Checkpoint: 2026-12-27 (public-audit corrections, generalized sibling-path privacy
+detection, and synthetic-HOME host-identity privacy correction integrated; uncompiled
+opt-in candidate, activation blocked pending independent measured hashes and gated
+validation evidence)
 
 ## Ownership and boundaries
 
@@ -38,16 +39,19 @@ measured hashes and gated validation evidence)
   syscall-opcode exclusion before the Linux branch, trap-before-blame emission, recurrence
   golden vector/contract, unchanged provisioner pins, privacy/no-duplicated-source checks
   (including generalized `team-*` sibling-lane names, concrete `.bloodos/work/<lane>`
-  paths, and relative sibling directory paths while accepting legitimate relative paths),
-  scratch containment, and fail-closed bound-v2 acceptance/activation gates. Accepted
-  receipts are re-bound to package version, candidate delta, source tarball, tracked
-  baseline patch, measured hashes, and every referenced evidence file's SHA-256 on every
-  `--require-acceptance` run.
-- `tools/tamper_tests.py` — deterministic regressions (52 cases) covering clean minimal-root
+  paths, and relative sibling directory paths while accepting legitimate relative paths;
+  host account names come from the UID account database rather than a synthetic/alias HOME
+  basename, while real private paths/user names remain refused), scratch containment, and
+  fail-closed bound-v2 acceptance/activation gates. Accepted receipts are re-bound to
+  package version, candidate delta, source tarball, tracked baseline patch, measured hashes,
+  and every referenced evidence file's SHA-256 on every `--require-acceptance` run.
+- `tools/tamper_tests.py` — deterministic regressions (56 cases) covering clean minimal-root
   staging, scratch path refusals (external/private/tracked/traversal/symlink), patch
   provenance/portability, substituted tarball/baseline/provisioner/package, manifest pin/
   unexpected-file/source-duplication/privacy leaks, generalized sibling-lane/path leaks
-  with legitimate-relative-path positive control, semantic trap/order/stub/syscall/
+  with legitimate-relative-path positive control, synthetic/isolated and symlink-alias HOME
+  false-positive controls, real private path/user leak refusals under isolated/alias HOME,
+  legitimate workspace-relative values under those HOMEs, semantic trap/order/stub/syscall/
   mixed-target tampers, blocked/stale/legacy-v1/empty/missing/hash-mismatched/duplicate/
   self-referential gated-evidence refusals, cross-slot/equal measured-hash refusals, and
   synthetic positive gate mechanics on disposable copies only.
@@ -68,8 +72,15 @@ measured hashes and gated validation evidence)
   now rejects `team-*` siblings, concrete `.bloodos/work/<lane>` paths, and relative
   sibling directory paths, while legitimate relative package/own-scratch paths remain
   accepted.
-- Integrated `tamper_tests.py` passes 52/52 cases (50 prior plus sibling-lane and
-  work/relative path privacy regressions); `make_candidate.py --check` PASS;
+- Synthetic/isolated HOME owner defect reproduced and corrected narrowly: the user token
+  came from `Path.home().name`, so HOME basenames such as `home` or a workspace-relative
+  segment triggered false privacy failures on a clean package. Host identity now uses the
+  UID account database (login-env fallback only where `pwd` is unavailable), and HOME is
+  treated as a private path only when it resolves to the account home; real private paths
+  and account names are still refused, including through symlink aliases.
+- Integrated `tamper_tests.py` passes 56/56 cases (52 prior plus isolated/synthetic HOME,
+  symlink-alias HOME, real private path/user leak under those HOMEs, and legitimate
+  workspace-relative positive controls); `make_candidate.py --check` PASS;
   `verify_candidate.py` PASS (static/uncompiled, acceptance blocked); optional pinned
   provider-delta provenance re-derivation PASS; `--require-acceptance` fails closed rc=1.
 - Active provisioner and tracked baseline patch hashes remain unchanged.
