@@ -1,0 +1,147 @@
+# boot/task-trace-v1 lightweight verification
+# portable opt-in trace/reservation overlay over published task-guest-v1 and guest-decoder-v1; no build/QEMU/GDB/heavy scope/external scratch/Git writes
+
+== Python syntax ==
+exit=0
+syntax: PASS make_pins.py
+syntax: PASS stage.py
+syntax: PASS tests/test_integration.py
+syntax: PASS tests/test_reservation.py
+syntax: PASS tests/test_trace_public.py
+syntax: PASS tests/test_trace_regressions.py
+syntax: PASS tools/blood_model.py
+syntax: PASS tools/capture_trace.py
+syntax: PASS tools/compare_oracle.py
+syntax: PASS tools/preserve.py
+syntax: PASS tools/reservation_check.py
+syntax: PASS tools/source_audit.py
+syntax: PASS tools/trace_lib.py
+syntax: PASS tools/trace_paths.py
+syntax: PASS tools/warm_preflight.py
+syntax: PASS verify_lightweight.py
+
+== pins-and-provenance-check ==
+$ python3 -B boot/task-trace-v1/make_pins.py --check
+exit=0
+make_pins: PASS current files=73 historical=5 frozen=26
+
+== stage-build ==
+$ python3 -B boot/task-trace-v1/stage.py
+exit=0
+stage: PASS clean entries=19 manifest_sha256=85bc555096a25a5162089878016664988f3fac348ad267286c1f7a1d072e56a7
+
+== stage-verify ==
+$ python3 -B boot/task-trace-v1/stage.py --verify-only
+exit=0
+stage: PASS verify-only entries=19 manifest_sha256=85bc555096a25a5162089878016664988f3fac348ad267286c1f7a1d072e56a7
+
+== static-source-audit ==
+$ python3 -B boot/task-trace-v1/tools/source_audit.py --root . --pins boot/task-trace-v1/pins.json
+exit=0
+source_audit: PASS helpers=50 trace_base=0x200c000 reservation=scratch+trace-before-first-use allocator-handoff-checked guard_unchanged=True scheduler_ipc_unchanged=True
+
+== reservation-allocator-and-order ==
+$ python3 -B boot/task-trace-v1/tools/reservation_check.py
+exit=0
+{"checks": {"archive_scope": {"overlay_source_only": true, "preserved_archive_unchanged": 11, "published_task_guest_and_decoder_bases_unchanged": 5}, "collision": {"bitmap_unchanged": true, "collision_error": "AlreadyAllocated", "window_states_checked": 6}, "exhaustion": {"exhaustion_error": "OutOfMemory", "free_frames": 0, "window_states_checked": 6}, "integrated_emitter_source": {"guards": [0, 15], "handoff_actual_fixed_order": ["BOOT_VADDR", "PT_VADDR", "STACK_GUARD_VADDR", "HANDOFF_VADDR", "BITMAP_VADDR", "GUEST_SCRATCH_VADDR", "GUEST_TRACE_VADDR", "EXC_GUARD_VADDR"], "handoff_order_bitmap_scratch_trace_guard": true, "scratch_pt_stack_entries": [8, 9, 10, 11], "strict_scan_present": true, "trace_pt_stack_entries": [12, 13], "wx_unchanged": true}, "integrated_guest_gate": {"guest_regions": ["scratch", "trace"], "handoff_check_before_first_scratch_and_trace_use": true, "scratch_vaddr": "0x2008000", "startup_gate_status": 101, "trace_vaddr": "0x200c000"}, "old_layout_gap": {"old_layout_allocated_scratch": "0x2008000"}, "partial_rollback": {"allocated_frame1": true, "free_frame0": true, "rollback_mixed_range_unchanged": true}, "patched_full_window_exclusion": {"allocated_frames": 32483, "first": "0x103000", "free_after_reserve": 32483, "guest_reserved_pages": 6, "scratch_allocated": 0, "trace_allocated": 0}, "reservation_fixture": {"fixture_scope": "standalone_static_not_kernel_integration", "handoff_check_before_first_scratch_and_trace_use": true, "reserved_windows": ["scratch", "trace"], "uses_real_memory_allocator_api": true}, "small_window_allocation_exclusion": {"first_alloc": "0x200e000", "guest_reserved_pages": 6, "realloc": "0x200e000", "scratch_allocated": 0, "trace_allocated": 0}, "trace_gap": {"scratch_allocated_but_trace_gap_allocated": "0x200c000"}}, "scope": "self-contained static allocator/source checks; no build, Blood VM, QEMU, heavy scope, Git write, or kernel integration claim", "status": "PASS"}
+
+== preservation-and-stack-baseline ==
+$ python3 -B boot/task-trace-v1/tools/preserve.py --root .
+exit=0
+preserve: PASS wx=True guards_absent=True static_stack=UNKNOWN raw_qemu_exit=179 guest_status=89 trace_reserved_bitmap_guard_free=True scratch_and_trace_reserved=True
+
+== frozen-oracle ==
+$ python3 -B boot/task-trace-v1/tools/compare_oracle.py --root . --pins boot/task-trace-v1/pins.json
+exit=0
+compare_oracle: oracle PASS events=50 trace_sha256=b619c2aa8a8b29defc2881f4f97c881ec48630efe0ad7d4c6c039ab9e66386f8
+
+== warm-only-read-only-preflight ==
+$ python3 -B boot/task-trace-v1/tools/warm_preflight.py --root . --lane boot/task-trace-v1
+exit=0
+BLOOD=<checkout>/.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/blood
+BLOOD_STD_STORE=<checkout>/.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/std-store
+WARM_CACHE_KEY=c2db3cd77746466d-18d244b5a0ae0c4c
+warm_preflight: PASS read_only=True cold_provisioning=False
+
+== runner-syntax ==
+$ bash -n boot/task-trace-v1/runner/gated_run.sh
+exit=0
+
+
+== static-mutation-and-integration-tests ==
+$ python3 -B -m unittest discover -s boot/task-trace-v1/tests -v
+exit=0
+test_runner_warm_only_preflight_order_and_docs_handoff (test_integration.IntegrationTests.test_runner_warm_only_preflight_order_and_docs_handoff) ... ok
+test_strict_provenance_historical_evidence_and_negative_fixtures (test_integration.IntegrationTests.test_strict_provenance_historical_evidence_and_negative_fixtures) ... ok
+test_actual_allocation_exclusion_covers_scratch_and_trace (test_reservation.ReservationChecks.test_actual_allocation_exclusion_covers_scratch_and_trace) ... ok
+test_collision_refuses_atomically (test_reservation.ReservationChecks.test_collision_refuses_atomically) ... ok
+test_exhaustion_refuses_and_keeps_both_windows_unavailable (test_reservation.ReservationChecks.test_exhaustion_refuses_and_keeps_both_windows_unavailable) ... ok
+test_integrated_emitter_guards_and_guest_gate_cover_both_ranges (test_reservation.ReservationChecks.test_integrated_emitter_guards_and_guest_gate_cover_both_ranges) ... ok
+test_old_layout_reproduces_both_unreserved_guest_gaps (test_reservation.ReservationChecks.test_old_layout_reproduces_both_unreserved_guest_gaps) ... ok
+test_partial_reservation_rollback_preserves_mixed_states (test_reservation.ReservationChecks.test_partial_reservation_rollback_preserves_mixed_states) ... ok
+test_reservation_fixture_and_preserved_bases (test_reservation.ReservationChecks.test_reservation_fixture_and_preserved_bases) ... ok
+test_all_50_state_derived_events_and_provenance_mutations (test_trace_public.TracePublicTests.test_all_50_state_derived_events_and_provenance_mutations) ... ok
+test_artifact_substitution_in_comparison_and_frozen_artifacts (test_trace_public.TracePublicTests.test_artifact_substitution_in_comparison_and_frozen_artifacts) ... ok
+test_base_substitution_and_missing_input_refusal (test_trace_public.TracePublicTests.test_base_substitution_and_missing_input_refusal) ... ok
+test_clean_staging_and_base_provenance (test_trace_public.TracePublicTests.test_clean_staging_and_base_provenance) ... ok
+test_gdb_capture_sequence_breakpoint_and_stale_output_refusal (test_trace_public.TracePublicTests.test_gdb_capture_sequence_breakpoint_and_stale_output_refusal) ... ok
+test_gdb_log_and_raw_status_decode_refusals (test_trace_public.TracePublicTests.test_gdb_log_and_raw_status_decode_refusals) ... ok
+test_reservation_both_windows_before_first_use_and_mutations (test_trace_public.TracePublicTests.test_reservation_both_windows_before_first_use_and_mutations) ... ok
+test_stale_trace_rejection_and_codec_mutations (test_trace_public.TracePublicTests.test_stale_trace_rejection_and_codec_mutations) ... ok
+test_static_stack_unknown_and_gated_command_docs (test_trace_public.TracePublicTests.test_static_stack_unknown_and_gated_command_docs) ... ok
+test_warm_only_preflight_and_runner_missing_input_refusal (test_trace_public.TracePublicTests.test_warm_only_preflight_and_runner_missing_input_refusal) ... ok
+test_abi_changed_breakpoint_refused (test_trace_regressions.TraceRegressionTests.test_abi_changed_breakpoint_refused) ... ok
+test_abi_changed_failure_status_refused (test_trace_regressions.TraceRegressionTests.test_abi_changed_failure_status_refused) ... ok
+test_abi_changed_guard_pin_refused (test_trace_regressions.TraceRegressionTests.test_abi_changed_guard_pin_refused) ... ok
+test_abi_missing_normal_stack_range_refused (test_trace_regressions.TraceRegressionTests.test_abi_missing_normal_stack_range_refused) ... ok
+test_abi_renamed_guard_label_refused (test_trace_regressions.TraceRegressionTests.test_abi_renamed_guard_label_refused) ... ok
+test_abi_weakened_qemu_prefix_refused (test_trace_regressions.TraceRegressionTests.test_abi_weakened_qemu_prefix_refused) ... ok
+test_capture_cli_requires_fresh_image_binding (test_trace_regressions.TraceRegressionTests.test_capture_cli_requires_fresh_image_binding) ... ok
+test_capture_qemu_10_2_10_refused (test_trace_regressions.TraceRegressionTests.test_capture_qemu_10_2_10_refused) ... ok
+test_comment_out_finish_refused (test_trace_regressions.TraceRegressionTests.test_comment_out_finish_refused) ... ok
+test_comment_out_init_refused (test_trace_regressions.TraceRegressionTests.test_comment_out_init_refused) ... ok
+test_comment_out_spawn_event_refused (test_trace_regressions.TraceRegressionTests.test_comment_out_spawn_event_refused) ... ok
+test_comment_spoofed_wait_key_refused (test_trace_regressions.TraceRegressionTests.test_comment_spoofed_wait_key_refused) ... ok
+test_compare_frozen_archived_image_refused (test_trace_regressions.TraceRegressionTests.test_compare_frozen_archived_image_refused) ... ok
+test_emitter_comment_order_spoof_refused (test_trace_regressions.TraceRegressionTests.test_emitter_comment_order_spoof_refused) ... ok
+test_emitter_extra_overlap_range_refused (test_trace_regressions.TraceRegressionTests.test_emitter_extra_overlap_range_refused) ... ok
+test_finish_before_phases_refused (test_trace_regressions.TraceRegressionTests.test_finish_before_phases_refused) ... ok
+test_gdb_dump_path_with_space_quoted (test_trace_regressions.TraceRegressionTests.test_gdb_dump_path_with_space_quoted) ... ok
+test_nonloopback_listener_not_mistaken_for_gdbstub (test_trace_regressions.TraceRegressionTests.test_nonloopback_listener_not_mistaken_for_gdbstub) ... ok
+test_notguest_prefix_refused (test_trace_regressions.TraceRegressionTests.test_notguest_prefix_refused) ... ok
+test_preserved_stale_image_refused (test_trace_regressions.TraceRegressionTests.test_preserved_stale_image_refused) ... ok
+test_qemu_10_2_10_status_refused (test_trace_regressions.TraceRegressionTests.test_qemu_10_2_10_status_refused) ... ok
+test_shadowed_wait_key_refused (test_trace_regressions.TraceRegressionTests.test_shadowed_wait_key_refused) ... ok
+test_stack_layout_missing_trace_range_refused (test_trace_regressions.TraceRegressionTests.test_stack_layout_missing_trace_range_refused) ... ok
+test_symlinked_scratch_dir_refused (test_trace_regressions.TraceRegressionTests.test_symlinked_scratch_dir_refused) ... ok
+test_symlinked_work_dir_refused (test_trace_regressions.TraceRegressionTests.test_symlinked_work_dir_refused) ... ok
+test_trace_write_bound_refused (test_trace_regressions.TraceRegressionTests.test_trace_write_bound_refused) ... ok
+test_weakened_partial_overlap_branch_refused (test_trace_regressions.TraceRegressionTests.test_weakened_partial_overlap_branch_refused) ... ok
+
+----------------------------------------------------------------------
+Ran 46 tests in 4.874s
+
+OK
+
+== runner-direct-refusal ==
+exit=2
+task-trace-v1: refusing direct heavy run; exact gate commands:
+  python3 -B coordination/scripts/heavy_job.py preflight
+  python3 -B coordination/scripts/heavy_job.py run -- ./boot/task-trace-v1/runner/gated_run.sh probe
+runner direct refusal: PASS rc=2 (no writes)
+
+== generated-and-frozen-hashes ==
+exit=0
+0b256b34515e5ca0928e8734d190bb4d31458e692a3c18a94b44c87565b97757  pins.json
+96c42c478ceab2c48fb7f224928ef92ca81c76f77d0156081e3527b28636e52b  PROVENANCE.json
+85bc555096a25a5162089878016664988f3fac348ad267286c1f7a1d072e56a7  stage/MANIFEST.sha256
+a44c714253220d4c7f0d073d74fbf25c83deb7062a96f6c3d9c5410f594386f1  evidence/frozen-team-trace-public/README.md
+32867f674f9f63735a41c6aa14c2dd7f5be748d3e99fb8818f2080efa7a4485e  evidence/frozen-team-trace-public/STATUS.md
+4c3086394740b46aac2473bc3c04292a6ee195790bb686846cdab557db4af37a  evidence/frozen-team-trace-public/REPORT.md
+6f61b99c1d385f71827bc771abf4ca0801eb32126240302a9cab7a151729d263  evidence/frozen-team-trace-public/pins.json
+3af65ac9d07883e69709f1771202f1846c1a3840f7d07cd33bcf4c35320d5e34  evidence/frozen-team-trace-public/lightweight.txt
+f8a13119b13f14eb4ad6891a8b0b171f1c2398892023a30c5b08782c32066af4  overlay/guest/source/guest/main.blood
+62494ea3bac56c12d847fd16f519ec93bdbe3903ae35b3eed8248258ee53503b  overlay/guest/source/guest/trace.blood
+60beb138025d8a6ccacae79d3b3efd13d18c45f244a58070763d27be2429fc6d  overlay/toolchain/boot_emit/main.blood
+f544f102172e949823b7aa20a9376afc9fe23523df4e1750feff72ccbf527ad4  overlay/trace_abi.json
+6fdf5e7a976423e56a67a344db31ec7cf3772fe2a8c164f8a3f4c21ae3121e1d  overlay/stack/v3-guest.json

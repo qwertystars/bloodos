@@ -1,0 +1,351 @@
+/// Isolated guest observability instrumentation for the frozen scheduler/IPC scenario.
+///
+/// Writes a bounded, checksummed, immutable-after-finalize event stream derived from the
+/// actual return values, error predicates, and audited state of the real scheduler/IPC
+/// operations into a dedicated reserved guest region. It is observation-only: published
+/// scheduler/ipc sources, guard probe, W^X page permissions, and the conservative static
+/// stack UNKNOWN analysis are unchanged. Not a kernel facility, durable log, or security
+/// boundary; a guest or adversary can still rewrite memory and recomputed checksums, so the
+/// host comparison against the independent team-task-release oracle is authoritative.
+namespace guest.trace;
+
+/// Dedicated 8 KiB guest trace region inside the v3 RW+NX stack-window metadata/data pages,
+/// disjoint from stack (0x2001000..0x2005000), handoff (0x2005000..0x2006000), bitmap
+/// (0x2006000..0x2008000), frozen guest scratch (0x2008000..0x200c000), guards
+/// (0x2000000, 0x200f000), and the IST1 exception stack (0x2010000..0x2014000).
+pub const TRACE_BASE: u64 = 0x200c000u64;
+pub const TRACE_BYTES: u64 = 0x2000u64;
+pub const TRACE_WORDS: u64 = 0x400u64;
+pub const HEADER_WORDS: u64 = 8u64;
+pub const RECORD_WORDS: u64 = 16u64;
+pub const MAX_RECORDS: u64 = 50u64;
+pub const TRACE_VERSION: u64 = 1u64;
+pub const HEADER_MAGIC: u64 = 0x424c4f4454524148u64;
+pub const RECORD_MAGIC: u64 = 0x424c4f4454524152u64;
+
+pub const KIND_INIT: u64 = 1u64;
+pub const KIND_SPAWN: u64 = 2u64;
+pub const KIND_PICK: u64 = 3u64;
+pub const KIND_CREATE_ENDPOINT: u64 = 4u64;
+pub const KIND_GRANT: u64 = 5u64;
+pub const KIND_TICK: u64 = 6u64;
+pub const KIND_YIELD: u64 = 7u64;
+pub const KIND_WAIT: u64 = 8u64;
+pub const KIND_WAIT_STATUS: u64 = 9u64;
+pub const KIND_BLOCK: u64 = 10u64;
+pub const KIND_SEND: u64 = 11u64;
+pub const KIND_WAKE: u64 = 12u64;
+pub const KIND_RECEIVE: u64 = 13u64;
+pub const KIND_CANCEL_WAIT: u64 = 14u64;
+pub const KIND_CANCEL_WAIT_ERROR: u64 = 15u64;
+pub const KIND_EXIT: u64 = 16u64;
+pub const KIND_REVOKE: u64 = 17u64;
+pub const KIND_SEND_ERROR: u64 = 18u64;
+pub const KIND_CANCEL: u64 = 19u64;
+pub const KIND_CANCEL_ERROR: u64 = 20u64;
+pub const KIND_PICK_ERROR: u64 = 21u64;
+pub const KIND_CLOSE_ERROR: u64 = 22u64;
+pub const KIND_CLOSE: u64 = 23u64;
+pub const KIND_AUDIT: u64 = 24u64;
+
+pub const SUB_INIT_SCHED: u64 = 1u64;
+pub const SUB_INIT_IPC: u64 = 2u64;
+pub const SUB_GRANT_SEND: u64 = 1u64;
+pub const SUB_GRANT_RECEIVE: u64 = 2u64;
+pub const SUB_TICK_CHARGED: u64 = 1u64;
+pub const SUB_TICK_SLICE_EXPIRED: u64 = 2u64;
+pub const SUB_TICK_IDLE: u64 = 3u64;
+pub const SUB_WAIT_SEND: u64 = 1u64;
+pub const SUB_WAIT_RECEIVE: u64 = 2u64;
+pub const SUB_WAIT_STATUS_WAITING: u64 = 1u64;
+pub const SUB_WAIT_STATUS_READY: u64 = 2u64;
+pub const SUB_WAIT_STATUS_CANCELLED: u64 = 3u64;
+pub const SUB_WAIT_STATUS_STALE: u64 = 4u64;
+pub const SUB_SEND_MSG: u64 = 1u64;
+pub const SUB_ERROR_EXPECTED: u64 = 1u64;
+pub const SUB_ERROR_UNKNOWN: u64 = 0u64;
+pub const SUB_AUDIT_CLEAN: u64 = 1u64;
+
+priv const HANDOFF_SLICE_HEADER: u64 = 0x2005180u64;
+priv const BITMAP_VADDR: u64 = 0x2006000u64;
+priv const FNV_OFFSET: u64 = 14695981039346656037u64;
+priv const FNV_PRIME: u64 = 1099511628211u64;
+
+priv fn fnv_word(h: u64, word: u64) -> u64 {
+    (h ^ word).wrapping_mul(FNV_PRIME)
+}
+
+priv fn header_digest(words: [u64]) -> u64 {
+    let h = FNV_OFFSET
+    let i = 0u64
+    while i < 7u64 {
+        h = fnv_word(h, words[i])
+        i = i + 1u64
+    }
+    h
+}
+
+priv fn record_digest(words: [u64], at: u64) -> u64 {
+    let h = FNV_OFFSET
+    let i = 0u64
+    while i < 15u64 {
+        h = fnv_word(h, words[at + i])
+        i = i + 1u64
+    }
+    h
+}
+
+priv fn write_header_digest(mut words: [u64]) {
+    words[7] = header_digest(words)
+}
+
+priv fn set_slice_header(mut words: [u64], addr: u64, len: u64) {
+    words[0] = addr
+    words[1] = len
+}
+
+priv fn record_offset(index: u64) -> u64 {
+    HEADER_WORDS + index * RECORD_WORDS
+}
+
+/// Initialize the bounded trace region and borrow it through the established guest mutable
+/// slice-header slot (the cells slice was created by the caller before this call).
+pub fn init() -> bool needs { std.Unsafe } {
+    let header_words: [u64] = std.phys_words_mut_at<u64>(HANDOFF_SLICE_HEADER)
+    set_slice_header(mut header_words, TRACE_BASE, TRACE_WORDS)
+    let words: [u64] = std.phys_words_mut_at<u64>(BITMAP_VADDR)
+    init_region(mut words)
+    header_valid(words) && words[3] == 0u64 && words[4] == 0u64 && words[6] == 0u64
+}
+
+priv fn header_valid(words: [u64]) -> bool {
+    words[0] == HEADER_MAGIC
+        && words[1] == TRACE_VERSION
+        && words[2] == MAX_RECORDS
+        && words[5] == RECORD_WORDS
+        && words[7] == header_digest(words)
+}
+
+priv fn init_region(mut words: [u64]) {
+    let i = 0u64
+    while i < TRACE_WORDS {
+        words[i] = 0u64
+        i = i + 1u64
+    }
+    words[0] = HEADER_MAGIC
+    words[1] = TRACE_VERSION
+    words[2] = MAX_RECORDS
+    words[3] = 0u64
+    words[4] = 0u64
+    words[5] = RECORD_WORDS
+    words[6] = 0u64
+    write_header_digest(mut words)
+}
+
+priv fn emit_into(
+    mut words: [u64],
+    kind: u64,
+    subkind: u64,
+    a0: u64,
+    a1: u64,
+    a2: u64,
+    a3: u64,
+    a4: u64,
+    a5: u64,
+    a6: u64,
+) {
+    let count = words[3]
+    if count >= MAX_RECORDS {
+        words[6] = 1u64
+        write_header_digest(mut words)
+        return
+    }
+    let at = record_offset(count)
+    words[at + 0u64] = RECORD_MAGIC
+    words[at + 1u64] = count + 1u64
+    words[at + 2u64] = kind
+    words[at + 3u64] = subkind
+    words[at + 4u64] = a0
+    words[at + 5u64] = a1
+    words[at + 6u64] = a2
+    words[at + 7u64] = a3
+    words[at + 8u64] = a4
+    words[at + 9u64] = a5
+    words[at + 10u64] = a6
+    words[at + 11u64] = 0u64
+    words[at + 12u64] = 0u64
+    words[at + 13u64] = 0u64
+    words[at + 14u64] = 0u64
+    words[at + 15u64] = record_digest(words, at)
+    words[3] = count + 1u64
+    words[4] = 0u64
+    write_header_digest(mut words)
+}
+
+priv fn emit(
+    kind: u64,
+    subkind: u64,
+    a0: u64,
+    a1: u64,
+    a2: u64,
+    a3: u64,
+    a4: u64,
+    a5: u64,
+    a6: u64,
+) needs { std.Unsafe } {
+    let words: [u64] = std.phys_words_mut_at<u64>(BITMAP_VADDR)
+    emit_into(mut words, kind, subkind, a0, a1, a2, a3, a4, a5, a6)
+}
+
+/// Finalize only when exactly the bounded 50-event scenario trace is complete.
+pub fn finish() -> bool needs { std.Unsafe } {
+    let words: [u64] = std.phys_words_mut_at<u64>(BITMAP_VADDR)
+    finish_region(mut words)
+}
+
+priv fn finish_region(mut words: [u64]) -> bool {
+    if !header_valid(words) || words[3] != MAX_RECORDS || words[6] != 0u64 {
+        words[4] = 0u64
+        write_header_digest(mut words)
+        return false
+    }
+    words[4] = 1u64
+    write_header_digest(mut words)
+    true
+}
+
+pub fn init_sched(max_tasks: u64, base_slice: u64, wakeup_credit: u64, starvation_threshold: u64) needs { std.Unsafe } {
+    emit(KIND_INIT, SUB_INIT_SCHED, max_tasks, base_slice, wakeup_credit, starvation_threshold, 0u64, 0u64, 0u64)
+}
+
+pub fn init_ipc(max_endpoints: u64, max_handles: u64, max_messages: u64, max_waiters: u64, word_budget: u64, max_queue_depth: u64, max_message_words: u64) needs { std.Unsafe } {
+    emit(KIND_INIT, SUB_INIT_IPC, max_endpoints, max_handles, max_messages, max_waiters, word_budget, max_queue_depth, max_message_words)
+}
+
+pub fn spawn(slot: u64, generation: u64) needs { std.Unsafe } {
+    emit(KIND_SPAWN, 0u64, slot, generation, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn pick(slot: u64, generation: u64) needs { std.Unsafe } {
+    emit(KIND_PICK, 0u64, slot, generation, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn create_endpoint(ep_id: u64, ep_generation: u64, handle_id: u64, handle_generation: u64) needs { std.Unsafe } {
+    emit(KIND_CREATE_ENDPOINT, 0u64, ep_id, ep_generation, handle_id, handle_generation, 0u64, 0u64, 0u64)
+}
+
+pub fn grant_send(handle_id: u64, handle_generation: u64, holder_raw: u64) needs { std.Unsafe } {
+    emit(KIND_GRANT, SUB_GRANT_SEND, handle_id, handle_generation, holder_raw, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn grant_receive(handle_id: u64, handle_generation: u64, holder_raw: u64) needs { std.Unsafe } {
+    emit(KIND_GRANT, SUB_GRANT_RECEIVE, handle_id, handle_generation, holder_raw, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn tick_charged(slot: u64, generation: u64) needs { std.Unsafe } {
+    emit(KIND_TICK, SUB_TICK_CHARGED, slot, generation, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn tick_slice_expired(slot: u64, generation: u64) needs { std.Unsafe } {
+    emit(KIND_TICK, SUB_TICK_SLICE_EXPIRED, slot, generation, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn tick_idle() needs { std.Unsafe } {
+    emit(KIND_TICK, SUB_TICK_IDLE, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn yield_task(slot: u64) needs { std.Unsafe } {
+    emit(KIND_YIELD, 0u64, slot, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn wait_receive(token_id: u64, token_generation: u64) needs { std.Unsafe } {
+    emit(KIND_WAIT, SUB_WAIT_RECEIVE, token_id, token_generation, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn wait_send(token_id: u64, token_generation: u64) needs { std.Unsafe } {
+    emit(KIND_WAIT, SUB_WAIT_SEND, token_id, token_generation, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn wait_status_waiting() needs { std.Unsafe } {
+    emit(KIND_WAIT_STATUS, SUB_WAIT_STATUS_WAITING, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn wait_status_ready() needs { std.Unsafe } {
+    emit(KIND_WAIT_STATUS, SUB_WAIT_STATUS_READY, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn wait_status_cancelled() needs { std.Unsafe } {
+    emit(KIND_WAIT_STATUS, SUB_WAIT_STATUS_CANCELLED, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn wait_status_stale() needs { std.Unsafe } {
+    emit(KIND_WAIT_STATUS, SUB_WAIT_STATUS_STALE, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn block(slot: u64, wait_key: u64) needs { std.Unsafe } {
+    emit(KIND_BLOCK, 0u64, slot, wait_key, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn send(message_id: u64, message_generation: u64, nonzero: bool, words: u64) needs { std.Unsafe } {
+    emit(KIND_SEND, SUB_SEND_MSG, message_id, message_generation, (if nonzero { 1u64 } else { 0u64 }), words, 0u64, 0u64, 0u64)
+}
+
+pub fn wake(slot: u64, generation: u64, wait_key: u64) needs { std.Unsafe } {
+    emit(KIND_WAKE, 0u64, slot, generation, wait_key, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn receive(sender_raw: u64, len: u64, word0: u64, word1: u64) needs { std.Unsafe } {
+    emit(KIND_RECEIVE, 0u64, sender_raw, len, word0, word1, 0u64, 0u64, 0u64)
+}
+
+pub fn cancel_wait(token_id: u64, token_generation: u64) needs { std.Unsafe } {
+    emit(KIND_CANCEL_WAIT, 0u64, token_id, token_generation, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn cancel_wait_error(is_expected: bool) needs { std.Unsafe } {
+    emit(KIND_CANCEL_WAIT_ERROR, error_sub(is_expected), 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn exit_task(slot: u64, generation: u64) needs { std.Unsafe } {
+    emit(KIND_EXIT, 0u64, slot, generation, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn revoke(handle_id: u64, handle_generation: u64, revoked: u64) needs { std.Unsafe } {
+    emit(KIND_REVOKE, 0u64, handle_id, handle_generation, revoked, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn send_error(is_expected: bool) needs { std.Unsafe } {
+    emit(KIND_SEND_ERROR, error_sub(is_expected), 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn cancel(slot: u64, generation: u64) needs { std.Unsafe } {
+    emit(KIND_CANCEL, 0u64, slot, generation, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn cancel_error(is_expected: bool) needs { std.Unsafe } {
+    emit(KIND_CANCEL_ERROR, error_sub(is_expected), 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn pick_error(is_expected: bool) needs { std.Unsafe } {
+    emit(KIND_PICK_ERROR, error_sub(is_expected), 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn close_error(is_expected: bool) needs { std.Unsafe } {
+    emit(KIND_CLOSE_ERROR, error_sub(is_expected), 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn close(dropped_messages: u64, dropped_words: u64, revoked_handles: u64, cancelled_waits: u64) needs { std.Unsafe } {
+    emit(KIND_CLOSE, 0u64, dropped_messages, dropped_words, revoked_handles, cancelled_waits, 0u64, 0u64, 0u64)
+}
+
+pub fn audit(clean: bool) needs { std.Unsafe } {
+    emit(KIND_AUDIT, (if clean { SUB_AUDIT_CLEAN } else { SUB_ERROR_UNKNOWN }), 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+priv fn error_sub(is_expected: bool) -> u64 {
+    if is_expected {
+        SUB_ERROR_EXPECTED
+    } else {
+        SUB_ERROR_UNKNOWN
+    }
+}

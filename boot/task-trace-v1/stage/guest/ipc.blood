@@ -1,0 +1,1368 @@
+/// Bounded, no-heap capability-mediated IPC model.
+///
+/// This component owns only finite in-memory bookkeeping: endpoint generations, handle
+/// capability records with attenuation/revocation, FIFO inline message queues, realm and
+/// per-queue quotas, passive wait tokens with cancellation, and teardown with one-shot
+/// failure injection. All storage is fixed in `Realm`; no heap, `std`, `Vec`, FFI, libc,
+/// writable statics, or shared memory is used.
+///
+/// Authority boundary: the trusted caller/scheduler supplies an authenticated `TaskId`.
+/// Handles are ordinary model values checked against the realm's capability table; they
+/// are not cryptographically unforgeable tokens. A real kernel must store handles outside
+/// untrusted address spaces and create/revoke them only on mediated paths.
+///
+/// Ownership boundary: payloads are bounded inline words copied into the receiver
+/// endpoint's queue on a successful non-blocking send. Pending messages belong to the
+/// endpoint and are dropped with accounting on teardown. There is no zero-copy/shared
+/// memory, handle transfer, synchronous rendezvous, reply, priority, or timeout here;
+/// wait tokens are passive readiness subscriptions. The scheduler owns blocking, wakeup,
+/// timeouts, and the final check that a waiter is still valid before dispatch.
+namespace ipc;
+
+pub const MAX_ENDPOINTS: u64 = 16u64;
+pub const MAX_HANDLES: u64 = 64u64;
+pub const MAX_MESSAGES: u64 = 32u64;
+pub const MAX_WAITERS: u64 = 32u64;
+pub const MAX_QUEUE_DEPTH: u64 = 8u64;
+pub const MAX_MESSAGE_WORDS: u64 = 4u64;
+pub const MAX_WORD_BUDGET: u64 = 128u64;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// Finite realm bounds. Every configured value must be positive and within the
+/// compile-time table maxima; invalid configurations fail closed.
+@derive(Eq, Show, Copy)
+pub struct Config {
+    pub max_endpoints: u64 = 8u64,
+    pub max_handles: u64 = 32u64,
+    pub max_messages: u64 = 16u64,
+    pub max_waiters: u64 = 16u64,
+    pub word_budget: u64 = 32u64,
+    pub max_queue_depth: u64 = 4u64,
+    pub max_message_words: u64 = 4u64,
+}
+
+/// Authenticated caller identity supplied by the trusted host/scheduler. Zero is invalid.
+@derive(Eq, Show, Copy)
+pub struct TaskId {
+    priv raw: u64,
+}
+
+pub fn TaskId.from_raw(raw: u64) -> TaskId {
+    TaskId { raw }
+}
+
+pub fn TaskId.raw(id: TaskId) -> u64 {
+    id.raw
+}
+
+/// Operation right on an endpoint.
+@derive(Eq, Show, Copy)
+pub enum Right {
+    Send,
+    Receive,
+    Manage,
+}
+
+/// Attenuable right set. Empty grants are rejected.
+@derive(Eq, Show, Copy)
+pub struct Rights {
+    pub send: bool = false,
+    pub receive: bool = false,
+    pub manage: bool = false,
+}
+
+pub fn Rights.all() -> Rights {
+    Rights { send: true, receive: true, manage: true }
+}
+
+pub fn Rights.send_only() -> Rights {
+    Rights { send: true }
+}
+
+pub fn Rights.receive_only() -> Rights {
+    Rights { receive: true }
+}
+
+pub fn Rights.none() -> Rights {
+    Rights {}
+}
+
+pub fn Rights.is_empty(rights: Rights) -> bool {
+    !rights.send && !rights.receive && !rights.manage
+}
+
+pub fn Rights.has(rights: Rights, right: Right) -> bool {
+    match right {
+        .Send => rights.send,
+        .Receive => rights.receive,
+        .Manage => rights.manage,
+    }
+}
+
+pub fn Rights.is_subset_of(child: Rights, parent: Rights) -> bool {
+    (!child.send || parent.send)
+        && (!child.receive || parent.receive)
+        && (!child.manage || parent.manage)
+}
+
+/// Bounded inline message payload. Words at and beyond `len` must be zero.
+@derive(Eq, Show, Copy)
+pub struct Payload {
+    pub words: [u64; 4],
+    pub len: u64,
+}
+
+pub fn Payload.empty() -> Payload {
+    Payload { words: [0u64; 4], len: 0u64 }
+}
+
+pub fn Payload.single(a: u64) -> Payload {
+    Payload { words: [a, 0u64, 0u64, 0u64], len: 1u64 }
+}
+
+pub fn Payload.pair(a: u64, b: u64) -> Payload {
+    Payload { words: [a, b, 0u64, 0u64], len: 2u64 }
+}
+
+/// Generation-qualified, authority-free endpoint locator. Holding this value grants no
+/// operation; a live `HandleId` is required.
+@derive(Eq, Show, Copy)
+pub struct EndpointRef {
+    priv id: u64,
+    priv generation: u64,
+}
+
+pub fn EndpointRef.from_parts(id: u64, generation: u64) -> EndpointRef {
+    EndpointRef { id, generation }
+}
+
+pub fn EndpointRef.id(endpoint: EndpointRef) -> u64 {
+    endpoint.id
+}
+
+pub fn EndpointRef.generation(endpoint: EndpointRef) -> u64 {
+    endpoint.generation
+}
+
+/// Opaque capability handle identifier. `from_parts` exists only for model probes and
+/// negative-forgery tests; production kernels must not expose such a constructor.
+@derive(Eq, Show, Copy)
+pub struct HandleId {
+    priv id: u64,
+    priv generation: u64,
+}
+
+pub fn HandleId.from_parts(id: u64, generation: u64) -> HandleId {
+    HandleId { id, generation }
+}
+
+pub fn HandleId.id(handle: HandleId) -> u64 {
+    handle.id
+}
+
+pub fn HandleId.generation(handle: HandleId) -> u64 {
+    handle.generation
+}
+
+/// Opaque message slot identifier returned by a successful send.
+@derive(Eq, Show, Copy)
+pub struct MessageId {
+    priv id: u64,
+    priv generation: u64,
+}
+
+pub fn MessageId.from_parts(id: u64, generation: u64) -> MessageId {
+    MessageId { id, generation }
+}
+
+pub fn MessageId.id(message: MessageId) -> u64 {
+    message.id
+}
+
+pub fn MessageId.generation(message: MessageId) -> u64 {
+    message.generation
+}
+
+/// Opaque wait-token identifier. `from_parts` is probe-only.
+@derive(Eq, Show, Copy)
+pub struct WaitToken {
+    priv id: u64,
+    priv generation: u64,
+}
+
+pub fn WaitToken.from_parts(id: u64, generation: u64) -> WaitToken {
+    WaitToken { id, generation }
+}
+
+pub fn WaitToken.id(token: WaitToken) -> u64 {
+    token.id
+}
+
+pub fn WaitToken.generation(token: WaitToken) -> u64 {
+    token.generation
+}
+
+/// What a waiter is waiting to do. Send waiting observes queue/message-quota room only;
+/// payload size and word budget are revalidated atomically by the actual send.
+@derive(Eq, Show, Copy)
+pub enum WaitKind {
+    Send,
+    Receive,
+}
+
+/// Result of registering a wait: immediate readiness or a live token.
+@derive(Eq, Show, Copy)
+pub enum WaitOutcome {
+    Ready,
+    Waiting { token: WaitToken },
+}
+
+/// Current state of a wait token. Cancellation never consumes or delivers a message.
+@derive(Eq, Show, Copy)
+pub enum WaitStatus {
+    Ready,
+    Waiting,
+    Cancelled,
+    Stale,
+}
+
+/// Result of creating an endpoint: its locator and the creator's root capability.
+@derive(Eq, Show, Copy)
+pub struct CreatedEndpoint {
+    pub endpoint: EndpointRef,
+    pub handle: HandleId,
+}
+
+/// Message delivered into receiver ownership. The receiver gets an inline copy; the
+/// queue slot and its word quota are released atomically by the receive.
+@derive(Eq, Show, Copy)
+pub struct Message {
+    pub id: MessageId,
+    pub sender: TaskId,
+    pub payload: Payload,
+}
+
+/// Explicit endpoint occupancy query.
+@derive(Eq, Show, Copy)
+pub enum EndpointStatus {
+    Live { owner: TaskId, capacity: u64, queued: u64 },
+    Stale,
+}
+
+/// Realm-wide accounting snapshot.
+@derive(Eq, Show, Copy)
+pub struct Counts {
+    pub endpoints: u64,
+    pub handles: u64,
+    pub messages: u64,
+    pub words: u64,
+    pub waiters: u64,
+}
+
+/// Accounting released by a successful teardown.
+@derive(Eq, Show, Copy)
+pub struct CloseReport {
+    pub dropped_messages: u64,
+    pub dropped_words: u64,
+    pub revoked_handles: u64,
+    pub cancelled_waits: u64,
+}
+
+/// Explicit failures. Every ordinary failure happens before mutation; the only injected
+/// failure (`TeardownIncomplete`) also leaves all state unchanged so a retry is clean.
+@derive(Eq, Show, Copy)
+pub enum Failure {
+    InvalidConfig,
+    InvalidActor,
+    InvalidCapacity,
+    EndpointLimit,
+    StaleEndpoint,
+    HandleLimit,
+    StaleHandle,
+    RevokedHandle,
+    WrongHolder,
+    RightMissing,
+    InvalidRights,
+    RightsEscalation,
+    MessageTooLarge,
+    InvalidPayload,
+    Backpressure,
+    WouldBlock,
+    QuotaExceeded,
+    SequenceOverflow,
+    GenerationExhausted,
+    WaitLimit,
+    StaleWait,
+    AlreadyCancelled,
+    NotAuthorized,
+    TeardownIncomplete,
+}
+
+/// Structural audit findings. `AuditReport.count == 0` is the only healthy result.
+@derive(Eq, Show, Copy)
+pub enum Violation {
+    ConfigInvalid,
+    EndpointLimitExceeded,
+    EndpointCountMismatch,
+    EndpointShape,
+    HandleLimitExceeded,
+    HandleCountMismatch,
+    HandleShape,
+    HandleLineage,
+    HandleRightsEscalation,
+    MessageCountMismatch,
+    MessageShape,
+    MessageEndpoint,
+    MessageOrder,
+    WordCountMismatch,
+    WaitCountMismatch,
+    WaitShape,
+    WaitAuthority,
+    QuotaExceededInternal,
+    SequenceState,
+}
+
+@derive(Eq, Show, Copy)
+pub struct AuditReport {
+    pub count: u64,
+    pub first: Option<Violation>,
+}
+
+pub fn AuditReport.is_clean(report: AuditReport) -> bool {
+    report.count == 0u64
+}
+
+@derive(Eq, Show, Copy)
+priv enum EndpointState {
+    Free,
+    Live,
+}
+
+@derive(Eq, Show, Copy)
+priv struct EndpointRecord {
+    generation: u64,
+    state: EndpointState,
+    owner: TaskId,
+    capacity: u64,
+    queued: u64,
+}
+
+@derive(Eq, Show, Copy)
+priv enum HandleState {
+    Free,
+    Live,
+    Revoked,
+}
+
+@derive(Eq, Show, Copy)
+priv struct HandleRecord {
+    generation: u64,
+    state: HandleState,
+    holder: TaskId,
+    endpoint: EndpointRef,
+    rights: Rights,
+    parent: Option<HandleId>,
+}
+
+@derive(Eq, Show, Copy)
+priv struct MessageSlot {
+    generation: u64,
+    used: bool,
+    endpoint: EndpointRef,
+    sender: TaskId,
+    sequence: u64,
+    payload: Payload,
+}
+
+@derive(Eq, Show, Copy)
+priv enum WaitState {
+    Free,
+    Waiting,
+    Cancelled,
+}
+
+@derive(Eq, Show, Copy)
+priv struct WaitRecord {
+    generation: u64,
+    state: WaitState,
+    holder: TaskId,
+    handle: HandleId,
+    endpoint: EndpointRef,
+    kind: WaitKind,
+}
+
+/// Fixed-storage IPC mechanism. Not thread-safe: the caller/scheduler must serialize all
+/// operations and supply authenticated actor identities.
+pub struct Realm {
+    priv config: Config,
+    priv endpoints: [EndpointRecord; 16],
+    priv handles: [HandleRecord; 64],
+    priv messages: [MessageSlot; 32],
+    priv waits: [WaitRecord; 32],
+    priv endpoint_count: u64,
+    priv handle_count: u64,
+    priv message_count: u64,
+    priv word_count: u64,
+    priv waiting_count: u64,
+    priv next_sequence: u64,
+    priv fail_close_once: Option<EndpointRef>,
+}
+
+priv fn empty_endpoint() -> EndpointRecord {
+    EndpointRecord {
+        generation: 0u64,
+        state: EndpointState.Free,
+        owner: TaskId.from_raw(0u64),
+        capacity: 0u64,
+        queued: 0u64,
+    }
+}
+
+priv fn empty_handle() -> HandleRecord {
+    HandleRecord {
+        generation: 0u64,
+        state: HandleState.Free,
+        holder: TaskId.from_raw(0u64),
+        endpoint: EndpointRef.from_parts(0u64, 0u64),
+        rights: Rights.none(),
+        parent: Option.None,
+    }
+}
+
+priv fn empty_message() -> MessageSlot {
+    MessageSlot {
+        generation: 0u64,
+        used: false,
+        endpoint: EndpointRef.from_parts(0u64, 0u64),
+        sender: TaskId.from_raw(0u64),
+        sequence: 0u64,
+        payload: Payload.empty(),
+    }
+}
+
+priv fn empty_wait() -> WaitRecord {
+    WaitRecord {
+        generation: 0u64,
+        state: WaitState.Free,
+        holder: TaskId.from_raw(0u64),
+        handle: HandleId.from_parts(0u64, 0u64),
+        endpoint: EndpointRef.from_parts(0u64, 0u64),
+        kind: WaitKind.Receive,
+    }
+}
+
+priv fn same_task(a: TaskId, b: TaskId) -> bool {
+    a.raw == b.raw
+}
+
+priv fn same_endpoint(a: EndpointRef, b: EndpointRef) -> bool {
+    a.id == b.id && a.generation == b.generation
+}
+
+priv fn valid_config(config: Config) -> bool {
+    config.max_endpoints >= 1u64 && config.max_endpoints <= MAX_ENDPOINTS
+        && config.max_handles >= 1u64 && config.max_handles <= MAX_HANDLES
+        && config.max_messages >= 1u64 && config.max_messages <= MAX_MESSAGES
+        && config.max_waiters >= 1u64 && config.max_waiters <= MAX_WAITERS
+        && config.max_queue_depth >= 1u64 && config.max_queue_depth <= MAX_QUEUE_DEPTH
+        && config.max_message_words >= 1u64 && config.max_message_words <= MAX_MESSAGE_WORDS
+        && config.word_budget >= 1u64 && config.word_budget <= MAX_WORD_BUDGET
+}
+
+pub fn Realm.new(config: Config) -> Realm fails { Failure } {
+    if !valid_config(config) {
+        fail Failure.InvalidConfig
+    }
+    Realm {
+        config,
+        endpoints: [empty_endpoint(); 16],
+        handles: [empty_handle(); 64],
+        messages: [empty_message(); 32],
+        waits: [empty_wait(); 32],
+        endpoint_count: 0u64,
+        handle_count: 0u64,
+        message_count: 0u64,
+        word_count: 0u64,
+        waiting_count: 0u64,
+        next_sequence: 1u64,
+        fail_close_once: Option.None,
+    }
+}
+
+pub fn Realm.config(r: Realm) -> Config {
+    r.config
+}
+
+pub fn Realm.counts(r: Realm) -> Counts {
+    Counts {
+        endpoints: r.endpoint_count,
+        handles: r.handle_count,
+        messages: r.message_count,
+        words: r.word_count,
+        waiters: r.waiting_count,
+    }
+}
+
+/// Endpoint metadata is locator-only and grants no authority.
+pub fn Realm.endpoint_status(r: Realm, endpoint: EndpointRef) -> EndpointStatus {
+    match find_live_endpoint(r, endpoint) {
+        .Some(idx) => {
+            let rec = r.endpoints[idx]
+            EndpointStatus.Live {
+                owner: rec.owner,
+                capacity: rec.capacity,
+                queued: rec.queued,
+            }
+        }
+        .None => EndpointStatus.Stale,
+    }
+}
+
+/// Inject one deterministic teardown failure for `endpoint`. The next matching close
+/// fails with `TeardownIncomplete` before mutating anything and consumes the fault.
+pub fn Realm.fail_next_close_once(mut r: Realm, endpoint: EndpointRef) {
+    r.fail_close_once = Option.Some(endpoint)
+}
+
+/// Create an endpoint owned by `actor` and return its root all-rights handle. Creation is
+/// authorized by the authenticated caller context, not by ambient identity: no handle to
+/// another endpoint and no special role is needed or consulted.
+pub fn Realm.create_endpoint(
+    mut r: Realm,
+    actor: TaskId,
+    capacity: u64,
+) -> CreatedEndpoint fails { Failure } {
+    if actor.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    if capacity == 0u64 || capacity > r.config.max_queue_depth || capacity > MAX_QUEUE_DEPTH {
+        fail Failure.InvalidCapacity
+    }
+    if r.endpoint_count >= r.config.max_endpoints {
+        fail Failure.EndpointLimit
+    }
+    if r.handle_count >= r.config.max_handles {
+        fail Failure.HandleLimit
+    }
+    let ep_idx = match find_reusable_endpoint(r) {
+        .Some(i) => i,
+        .None => fail Failure.EndpointLimit,
+    }
+    let h_idx = match find_reusable_handle(r) {
+        .Some(i) => i,
+        .None => fail Failure.HandleLimit,
+    }
+    let ep_gen = next_generation(r.endpoints[ep_idx].generation)?
+    let h_gen = next_generation(r.handles[h_idx].generation)?
+    let endpoint = EndpointRef.from_parts(ep_idx + 1u64, ep_gen)
+    let handle = HandleId.from_parts(h_idx + 1u64, h_gen)
+    r.endpoints[ep_idx].generation = ep_gen
+    r.endpoints[ep_idx].state = EndpointState.Live
+    r.endpoints[ep_idx].owner = actor
+    r.endpoints[ep_idx].capacity = capacity
+    r.endpoints[ep_idx].queued = 0u64
+    r.handles[h_idx].generation = h_gen
+    r.handles[h_idx].state = HandleState.Live
+    r.handles[h_idx].holder = actor
+    r.handles[h_idx].endpoint = endpoint
+    r.handles[h_idx].rights = Rights.all()
+    r.handles[h_idx].parent = Option.None
+    r.endpoint_count += 1u64
+    r.handle_count += 1u64
+    CreatedEndpoint { endpoint, handle }
+}
+
+/// Attenuate a held live Manage handle into a new handle for `holder`. Rights must be
+/// non-empty and a subset of the parent's rights; no parent authority is ever amplified.
+pub fn Realm.grant(
+    mut r: Realm,
+    actor: TaskId,
+    parent: HandleId,
+    holder: TaskId,
+    rights: Rights,
+) -> HandleId fails { Failure } {
+    if actor.raw == 0u64 || holder.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    let p_idx = require_handle(r, actor, parent, Right.Manage)?
+    let p_rec = r.handles[p_idx]
+    if Rights.is_empty(rights) {
+        fail Failure.InvalidRights
+    }
+    if !Rights.is_subset_of(rights, p_rec.rights) {
+        fail Failure.RightsEscalation
+    }
+    if r.handle_count >= r.config.max_handles {
+        fail Failure.HandleLimit
+    }
+    let h_idx = match find_reusable_handle(r) {
+        .Some(i) => i,
+        .None => fail Failure.HandleLimit,
+    }
+    let h_gen = next_generation(r.handles[h_idx].generation)?
+    let id = HandleId.from_parts(h_idx + 1u64, h_gen)
+    r.handles[h_idx].generation = h_gen
+    r.handles[h_idx].state = HandleState.Live
+    r.handles[h_idx].holder = holder
+    r.handles[h_idx].endpoint = p_rec.endpoint
+    r.handles[h_idx].rights = rights
+    r.handles[h_idx].parent = Option.Some(parent)
+    r.handle_count += 1u64
+    id
+}
+
+/// Revoke `handle` and every live descendant grant. The holder may always drop its own
+/// handle; otherwise the actor must hold a live Manage ancestor on the same endpoint. The
+/// return value is the number of live handles newly marked revoked. Associated waiting
+/// tokens are cancelled without affecting queued messages.
+pub fn Realm.revoke(mut r: Realm, actor: TaskId, handle: HandleId) -> u64 fails { Failure } {
+    if actor.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    let ti = handle_index(r, handle)?
+    let target = r.handles[ti]
+    require_live_endpoint(r, target.endpoint)?
+    if !same_task(target.holder, actor) && !actor_has_manage_ancestor(r, actor, handle, target.endpoint) {
+        fail Failure.NotAuthorized
+    }
+    let mark = [false; 64]
+    for i in 0..MAX_HANDLES {
+        let rec = r.handles[i]
+        if rec.state is .Live && is_target_or_descendant(r, i, handle) {
+            mark[i] = true
+        }
+    }
+    let revoked = 0u64
+    for i in 0..MAX_HANDLES {
+        if mark[i] {
+            r.handles[i].state = HandleState.Revoked
+            revoked += 1u64
+        }
+    }
+    r.handle_count -= revoked
+    cancel_dead_waits(mut r)
+    revoked
+}
+
+/// Non-blocking send. Payload is copied into the receiver endpoint's queue only after
+/// actor, handle, rights, liveness, capacity, realm message/word quotas, sequence state,
+/// slot availability, and slot-generation overflow all pass. The sender retains no
+/// queued-message ownership after success.
+pub fn Realm.send(
+    mut r: Realm,
+    actor: TaskId,
+    handle: HandleId,
+    payload: Payload,
+) -> MessageId fails { Failure } {
+    if actor.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    if payload.len > r.config.max_message_words {
+        fail Failure.MessageTooLarge
+    }
+    if !payload_is_valid(payload) {
+        fail Failure.InvalidPayload
+    }
+    let h_idx = require_handle(r, actor, handle, Right.Send)?
+    let h_rec = r.handles[h_idx]
+    let ep_idx = require_live_endpoint(r, h_rec.endpoint)?
+    let ep = r.endpoints[ep_idx]
+    if ep.queued >= ep.capacity {
+        fail Failure.Backpressure
+    }
+    if r.message_count >= r.config.max_messages {
+        fail Failure.QuotaExceeded
+    }
+    if r.word_count > r.config.word_budget
+        || payload.len > r.config.word_budget - r.word_count {
+        fail Failure.QuotaExceeded
+    }
+    if r.next_sequence == U64_MAX {
+        fail Failure.SequenceOverflow
+    }
+    let m_idx = match find_unused_message(r) {
+        .Some(i) => i,
+        .None => fail Failure.QuotaExceeded,
+    }
+    let m_gen = next_generation(r.messages[m_idx].generation)?
+    let id = MessageId.from_parts(m_idx + 1u64, m_gen)
+    r.messages[m_idx].generation = m_gen
+    r.messages[m_idx].used = true
+    r.messages[m_idx].endpoint = h_rec.endpoint
+    r.messages[m_idx].sender = actor
+    r.messages[m_idx].sequence = r.next_sequence
+    r.messages[m_idx].payload = payload
+    r.next_sequence += 1u64
+    r.message_count += 1u64
+    r.word_count += payload.len
+    r.endpoints[ep_idx].queued += 1u64
+    id
+}
+
+/// Non-blocking receive of the oldest queued message for the handle's endpoint. Empty
+/// queues fail `WouldBlock` without mutation. On success message ownership and the
+/// released slot/word quota move atomically to the caller.
+pub fn Realm.receive(
+    mut r: Realm,
+    actor: TaskId,
+    handle: HandleId,
+) -> Message fails { Failure } {
+    if actor.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    let h_idx = require_handle(r, actor, handle, Right.Receive)?
+    let h_rec = r.handles[h_idx]
+    let ep_idx = require_live_endpoint(r, h_rec.endpoint)?
+    let m_idx = match oldest_message_for(r, h_rec.endpoint) {
+        .Some(i) => i,
+        .None => fail Failure.WouldBlock,
+    }
+    let slot = r.messages[m_idx]
+    let message = Message {
+        id: MessageId.from_parts(m_idx + 1u64, slot.generation),
+        sender: slot.sender,
+        payload: slot.payload,
+    }
+    r.messages[m_idx].used = false
+    r.message_count -= 1u64
+    r.word_count -= slot.payload.len
+    r.endpoints[ep_idx].queued -= 1u64
+    message
+}
+
+/// Register a passive wait subscription for `handle`. If readiness already holds this
+/// returns `.Ready` and consumes no waiter slot. Otherwise a generation-qualified token is
+/// returned; it reserves no message or queue capacity and does not block or yield.
+pub fn Realm.wait(
+    mut r: Realm,
+    actor: TaskId,
+    handle: HandleId,
+    kind: WaitKind,
+) -> WaitOutcome fails { Failure } {
+    if actor.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    let right = match kind {
+        .Send => Right.Send,
+        .Receive => Right.Receive,
+    }
+    let h_idx = require_handle(r, actor, handle, right)?
+    let h_rec = r.handles[h_idx]
+    let ep_idx = require_live_endpoint(r, h_rec.endpoint)?
+    if wait_ready(r, ep_idx, kind) {
+        return WaitOutcome.Ready
+    }
+    if r.waiting_count >= r.config.max_waiters {
+        fail Failure.WaitLimit
+    }
+    let w_idx = match find_reusable_wait(r) {
+        .Some(i) => i,
+        .None => fail Failure.WaitLimit,
+    }
+    let w_gen = next_generation(r.waits[w_idx].generation)?
+    let token = WaitToken.from_parts(w_idx + 1u64, w_gen)
+    r.waits[w_idx].generation = w_gen
+    r.waits[w_idx].state = WaitState.Waiting
+    r.waits[w_idx].holder = actor
+    r.waits[w_idx].handle = handle
+    r.waits[w_idx].endpoint = h_rec.endpoint
+    r.waits[w_idx].kind = kind
+    r.waiting_count += 1u64
+    WaitOutcome.Waiting { token }
+}
+
+/// Observe readiness for a live wait token. Only the holder may inspect it. Queue
+/// operations remain separate and authoritative; `.Ready` is an advisory scheduling hint.
+pub fn Realm.wait_status(
+    r: Realm,
+    actor: TaskId,
+    token: WaitToken,
+) -> WaitStatus fails { Failure } {
+    if actor.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    let w_idx = wait_index(r, token)?
+    let w = r.waits[w_idx]
+    if !same_task(w.holder, actor) {
+        fail Failure.NotAuthorized
+    }
+    match w.state {
+        .Cancelled => WaitStatus.Cancelled,
+        .Free => WaitStatus.Stale,
+        .Waiting => {
+            let h_idx = match find_live_handle(r, w.handle) {
+                .Some(i) => i,
+                .None => return WaitStatus.Cancelled,
+            }
+            let h_rec = r.handles[h_idx]
+            if !same_task(h_rec.holder, actor) || !same_endpoint(h_rec.endpoint, w.endpoint) {
+                return WaitStatus.Cancelled
+            }
+            let ep_idx = match find_live_endpoint(r, w.endpoint) {
+                .Some(i) => i,
+                .None => return WaitStatus.Cancelled,
+            }
+            if wait_ready(r, ep_idx, w.kind) {
+                WaitStatus.Ready
+            } else {
+                WaitStatus.Waiting
+            }
+        }
+    }
+}
+
+/// Cancel a live wait token. Cancellation is a token-state transition only: queued
+/// messages, capacity, and handles are untouched, and a scheduler seeing `Cancelled`
+/// must not dispatch the waiter. A stale token fails; double cancel fails explicitly.
+pub fn Realm.cancel_wait(
+    mut r: Realm,
+    actor: TaskId,
+    token: WaitToken,
+) -> () fails { Failure } {
+    if actor.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    let w_idx = wait_index(r, token)?
+    let w = r.waits[w_idx]
+    if !same_task(w.holder, actor) {
+        fail Failure.NotAuthorized
+    }
+    match w.state {
+        .Waiting => {
+            r.waits[w_idx].state = WaitState.Cancelled
+            r.waiting_count -= 1u64
+        }
+        .Cancelled => fail Failure.AlreadyCancelled,
+        .Free => fail Failure.StaleWait,
+    }
+}
+
+/// Atomically tear down an endpoint. Requires a live Manage handle held by `actor`.
+/// Success drops all queued messages, revokes every live handle to the endpoint, cancels
+/// all waiting tokens for it, releases all quota/accounting, and frees the endpoint slot
+/// while retaining its generation for stale-reference detection. An injected one-shot
+/// failure returns `TeardownIncomplete` with no state change; an explicit retry succeeds.
+pub fn Realm.close_endpoint(
+    mut r: Realm,
+    actor: TaskId,
+    handle: HandleId,
+) -> CloseReport fails { Failure } {
+    if actor.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    let h_idx = require_handle(r, actor, handle, Right.Manage)?
+    let h_rec = r.handles[h_idx]
+    let endpoint = h_rec.endpoint
+    let ep_idx = require_live_endpoint(r, endpoint)?
+    match r.fail_close_once {
+        .Some(target) => {
+            if same_endpoint(target, endpoint) {
+                r.fail_close_once = Option.None
+                fail Failure.TeardownIncomplete
+            }
+        }
+        .None => {}
+    }
+    let dropped_messages = 0u64
+    let dropped_words = 0u64
+    for i in 0..MAX_MESSAGES {
+        let slot = r.messages[i]
+        if slot.used && same_endpoint(slot.endpoint, endpoint) {
+            r.messages[i].used = false
+            dropped_messages += 1u64
+            dropped_words += slot.payload.len
+        }
+    }
+    let revoked_handles = 0u64
+    for i in 0..MAX_HANDLES {
+        let rec = r.handles[i]
+        if rec.state is .Live && same_endpoint(rec.endpoint, endpoint) {
+            r.handles[i].state = HandleState.Revoked
+            revoked_handles += 1u64
+        }
+    }
+    let cancelled_waits = 0u64
+    for i in 0..MAX_WAITERS {
+        let w = r.waits[i]
+        if w.state is .Waiting && same_endpoint(w.endpoint, endpoint) {
+            r.waits[i].state = WaitState.Cancelled
+            cancelled_waits += 1u64
+        }
+    }
+    r.message_count -= dropped_messages
+    r.word_count -= dropped_words
+    r.handle_count -= revoked_handles
+    r.waiting_count -= cancelled_waits
+    r.endpoints[ep_idx].state = EndpointState.Free
+    r.endpoints[ep_idx].owner = TaskId.from_raw(0u64)
+    r.endpoints[ep_idx].capacity = 0u64
+    r.endpoints[ep_idx].queued = 0u64
+    r.endpoint_count -= 1u64
+    CloseReport {
+        dropped_messages,
+        dropped_words,
+        revoked_handles,
+        cancelled_waits,
+    }
+}
+
+/// Structural invariant audit. Performs no mutation. Any non-zero count is an explicit
+/// model failure; callers should not treat an unaudited realm as healthy.
+pub fn Realm.audit(r: Realm) -> AuditReport {
+    let report = AuditReport { count: 0u64, first: Option.None }
+    if !valid_config(r.config) {
+        note_audit(mut report, Violation.ConfigInvalid)
+    }
+    if r.endpoint_count > r.config.max_endpoints || r.endpoint_count > MAX_ENDPOINTS {
+        note_audit(mut report, Violation.EndpointLimitExceeded)
+    }
+    if r.handle_count > r.config.max_handles || r.handle_count > MAX_HANDLES {
+        note_audit(mut report, Violation.HandleLimitExceeded)
+    }
+    if r.message_count > r.config.max_messages || r.message_count > MAX_MESSAGES {
+        note_audit(mut report, Violation.QuotaExceededInternal)
+    }
+    if r.word_count > r.config.word_budget || r.word_count > MAX_WORD_BUDGET {
+        note_audit(mut report, Violation.QuotaExceededInternal)
+    }
+    if r.waiting_count > r.config.max_waiters || r.waiting_count > MAX_WAITERS {
+        note_audit(mut report, Violation.QuotaExceededInternal)
+    }
+    if r.next_sequence == 0u64 {
+        note_audit(mut report, Violation.SequenceState)
+    }
+
+    let live_endpoints = 0u64
+    for i in 0..MAX_ENDPOINTS {
+        let rec = r.endpoints[i]
+        match rec.state {
+            .Live => {
+                live_endpoints += 1u64
+                if rec.generation == 0u64 || rec.owner.raw == 0u64
+                    || rec.capacity == 0u64 || rec.capacity > r.config.max_queue_depth
+                    || rec.capacity > MAX_QUEUE_DEPTH || rec.queued > rec.capacity
+                {
+                    note_audit(mut report, Violation.EndpointShape)
+                }
+                let endpoint_ref = EndpointRef.from_parts(i + 1u64, rec.generation)
+                let actual = count_messages_for(r, endpoint_ref)
+                if actual != rec.queued {
+                    note_audit(mut report, Violation.MessageCountMismatch)
+                }
+            }
+            .Free => {
+                if rec.owner.raw != 0u64 || rec.capacity != 0u64 || rec.queued != 0u64 {
+                    note_audit(mut report, Violation.EndpointShape)
+                }
+            }
+        }
+    }
+    if live_endpoints != r.endpoint_count {
+        note_audit(mut report, Violation.EndpointCountMismatch)
+    }
+
+    let live_handles = 0u64
+    for i in 0..MAX_HANDLES {
+        let rec = r.handles[i]
+        if rec.state is .Live {
+            live_handles += 1u64
+            if rec.generation == 0u64 || rec.holder.raw == 0u64
+                || Rights.is_empty(rec.rights)
+                || !endpoint_is_live(r, rec.endpoint)
+            {
+                note_audit(mut report, Violation.HandleShape)
+            }
+            match rec.parent {
+                .Some(parent) => {
+                    match find_any_handle(r, parent) {
+                        .Some(pi) => {
+                            let p_rec = r.handles[pi]
+                            if p_rec.state is .Live {
+                                if !same_endpoint(p_rec.endpoint, rec.endpoint) {
+                                    note_audit(mut report, Violation.HandleLineage)
+                                }
+                                if !Rights.is_subset_of(rec.rights, p_rec.rights) {
+                                    note_audit(mut report, Violation.HandleRightsEscalation)
+                                }
+                            } else {
+                                note_audit(mut report, Violation.HandleLineage)
+                            }
+                        }
+                        .None => note_audit(mut report, Violation.HandleLineage),
+                    }
+                    let self_id = HandleId.from_parts(i + 1u64, rec.generation)
+                    if !lineage_live(r, self_id) {
+                        note_audit(mut report, Violation.HandleLineage)
+                    }
+                }
+                .None => {}
+            }
+        }
+    }
+    if live_handles != r.handle_count {
+        note_audit(mut report, Violation.HandleCountMismatch)
+    }
+
+    let used_messages = 0u64
+    let used_words = 0u64
+    for i in 0..MAX_MESSAGES {
+        let slot = r.messages[i]
+        if slot.used {
+            used_messages += 1u64
+            used_words += slot.payload.len
+            if slot.generation == 0u64 || slot.sender.raw == 0u64
+                || slot.sequence == 0u64 || slot.sequence >= r.next_sequence
+                || !payload_is_valid(slot.payload)
+                || slot.payload.len > r.config.max_message_words
+            {
+                note_audit(mut report, Violation.MessageShape)
+            }
+            if !endpoint_is_live(r, slot.endpoint) {
+                note_audit(mut report, Violation.MessageEndpoint)
+            }
+            for j in i + 1u64..MAX_MESSAGES {
+                if r.messages[j].used && r.messages[j].sequence == slot.sequence {
+                    note_audit(mut report, Violation.MessageOrder)
+                }
+            }
+        }
+    }
+    if used_messages != r.message_count {
+        note_audit(mut report, Violation.MessageCountMismatch)
+    }
+    if used_words != r.word_count {
+        note_audit(mut report, Violation.WordCountMismatch)
+    }
+
+    let waiting = 0u64
+    for i in 0..MAX_WAITERS {
+        let w = r.waits[i]
+        if w.state is .Waiting {
+            waiting += 1u64
+            if w.generation == 0u64 || w.holder.raw == 0u64
+                || !endpoint_is_live(r, w.endpoint)
+            {
+                note_audit(mut report, Violation.WaitShape)
+            }
+            match find_live_handle(r, w.handle) {
+                .Some(hi) => {
+                    let h_rec = r.handles[hi]
+                    let right = match w.kind {
+                        .Send => Right.Send,
+                        .Receive => Right.Receive,
+                    }
+                    if !same_task(h_rec.holder, w.holder) || !same_endpoint(h_rec.endpoint, w.endpoint)
+                        || !Rights.has(h_rec.rights, right)
+                    {
+                        note_audit(mut report, Violation.WaitAuthority)
+                    }
+                }
+                .None => note_audit(mut report, Violation.WaitAuthority),
+            }
+        }
+    }
+    if waiting != r.waiting_count {
+        note_audit(mut report, Violation.WaitCountMismatch)
+    }
+    report
+}
+
+// ---------------------------------------------------------------------------
+// Internal helpers
+// ---------------------------------------------------------------------------
+
+priv fn next_generation(current: u64) -> u64 fails { Failure } {
+    if current == U64_MAX {
+        fail Failure.GenerationExhausted
+    }
+    current + 1u64
+}
+
+priv fn find_reusable_endpoint(r: Realm) -> Option<u64> {
+    for i in 0..MAX_ENDPOINTS {
+        if r.endpoints[i].state is .Free {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn find_reusable_handle(r: Realm) -> Option<u64> {
+    for i in 0..MAX_HANDLES {
+        if r.handles[i].state is .Free || r.handles[i].state is .Revoked {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn find_unused_message(r: Realm) -> Option<u64> {
+    for i in 0..MAX_MESSAGES {
+        if !r.messages[i].used {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn find_reusable_wait(r: Realm) -> Option<u64> {
+    for i in 0..MAX_WAITERS {
+        if r.waits[i].state is .Free || r.waits[i].state is .Cancelled {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn endpoint_is_live(r: Realm, endpoint: EndpointRef) -> bool {
+    match find_live_endpoint(r, endpoint) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+priv fn find_live_endpoint(r: Realm, endpoint: EndpointRef) -> Option<u64> {
+    if endpoint.id == 0u64 || endpoint.id > MAX_ENDPOINTS {
+        return Option.None
+    }
+    let idx = endpoint.id - 1u64
+    let rec = r.endpoints[idx]
+    if rec.generation != endpoint.generation || !(rec.state is .Live) {
+        return Option.None
+    }
+    Option.Some(idx)
+}
+
+priv fn require_live_endpoint(r: Realm, endpoint: EndpointRef) -> u64 fails { Failure } {
+    match find_live_endpoint(r, endpoint) {
+        .Some(idx) => idx,
+        .None => fail Failure.StaleEndpoint,
+    }
+}
+
+priv fn find_any_handle(r: Realm, handle: HandleId) -> Option<u64> {
+    if handle.id == 0u64 || handle.id > MAX_HANDLES {
+        return Option.None
+    }
+    let idx = handle.id - 1u64
+    let rec = r.handles[idx]
+    if rec.generation != handle.generation || rec.state is .Free {
+        return Option.None
+    }
+    Option.Some(idx)
+}
+
+priv fn find_live_handle(r: Realm, handle: HandleId) -> Option<u64> {
+    match find_any_handle(r, handle) {
+        .Some(idx) => {
+            if r.handles[idx].state is .Live {
+                Option.Some(idx)
+            } else {
+                Option.None
+            }
+        }
+        .None => Option.None,
+    }
+}
+
+priv fn handle_index(r: Realm, handle: HandleId) -> u64 fails { Failure } {
+    if handle.id == 0u64 || handle.id > MAX_HANDLES {
+        fail Failure.StaleHandle
+    }
+    let idx = handle.id - 1u64
+    let rec = r.handles[idx]
+    if rec.generation != handle.generation {
+        fail Failure.StaleHandle
+    }
+    match rec.state {
+        .Free => fail Failure.StaleHandle,
+        .Revoked => fail Failure.RevokedHandle,
+        .Live => idx,
+    }
+}
+
+priv fn lineage_live(r: Realm, handle: HandleId) -> bool {
+    let cur = handle
+    let depth = 0u64
+    while depth <= MAX_HANDLES {
+        let idx = match find_live_handle(r, cur) {
+            .Some(i) => i,
+            .None => return false,
+        }
+        match r.handles[idx].parent {
+            .Some(parent) => {
+                cur = parent
+                depth += 1u64
+            }
+            .None => return true,
+        }
+    }
+    false
+}
+
+priv fn require_handle(
+    r: Realm,
+    actor: TaskId,
+    handle: HandleId,
+    right: Right,
+) -> u64 fails { Failure } {
+    if actor.raw == 0u64 {
+        fail Failure.InvalidActor
+    }
+    let idx = handle_index(r, handle)?
+    let rec = r.handles[idx]
+    if !same_task(rec.holder, actor) {
+        fail Failure.WrongHolder
+    }
+    require_live_endpoint(r, rec.endpoint)?
+    if !Rights.has(rec.rights, right) {
+        fail Failure.RightMissing
+    }
+    if !lineage_live(r, handle) {
+        fail Failure.RevokedHandle
+    }
+    idx
+}
+
+priv fn actor_has_manage_ancestor(
+    r: Realm,
+    actor: TaskId,
+    target: HandleId,
+    endpoint: EndpointRef,
+) -> bool {
+    let ti = match find_any_handle(r, target) {
+        .Some(i) => i,
+        .None => return false,
+    }
+    let cur = r.handles[ti]
+    let depth = 0u64
+    while depth <= MAX_HANDLES {
+        match cur.parent {
+            .Some(parent) => {
+                let pi = match find_live_handle(r, parent) {
+                    .Some(i) => i,
+                    .None => return false,
+                }
+                let p = r.handles[pi]
+                if same_task(p.holder, actor) && Rights.has(p.rights, Right.Manage)
+                    && same_endpoint(p.endpoint, endpoint) {
+                    return true
+                }
+                cur = p
+                depth += 1u64
+            }
+            .None => return false,
+        }
+    }
+    false
+}
+
+priv fn is_target_or_descendant(r: Realm, candidate_slot: u64, target: HandleId) -> bool {
+    let cur = HandleId.from_parts(candidate_slot + 1u64, r.handles[candidate_slot].generation)
+    let depth = 0u64
+    while depth <= MAX_HANDLES {
+        if cur.id == target.id && cur.generation == target.generation {
+            return true
+        }
+        let idx = match find_any_handle(r, cur) {
+            .Some(i) => i,
+            .None => return false,
+        }
+        match r.handles[idx].parent {
+            .Some(parent) => {
+                cur = parent
+                depth += 1u64
+            }
+            .None => return false,
+        }
+    }
+    false
+}
+
+priv fn cancel_dead_waits(mut r: Realm) {
+    for i in 0..MAX_WAITERS {
+        if r.waits[i].state is .Waiting {
+            let live = match find_live_handle(r, r.waits[i].handle) {
+                .Some(_) => true,
+                .None => false,
+            }
+            if !live {
+                r.waits[i].state = WaitState.Cancelled
+                r.waiting_count -= 1u64
+            }
+        }
+    }
+}
+
+priv fn payload_is_valid(payload: Payload) -> bool {
+    if payload.len > MAX_MESSAGE_WORDS {
+        return false
+    }
+    let i = payload.len
+    while i < MAX_MESSAGE_WORDS {
+        if payload.words[i] != 0u64 {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn wait_ready(r: Realm, ep_idx: u64, kind: WaitKind) -> bool {
+    let ep = r.endpoints[ep_idx]
+    match kind {
+        .Receive => ep.queued > 0u64,
+        .Send => ep.queued < ep.capacity
+            && r.message_count < r.config.max_messages
+            && r.next_sequence != U64_MAX,
+    }
+}
+
+priv fn wait_index(r: Realm, token: WaitToken) -> u64 fails { Failure } {
+    if token.id == 0u64 || token.id > MAX_WAITERS {
+        fail Failure.StaleWait
+    }
+    let idx = token.id - 1u64
+    let w = r.waits[idx]
+    if w.generation != token.generation || w.state is .Free {
+        fail Failure.StaleWait
+    }
+    idx
+}
+
+priv fn oldest_message_for(r: Realm, endpoint: EndpointRef) -> Option<u64> {
+    let found = false
+    let best = 0u64
+    let best_seq = U64_MAX
+    for i in 0..MAX_MESSAGES {
+        let slot = r.messages[i]
+        if slot.used && same_endpoint(slot.endpoint, endpoint) && slot.sequence < best_seq {
+            found = true
+            best = i
+            best_seq = slot.sequence
+        }
+    }
+    if found {
+        Option.Some(best)
+    } else {
+        Option.None
+    }
+}
+
+priv fn count_messages_for(r: Realm, endpoint: EndpointRef) -> u64 {
+    let count = 0u64
+    for i in 0..MAX_MESSAGES {
+        if r.messages[i].used && same_endpoint(r.messages[i].endpoint, endpoint) {
+            count += 1u64
+        }
+    }
+    count
+}
+
+priv fn note_audit(mut report: AuditReport, violation: Violation) {
+    if report.first is .None {
+        report.first = Option.Some(violation)
+    }
+    report.count += 1u64
+}

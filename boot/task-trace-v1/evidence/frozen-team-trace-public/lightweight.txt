@@ -1,0 +1,57 @@
+== self-contained pins check (published task-guest-v1 + guest-decoder-v1 bases) ==
+make_pins: PASS current files=64
+== Python syntax ==
+syntax: PASS make_pins.py
+syntax: PASS stage.py
+syntax: PASS tests/test_reservation.py
+syntax: PASS tests/test_trace_public.py
+syntax: PASS tools/blood_model.py
+syntax: PASS tools/capture_trace.py
+syntax: PASS tools/compare_oracle.py
+syntax: PASS tools/preserve.py
+syntax: PASS tools/reservation_check.py
+syntax: PASS tools/source_audit.py
+syntax: PASS tools/trace_lib.py
+syntax: PASS tools/warm_preflight.py
+== stage build/verify (staged from published task guest and decoder) ==
+stage: PASS clean entries=19 manifest_sha256=85bc555096a25a5162089878016664988f3fac348ad267286c1f7a1d072e56a7
+stage: PASS verify-only entries=19 manifest_sha256=85bc555096a25a5162089878016664988f3fac348ad267286c1f7a1d072e56a7
+== static source audit (state-derived 50 events + both reservations) ==
+source_audit: PASS helpers=50 trace_base=0x200c000 reservation=scratch+trace-before-first-use allocator-handoff-checked guard_unchanged=True scheduler_ipc_unchanged=True
+== reservation/allocator static checks (scratch + trace) ==
+{"checks": {"archive_scope": {"overlay_source_only": true, "preserved_archive_unchanged": 11, "published_task_guest_and_decoder_bases_unchanged": 5}, "collision": {"bitmap_unchanged": true, "collision_error": "AlreadyAllocated", "window_states_checked": 6}, "exhaustion": {"exhaustion_error": "OutOfMemory", "free_frames": 0, "window_states_checked": 6}, "integrated_emitter_source": {"guards": [0, 15], "handoff_order_bitmap_scratch_trace_guard": true, "scratch_pt_stack_entries": [8, 9, 10, 11], "strict_scan_present": true, "trace_pt_stack_entries": [12, 13], "wx_unchanged": true}, "integrated_guest_gate": {"guest_regions": ["scratch", "trace"], "handoff_check_before_first_scratch_and_trace_use": true, "scratch_vaddr": "0x2008000", "startup_gate_status": 101, "trace_vaddr": "0x200c000"}, "old_layout_gap": {"old_layout_allocated_scratch": "0x2008000"}, "partial_rollback": {"allocated_frame1": true, "free_frame0": true, "rollback_mixed_range_unchanged": true}, "patched_full_window_exclusion": {"allocated_frames": 32483, "first": "0x103000", "free_after_reserve": 32483, "guest_reserved_pages": 6, "scratch_allocated": 0, "trace_allocated": 0}, "reservation_fixture": {"fixture_scope": "standalone_static_not_kernel_integration", "handoff_check_before_first_scratch_and_trace_use": true, "reserved_windows": ["scratch", "trace"], "uses_real_memory_allocator_api": true}, "small_window_allocation_exclusion": {"first_alloc": "0x200e000", "guest_reserved_pages": 6, "realloc": "0x200e000", "scratch_allocated": 0, "trace_allocated": 0}, "trace_gap": {"scratch_allocated_but_trace_gap_allocated": "0x200c000"}}, "scope": "self-contained static allocator/source checks; no build, Blood VM, QEMU, heavy scope, Git write, or kernel integration claim", "status": "PASS"}
+== preservation/overlap/stack baseline ==
+preserve: PASS wx=True guards_absent=True static_stack=UNKNOWN raw_qemu_exit=179 guest_status=89 trace_reserved_bitmap_guard_free=True scratch_and_trace_reserved=True
+== frozen oracle ==
+compare_oracle: oracle PASS events=50 trace_sha256=b619c2aa8a8b29defc2881f4f97c881ec48630efe0ad7d4c6c039ab9e66386f8
+== warm-only read-only preflight ==
+BLOOD=<checkout>/.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/blood
+BLOOD_STD_STORE=<checkout>/.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/c2db3cd77746466d-18d244b5a0ae0c4c/std-store
+WARM_CACHE_KEY=c2db3cd77746466d-18d244b5a0ae0c4c
+warm_preflight: PASS read_only=True cold_provisioning=False
+== gated runner syntax/direct-refusal check ==
+runner direct refusal: PASS rc=2 (no writes)
+== static mutation/reservation/staging/capture tests ==
+test_actual_allocation_exclusion_covers_scratch_and_trace (test_reservation.ReservationChecks.test_actual_allocation_exclusion_covers_scratch_and_trace) ... ok
+test_collision_refuses_atomically (test_reservation.ReservationChecks.test_collision_refuses_atomically) ... ok
+test_exhaustion_refuses_and_keeps_both_windows_unavailable (test_reservation.ReservationChecks.test_exhaustion_refuses_and_keeps_both_windows_unavailable) ... ok
+test_integrated_emitter_guards_and_guest_gate_cover_both_ranges (test_reservation.ReservationChecks.test_integrated_emitter_guards_and_guest_gate_cover_both_ranges) ... ok
+test_old_layout_reproduces_both_unreserved_guest_gaps (test_reservation.ReservationChecks.test_old_layout_reproduces_both_unreserved_guest_gaps) ... ok
+test_partial_reservation_rollback_preserves_mixed_states (test_reservation.ReservationChecks.test_partial_reservation_rollback_preserves_mixed_states) ... ok
+test_reservation_fixture_and_preserved_bases (test_reservation.ReservationChecks.test_reservation_fixture_and_preserved_bases) ... ok
+test_all_50_state_derived_events_and_provenance_mutations (test_trace_public.TracePublicTests.test_all_50_state_derived_events_and_provenance_mutations) ... ok
+test_artifact_substitution_in_comparison_and_frozen_artifacts (test_trace_public.TracePublicTests.test_artifact_substitution_in_comparison_and_frozen_artifacts) ... ok
+test_base_substitution_and_missing_input_refusal (test_trace_public.TracePublicTests.test_base_substitution_and_missing_input_refusal) ... ok
+test_clean_staging_and_base_provenance (test_trace_public.TracePublicTests.test_clean_staging_and_base_provenance) ... ok
+test_gdb_capture_sequence_breakpoint_and_stale_output_refusal (test_trace_public.TracePublicTests.test_gdb_capture_sequence_breakpoint_and_stale_output_refusal) ... ok
+test_gdb_log_and_raw_status_decode_refusals (test_trace_public.TracePublicTests.test_gdb_log_and_raw_status_decode_refusals) ... ok
+test_reservation_both_windows_before_first_use_and_mutations (test_trace_public.TracePublicTests.test_reservation_both_windows_before_first_use_and_mutations) ... ok
+test_stale_trace_rejection_and_codec_mutations (test_trace_public.TracePublicTests.test_stale_trace_rejection_and_codec_mutations) ... ok
+test_static_stack_unknown_and_gated_command_docs (test_trace_public.TracePublicTests.test_static_stack_unknown_and_gated_command_docs) ... ok
+test_warm_only_preflight_and_runner_missing_input_refusal (test_trace_public.TracePublicTests.test_warm_only_preflight_and_runner_missing_input_refusal) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 1.562s
+
+OK
+== team-trace-public lightweight: PASS ==
