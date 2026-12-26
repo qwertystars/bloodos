@@ -1,0 +1,35 @@
+== pinned compiler ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== component and independent-test hashes ==
+c08afee79ab4e7d1f5eb6f2528ec2187dd083e491b791c09fb752f3b008f10bd  components/serial/AGENTS.md
+e4bb5f54ad1d49301c505dca3a2b393a6f03626b4a8ee82b8ab07becd1098147  components/serial/README.md
+744625fcec2e299efb793bf8097da6f9f73355a38397e7e8f8d21fcdf1eb9f34  components/serial/REFERENCES.md
+43e226f47fd87f74c4e9f3f9d2aee94ad187dc625dc0eea1b1617a22a7cfc503  components/serial/serial.blood
+0da02c3cc88ff57c8a02315ded5a4e814bd3a0cabd0c77f55349a67346e3105f  components/serial/test_transport.blood
+9a22d672a7b4a600fecb9ab17dc8e2e8fcec5915b05dd5f7408cf082d7c8fbbc  components/serial/package.blood
+db2ca76bb81dd0e5f313be608ea35185c470d244c5e57a08e215ba1b7061d6d5  components/serial/demo.blood
+03cca215e8ce26c60ee33d4105cbe6fb9f88e47dacc3d64033a74702eafc073f  components/serial/blood-lint.json
+5b3451c1f9439351db7661daed695dd2678f31bb7f465328a75497afbd109d95  verification/serial/tests/independent_tests.blood
+== static boundary scan ==
+6:    caps: [],
+== blood check staged serial plus independent tests ==
+ok: check
+== blood test --list independent tests ==
+query-v2 test scope=reaching
+serial.verify.independent DLAB clear routes post-init offset zero to THR and preserves divisor (depth 0, Direct) native
+serial.verify.independent RX consumes bytes and line errors, reports delayed errors and bounds timeout (depth 0, Direct) native
+serial.verify.independent TX accepts on THRE only, reports errors and times out on zero LSR (depth 0, Direct) native
+serial.verify.independent flush waits for TEMT, preserves errors and never writes (depth 0, Direct) native
+serial.verify.independent init writes exact PC16550D sequence, DLAB latches and MCR bits (depth 0, Direct) native
+serial.verify.independent readiness lines match exact schema for every state (depth 0, Direct) native
+serial.verify.independent readiness render refuses short buffers atomically and leaves slack untouched (depth 0, Direct) native
+serial.verify.independent readiness timeout and error accumulation stay bounded (depth 0, Direct) native
+serial.verify.independent scratchpad mismatch stops before configuration writes (depth 0, Direct) native
+ok listed=9 picked=9 executed=0 passed=0 failed=0 skipped=0 refused=0
+== blood test --engine vm independent tests ==
+ok listed=0 picked=9 executed=9 passed=9 failed=0 skipped=0 refused=0
+== recorded evidence ==
+scope: deterministic host Blood VM model tests against published components/serial; not port I/O, timing, QEMU, real-hardware, kernel, booted-OS, or baud-accuracy evidence
+covered: exact 12-access init order, DLAB latches and clear routing, MCR 0x0b bits, scratch-mismatch stop, bounded timeout/error/degraded edges, THRE-only partial TX acceptance, TEMT flush, RX byte/error/timeout, exact readiness schema lines and atomic short-buffer refusal
+private_work=<private-work> (removed on exit)
+private_cache=<private-cache> (removed on exit)
