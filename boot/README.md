@@ -43,6 +43,7 @@ Linux standalone negative control is built in private scratch and never publishe
 | `boot/evidence/v2-*`, `boot/evidence/legacy-v1/`, `boot/out/legacy-v1/` | Preserved v2/v1 historical evidence and artifacts |
 | `boot/V2-RUNTIME-FOLLOWUP.md` | Historical v2 follow-up record (preserved) |
 | `boot/V3-INTEGRATION-HANDOFF.md` | Exact v2/v3 pins, paths, restore map, own-check/independent-review labels |
+| `boot/serial-guest-v1/` | **Standalone additive** serial-guest-v1 overlay: accepted warm-QEMU guest serial artifacts/evidence, isolated staging/verification scripts, published driver mirror, and preserved-version checks (see [`README.md`](serial-guest-v1/README.md)); not auto-applied, self-run not independent review, with slow/stuck UART timeout and guest invalid-port fatal static-only |
 
 Pinned hashes:
 
@@ -183,6 +184,11 @@ an independent review; the independent static review record currently available 
 - Emitter read-size pre-allocation bounds, parser details, full guest QEMU early-map fixture
   rejection harness, and independent v3 review remain open; historical v2 follow-up items are
   recorded in `boot/V2-RUNTIME-FOLLOWUP.md`.
+- `boot/serial-guest-v1/` is an additive standalone overlay only: its warm-toolchain QEMU
+  serial-guest acceptance is self-run (not independent review), preserves v3/v2/legacy pins,
+  and makes no hardware UART/baud/IRQ/FIFO/DMA, booted-OS, concurrency, cold-rebuild, live
+  slow-UART timeout, or dynamic guest invalid-port claim (those timeout/invalid-port paths remain
+  static/source bounded).
 
 ## Licenses
 

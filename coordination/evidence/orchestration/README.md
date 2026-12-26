@@ -74,7 +74,9 @@ only and have a 180 s bound; neither cold-provisions. The lightweight
 `serial-model`, `scheduler-model`, `vfs-model`, `verification-ipc`,
 `verification-journal`, `verification-vm`, `verification-scheduler`, and
 `verification-vfs` suites preserve their scoped inputs and remain disabled by
-default; ongoing `verification/serial` and cold-provisioning work are excluded.
+default; published `verification/serial` model evidence at `8ab3163` is outside
+orchestration preserve profiles and cold-provisioning work is excluded. The
+standalone `boot/serial-guest-v1/` overlay adds no orchestration suite.
 Suites requiring downloaded `.deb` payloads (`elf-model`, `compatibility-tests`,
 `verification-compatibility`) require `hydrated:compatibility/debs.lock.json`;
 on a public checkout without hydrated payloads they are `blocked`, never passed
@@ -133,15 +135,18 @@ or silently skipped.
   identities, and historical claims; verification evidence uses its documented
   placeholders (`<user>`, `<uid>`, etc.). Final profiles were generated after
   evaluation freeze and cover all configured preserve paths for the published
-  scheduler/VFS/serial and verification lanes; ongoing `verification/serial`
-  and cold work are excluded from the profile/preserve set.
+  scheduler/VFS/serial and verification lanes; published `verification/serial`
+  model evidence at `8ab3163` remains outside profile coverage and cold work is
+  excluded from the profile/preserve set.
 - `freshness-deferred.json` — explicit heavy-validation deferral marker:
   recorded orchestration evidence is validated strictly against its immutable
   snapshot provenance; current source identities are validated strictly against
   the selected reproducible profile, not mutable per-path live hashes. Final
   profiles now match the frozen config and include frozen archived-v2/tracked-v3
   evaluation evidence; orchestration heavy-suite reruns remain deferred under
-  memory-safe policy. Ongoing `verification/serial` and cold work are excluded.
+  memory-safe policy. Published `verification/serial` model evidence at `8ab3163`
+  remains outside orchestration profile coverage and cold work is excluded; the
+  standalone `boot/serial-guest-v1/` overlay adds no orchestration suite.
 - `historical-opt-in-diagnostics.json` / `.log` — preserved earlier v1.1.0
   snapshot (`2026-12-26T09:26:53Z`, 5 failures), kept only as historical
   evidence. Updated ELF `RECHECK.md` attributes the old `elf-model` failure to

@@ -1,0 +1,206 @@
+{
+  "schema": 1,
+  "status": "source-only-unbuilt",
+  "scope": "existing-compiler serial RPC ABI fixture; no hardware/OS/QEMU execution claim",
+  "mailbox": {
+    "vaddr": "0x2008000",
+    "page_bytes": 4096,
+    "header_vaddr": "0x2008000",
+    "header": [
+      "0x2008040",
+      1
+    ],
+    "state_vaddr": "0x2008040",
+    "state_prefix_u64_fields": 12,
+    "state_prefix_bytes": 96,
+    "handoff_reserved_range": [
+      "0x2008000",
+      "0x2009000"
+    ],
+    "pt_load_ordinal_1based": 5,
+    "pt_load_index_0based": 4,
+    "pt_load_total_fixture_image": 7,
+    "pt_load_note": "4 fixed PT_LOADs precede mailbox; 2 payload PT_LOADs follow; mailbox is 5th of 7 PT_LOADs in fixture image"
+  },
+  "fields": [
+    {
+      "name": "request_kind",
+      "offset": 0,
+      "size": 8
+    },
+    {
+      "name": "request_port",
+      "offset": 8,
+      "size": 8
+    },
+    {
+      "name": "request_value",
+      "offset": 16,
+      "size": 8
+    },
+    {
+      "name": "response_value",
+      "offset": 24,
+      "size": 8
+    },
+    {
+      "name": "phase",
+      "offset": 32,
+      "size": 8
+    },
+    {
+      "name": "inflight",
+      "offset": 40,
+      "size": 8
+    },
+    {
+      "name": "line_len",
+      "offset": 48,
+      "size": 8
+    },
+    {
+      "name": "line_at",
+      "offset": 56,
+      "size": 8
+    },
+    {
+      "name": "rpc_count",
+      "offset": 64,
+      "size": 8
+    },
+    {
+      "name": "completed",
+      "offset": 72,
+      "size": 8
+    },
+    {
+      "name": "failed",
+      "offset": 80,
+      "size": 8
+    },
+    {
+      "name": "rpc_limit",
+      "offset": 88,
+      "size": 8
+    }
+  ],
+  "request_kinds": {
+    "none": 0,
+    "in_u8": 1,
+    "out_u8": 2,
+    "fatal": 3
+  },
+  "inflight": {
+    "none": 0,
+    "write": 1,
+    "read": 2
+  },
+  "phases": {
+    "start": 0,
+    "init": 1,
+    "tx": 2,
+    "flush": 3,
+    "done": 4,
+    "fatal": 5
+  },
+  "port_window": {
+    "base": "0x3f8",
+    "last": "0x3ff",
+    "ports": 8,
+    "width": "u8"
+  },
+  "rpc_cap": {
+    "max_requests": 25800267,
+    "counter_field": "rpc_count",
+    "counter_offset": 64,
+    "guest_limit_field": "rpc_limit",
+    "guest_limit_offset": 88,
+    "serial_poll_budget": 100000,
+    "init_fixed_requests": 11,
+    "init_max_requests": 100011,
+    "tx_max_per_byte": 100001,
+    "flush_max_requests": 100000,
+    "formula": "100011 + 256*100001 + 100000 = 25800267",
+    "fatal_exit_value": 125,
+    "qemu_exit": 251
+  },
+  "fatal_exits": {
+    "unknown_request": {
+      "value": 127,
+      "qemu_exit": 255
+    },
+    "guest_fatal": {
+      "value": 124,
+      "qemu_exit": 249
+    },
+    "rpc_limit": {
+      "value": 125,
+      "qemu_exit": 251
+    },
+    "port_window": {
+      "value": 126,
+      "qemu_exit": 253
+    }
+  },
+  "mailbox_order": {
+    "guest_publish": [
+      "request_port",
+      "request_value",
+      "response_value",
+      "inflight",
+      "request_kind"
+    ],
+    "emitter_handle_in": [
+      "read_request_kind",
+      "increment_rpc_count",
+      "check_port_before_io",
+      "in al, dx",
+      "store_response_plus24",
+      "clear_request_kind_plus0"
+    ],
+    "emitter_handle_out": [
+      "read_request_kind",
+      "increment_rpc_count",
+      "check_port_before_io",
+      "out dx, al",
+      "clear_request_kind_plus0"
+    ],
+    "request_fields_before_kind": true,
+    "response_before_clear": true
+  },
+  "rpc_loop": {
+    "max_bytes": 272,
+    "template_bytes": 261,
+    "port_in_encoding": "66 89 c2 ec 0f b6 c0",
+    "port_out_encoding": "66 89 c2 8a 47 10 ee",
+    "response_store": "48 89 47 18",
+    "clear_request": "48 c7 07 00 00 00 00",
+    "port_check_base": "48 3d f8 03 00 00",
+    "port_check_last": "48 3d ff 03 00 00",
+    "rpc_count_load": "48 8b 47 40",
+    "rpc_count_store": "48 89 47 40",
+    "exit_501": "66 ba 01 05 ef f4 eb fe"
+  },
+  "negative_controls_expected": {
+    "out_of_window_port": {
+      "exit_value": 126,
+      "qemu_exit": 253,
+      "serial_line": "absent"
+    },
+    "false_ack": {
+      "exit_value": 124,
+      "qemu_exit": 249,
+      "serial_line": "absent"
+    },
+    "false_return_without_request": {
+      "exit_value": 124,
+      "qemu_exit": 249,
+      "serial_line": "absent"
+    },
+    "rpc_limit_exceeded": {
+      "exit_value": 125,
+      "qemu_exit": 251,
+      "serial_line": "absent"
+    }
+  }
+}

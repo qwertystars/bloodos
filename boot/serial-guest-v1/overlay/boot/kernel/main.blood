@@ -1,0 +1,540 @@
+namespace boot.kernel;
+
+/// Sum 0..n with an explicit loop so the compiled payload contains a real branch.
+fn sum_to(n: u64) -> u64 {
+    loop (i: u64 = 0u64, acc: u64 = 0u64) {
+        if i > n {
+            break acc
+        } else {
+            continue(i + 1u64, acc + i)
+        }
+    }
+}
+
+/// A helper with arguments and arithmetic; the standalone payload lowers it as a GOT call.
+fn mix(a: u64, b: u64) -> u64 {
+    a * 3u64 + b
+}
+
+priv const HANDOFF_VADDR: u64 = 0x2005000u64;
+priv const HANDOFF_BYTES: u64 = 0x1000u64;
+priv const HANDOFF_VERSION: u32 = 2u32;
+priv const HANDOFF_MAGIC: u32 = 0x444f4c42u32;
+priv const HANDOFF_TABLE_OFF: u64 = 0x40u64;
+priv const HANDOFF_MAX_RANGES: u64 = 16u64;
+priv const HANDOFF_WORDS_HEADER_OFF: u64 = 0x180u64;
+priv const MULTIBOOT_MAGIC: u32 = 0x2badb002u32;
+priv const MULTIBOOT_INFO_SIZE: u64 = 116u64;
+priv const MULTIBOOT_INFO_MMAP_FLAG: u32 = 0x40u32;
+priv const MULTIBOOT_INFO_CMDLINE_FLAG: u32 = 0x04u32;
+priv const MULTIBOOT_INFO_MODS_FLAG: u32 = 0x08u32;
+priv const MULTIBOOT_INFO_BOOTLOADER_FLAG: u32 = 0x200u32;
+priv const MAPPED_LIMIT: u64 = 0x40000000u64; // 1 GiB identity map established by the bridge
+priv const LOW_POLICY_END: u64 = 0x100000u64;
+priv const PROBE_FREE_FRAME: u64 = 0x200000u64;
+priv const PROBE_MAP_GAP: u64 = 0xa0000u64;
+priv const PT_VADDR: u64 = 0x1000000u64;
+priv const PAGE_SIZE: u64 = 0x1000u64;
+priv const PTE_NX: u64 = 0x8000000000000000u64;
+priv const PT_STACK_VADDR: u64 = 0x1003000u64;
+priv const PT_PAYLOAD_VADDR: u64 = 0x1004000u64;
+priv const PT_BOOT_VADDR: u64 = 0x1005000u64;
+priv const PT_TABLES_VADDR: u64 = 0x1006000u64;
+priv const EXC_GUARD_VADDR: u64 = 0x200f000u64;
+priv const EXC_STACK_VADDR: u64 = 0x2010000u64;
+priv const EXC_STACK_BYTES: u64 = 0x4000u64;
+
+priv fn load_u32(bytes: [u8], at: u64) -> u32 {
+    std.bytes.load_u32_le(bytes, at)
+}
+
+priv fn load_u64(bytes: [u8], at: u64) -> u64 {
+    std.bytes.load_u64_le(bytes, at)
+}
+
+priv fn checked_range(base: u64, length: u64) -> bool {
+    base < MAPPED_LIMIT && length <= MAPPED_LIMIT - base
+}
+
+priv fn read_pt_u64(addr: u64) -> u64 needs { std.Unsafe } {
+    let phys = std.PhysRegion { addr, bytes: 8u64 }
+    let bytes: [u8] = std.phys_bytes_from_parts(phys, addr, 8u64)
+    load_u64(bytes, 0u64)
+}
+
+/// Whether one 4 KiB identity page is present with effective supervisor permissions.
+/// Every paging-structure level must be present; U/S must be 0 (supervisor) at every
+/// level; effective RW is ANDed across PML4/PDPT/PD/leaf for writes. Returns false for
+/// reserved bits/tables outside the fixed layout or an unaligned/absent mapping.
+priv fn page_present(addr: u64, write: bool) -> bool needs { std.Unsafe } {
+    let pml4e: u64 = read_pt_u64(PT_VADDR)
+    if (pml4e & 1u64) == 0u64 || (pml4e & 4u64) != 0u64 { return false }
+    if (pml4e & 0x80u64) != 0u64 { return false }
+    if (pml4e & 0x000ffffffffff000u64) != PT_VADDR + PAGE_SIZE { return false }
+    let pdpte: u64 = read_pt_u64(PT_VADDR + PAGE_SIZE)
+    if (pdpte & 1u64) == 0u64 || (pdpte & 4u64) != 0u64 { return false }
+    if (pdpte & 0x80u64) != 0u64 { return false }
+    if (pdpte & 0x000ffffffffff000u64) != PT_VADDR + 2u64 * PAGE_SIZE { return false }
+    let effective_rw: bool = (pml4e & 2u64) != 0u64 && (pdpte & 2u64) != 0u64
+    let effective_nx: bool = (pml4e & PTE_NX) != 0u64 || (pdpte & PTE_NX) != 0u64
+    let pdi: u64 = (addr >> 21u64) & 0x1ffu64
+    let pde: u64 = read_pt_u64(PT_VADDR + 2u64 * PAGE_SIZE + pdi * 8u64)
+    if (pde & 1u64) == 0u64 || (pde & 4u64) != 0u64 { return false }
+    effective_rw = effective_rw && (pde & 2u64) != 0u64
+    effective_nx = effective_nx || (pde & PTE_NX) != 0u64
+    if (pde & 0x80u64) != 0u64 {
+        if write && (!effective_rw || !effective_nx) { return false }
+        return true
+    }
+    let table: u64 = 0u64
+    if pdi == 0u64 {
+        table = PT_BOOT_VADDR
+    } else if pdi == 2u64 {
+        table = PT_PAYLOAD_VADDR
+    } else if pdi == 8u64 {
+        table = PT_TABLES_VADDR
+    } else if pdi == 16u64 {
+        table = PT_STACK_VADDR
+    } else {
+        return false
+    }
+    if (pde & 0x000ffffffffff000u64) != table { return false }
+    let pti: u64 = (addr >> 12u64) & 0x1ffu64
+    let leaf: u64 = read_pt_u64(table + pti * 8u64)
+    if (leaf & 1u64) == 0u64 || (leaf & 4u64) != 0u64 { return false }
+    effective_rw = effective_rw && (leaf & 2u64) != 0u64
+    effective_nx = effective_nx || (leaf & PTE_NX) != 0u64
+    if write && (!effective_rw || !effective_nx) { return false }
+    true
+}
+
+/// Verify every 4 KiB page touched by [addr, addr+len) is present-readable (and
+/// effectively writable across all paging levels for write requests).
+priv fn present_range(addr: u64, len: u64, write: bool) -> bool needs { std.Unsafe } {
+    if len == 0u64 { return true }
+    if !checked_range(addr, len) { return false }
+    let first: u64 = addr / PAGE_SIZE
+    let last: u64 = (addr + len - 1u64) / PAGE_SIZE
+    let i: u64 = first
+    while i <= last {
+        if !page_present(i * PAGE_SIZE, write) { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+priv fn present_read(addr: u64, len: u64) -> bool needs { std.Unsafe } {
+    present_range(addr, len, false)
+}
+
+priv fn present_write(addr: u64, len: u64) -> bool needs { std.Unsafe } {
+    present_range(addr, len, true)
+}
+
+/// Reserve the bytes of a NUL-terminated multiboot string at `addr` (bounded to MAPPED_LIMIT
+/// and at most one page of scan). Returns 0 on success or a failure code.
+priv fn reserve_cstring(mut alloc: memory.Allocator, mut bitmap: [u64], addr: u64, code: u8) -> u8 needs { std.Unsafe } {
+    if addr == 0u64 || addr >= MAPPED_LIMIT {
+        return code
+    }
+    let max_scan: u64 = 4096u64
+    let avail: u64 = MAPPED_LIMIT - addr
+    let scan_len: u64 = if max_scan < avail { max_scan } else { avail }
+    let n: u64 = 0u64
+    let found: bool = false
+    while n < scan_len {
+        let cur: u64 = addr + n
+        let rem_in_page: u64 = PAGE_SIZE - (cur % PAGE_SIZE)
+        let want: u64 = if rem_in_page < scan_len - n { rem_in_page } else { scan_len - n }
+        if !present_read(cur, want) {
+            return code
+        }
+        let chunk_region = std.PhysRegion { addr: cur, bytes: want }
+        let chunk: [u8] = std.phys_bytes_from_parts(chunk_region, cur, want)
+        let j: u64 = 0u64
+        while j < want {
+            if chunk[j] == 0u8 {
+                n = n + j + 1u64
+                found = true
+                break
+            }
+            j = j + 1u64
+        }
+        if found {
+            break
+        }
+        n = n + want
+    }
+    if !found {
+        return code
+    }
+    let end: u64 = addr + n
+    if !checked_range(addr, n) {
+        return code
+    }
+    match (try alloc.reserve_range(mut bitmap, addr, end)) {
+        .Ok(_) => if range_unavailable(alloc, bitmap, addr, end) { 0u8 } else { code },
+        .Err(_) => code,
+    }
+}
+
+/// Whether every in-window frame page touched by `[start, end)` is currently Unavailable.
+/// The range is clipped to the allocator window; metadata outside the managed window is
+/// readable via the present-map walk and has no allocator frames to reserve/check.
+priv fn range_unavailable(alloc: memory.Allocator, bitmap: [u64], start: u64, end: u64) -> bool {
+    if end <= start {
+        return true
+    }
+    let win_lo: u64 = alloc.base()
+    let win_hi: u64 = alloc.limit()
+    let lo: u64 = if start > win_lo { start } else { win_lo }
+    let hi: u64 = if end < win_hi { end } else { win_hi }
+    if lo >= hi {
+        return true
+    }
+    let page_start: u64 = (lo / memory.PAGE_SIZE) * memory.PAGE_SIZE
+    let page_last: u64 = ((hi - 1u64) / memory.PAGE_SIZE) * memory.PAGE_SIZE
+    let at: u64 = page_start
+    loop {
+        match (try alloc.frame_state(bitmap, at)) {
+            .Ok(s) => if !(s is .Unavailable) { return false },
+            .Err(_) => return false,
+        }
+        if at >= page_last {
+            break
+        }
+        at = at + memory.PAGE_SIZE
+    }
+    true
+}
+
+/// Validate and exercise the real multiboot memory map through `components/memory` using the
+/// dedicated non-stack bitmap pages handed off by the boot image. Returns 0 on success or a
+/// distinct failure code.
+priv fn guest_memory_probe() -> u8 needs { std.Unsafe } {
+        // 1. Handoff page written by the 32-bit setup and boot emitter.
+        if !present_read(HANDOFF_VADDR, HANDOFF_BYTES) {
+            return 10u8
+        }
+        let handoff_region = std.PhysRegion { addr: HANDOFF_VADDR, bytes: HANDOFF_BYTES }
+        let ho: [u8] = std.phys_bytes_from_parts(handoff_region, HANDOFF_VADDR, HANDOFF_BYTES)
+        if load_u32(ho, 0u64) != MULTIBOOT_MAGIC {
+            return 12u8
+        }
+        if load_u32(ho, 4u64) != HANDOFF_VERSION || load_u32(ho, 16u64) != HANDOFF_MAGIC {
+            return 13u8
+        }
+        let mbi_addr: u64 = load_u64(ho, 8u64)
+        if !checked_range(mbi_addr, MULTIBOOT_INFO_SIZE) {
+            return 14u8
+        }
+        let bitmap_base: u64 = load_u64(ho, 24u64)
+        let bitmap_bytes: u64 = load_u64(ho, 32u64)
+        let bitmap_words: u64 = load_u64(ho, 40u64)
+        let window_base: u64 = load_u64(ho, 48u64)
+        let window_count: u64 = load_u64(ho, 56u64)
+        let reserved_count: u64 = load_u32(ho, 20u64).to_u64()
+        if reserved_count == 0u64 || reserved_count > HANDOFF_MAX_RANGES {
+            return 15u8
+        }
+        if !checked_range(bitmap_base, bitmap_bytes) || bitmap_bytes == 0u64 {
+            return 16u8
+        }
+        if !checked_range(bitmap_base, bitmap_bytes) {
+            return 16u8
+        }
+        let storage = match (try memory.BitmapStorage.for_window(bitmap_base, window_count)) {
+            .Ok(s) => s,
+            .Err(_) => return 17u8,
+        }
+        if storage.base != bitmap_base || storage.bytes != bitmap_bytes
+            || bitmap_words != memory.bitmap_words(window_count) {
+            return 18u8
+        }
+        if load_u64(ho, HANDOFF_WORDS_HEADER_OFF) != bitmap_base
+            || load_u64(ho, HANDOFF_WORDS_HEADER_OFF + 8u64) != bitmap_words {
+            return 20u8
+        }
+        if !present_write(bitmap_base, bitmap_bytes) {
+            return 71u8
+        }
+        let bitmap: [u64] = std.phys_words_mut_at<u64>(HANDOFF_VADDR + HANDOFF_WORDS_HEADER_OFF)
+        if bitmap.len != bitmap_words {
+            return 20u8
+        }
+
+        // 2. Multiboot info and raw memory map supplied by QEMU; validate present pages
+        // before forming any raw slice.
+        if !present_read(mbi_addr, MULTIBOOT_INFO_SIZE) {
+            return 69u8
+        }
+        let info_region = std.PhysRegion { addr: mbi_addr, bytes: MULTIBOOT_INFO_SIZE }
+        let info: [u8] = std.phys_bytes_from_parts(info_region, mbi_addr, MULTIBOOT_INFO_SIZE)
+        let flags: u32 = load_u32(info, 0u64)
+        if (flags & MULTIBOOT_INFO_MMAP_FLAG) == 0u32 {
+            return 22u8
+        }
+        let mmap_length: u64 = load_u32(info, 44u64).to_u64()
+        let mmap_addr: u64 = load_u32(info, 48u64).to_u64()
+        if mmap_length == 0u64 || !checked_range(mmap_addr, mmap_length) {
+            return 23u8
+        }
+        if !present_read(mmap_addr, mmap_length) {
+            return 70u8
+        }
+        let mmap_region = std.PhysRegion { addr: mmap_addr, bytes: mmap_length }
+        let mmap: [u8] = std.phys_bytes_from_parts(mmap_region, mmap_addr, mmap_length)
+
+        // 3. Initialize the allocator over the raw map with page-backed bitmap storage.
+        let alloc = memory.Allocator.empty()
+        match (try alloc.init_from_mmap_with_storage(
+            mut bitmap, window_base, window_count, mmap, mmap_length, storage
+        )) {
+            .Ok(_) => {}
+            .Err(_) => return 25u8,
+        }
+        if !alloc.is_initialized() || alloc.base() != window_base || alloc.frame_count() != window_count {
+            return 26u8
+        }
+        if alloc.free_count() == 0u64 {
+            return 27u8
+        }
+
+        // 3a. Before boot reservations, map semantics must already exclude reserved/absent
+        // frames while leaving ordinary available RAM free.
+        match (try alloc.frame_state(bitmap, PROBE_FREE_FRAME)) {
+            .Ok(s) => if !(s is .Free) { return 28u8 },
+            .Err(_) => return 28u8,
+        }
+        match (try alloc.frame_state(bitmap, PROBE_MAP_GAP)) {
+            .Ok(s) => if !(s is .Unavailable) { return 29u8 },
+            .Err(_) => return 29u8,
+        }
+        let mark = memory.MmapCursor.start(mmap_length)
+        let mark_done = false
+        while !mark_done {
+            match mark.next(mmap) {
+                .End => mark_done = true,
+                .Malformed => return 30u8,
+                .Entry(e) => {
+                    if e.kind != memory.MMAP_TYPE_AVAILABLE && e.length != 0u64 {
+                        let end = e.base + e.length
+                        let win_end = window_base + window_count * memory.PAGE_SIZE
+                        if e.base < win_end && end > window_base {
+                            let lo = if e.base > window_base { e.base } else { window_base }
+                            let hi = if end < win_end { end } else { win_end }
+                            if lo < hi && !range_unavailable(alloc, bitmap, lo, hi) {
+                                return 31u8
+                            }
+                        }
+                    }
+                },
+            }
+        }
+
+        // 4. Reserve low 1 MiB policy and every fixed boot range handed off by the emitter.
+        match (try alloc.reserve_range(mut bitmap, 0u64, LOW_POLICY_END)) {
+            .Ok(_) => {}
+            .Err(_) => return 32u8,
+        }
+        for i in 0..reserved_count {
+            let at: u64 = HANDOFF_TABLE_OFF + i * 16u64
+            let start: u64 = load_u64(ho, at)
+            let end: u64 = load_u64(ho, at + 8u64)
+            if start > end || end > MAPPED_LIMIT {
+                return 33u8
+            }
+            match (try alloc.reserve_range(mut bitmap, start, end)) {
+                .Ok(_) => {}
+                .Err(_) => return 34u8,
+            }
+        }
+
+        // 5. Reserve dynamic multiboot metadata from the actual boot: info, raw map,
+        // command line, bootloader name, and module descriptors/segments/strings.
+        match (try alloc.reserve_range(mut bitmap, mbi_addr, mbi_addr + MULTIBOOT_INFO_SIZE)) {
+            .Ok(_) => {}
+            .Err(_) => return 61u8,
+        }
+        match (try alloc.reserve_range(mut bitmap, mmap_addr, mmap_addr + mmap_length)) {
+            .Ok(_) => {}
+            .Err(_) => return 62u8,
+        }
+        if !range_unavailable(alloc, bitmap, mbi_addr, mbi_addr + MULTIBOOT_INFO_SIZE) {
+            return 63u8
+        }
+        if !range_unavailable(alloc, bitmap, mmap_addr, mmap_addr + mmap_length) {
+            return 64u8
+        }
+        if (flags & MULTIBOOT_INFO_CMDLINE_FLAG) != 0u32 {
+            let cmdline: u64 = load_u32(info, 16u64).to_u64()
+            let rc = reserve_cstring(mut alloc, mut bitmap, cmdline, 35u8)
+            if rc != 0u8 { return rc }
+        }
+        if (flags & MULTIBOOT_INFO_BOOTLOADER_FLAG) != 0u32 {
+            let bootloader: u64 = load_u32(info, 64u64).to_u64()
+            let rc = reserve_cstring(mut alloc, mut bitmap, bootloader, 36u8)
+            if rc != 0u8 { return rc }
+        }
+        if (flags & MULTIBOOT_INFO_MODS_FLAG) != 0u32 {
+            let mods_count: u64 = load_u32(info, 20u64).to_u64()
+            let mods_addr: u64 = load_u32(info, 24u64).to_u64()
+            if mods_count > 0u64 {
+                let table_bytes: u64 = mods_count * 16u64
+                if !checked_range(mods_addr, table_bytes) {
+                    return 37u8
+                }
+                if !present_read(mods_addr, table_bytes) {
+                    return 72u8
+                }
+                match (try alloc.reserve_range(mut bitmap, mods_addr, mods_addr + table_bytes)) {
+                    .Ok(_) => {}
+                    .Err(_) => return 38u8,
+                }
+                if !range_unavailable(alloc, bitmap, mods_addr, mods_addr + table_bytes) {
+                    return 67u8
+                }
+                let mods_region = std.PhysRegion { addr: mods_addr, bytes: table_bytes }
+                let mods: [u8] = std.phys_bytes_from_parts(mods_region, mods_addr, table_bytes)
+                for m in 0..mods_count {
+                    let at: u64 = m * 16u64
+                    let mod_start: u64 = load_u32(mods, at).to_u64()
+                    let mod_end: u64 = load_u32(mods, at + 4u64).to_u64()
+                    let cmd: u64 = load_u32(mods, at + 8u64).to_u64()
+                    if mod_end < mod_start || mod_end > MAPPED_LIMIT {
+                        return 40u8
+                    }
+                    if mod_end > mod_start {
+                        if !present_read(mod_start, mod_end - mod_start) {
+                            return 73u8
+                        }
+                        match (try alloc.reserve_range(mut bitmap, mod_start, mod_end)) {
+                            .Ok(_) => {}
+                            .Err(_) => return 41u8,
+                        }
+                        if !range_unavailable(alloc, bitmap, mod_start, mod_end) {
+                            return 68u8
+                        }
+                    }
+                    let rc = reserve_cstring(mut alloc, mut bitmap, cmd, 42u8)
+                    if rc != 0u8 { return rc }
+                }
+            }
+        }
+
+        // 6. Boot-owned ranges and the dedicated bitmap backing must be unavailable.
+        let expected = [
+            (0x0u64, 0x100000u64), (0x100000u64, 0x103000u64),
+            (0x1000000u64, 0x1007000u64), (0x2000000u64, 0x2005000u64),
+            (0x2005000u64, 0x2006000u64), (EXC_GUARD_VADDR, EXC_STACK_VADDR + EXC_STACK_BYTES),
+            (bitmap_base, bitmap_base + memory.PAGE_SIZE),
+            (bitmap_base + memory.PAGE_SIZE, bitmap_base + bitmap_bytes),
+        ]
+        for i in 0..expected.len() {
+            let (lo, hi) = expected[i]
+            let a = lo
+            while a < hi {
+                match (try alloc.frame_state(bitmap, a)) {
+                    .Ok(s) => if !(s is .Unavailable) { return 43u8 },
+                    .Err(_) => return 43u8,
+                }
+                a = a + memory.PAGE_SIZE
+            }
+        }
+        for i in 0..reserved_count {
+            let at: u64 = HANDOFF_TABLE_OFF + i * 16u64
+            let start: u64 = load_u64(ho, at)
+            let end: u64 = load_u64(ho, at + 8u64)
+            if end > start {
+                if !range_unavailable(alloc, bitmap, start, end) {
+                    return 44u8
+                }
+            }
+        }
+
+        // 7. Actual allocations exclude all reserved frames and mutate the bitmap pages.
+        let f1 = match (try alloc.allocate_frame(mut bitmap)) {
+            .Ok(v) => v,
+            .Err(_) => return 46u8,
+        }
+        if f1 != 0x103000u64 {
+            return 47u8
+        }
+        let f2 = match (try alloc.allocate_frame(mut bitmap)) {
+            .Ok(v) => v,
+            .Err(_) => return 48u8,
+        }
+        if f2 != f1 + memory.PAGE_SIZE {
+            return 49u8
+        }
+        match (try alloc.frame_state(bitmap, f1)) {
+            .Ok(s) => if !(s is .Allocated) { return 50u8 },
+            .Err(_) => return 50u8,
+        }
+        // Reserving an allocated frame must fail atomically and leave it allocated.
+        let reserved_allocated: bool = false
+        match (try alloc.reserve_range(mut bitmap, f1, f1 + memory.PAGE_SIZE)) {
+            .Ok(_) => reserved_allocated = true,
+            .Err(_) => {}
+        }
+        if reserved_allocated {
+            return 51u8
+        }
+        match (try alloc.frame_state(bitmap, f1)) {
+            .Ok(s) => if !(s is .Allocated) { return 52u8 },
+            .Err(_) => return 52u8,
+        }
+        match (try alloc.free_frame(mut bitmap, f1)) {
+            .Ok(_) => {}
+            .Err(_) => return 53u8,
+        }
+        match (try alloc.free_frame(mut bitmap, f2)) {
+            .Ok(_) => {}
+            .Err(_) => return 54u8,
+        }
+        match (try alloc.frame_state(bitmap, f1)) {
+            .Ok(s) => if !(s is .Free) { return 55u8 },
+            .Err(_) => return 55u8,
+        }
+        let aligned = match (try alloc.allocate_frames(mut bitmap, 2u64, 0x200000u64)) {
+            .Ok(v) => v,
+            .Err(_) => return 56u8,
+        }
+        if aligned != 0x200000u64 || aligned % 0x200000u64 != 0u64 {
+            return 57u8
+        }
+        match (try alloc.free_frames(mut bitmap, aligned, 2u64)) {
+            .Ok(_) => {}
+            .Err(_) => return 58u8,
+        }
+
+        // 8. Physical bitmap pages themselves must be nonzero after allocator writes.
+        let raw_region = std.PhysRegion { addr: bitmap_base, bytes: bitmap_bytes }
+        let raw: [u8] = std.phys_bytes_from_parts(raw_region, bitmap_base, bitmap_bytes)
+        let nonzero: bool = false
+        for i in 0..raw.len {
+            if raw[i] != 0u8 { nonzero = true }
+        }
+        if !nonzero {
+            return 60u8
+        }
+        0u8
+}
+
+/// First boot payload: validate the memory handoff and allocate real frames from QEMU's map,
+/// then return the computed smoke result 42. The boot bridge passes AL to isa-debug-exit, so a
+/// clean pass reports `(42 << 1) | 1 = 85`; memory probe failures return 100+ and are distinct.
+pub fn main() -> u8 {
+    // Resumable serial RPC: false means the boot emitter services one typed COM1 port request
+    // from the reserved mailbox and re-enters this payload; true is the single completion.
+    if !provide { std.Unsafe } { serial.guest.step() } {
+        return 0u8
+    }
+    let mem_rc: u8 = provide { std.Unsafe } { guest_memory_probe() }
+    if mem_rc != 0u8 {
+        return 100u8 + mem_rc
+    }
+    let total = sum_to(5u64)
+    let result = mix(total - 2u64, 3u64)
+    result.to_u8()
+}

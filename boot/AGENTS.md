@@ -53,6 +53,10 @@
   `.bloodos/tmp/boot-test-<pid>/run-<pid>` with per-job `TMPDIR`/cache is removed on exit.
   The pinned compiler rejects explicit `BLOOD_CACHE_DIR` inside a git checkout; `test.sh`
   therefore unset it and uses `XDG_CACHE_HOME="$S/cache"` inside the allowed scratch.
+- **Standalone serial overlay:** `boot/serial-guest-v1/` is additive and not auto-applied;
+  keep tracked v3/v2/legacy pins/artifacts/docs unchanged and label its warm-QEMU guest serial
+  evidence self-run (not independent review/hardware/cold/booted-OS), with slow-UART timeout and
+  guest invalid-port fatal static-only.
 - **Docs/licenses:** keep `boot/README.md`, `boot/MEMORY-HANDOFF.md`,
   `boot/V3-INTEGRATION-HANDOFF.md`, `toolchain/README.md`, `toolchain/PROVENANCE.md`, and both
   `AGENTS.md` files current. Preserve `boot/out/legacy-v1/`, `boot/evidence/legacy-v1/`,

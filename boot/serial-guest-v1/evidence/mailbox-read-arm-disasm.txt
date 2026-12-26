@@ -1,0 +1,199 @@
+// Independently identified READ mailbox publication arm; complete store order and return boundary (source kernel-payload.elf).
+// RE-ENTRY PROLOGUE (fresh 0x2008000 slice-header load each step invocation):
+  41a220:	55                   	push   %rbp
+  41a221:	48 89 e5             	mov    %rsp,%rbp
+  41a224:	48 81 ec f0 03 00 00 	sub    $0x3f0,%rsp
+  41a22b:	48 89 9d 18 fc ff ff 	mov    %rbx,-0x3e8(%rbp)
+  41a232:	4c 89 a5 20 fc ff ff 	mov    %r12,-0x3e0(%rbp)
+  41a239:	4c 89 ad 28 fc ff ff 	mov    %r13,-0x3d8(%rbp)
+  41a240:	4c 89 b5 30 fc ff ff 	mov    %r14,-0x3d0(%rbp)
+  41a247:	4c 89 bd 38 fc ff ff 	mov    %r15,-0x3c8(%rbp)
+  41a24e:	48 b8 00 80 00 02 00 	movabs $0x2008000,%rax
+  41a255:	00 00 00 
+  41a258:	48 89 85 b0 fe ff ff 	mov    %rax,-0x150(%rbp)
+  41a25f:	4c 8b 9d b0 fe ff ff 	mov    -0x150(%rbp),%r11
+  41a266:	4d 8b 13             	mov    (%r11),%r10
+  41a269:	4c 89 95 a0 fe ff ff 	mov    %r10,-0x160(%rbp)
+  41a270:	4d 8b 53 08          	mov    0x8(%r11),%r10
+  41a274:	4c 89 95 a8 fe ff ff 	mov    %r10,-0x158(%rbp)
+  41a27b:	4c 8d 5d f0          	lea    -0x10(%rbp),%r11
+  41a27f:	4c 8b 95 a0 fe ff ff 	mov    -0x160(%rbp),%r10
+  41a286:	4d 89 13             	mov    %r10,(%r11)
+  41a289:	4c 8b 95 a8 fe ff ff 	mov    -0x158(%rbp),%r10
+  41a290:	4d 89 53 08          	mov    %r10,0x8(%r11)
+  41a294:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41a29b:	00 00 00 
+  41a29e:	48 89 85 b0 fe ff ff 	mov    %rax,-0x150(%rbp)
+  41a2a5:	4c 8d 5d f0          	lea    -0x10(%rbp),%r11
+  41a2a9:	49 8b 03             	mov    (%r11),%rax
+  41a2ac:	49 8b 4b 08          	mov    0x8(%r11),%rcx
+  41a2b0:	49 89 c3             	mov    %rax,%r11
+  41a2b3:	48 8b 85 b0 fe ff ff 	mov    -0x150(%rbp),%rax
+  41a2ba:	49 89 ca             	mov    %rcx,%r10
+// READ ARM (stores +8,+0x10,+0x18,+0x28,+0 then return):
+  41c23f:	49 89 c3             	mov    %rax,%r11
+  41c242:	48 8b 85 80 fe ff ff 	mov    -0x180(%rbp),%rax
+  41c249:	49 ba a8 01 00 00 00 	movabs $0x1a8,%r10
+  41c250:	00 00 00 
+  41c253:	49 0f af c2          	imul   %r10,%rax
+  41c257:	49 01 c3             	add    %rax,%r11
+  41c25a:	4c 89 1c 24          	mov    %r11,(%rsp)
+  41c25e:	48 8b 3c 24          	mov    (%rsp),%rdi
+  41c262:	ff 15 78 6e fe ff    	call   *-0x19188(%rip)        # 0x4030e0
+  41c268:	48 83 c4 10          	add    $0x10,%rsp
+  41c26c:	81 e0 01 00 00 00    	and    $0x1,%eax
+  41c272:	88 85 a0 fe ff ff    	mov    %al,-0x160(%rbp)
+  41c278:	0f b6 85 a0 fe ff ff 	movzbl -0x160(%rbp),%eax
+  41c27f:	81 e0 01 00 00 00    	and    $0x1,%eax
+  41c285:	48 8b 9d 18 fc ff ff 	mov    -0x3e8(%rbp),%rbx
+  41c28c:	4c 8b a5 20 fc ff ff 	mov    -0x3e0(%rbp),%r12
+  41c293:	4c 8b ad 28 fc ff ff 	mov    -0x3d8(%rbp),%r13
+  41c29a:	4c 8b b5 30 fc ff ff 	mov    -0x3d0(%rbp),%r14
+  41c2a1:	4c 8b bd 38 fc ff ff 	mov    -0x3c8(%rbp),%r15
+  41c2a8:	48 89 ec             	mov    %rbp,%rsp
+  41c2ab:	5d                   	pop    %rbp
+  41c2ac:	c3                   	ret
+  41c2ad:	e9 fb fe ff ff       	jmp    0x41c1ad
+  41c2b2:	4c 8d 9d 78 fe ff ff 	lea    -0x188(%rbp),%r11
+  41c2b9:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c2c0:	00 00 00 
+  41c2c3:	48 89 85 80 fe ff ff 	mov    %rax,-0x180(%rbp)
+  41c2ca:	4c 8d 9d 8e fe ff ff 	lea    -0x172(%rbp),%r11
+  41c2d1:	45 0f b7 13          	movzwl (%r11),%r10d
+  41c2d5:	66 44 89 95 8c fe ff 	mov    %r10w,-0x174(%rbp)
+  41c2dc:	ff 
+  41c2dd:	0f b7 85 8c fe ff ff 	movzwl -0x174(%rbp),%eax
+  41c2e4:	81 e0 ff ff 00 00    	and    $0xffff,%eax
+  41c2ea:	48 89 85 78 fe ff ff 	mov    %rax,-0x188(%rbp)
+  41c2f1:	4c 8d 5d f0          	lea    -0x10(%rbp),%r11
+  41c2f5:	49 8b 03             	mov    (%r11),%rax
+  41c2f8:	49 8b 4b 08          	mov    0x8(%r11),%rcx
+  41c2fc:	49 89 c3             	mov    %rax,%r11
+  41c2ff:	48 8b 85 80 fe ff ff 	mov    -0x180(%rbp),%rax
+  41c306:	49 ba a8 01 00 00 00 	movabs $0x1a8,%r10
+  41c30d:	00 00 00 
+  41c310:	49 0f af c2          	imul   %r10,%rax
+  41c314:	49 01 c3             	add    %rax,%r11
+  41c317:	4d 8d 5b 08          	lea    0x8(%r11),%r11
+  41c31b:	4c 8b 95 78 fe ff ff 	mov    -0x188(%rbp),%r10
+  41c322:	4d 89 13             	mov    %r10,(%r11)
+  41c325:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c32c:	00 00 00 
+  41c32f:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c336:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c33d:	00 00 00 
+  41c340:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c347:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c34e:	00 00 00 
+  41c351:	48 89 85 80 fe ff ff 	mov    %rax,-0x180(%rbp)
+  41c358:	4c 8d 5d f0          	lea    -0x10(%rbp),%r11
+  41c35c:	49 8b 03             	mov    (%r11),%rax
+  41c35f:	49 8b 4b 08          	mov    0x8(%r11),%rcx
+  41c363:	49 89 c3             	mov    %rax,%r11
+  41c366:	48 8b 85 88 fe ff ff 	mov    -0x178(%rbp),%rax
+  41c36d:	49 89 ca             	mov    %rcx,%r10
+  41c370:	4c 39 d0             	cmp    %r10,%rax
+  41c373:	0f 83 47 22 00 00    	jae    0x41e5c0
+  41c379:	49 ba a8 01 00 00 00 	movabs $0x1a8,%r10
+  41c380:	00 00 00 
+  41c383:	49 0f af c2          	imul   %r10,%rax
+  41c387:	49 01 c3             	add    %rax,%r11
+  41c38a:	4d 8d 5b 10          	lea    0x10(%r11),%r11
+  41c38e:	4c 8b 95 80 fe ff ff 	mov    -0x180(%rbp),%r10
+  41c395:	4d 89 13             	mov    %r10,(%r11)
+  41c398:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c39f:	00 00 00 
+  41c3a2:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c3a9:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c3b0:	00 00 00 
+  41c3b3:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c3ba:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c3c1:	00 00 00 
+  41c3c4:	48 89 85 80 fe ff ff 	mov    %rax,-0x180(%rbp)
+  41c3cb:	4c 8d 5d f0          	lea    -0x10(%rbp),%r11
+  41c3cf:	49 8b 03             	mov    (%r11),%rax
+  41c3d2:	49 8b 4b 08          	mov    0x8(%r11),%rcx
+  41c3d6:	49 89 c3             	mov    %rax,%r11
+  41c3d9:	48 8b 85 88 fe ff ff 	mov    -0x178(%rbp),%rax
+  41c3e0:	49 89 ca             	mov    %rcx,%r10
+  41c3e3:	4c 39 d0             	cmp    %r10,%rax
+  41c3e6:	0f 83 bf 21 00 00    	jae    0x41e5ab
+  41c3ec:	49 ba a8 01 00 00 00 	movabs $0x1a8,%r10
+  41c3f3:	00 00 00 
+  41c3f6:	49 0f af c2          	imul   %r10,%rax
+  41c3fa:	49 01 c3             	add    %rax,%r11
+  41c3fd:	4d 8d 5b 18          	lea    0x18(%r11),%r11
+  41c401:	4c 8b 95 80 fe ff ff 	mov    -0x180(%rbp),%r10
+  41c408:	4d 89 13             	mov    %r10,(%r11)
+  41c40b:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c412:	00 00 00 
+  41c415:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c41c:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c423:	00 00 00 
+  41c426:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c42d:	48 b8 02 00 00 00 00 	movabs $0x2,%rax
+  41c434:	00 00 00 
+  41c437:	48 89 85 80 fe ff ff 	mov    %rax,-0x180(%rbp)
+  41c43e:	4c 8d 5d f0          	lea    -0x10(%rbp),%r11
+  41c442:	49 8b 03             	mov    (%r11),%rax
+  41c445:	49 8b 4b 08          	mov    0x8(%r11),%rcx
+  41c449:	49 89 c3             	mov    %rax,%r11
+  41c44c:	48 8b 85 88 fe ff ff 	mov    -0x178(%rbp),%rax
+  41c453:	49 89 ca             	mov    %rcx,%r10
+  41c456:	4c 39 d0             	cmp    %r10,%rax
+  41c459:	0f 83 37 21 00 00    	jae    0x41e596
+  41c45f:	49 ba a8 01 00 00 00 	movabs $0x1a8,%r10
+  41c466:	00 00 00 
+  41c469:	49 0f af c2          	imul   %r10,%rax
+  41c46d:	49 01 c3             	add    %rax,%r11
+  41c470:	4d 8d 5b 28          	lea    0x28(%r11),%r11
+  41c474:	4c 8b 95 80 fe ff ff 	mov    -0x180(%rbp),%r10
+  41c47b:	4d 89 13             	mov    %r10,(%r11)
+  41c47e:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c485:	00 00 00 
+  41c488:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c48f:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c496:	00 00 00 
+  41c499:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c4a0:	48 b8 01 00 00 00 00 	movabs $0x1,%rax
+  41c4a7:	00 00 00 
+  41c4aa:	48 89 85 80 fe ff ff 	mov    %rax,-0x180(%rbp)
+  41c4b1:	4c 8d 5d f0          	lea    -0x10(%rbp),%r11
+  41c4b5:	49 8b 03             	mov    (%r11),%rax
+  41c4b8:	49 8b 4b 08          	mov    0x8(%r11),%rcx
+  41c4bc:	49 89 c3             	mov    %rax,%r11
+  41c4bf:	48 8b 85 88 fe ff ff 	mov    -0x178(%rbp),%rax
+  41c4c6:	49 89 ca             	mov    %rcx,%r10
+  41c4c9:	4c 39 d0             	cmp    %r10,%rax
+  41c4cc:	0f 83 af 20 00 00    	jae    0x41e581
+  41c4d2:	49 ba a8 01 00 00 00 	movabs $0x1a8,%r10
+  41c4d9:	00 00 00 
+  41c4dc:	49 0f af c2          	imul   %r10,%rax
+  41c4e0:	49 01 c3             	add    %rax,%r11
+  41c4e3:	4c 8b 95 80 fe ff ff 	mov    -0x180(%rbp),%r10
+  41c4ea:	4d 89 13             	mov    %r10,(%r11)
+  41c4ed:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c4f4:	00 00 00 
+  41c4f7:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c4fe:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c505:	00 00 00 
+  41c508:	88 85 a0 fe ff ff    	mov    %al,-0x160(%rbp)
+  41c50e:	0f b6 85 a0 fe ff ff 	movzbl -0x160(%rbp),%eax
+  41c515:	81 e0 01 00 00 00    	and    $0x1,%eax
+  41c51b:	48 8b 9d 18 fc ff ff 	mov    -0x3e8(%rbp),%rbx
+  41c522:	4c 8b a5 20 fc ff ff 	mov    -0x3e0(%rbp),%r12
+  41c529:	4c 8b ad 28 fc ff ff 	mov    -0x3d8(%rbp),%r13
+  41c530:	4c 8b b5 30 fc ff ff 	mov    -0x3d0(%rbp),%r14
+  41c537:	4c 8b bd 38 fc ff ff 	mov    -0x3c8(%rbp),%r15
+  41c53e:	48 89 ec             	mov    %rbp,%rsp
+  41c541:	5d                   	pop    %rbp
+  41c542:	c3                   	ret
+  41c543:	48 b8 00 00 00 00 00 	movabs $0x0,%rax
+  41c54a:	00 00 00 
+  41c54d:	48 89 85 88 fe ff ff 	mov    %rax,-0x178(%rbp)
+  41c554:	4c 8d 5d f0          	lea    -0x10(%rbp),%r11
+  41c558:	49 8b 03             	mov    (%r11),%rax
+  41c55b:	49 8b 4b 08          	mov    0x8(%r11),%rcx
+  41c55f:	49 89 c3             	mov    %rax,%r11
+  41c562:	48 8b 85 88 fe ff ff 	mov    -0x178(%rbp),%rax
+// parsed_stores=[('0x8', 0), ('0x10', 0), ('0x18', 0), ('0x28', 2), ('0x0', 1)]

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "type": "root_cause_register",
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "policy": {
     "count_policy": "This register indexes evidence paths and selectors instead of copying live measured values. Inventory recheck closed the seven prior semantic/count/doc/test findings plus baseline scope and programmatic bootstrap preflight ordering; residual trust-anchor/provenance caveats, scoped component findings and architectural gaps stay indexed by status.",
     "test_policy": "Present test entries are verified against the referenced file; required test entries name the missing coverage needed to close the root cause and cause validation to flag when they appear without a register update.",
@@ -4219,7 +4219,7 @@
       ],
       "status": "open_next_iteration",
       "severity": "high",
-      "summary": "Current tracked boot source and additive artifacts are v3 at boot/out/v3/boot-image.elf (bd5be4d7...), kernel-payload.elf (67550f54...) and SHA256SUMS pinned by boot/expected-sha256sums.v3 (321f39c9...), while preserved v2 top-level archive/pins/source snapshot (809ddf3f..., fa6144fd..., 101e3b3b...; boot/evidence/v2-source/ bc5ec93e...) and historical v1 artifacts/evidence remain separate and unchanged. Independent verification/boot/v3/REPORT.md now records: static review 95 PASS / 0 FAIL (separate ELF/page-table/GDT/TSS/IDT/handoff/probe parser and oracle), and gated runtime review under the sole heavy slot with fresh preflight and isolated snapshot using ONLY the warm provisioned toolchain (no cold provisioning): copied boot/test.sh 88 PASS / 0 FAIL, independent runtime_check.py 81/81 PASS (positive/negative/overflow/skip/hang/raw-ELF64 and signal-safe statuses), 30 fixed synthetic WX/fault probes booted in QEMU, GDB stack/trap/IST1/CR2 checks, and 15/15 offline synthetic early-map reference cases. Cold provisioning/work is excluded from this frozen publication and not claimed; no boot code/artifact defect was found; the remaining owner correction is updating hardening-spec 04 prose and adding the independent v3 report reference. Important boundaries: synthetic probes are fixed fixtures, offline early-map cases are not a booted guest early-map rejection fixture harness, prior independent GDB replay is not part of the v3 evaluation mode, and cold provisioning/build reproducibility plus hardware/serial/OS/general-kernel claims remain pending. Earlier self-run boot/evidence/v3-acceptance/ remains preserved as own-check evidence only.",
+      "summary": "Current tracked boot source and additive artifacts are v3 at boot/out/v3/boot-image.elf (bd5be4d7...), kernel-payload.elf (67550f54...) and SHA256SUMS pinned by boot/expected-sha256sums.v3 (321f39c9...), while preserved v2 top-level archive/pins/source snapshot (809ddf3f..., fa6144fd..., 101e3b3b...; boot/evidence/v2-source/ bc5ec93e...) and historical v1 artifacts/evidence remain separate and unchanged. Independent verification/boot/v3/REPORT.md now records: static review 95 PASS / 0 FAIL (separate ELF/page-table/GDT/TSS/IDT/handoff/probe parser and oracle), and gated runtime review under the sole heavy slot with fresh preflight and isolated snapshot using ONLY the warm provisioned toolchain (no cold provisioning): copied boot/test.sh 88 PASS / 0 FAIL, independent runtime_check.py 81/81 PASS (positive/negative/overflow/skip/hang/raw-ELF64 and signal-safe statuses), 30 fixed synthetic WX/fault probes booted in QEMU, GDB stack/trap/IST1/CR2 checks, and 15/15 offline synthetic early-map reference cases. Cold provisioning/work is excluded from this frozen publication and not claimed; no boot code/artifact defect was found; the remaining owner correction is updating hardening-spec 04 prose and adding the independent v3 report reference. Important boundaries: synthetic probes are fixed fixtures, offline early-map cases are not a booted guest early-map rejection fixture harness, prior independent GDB replay is not part of the v3 evaluation mode, and cold provisioning/build reproducibility plus hardware/serial/OS/general-kernel claims remain pending. Earlier self-run boot/evidence/v3-acceptance/ remains preserved as own-check evidence only. Additive standalone boot/serial-guest-v1/ overlay (not auto-applied; v3/v2/legacy pins/artifacts unchanged) preserves self-run warm-QEMU guest serial readiness evidence (strict 91/0 namespace run, 21/21 controls, exact 146-byte COM1 capture, 261-byte loop/arms) distinct from v3 review; it is not independent review/hardware/cold evidence and retains static-only slow-UART timeout and guest invalid-port limits.",
       "source_ids": [],
       "evidence": [
         {
@@ -4286,6 +4286,21 @@
         {
           "path": "boot/README.md",
           "heading": "Known limits"
+        },
+        {
+          "path": "boot/serial-guest-v1/README.md",
+          "heading": "Remaining limits and non-claims"
+        },
+        {
+          "path": "boot/serial-guest-v1/PROVENANCE.json",
+          "json_pointer": "/frozen_publication_evidence"
+        },
+        {
+          "path": "boot/serial-guest-v1/evidence/SUMMARY.md",
+          "heading": "Frozen self-run acceptance facts"
+        },
+        {
+          "path": "boot/serial-guest-v1/expected-sha256sums.serial-guest-v1"
         }
       ],
       "tests": [
@@ -4664,7 +4679,7 @@
     },
     {
       "id": "RC-COMP-SERIAL-01",
-      "title": "PC16550D serial driver-logic model is host model-only with no port I/O, guest/hardware integration, or executed independent verification",
+      "title": "PC16550D serial driver-logic model has independent host-model verification and a self-run warm-QEMU guest overlay, but no hardware/independent-guest/enforcement qualification",
       "category": "component_model_scope_gap",
       "layers": [
         "L1",
@@ -4676,7 +4691,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "components/serial at published cec1ce7 implements a pure Blood no-heap deterministic PC16550D driver-logic model and TestUart fake: validated config (aligned port window/divisor/poll budget), bounded init/tx/rx/flush state machine over 12-access init/probe sequence/SCR patterns/DLAB divisor/LCR/FCR/MCR/LSR polling, typed absent/degraded/timeout outcomes, stable atomic readiness rendering, and test transport fault modes. Lane gated evidence records check/lint, 10/10 host VM tests, and stripped-PATH standalone direct-x64 demo/static-binary checks. It performs no real port I/O/in/out, interrupt, FIFO/DMA/modem or QEMU/guest/hardware operation; boot owner must add minimal volatile ring-0 port_in_u8/port_out_u8 operations and integrate the executor. Ongoing independent serial verification is excluded from this frozen publication; no independent serial pass count or evidence log is indexed or claimed. No booted serial console, baud accuracy, kernel driver integration, hardware qualification, security proof, or Ubuntu compatibility is claimed.",
+      "summary": "components/serial at published cec1ce7 implements a pure Blood no-heap deterministic PC16550D driver-logic model and TestUart fake: validated config (aligned port window/divisor/poll budget), bounded init/tx/rx/flush state machine over 12-access init/probe sequence/SCR patterns/DLAB divisor/LCR/FCR/MCR/LSR polling, typed absent/degraded/timeout outcomes, stable atomic readiness rendering, and test transport fault modes. Lane gated evidence records check/lint, 10/10 host VM tests, and stripped-PATH standalone direct-x64 demo/static-binary checks. Published independent host-model verification at commit 8ab3163 covers host-model scope only (not guest or hardware). Additive standalone boot/serial-guest-v1/ overlay (not auto-applied; tracked v3/v2/legacy pins/artifacts unchanged) records self-run 2026-12-27 warm-toolchain QEMU-emulator guest serial acceptance: strict 91/0 namespace run, 21/21 serial/QEMU controls, exact 146-byte CRLF COM1 capture, full 261-byte RPC loop/branch and Read/Write arm checks, using the byte-identical published driver through a bounded COM1-only RPC mailbox; this is self-run, not independent review. Remaining open gaps: physical hardware UART/baud/timing/line errors, IRQ/interrupt/FIFO/DMA/modem handling, booted OS/concurrency, cold toolchain rebuild, independent review of the overlay, kernel driver integration/enforcement, and hardware qualification. Guest-side COM1 invalid-port fatal remains statically unreachable via fixed Config.com1()/validated offsets with no dynamic guest injection; a live 100000-poll slow/stuck UART timeout was not executed (source/static bounded; exhaustion controls cover guest and emitter caps). No booted serial console, hardware, security proof, or Ubuntu compatibility is claimed.",
       "source_ids": [],
       "evidence": [
         {
@@ -4713,6 +4728,32 @@
         },
         {
           "path": "components/serial/test.sh"
+        },
+        {
+          "path": "boot/serial-guest-v1/README.md",
+          "heading": "Verification status"
+        },
+        {
+          "path": "boot/serial-guest-v1/README.md",
+          "heading": "Remaining limits and non-claims"
+        },
+        {
+          "path": "boot/serial-guest-v1/PROVENANCE.json",
+          "json_pointer": "/remaining_limits"
+        },
+        {
+          "path": "boot/serial-guest-v1/evidence/SUMMARY.md",
+          "heading": "Frozen self-run acceptance facts"
+        },
+        {
+          "path": "boot/serial-guest-v1/evidence/SUMMARY.md",
+          "heading": "Scope and remaining limits"
+        },
+        {
+          "path": "boot/serial-guest-v1/evidence/com1-capture.log"
+        },
+        {
+          "path": "boot/serial-guest-v1/expected-sha256sums.serial-guest-v1"
         }
       ],
       "tests": [
@@ -4751,12 +4792,22 @@
           "symbol": "test_serial_port_io_kernel_guest_enforcement",
           "state": "required",
           "purpose": "Kernel/boot integration still required: implement/verify volatile ring-0 port_in_u8/port_out_u8 binding, bounded Driver executor in boot kernel, QEMU serial capture, interrupt/error handling policy and real UART/baud/hardware qualification."
+        },
+        {
+          "path": "boot/serial-guest-v1/scripts/verify_overlay.py",
+          "contains": "VERIFY OVERLAY PASS",
+          "state": "present"
+        },
+        {
+          "path": "boot/serial-guest-v1/evidence/com1-capture.log",
+          "contains": "BLOODOS_SERIAL v=1 state=ready",
+          "state": "present"
         }
       ],
       "closure_criteria": [
-        "The prepared independent serial model suite runs only in the authorized serialized heavy slot and records sanitized real evidence without weakening tests or hiding failures.",
-        "Boot/toolchain owner adds minimal verified volatile port I/O operations, commits/configures the executor handoff in boot/kernel, provides QEMU serial capture evidence, and defines interrupt/FIFO/error/clock-divisor policy.",
-        "Real hardware UART/baud/timing/line-error and OS serial-console behavior are qualified or explicitly bounded; host model/test transport is never presented as booted serial/hardware evidence."
+        "Independent host-model verification published at commit 8ab3163 is preserved and scoped to the driver-logic model; independent review of the standalone boot/serial-guest-v1 overlay/artifacts and any future guest/hardware integration remains required without weakening tests or hiding failures.",
+        "Boot/toolchain owner reviews/integrates the standalone serial-guest-v1 overlay (validated port I/O executor, namespace/pin separation, capture, and interrupt/FIFO/error/clock-divisor policy) into tracked boot/kernel/toolchain; the overlay remains unapplied until then.",
+        "Real hardware UART/baud/timing/line-error, live slow/stuck 100000-poll timeout, dynamic guest invalid-port enforcement where applicable, and OS serial-console behavior are qualified or explicitly bounded; guest invalid-port fatal remains static-only and host model/test transport/emulator overlay is never presented as hardware or independent-review evidence."
       ],
       "related": [
         "RC-CROSS-VERIFY-01",

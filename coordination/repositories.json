@@ -319,7 +319,7 @@
       "status": "actual",
       "path": "boot",
       "exists": true,
-      "scope": "Actual boot lane checkout with preserved historical v1 artifacts/evidence (legacy-v1/, 7d0b9297.../56c97a2e...), preserved v2 archive/pins/source snapshot (top-level boot/out + boot/expected-sha256sums 809ddf3f.../fa6144fd.../101e3b3b...; boot/evidence/v2-source/ manifest bc5ec93e...), and current tracked v3 candidate at boot/out/v3 + boot/expected-sha256sums.v3 (bd5be4d7.../67550f54.../321f39c9...). Independent verification/boot/v3/REPORT.md records static 95/0 and gated warm runtime boot/test 88/0 + 81/81 runtime/GDB checks using warm toolchain only, synthetic QEMU probes/offline early-map reference and no boot defect. Owner spec-04 doc correction, guest early-map rejection fixtures, cold provisioning/reproducibility, hardware/serial/OS claims remain pending; not a general OS.",
+      "scope": "Actual boot lane checkout with preserved historical v1 artifacts/evidence (legacy-v1/, 7d0b9297.../56c97a2e...), preserved v2 archive/pins/source snapshot (top-level boot/out + boot/expected-sha256sums 809ddf3f.../fa6144fd.../101e3b3b...; boot/evidence/v2-source/ manifest bc5ec93e...), and current tracked v3 candidate at boot/out/v3 + boot/expected-sha256sums.v3 (bd5be4d7.../67550f54.../321f39c9...). Independent verification/boot/v3/REPORT.md records static 95/0 and gated warm runtime boot/test 88/0 + 81/81 runtime/GDB checks using warm toolchain only, synthetic QEMU probes/offline early-map reference and no boot defect. Owner spec-04 doc correction, guest early-map rejection fixtures, cold provisioning/reproducibility, hardware/serial/OS claims remain pending; not a general OS. Additive standalone boot/serial-guest-v1 overlay carries self-run warm-QEMU QEMU-emulator guest serial readiness with preserved v3/v2/legacy pins (not independent review/hardware/cold/booted-OS; slow-UART timeout and guest invalid-port fatal static-only).",
       "evidence": [
         {
           "path": "verification/boot/v3/REPORT.md",
@@ -365,6 +365,10 @@
         {
           "path": "verification/boot/V2-HEAVY-RERUN.md",
           "heading": "Gate and clean result"
+        },
+        {
+          "path": "boot/serial-guest-v1/README.md",
+          "heading": "Remaining limits and non-claims"
         }
       ]
     },
@@ -1710,7 +1714,7 @@
       "status": "actual",
       "path": "components/serial",
       "exists": true,
-      "scope": "Actual pure Blood no-heap PC16550D driver-logic model and deterministic TestUart at cec1ce7: validated config, bounded init/tx/rx/flush register protocol, absence/timeout/degraded classification, stable readiness rendering and lane 10/10 host VM/standalone evidence. Ongoing independent serial verification is excluded from this frozen publication (no pass log); no real port I/O, QEMU/guest serial, IRQ/FIFO/DMA/modem, physical UART/baud, kernel integration or hardware claim (RC-COMP-SERIAL-01).",
+      "scope": "Actual pure Blood no-heap PC16550D driver-logic model and deterministic TestUart at cec1ce7: validated config, bounded init/tx/rx/flush register protocol, absence/timeout/degraded classification, stable readiness rendering, lane 10/10 host VM/standalone evidence, and published independent host-model verification at 8ab3163 (model scope only). Standalone additive boot/serial-guest-v1 overlay records self-run warm-QEMU guest serial readiness using the unchanged driver behind a bounded COM1 RPC mailbox (not independent review/hardware/cold; slow-UART timeout and guest invalid-port fatal static-only); no physical UART/baud, IRQ/FIFO/DMA/modem, kernel integration, or hardware claim (RC-COMP-SERIAL-01).",
       "evidence": [
         {
           "path": "components/serial/README.md",
@@ -1742,6 +1746,14 @@
         },
         {
           "path": "components/serial/test.sh"
+        },
+        {
+          "path": "boot/serial-guest-v1/README.md",
+          "heading": "Remaining limits and non-claims"
+        },
+        {
+          "path": "boot/serial-guest-v1/evidence/SUMMARY.md",
+          "heading": "Frozen self-run acceptance facts"
         }
       ]
     },

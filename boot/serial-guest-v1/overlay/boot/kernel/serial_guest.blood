@@ -1,0 +1,219 @@
+/// Compiled no-heap guest step bridging the real serial component to bounded COM1-only RPC.
+///
+/// Isolated staging: copy `components/serial/serial.blood` byte-identically to `boot/kernel/`
+/// as `serial.blood`, copy this file and `protocol.blood` beside it, and call
+/// `serial.guest.step()` at the top of `boot.kernel.main` (patch 04). Each invocation advances the
+/// real `serial.Driver` until it needs one typed byte port operation in COM1 `0x3f8..0x3ff`,
+/// publishes it to the reserved mailbox (fields before request_kind), and returns `false`. The
+/// boot emitter services one request and re-enters the payload. Normal completion sets
+/// `completed=1` exactly once and returns `true`; acknowledgement/authority/bound failures enter
+/// an explicit bounded fatal state with `request_kind=REQUEST_FATAL` and return `false`, which the
+/// emitter exits distinctly. No compiler patch, heap/std service, foreign wrapper or writable
+/// static data; uses only existing pinned `std.phys_words_mut_at<T>` with one non-escaping loan.
+///
+/// Source-only draft: not compiled or QEMU-verified.
+namespace serial.guest;
+
+/// Persistent state in the reserved mailbox page. `@repr(C)` fixes the mailbox word offsets used
+/// by the host emitter; the typed Driver/Readiness/line fields are accessed only by compiled
+/// Blood code. The first eleven u64 fields are pinned by protocol.blood and mailbox_abi.json.
+@repr(C)
+pub struct GuestState {
+    pub request_kind: u64,
+    pub request_port: u64,
+    pub request_value: u64,
+    pub response_value: u64,
+    pub phase: u64,
+    pub inflight: u64,
+    pub line_len: u64,
+    pub line_at: u64,
+    pub rpc_count: u64,
+    pub completed: u64,
+    pub failed: u64,
+    pub rpc_limit: u64,
+    pub readiness: serial.Readiness,
+    pub driver: serial.Driver,
+    pub line: [u8; 256],
+}
+
+/// Explicit single normal completion: completed/failed mutually exclusive, never cleared.
+priv fn complete_guest(mut state: GuestState) -> bool {
+    if state.completed == 0u64 && state.failed == 0u64 {
+        state.completed = 1u64
+        state.phase = serial.rpc.PHASE_DONE
+        state.inflight = serial.rpc.INFLIGHT_NONE
+        state.request_kind = serial.rpc.REQUEST_NONE
+    }
+    true
+}
+
+/// Explicit bounded fatal completion: publishes REQUEST_FATAL (never a port request) and returns
+/// false. The emitter sees kind 3 and exits GUEST_FATAL_EXIT_VALUE before any I/O.
+priv fn fatal_guest(mut state: GuestState) -> bool {
+    state.failed = 1u64
+    state.phase = serial.rpc.PHASE_FATAL
+    state.inflight = serial.rpc.INFLIGHT_NONE
+    state.request_kind = serial.rpc.REQUEST_FATAL
+    false
+}
+
+/// COM1 authority check independent of emitter validation: exactly 0x3f8..0x3ff.
+priv fn com1_port_ok(port: u16) -> bool {
+    let p = port.to_u64()
+    p >= serial.rpc.COM1_BASE.to_u64() && p <= serial.rpc.COM1_LAST_PORT
+}
+
+/// One bounded resumable step. Every `false` return publishes a nonzero request_kind
+/// (REQUEST_IN_U8/REQUEST_OUT_U8/REQUEST_FATAL); true only after single normal completion.
+pub fn step() -> bool needs { std.Unsafe } {
+    let states: [GuestState] = std.phys_words_mut_at<GuestState>(serial.rpc.MAILBOX_VADDR)
+    let phase_before = states[0].phase
+    if phase_before == serial.rpc.PHASE_DONE {
+        return states[0].completed == 1u64
+    }
+    if phase_before == serial.rpc.PHASE_FATAL {
+        return fatal_guest(mut states[0])
+    }
+    if phase_before == serial.rpc.PHASE_START {
+        states[0].phase = serial.rpc.PHASE_INIT
+        states[0].inflight = serial.rpc.INFLIGHT_NONE
+        states[0].line_len = 0u64
+        states[0].line_at = 0u64
+        states[0].rpc_count = 0u64
+        states[0].completed = 0u64
+        states[0].failed = 0u64
+        states[0].rpc_limit = serial.rpc.INIT_MAX_RPC_REQUESTS
+        states[0].request_port = 0u64
+        states[0].request_value = 0u64
+        states[0].response_value = 0u64
+        states[0].request_kind = serial.rpc.REQUEST_NONE
+        states[0].driver = serial.Driver.init(serial.Config.com1())
+    }
+
+    // Acknowledge the single serviced operation. False is a hard guest-fatal transition (no
+    // repeated duplicate port I/O); a false return never carries a port request.
+    if states[0].inflight == serial.rpc.INFLIGHT_WRITE {
+        let ok = serial.Driver.wrote(mut states[0].driver)
+        states[0].inflight = serial.rpc.INFLIGHT_NONE
+        if !ok {
+            return fatal_guest(mut states[0])
+        }
+    } else if states[0].inflight == serial.rpc.INFLIGHT_READ {
+        let value: u8 = states[0].response_value.to_u8()
+        let ok = serial.Driver.read(mut states[0].driver, value)
+        states[0].inflight = serial.rpc.INFLIGHT_NONE
+        if !ok {
+            return fatal_guest(mut states[0])
+        }
+    }
+
+    let cfg = serial.Config.com1()
+    let finished = false
+    while !finished {
+        let phase = states[0].phase
+        if phase == serial.rpc.PHASE_DONE {
+            return true
+        }
+        if phase == serial.rpc.PHASE_FATAL {
+            return fatal_guest(mut states[0])
+        }
+        match serial.Driver.next(mut states[0].driver) {
+            .Write { offset, value } => {
+                let port = cfg.base() + offset.to_u16()
+                if cfg.base() != serial.rpc.COM1_BASE
+                    || offset.to_u64() >= serial.rpc.COM1_PORTS
+                    || !com1_port_ok(port) {
+                    return fatal_guest(mut states[0])
+                }
+                if states[0].rpc_count >= states[0].rpc_limit {
+                    return fatal_guest(mut states[0])
+                }
+                // Publish all operands/response first; request_kind is the final publication.
+                states[0].request_port = port.to_u64()
+                states[0].request_value = value.to_u64()
+                states[0].response_value = 0u64
+                states[0].inflight = serial.rpc.INFLIGHT_WRITE
+                states[0].request_kind = serial.rpc.REQUEST_OUT_U8
+                return false
+            },
+            .Read { offset } => {
+                let port = cfg.base() + offset.to_u16()
+                if cfg.base() != serial.rpc.COM1_BASE
+                    || offset.to_u64() >= serial.rpc.COM1_PORTS
+                    || !com1_port_ok(port) {
+                    return fatal_guest(mut states[0])
+                }
+                if states[0].rpc_count >= states[0].rpc_limit {
+                    return fatal_guest(mut states[0])
+                }
+                states[0].request_port = port.to_u64()
+                states[0].request_value = 0u64
+                states[0].response_value = 0u64
+                states[0].inflight = serial.rpc.INFLIGHT_READ
+                states[0].request_kind = serial.rpc.REQUEST_IN_U8
+                return false
+            },
+            .Done => {
+                let outcome = serial.Driver.outcome(states[0].driver)
+                if phase == serial.rpc.PHASE_INIT {
+                    match outcome {
+                        .Init(report) => {
+                            states[0].readiness = report
+                            if report.tx_capable() {
+                                let out = [0u8; 256]
+                                match (try serial.render_readiness(report, mut out)) {
+                                    .Ok(n) => {
+                                        if n == 0u64 || n > serial.rpc.LINE_BUF_BYTES {
+                                            return fatal_guest(mut states[0])
+                                        }
+                                        states[0].line_len = n
+                                        let i = 0u64
+                                        while i < n {
+                                            states[0].line[i] = out[i]
+                                            i = i + 1u64
+                                        }
+                                        states[0].line_at = 0u64
+                                        states[0].rpc_limit = states[0].rpc_count
+                                            + n * serial.rpc.TX_MAX_RPC_PER_BYTE
+                                            + serial.rpc.FLUSH_MAX_RPC_REQUESTS
+                                        states[0].phase = serial.rpc.PHASE_TX
+                                        states[0].driver = serial.Driver.tx(cfg, out[0u64])
+                                    },
+                                    .Err(_) => return complete_guest(mut states[0]),
+                                }
+                            } else {
+                                return complete_guest(mut states[0])
+                            }
+                        },
+                        _ => return complete_guest(mut states[0]),
+                    }
+                } else if phase == serial.rpc.PHASE_TX {
+                    match outcome {
+                        .Tx(serial.WriteOutcome.Accepted { .. }) => {
+                            if states[0].line_at >= states[0].line_len {
+                                return fatal_guest(mut states[0])
+                            }
+                            let next_at = states[0].line_at + 1u64
+                            if next_at < states[0].line_len {
+                                if next_at >= serial.rpc.LINE_BUF_BYTES {
+                                    return fatal_guest(mut states[0])
+                                }
+                                states[0].line_at = next_at
+                                states[0].driver = serial.Driver.tx(cfg, states[0].line[next_at])
+                            } else {
+                                states[0].phase = serial.rpc.PHASE_FLUSH
+                                states[0].driver = serial.Driver.flush(cfg)
+                            }
+                        },
+                        _ => return complete_guest(mut states[0]),
+                    }
+                } else if phase == serial.rpc.PHASE_FLUSH {
+                    return complete_guest(mut states[0])
+                } else {
+                    return fatal_guest(mut states[0])
+                }
+            },
+        }
+    }
+    true
+}

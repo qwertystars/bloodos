@@ -1,0 +1,167 @@
+/// Strictly bounded Blood-native emitter for the x86-64 serial RPC trampoline.
+///
+/// Intended staging: copy beside `toolchain/boot_emit/main.blood` as sibling `boot.emit` file,
+/// along with `protocol.blood`, and call [[emit_serial_rpc_loop]] from the boot trampoline.
+///
+/// Controls (see `../README.md` and `../fixtures/mailbox_abi.json`):
+/// - Only typed mailbox requests `InU8` / `OutU8` reach I/O; the emitter independently rejects
+///   any port outside the COM1 window `0x3f8..0x3ff` before executing `in`/`out`, with a distinct
+///   fatal exit. Guest Config validation is not trusted as emitter authority.
+/// - Fixed instruction templates only: `in al,dx` and `out dx,al`, byte-width, fixed registers,
+///   fixed mailbox offsets, no caller-supplied opcode/patch/operand bytes.
+/// - Explicit RPC cap `MAX_RPC_REQUESTS` (mailbox field `rpc_count`) with distinct fatal exit;
+///   every request increments the persistent counter before dispatch.
+/// - Response store at `+24` happens before clearing `request_kind` at `+0`; observable order.
+/// - Output bounded to `MAX_RPC_LOOP_BYTES`; all jumps fit the emitted rel32 encodings.
+/// - Caller owns ring-0/CPL/IOPL assumptions; no hardware claim.
+namespace boot.emit;
+
+pub struct PortEmitError { pub reason: str }
+
+pub const MAX_RPC_LOOP_BYTES: u64 = 272u64;
+
+priv fn emit_jcc_rel32(mut out: std.bytes.Bytes, op2: u8) -> u64 {
+    let at = out.len()
+    out.push_bytes([0x0fu8, op2, 0u8, 0u8, 0u8, 0u8])
+    at
+}
+
+priv fn emit_jmp_rel32(mut out: std.bytes.Bytes) -> u64 {
+    let at = out.len()
+    out.push_bytes([0xe9u8, 0u8, 0u8, 0u8, 0u8])
+    at
+}
+
+priv fn patch_rel32(mut out: std.bytes.Bytes, disp_at: u64, next_at: u64, target: u64) fails { PortEmitError } {
+    let delta: i64 = target.to_i64() - next_at.to_i64()
+    if delta < -2147483648i64 || delta > 2147483647i64 {
+        fail PortEmitError { reason: "serial RPC relative branch out of range" }
+    }
+    let encoded: u32 = if delta < 0i64 {
+        (delta + 4294967296i64).to_u32()
+    } else {
+        delta.to_u32()
+    }
+    out.put_u32_le(disp_at, encoded)
+}
+
+priv fn emit_exit_imm(mut out: std.bytes.Bytes, value: u32) {
+    out.push_byte(0xb8u8)                 // mov eax, value
+    out.push_u32_le(value)
+    out.push_bytes([0x66u8, 0xbau8, 0x01u8, 0x05u8]) // mov dx, 0x501
+    out.push_byte(0xefu8)                 // out dx, eax
+    out.push_byte(0xf4u8)                 // hlt
+    out.push_bytes([0xebu8, 0xfeu8])      // jmp $
+}
+
+/// Emit the fixed serial RPC loop. `main_addr` and `state_addr` are the only variable operands;
+/// `state_addr` is checked for alignment/nonzero, and all port/iteration policy is fixed and
+/// validated inside the emitted guest code before each I/O or request.
+pub fn emit_serial_rpc_loop(mut out: std.bytes.Bytes, main_addr: u64, state_addr: u64) fails { PortEmitError } {
+    if main_addr == 0u64 || state_addr == 0u64 || (state_addr % 8u64) != 0u64 {
+        fail PortEmitError { reason: "invalid serial RPC addresses" }
+    }
+    let start = out.len()
+    if out.len() > 0x4000_0000u64 - MAX_RPC_LOOP_BYTES {
+        fail PortEmitError { reason: "boot emit output bound exceeded" }
+    }
+
+    // loop: call main; preserve AL return code until request_kind is read.
+    out.push_bytes([0x48u8, 0xb8u8])             // mov rax, main_addr
+    out.push_u64_le(main_addr)
+    out.push_bytes([0xffu8, 0xd0u8])             // call rax
+    out.push_bytes([0x0fu8, 0xb6u8, 0xc0u8])     // movzx eax, al
+    out.push_bytes([0x48u8, 0xbfu8])             // mov rdi, state_addr
+    out.push_u64_le(state_addr)
+    out.push_bytes([0x48u8, 0x8bu8, 0x0fu8])     // mov rcx, [rdi] (request_kind)
+    out.push_bytes([0x48u8, 0x85u8, 0xc9u8])     // test rcx, rcx
+    let jz_final_at = emit_jcc_rel32(mut out, 0x84u8) // jz final_done
+
+    // Explicit RPC cap: rpc_count at +64 increments before any dispatch.
+    out.push_bytes([0x48u8, 0x8bu8, 0x47u8, 0x40u8]) // mov rax, [rdi+64]
+    out.push_byte(0x48u8); out.push_byte(0xffu8); out.push_byte(0xc0u8) // inc rax
+    out.push_bytes([0x48u8, 0x89u8, 0x47u8, 0x40u8]) // mov [rdi+64], rax
+    out.push_bytes([0x48u8, 0x3du8])             // cmp rax, MAX_RPC_REQUESTS
+    out.push_u32_le(serial.rpc.MAX_RPC_REQUESTS.to_u32())
+    let ja_limit_at = emit_jcc_rel32(mut out, 0x87u8)
+
+    // Dispatch only typed request kinds.
+    out.push_bytes([0x48u8, 0x83u8, 0xf9u8, serial.rpc.REQUEST_IN_U8.to_u8()])
+    let je_in_at = emit_jcc_rel32(mut out, 0x84u8)
+    out.push_bytes([0x48u8, 0x83u8, 0xf9u8, serial.rpc.REQUEST_OUT_U8.to_u8()])
+    let je_out_at = emit_jcc_rel32(mut out, 0x84u8)
+    out.push_bytes([0x48u8, 0x83u8, 0xf9u8, serial.rpc.REQUEST_FATAL.to_u8()])
+    let je_guest_fatal_at = emit_jcc_rel32(mut out, 0x84u8)
+    let jmp_unknown_at = emit_jmp_rel32(mut out)
+
+    // handle_in:
+    let handle_in_at = out.len()
+    out.push_bytes([0x48u8, 0x8bu8, 0x47u8, 0x08u8]) // mov rax, [rdi+8] (request_port)
+    out.push_bytes([0x48u8, 0x3du8])                 // cmp rax, COM1_BASE
+    out.push_u32_le(serial.rpc.COM1_BASE.to_u32())
+    let in_low_at = emit_jcc_rel32(mut out, 0x82u8)   // jb fatal_port
+    out.push_bytes([0x48u8, 0x3du8])                 // cmp rax, COM1_LAST_PORT
+    out.push_u32_le(serial.rpc.COM1_LAST_PORT.to_u32())
+    let in_high_at = emit_jcc_rel32(mut out, 0x87u8)  // ja fatal_port
+    out.push_bytes([0x66u8, 0x89u8, 0xc2u8])         // mov dx, ax
+    out.push_byte(0xecu8)                            // in al, dx
+    out.push_bytes([0x0fu8, 0xb6u8, 0xc0u8])         // movzx eax, al
+    out.push_bytes([0x48u8, 0x89u8, 0x47u8, 0x18u8]) // mov [rdi+24], rax (response first)
+    out.push_bytes([0x48u8, 0xc7u8, 0x07u8, 0u8, 0u8, 0u8, 0u8]) // clear request_kind
+    let jmp_in_at = emit_jmp_rel32(mut out)
+
+    // handle_out:
+    let handle_out_at = out.len()
+    out.push_bytes([0x48u8, 0x8bu8, 0x47u8, 0x08u8]) // mov rax, [rdi+8] (request_port)
+    out.push_bytes([0x48u8, 0x3du8])                 // cmp rax, COM1_BASE
+    out.push_u32_le(serial.rpc.COM1_BASE.to_u32())
+    let out_low_at = emit_jcc_rel32(mut out, 0x82u8)  // jb fatal_port
+    out.push_bytes([0x48u8, 0x3du8])                 // cmp rax, COM1_LAST_PORT
+    out.push_u32_le(serial.rpc.COM1_LAST_PORT.to_u32())
+    let out_high_at = emit_jcc_rel32(mut out, 0x87u8) // ja fatal_port
+    out.push_bytes([0x66u8, 0x89u8, 0xc2u8])         // mov dx, ax
+    out.push_bytes([0x8au8, 0x47u8, 0x10u8])         // mov al, [rdi+16] (value)
+    out.push_byte(0xeeu8)                            // out dx, al
+    out.push_bytes([0x48u8, 0xc7u8, 0x07u8, 0u8, 0u8, 0u8, 0u8]) // clear request_kind after I/O
+    let jmp_out_at = emit_jmp_rel32(mut out)
+
+    // Distinct fatal exits; no I/O before port checks.
+    let fatal_limit_at = out.len()
+    emit_exit_imm(mut out, serial.rpc.RPC_LIMIT_EXIT_VALUE)
+    let fatal_unknown_at = out.len()
+    emit_exit_imm(mut out, serial.rpc.UNKNOWN_REQUEST_EXIT_VALUE)
+    let fatal_port_at = out.len()
+    emit_exit_imm(mut out, serial.rpc.PORT_WINDOW_EXIT_VALUE)
+    let fatal_guest_at = out.len()
+    emit_exit_imm(mut out, serial.rpc.GUEST_FATAL_EXIT_VALUE)
+    // A zero return with no pending request is malformed: the production guest returns 0 only
+    // while publishing a nonzero request. Route it to explicit guest-fatal (0x7c) instead of
+    // treating it as a normal completion.
+    let final_at = out.len()
+    out.push_bytes([0x85u8, 0xc0u8])                 // test eax, eax
+    let final_zero_at = emit_jcc_rel32(mut out, 0x84u8) // jz fatal_guest
+    out.push_bytes([0x66u8, 0xbau8, 0x01u8, 0x05u8]) // mov dx, 0x501
+    out.push_byte(0xefu8)                            // out dx, eax
+    out.push_byte(0xf4u8)                            // hlt
+    out.push_bytes([0xebu8, 0xfeu8])                 // jmp $
+    let end = out.len()
+
+    patch_rel32(mut out, jz_final_at + 2u64, jz_final_at + 6u64, final_at)?
+    patch_rel32(mut out, final_zero_at + 2u64, final_zero_at + 6u64, fatal_guest_at)?
+    patch_rel32(mut out, ja_limit_at + 2u64, ja_limit_at + 6u64, fatal_limit_at)?
+    patch_rel32(mut out, je_in_at + 2u64, je_in_at + 6u64, handle_in_at)?
+    patch_rel32(mut out, je_out_at + 2u64, je_out_at + 6u64, handle_out_at)?
+    patch_rel32(mut out, je_guest_fatal_at + 2u64, je_guest_fatal_at + 6u64, fatal_guest_at)?
+    patch_rel32(mut out, jmp_unknown_at + 1u64, jmp_unknown_at + 5u64, fatal_unknown_at)?
+    patch_rel32(mut out, in_low_at + 2u64, in_low_at + 6u64, fatal_port_at)?
+    patch_rel32(mut out, in_high_at + 2u64, in_high_at + 6u64, fatal_port_at)?
+    patch_rel32(mut out, jmp_in_at + 1u64, jmp_in_at + 5u64, start)?
+    patch_rel32(mut out, out_low_at + 2u64, out_low_at + 6u64, fatal_port_at)?
+    patch_rel32(mut out, out_high_at + 2u64, out_high_at + 6u64, fatal_port_at)?
+    patch_rel32(mut out, jmp_out_at + 1u64, jmp_out_at + 5u64, start)?
+
+    let emitted = end - start
+    if emitted > MAX_RPC_LOOP_BYTES {
+        fail PortEmitError { reason: "serial RPC loop exceeds ${MAX_RPC_LOOP_BYTES} bytes" }
+    }
+}

@@ -1,0 +1,92 @@
+{
+  "artifact_hashes": {
+    "boot-image.elf": "acfaaee8b30281ea501cdf2d66647884b34c10830749d8a61546b8ff0ab38f98",
+    "kernel-payload.elf": "193c2a4bb84fbf9a23878664846d8d88a004994fbede4973c237a315cb1ccd1d"
+  },
+  "artifact_namespace": "serial-guest-v1",
+  "commands": {
+    "gated_full_reproduction": "boot/serial-guest-v1/scripts/reproduce.sh .bloodos/tmp/serial-guest-v1-repro",
+    "lightweight_staging": "python3 -B boot/serial-guest-v1/scripts/stage_isolated.py --stage-dir .bloodos/tmp/serial-guest-v1-stage",
+    "lightweight_verification": "python3 -B boot/serial-guest-v1/scripts/verify_overlay.py"
+  },
+  "date": "2026-12-27",
+  "frozen_publication_evidence": {
+    "artifact_reproducibility": "fresh isolated A/B builds matched byte-for-byte and equal these published artifacts",
+    "controls": "21/21 serial/QEMU boundary, exhaustion, ack and fatal controls; exact 146-byte CRLF COM1 capture; full 261-byte RPC loop and Read/Write mailbox arm checks",
+    "date": "2026-12-27",
+    "kind": "self-run warm-toolchain gated isolated QEMU/emulator acceptance (not independent review)",
+    "public_evidence_paths": [
+      "evidence/SUMMARY.md",
+      "evidence/com1-capture.log",
+      "evidence/mailbox-read-arm-disasm.txt",
+      "evidence/mailbox-write-arm-disasm.txt"
+    ],
+    "strict_acceptance": "91 passed / 0 failed for serial-guest-v1 with namespace/pin separation and preserved v3 pins untouched"
+  },
+  "inputs_manifest_sha256": "1f80bc4dcf68048fec1df8cd3d3a5dcefde9fb2f129a1110e4b53891193b9348",
+  "intended_isolated_layout": {
+    "artifact_out_dir": "boot/out/serial-guest-v1",
+    "manifest": "boot/out/serial-guest-v1/SHA256SUMS",
+    "namespace_checker": "boot/tests/hardening/check_serial_v1_artifact.py",
+    "pin_file": "boot/expected-sha256sums.serial-guest-v1",
+    "versioned_boot_script": "boot/test.sh with BLOODOS_BOOT_ARTIFACT_VERSION=serial-guest-v1"
+  },
+  "manifest_sha256": "54a5a3a2c1ef531d4c00c07b03077900e2b76d1989e3659d36fc0e3f8807e621",
+  "non_claims": [
+    "QEMU emulator and warm pinned toolchain evidence only; no physical hardware, UART/baud/timing, IRQ/FIFO/DMA, booted OS, concurrency/preemption, or cold toolchain rebuild claim",
+    "Frozen acceptance was self-run, not independent review",
+    "Standalone overlay is not auto-applied to tracked boot v3/v2 files, profiles or historical evidence"
+  ],
+  "overlay_manifest_sha256": "2f352621c107a77720b2e0abeb7565556ec07806a27505c4a11128fe8cb40832",
+  "pin_file_sha256": "54a5a3a2c1ef531d4c00c07b03077900e2b76d1989e3659d36fc0e3f8807e621",
+  "preserved_versions": {
+    "legacy_v1": {
+      "artifacts": {
+        "boot-image.elf": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+        "kernel-payload.elf": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea"
+      },
+      "manifest_sha256": "256035dab7cb90b61c3c1b737889ca8ea66822187672cee11cfe79fc111474db"
+    },
+    "v2": {
+      "artifacts": {
+        "boot-image.elf": "809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340",
+        "kernel-payload.elf": "fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a"
+      },
+      "manifest_sha256": "101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6",
+      "pin_sha256": "101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6"
+    },
+    "v3": {
+      "artifacts": {
+        "boot-image.elf": "bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988",
+        "kernel-payload.elf": "67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6"
+      },
+      "manifest_sha256": "321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790",
+      "pin_sha256": "321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790"
+    }
+  },
+  "published_driver": {
+    "component_model_published_commit": "cec1ce7",
+    "independent_model_verification_commit": "8ab3163",
+    "path": "components/serial/serial.blood",
+    "role": "unchanged published driver logic mirrored byte-for-byte; warm-toolchain compiled Blood guest drives it through a bounded COM1-only RPC mailbox",
+    "sha256": "43e226f47fd87f74c4e9f3f9d2aee94ad187dc625dc0eea1b1617a22a7cfc503"
+  },
+  "remaining_limits": [
+    "No cold provisioning/build from tarball+patch in this publication",
+    "Guest-side COM1 invalid-port fatal is statically checked and unreachable through fixed Config.com1()/validated driver offsets; no dynamic guest-side invalid-port injection",
+    "100000-poll slow/stuck UART timeout is source/static bounded; exhaustion controls cover guest and emitter caps, but no live slow-UART timeout run exists",
+    "Staged verification/boot/v3/verify_static.py retains boot/out/v3 default paths/pin; authoritative full-loop static check is scripts/verify_serial_v1_evidence.py",
+    "mailbox_abi.json status retains source-draft wording while artifacts are warm-toolchain QEMU verified",
+    "scripts/reproduce.sh full gated reproduction was not executed by the authoring task (syntax/static staging only); frozen publication evidence documents the analogous gated run"
+  ],
+  "schema": 1,
+  "tracked_overlay_path": "boot/serial-guest-v1",
+  "type": "serial_guest_v1_overlay_provenance",
+  "warm_toolchain_pins_from_frozen_publication": {
+    "blood_sha256": "5b1a8e55c8954fa9ff90a10a3bd6ab758d785235d8f31c34a4ea1b9e2cc98749",
+    "cold_build": false,
+    "patch_sha256": "c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0",
+    "source_tarball_sha256": "18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178",
+    "std_store_sysroot_sha256": "d61d7221ffbdcd7d137019899f48aa71cc6eff8559faaeb5b0adb3a71d9216dc"
+  }
+}

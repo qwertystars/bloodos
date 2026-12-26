@@ -1,0 +1,16 @@
+namespace ackfixture;
+
+pub fn main() -> u8 {
+    provide { std.Unsafe } {
+        let states: [serial.guest.GuestState] = std.phys_words_mut_at<serial.guest.GuestState>(serial.rpc.MAILBOX_VADDR)
+        states[0].phase = serial.rpc.PHASE_INIT
+        states[0].inflight = serial.rpc.INFLIGHT_WRITE
+        states[0].request_kind = serial.rpc.REQUEST_NONE
+        states[0].completed = 0u64
+        states[0].failed = 0u64
+        states[0].driver = serial.Driver.init(serial.Config.com1())
+        // Driver.init has no pending write, so Driver.wrote must return false; production
+        // serial_guest.step must enter explicit fatal_guest and publish REQUEST_FATAL (kind 3).
+        if serial.guest.step() { 0x51u8 } else { 0x50u8 }
+    }
+}

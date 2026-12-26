@@ -1,0 +1,18 @@
+namespace budgetfixture;
+
+pub fn main() -> u8 {
+    provide { std.Unsafe } {
+        let states: [serial.guest.GuestState] = std.phys_words_mut_at<serial.guest.GuestState>(serial.rpc.MAILBOX_VADDR)
+        states[0].phase = serial.rpc.PHASE_INIT
+        states[0].inflight = serial.rpc.INFLIGHT_NONE
+        states[0].request_kind = serial.rpc.REQUEST_NONE
+        states[0].rpc_count = serial.rpc.INIT_MAX_RPC_REQUESTS
+        states[0].rpc_limit = serial.rpc.INIT_MAX_RPC_REQUESTS
+        states[0].completed = 0u64
+        states[0].failed = 0u64
+        states[0].driver = serial.Driver.init(serial.Config.com1())
+        // At the exact total guest budget limit, publishing the next init write must fatal
+        // guest-side (REQUEST_FATAL -> emitter 249) before any port I/O.
+        if serial.guest.step() { 0x52u8 } else { 0x53u8 }
+    }
+}

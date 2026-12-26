@@ -1,0 +1,78 @@
+/// Serial RPC protocol shared by the compiled guest step and the boot emitter.
+///
+/// Copied byte-identically into the isolated guest staging (`boot/kernel` beside the
+/// byte-identical `serial.blood` mirror and `serial_guest.blood`) and host emitter staging
+/// (`toolchain/boot_emit` beside `main.blood`/`port_emit.blood`/`protocol.blood`). Constants only;
+/// no `std`, heap, host services or writable static data. Guest addresses are identity-mapped v3
+/// boot addresses. No hardware/OS claim.
+namespace serial.rpc;
+
+/// Reserved RW mailbox page added by the existing-compiler boot-emitter integration.
+/// +0x000: 16-byte placed-slice header `{ data_vaddr, len = 1 }` for GuestState.
+/// +0x040: GuestState (`@repr(C)` fixed prefix; mailbox words at offsets 0..88).
+pub const MAILBOX_VADDR: u64 = 0x2008000u64;
+pub const MAILBOX_PAGE_BYTES: u64 = 0x1000u64;
+pub const MAILBOX_STATE_OFF: u64 = 0x40u64;
+pub const MAILBOX_STATE_VADDR: u64 = MAILBOX_VADDR + MAILBOX_STATE_OFF;
+
+/// Fixed offsets of the first twelve `u64` fields of `@repr(C) struct serial.guest.GuestState`.
+/// C layout starts the first field at byte 0 with no leading pad for these aligned words.
+pub const FIELD_REQUEST_KIND_OFF: u64 = 0u64;
+pub const FIELD_REQUEST_PORT_OFF: u64 = 8u64;
+pub const FIELD_REQUEST_VALUE_OFF: u64 = 16u64;
+pub const FIELD_RESPONSE_VALUE_OFF: u64 = 24u64;
+pub const FIELD_PHASE_OFF: u64 = 32u64;
+pub const FIELD_INFLIGHT_OFF: u64 = 40u64;
+pub const FIELD_LINE_LEN_OFF: u64 = 48u64;
+pub const FIELD_LINE_AT_OFF: u64 = 56u64;
+pub const FIELD_RPC_COUNT_OFF: u64 = 64u64;
+pub const FIELD_COMPLETED_OFF: u64 = 72u64;
+pub const FIELD_FAILED_OFF: u64 = 80u64;
+pub const FIELD_RPC_LIMIT_OFF: u64 = 88u64;
+
+/// Mailbox request kinds (typed port operations + guest fatal only; no arbitrary opcode).
+pub const REQUEST_NONE: u64 = 0u64;
+pub const REQUEST_IN_U8: u64 = 1u64;
+pub const REQUEST_OUT_U8: u64 = 2u64;
+pub const REQUEST_FATAL: u64 = 3u64;
+
+/// In-flight acknowledgement expected by the compiled guest on its next invocation.
+pub const INFLIGHT_NONE: u64 = 0u64;
+pub const INFLIGHT_WRITE: u64 = 1u64;
+pub const INFLIGHT_READ: u64 = 2u64;
+
+/// Bounded guest phases for init -> readiness render -> TX -> flush or explicit fatal.
+pub const PHASE_START: u64 = 0u64;
+pub const PHASE_INIT: u64 = 1u64;
+pub const PHASE_TX: u64 = 2u64;
+pub const PHASE_FLUSH: u64 = 3u64;
+pub const PHASE_DONE: u64 = 4u64;
+pub const PHASE_FATAL: u64 = 5u64;
+
+/// COM1 authority window enforced independently by guest and emitter.
+pub const COM1_BASE: u16 = 0x3f8u16;
+pub const COM1_LAST_PORT: u64 = 0x3ffu64;
+pub const COM1_PORTS: u64 = 8u64;
+
+/// Readiness output buffer bound in GuestState; matches serial.render_readiness's demo buffer.
+pub const LINE_BUF_BYTES: u64 = 256u64;
+
+/// Total bounded RPC budget aligned with serial.Config.com1().poll_budget = 100000:
+/// init: 11 fixed register requests + up to 100000 bounded LSR poll reads = 100011;
+/// each TX byte: up to 100000 bounded LSR poll reads + 1 THR write = 100001;
+/// flush: up to 100000 bounded LSR poll reads. Worst case for a full 256-byte rendered line:
+/// 100011 + 256 * 100001 + 100000 = 25800267 requests. The guest enforces the exact
+/// per-stage limit from the actual rendered line length; the emitter enforces this global cap.
+pub const SERIAL_POLL_BUDGET: u64 = 100000u64;
+pub const INIT_FIXED_RPC_REQUESTS: u64 = 11u64;
+pub const INIT_MAX_RPC_REQUESTS: u64 = 100011u64;
+pub const TX_MAX_RPC_PER_BYTE: u64 = 100001u64;
+pub const FLUSH_MAX_RPC_REQUESTS: u64 = 100000u64;
+pub const MAX_RPC_REQUESTS: u64 = 25800267u64;
+pub const MAX_RPC_LOOP_BYTES: u64 = 272u64;
+
+/// Distinct isa-debug-exit values (QEMU subprocess exit = (value << 1) | 1).
+pub const UNKNOWN_REQUEST_EXIT_VALUE: u32 = 0x7fu32; // QEMU 255
+pub const GUEST_FATAL_EXIT_VALUE: u32 = 0x7cu32;     // QEMU 249
+pub const RPC_LIMIT_EXIT_VALUE: u32 = 0x7du32;       // QEMU 251
+pub const PORT_WINDOW_EXIT_VALUE: u32 = 0x7eu32;     // QEMU 253
