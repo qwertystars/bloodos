@@ -121,10 +121,17 @@
   mode defers full inventory scans explicitly. It verifies v2 boot hashes/static review +
   `V2-HEAVY-RERUN.md` warm-rerun evidence with pending cold provisioning distinguished + preserved
   historical v1, inventory current invariants/trust artifacts, memory/recovery/sessions/
-  introspection report chains + preserved hashes, compatibility recheck/service-provider evidence,
-  stable coordination status links, and recorded evidence pointers. Any broken link/hash/invariant,
-  legacy boot wording, or stale open verdict fails. Historical reports are not overwritten; latest
-  rechecks/verdicts/status links carry current disposition.
+  introspection report chains, compatibility recheck/service-provider evidence, stable coordination
+  status links, and recorded evidence pointers. It separately pins
+  `verification/VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json` and every exact public file
+  listed there to manifest `new_bytes`/`new_sha256`, rejecting tamper while accepting preserved
+  historical `old_sha256` claims only for those exact paths. Authorized verification consumer
+  script edits are pinned separately through lane-local `privacy-redaction-transitions.json`
+  manifests with exact old/new hashes/sizes, cross-checked against the global manifest for shared
+  evidence paths and requiring current scripts to equal transition `new_sha256`/`new_bytes`. Any
+  broken link/hash/invariant, unpinned/tampered redacted evidence, missing/reverted/tampered script
+  transition, legacy boot wording, or stale open verdict fails. Historical reports/claims are not
+  overwritten; latest rechecks/verdicts/status links carry current disposition.
 - Existing coordination/evaluation validators reject mismatched evidence: `compare.py` refuses
   mixed scopes/mocks/hardware/plans; deferred target adapters are not reported as executed;
   reports carry explicit non-claims. Any accepted false claim fails.

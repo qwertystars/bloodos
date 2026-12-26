@@ -88,7 +88,7 @@ Evidence: [`evidence/handoff-check.log`](evidence/handoff-check.log).
   README table exactly (low/high available RAM, type-2 reservations incl.
   `0xfffc0000..0x100000000` and `0xfd00000000..0x10000000000`, and the omitted
   `0xa0000..0xf0000` gap absent from the map). `cmdline=0x1004000`
-  (`"/home/srijan/development/bloodos/boot/out/boot-image.elf "`),
+  (`"/home/<user>/development/bloodos/boot/out/boot-image.elf "`),
   `boot_loader_name=0x100403a` (`"qemu"`), `mods_count=0`, `mods_addr=0x1004000`
   (same page as cmdline).
 - Boot image SHA-256 is `7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c`

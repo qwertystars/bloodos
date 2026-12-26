@@ -105,7 +105,7 @@ parent directory. The orchestrator deliberately provides a clean private HOME
 any memory tests:
 
 ```
-mktemp: failed to create directory via template '.../home/.cache/tmp/opencode/verif-memory.XXXXXX': No such file or directory
+mktemp: failed to create directory via template '.../home/<user>/tmp/opencode/verif-memory.XXXXXX': No such file or directory
 ```
 
 Evidence: `evidence/opt-in/verification-memory.json` / `.log`; source

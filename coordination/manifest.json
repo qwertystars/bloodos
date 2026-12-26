@@ -75,7 +75,7 @@
       "id": "orchestration_config",
       "path": "coordination/orchestration.json",
       "type": "orchestration_config",
-      "role": "Bounded isolated build/test orchestration suites, prerequisites (including hydrated inputs), bounds, public/hydrated profiles, pinned boot v2 + separate historical v1 archive expectations, and settled default component subset"
+      "role": "Bounded isolated build/test orchestration suites, prerequisites (including hydrated inputs), public/hydrated profiles, explicit warm v2 current-source evaluation suite, pinned boot v2 + separate historical v1 archive expectations, and settled default component subset"
     },
     {
       "id": "orchestrator",
@@ -165,13 +165,13 @@
       "id": "orchestration_freshness_deferred",
       "path": "coordination/evidence/orchestration/freshness-deferred.json",
       "type": "orchestration_freshness_deferred",
-      "role": "Explicit deferred heavy-validation marker: immutable snapshot evidence is validated against snapshot provenance while current sources are strictly validated against selected public_checkout/hydrated_inputs profile"
+      "role": "Explicit deferred heavy-validation marker: immutable snapshot evidence is validated against snapshot provenance while current sources are strictly validated against selected public_checkout/hydrated_inputs profile; external warm v2 eval/boot rerun evidence is separately indexed"
     },
     {
       "id": "orchestration_input_profiles",
       "path": "coordination/evidence/orchestration/input-profiles.json",
       "type": "orchestration_input_profiles",
-      "role": "Reproducible public_checkout (no hydrated debs) and hydrated_inputs profile source identity matrices, coordination hashes, and hydration metadata"
+      "role": "Refreshed reproducible public_checkout (no hydrated debs) and hydrated_inputs profile source identity matrices for all configured preserve paths including sanitized frozen evaluation/ and final sanitized verification/ trees (compatibility/introspection privacy checkers and pinned transition manifests), coordination hashes, and hydration metadata"
     }
   ],
   "authoritative_evidence_roots": [
@@ -314,6 +314,30 @@
     {
       "path": "inventory/trust/external-anchor.json",
       "role": "External trust-anchor provenance manifest with residual host/dpkg/gpg limits"
+    },
+    {
+      "path": "verification/boot/V2-HEAVY-RERUN.md",
+      "role": "Independent warm heavy rerun verification of current boot v2 under a verified heavy-job scope; cold provisioning/build reproducibility and remaining hardening/runtime limits stay open"
+    },
+    {
+      "path": "evaluation/V2_HANDOFF.md",
+      "role": "Evaluation handoff constraints, worker input-copy closure, warm toolchain pins, owner profile-refresh requirements, and frozen host-identifier review"
+    },
+    {
+      "path": "evaluation/results/blood-current-source-v2-check/evidence.json",
+      "role": "Sanitized frozen gated warm v2 current-source evaluation result (current_source_v2_pass) with source closure, QEMU outcomes, and rebuilt-artifact pins"
+    },
+    {
+      "path": "evaluation/results/PUBLICATION_SANITIZATION.md",
+      "role": "Evaluation publication sanitization record: placeholders, fixed-point hash-link handling, and private original preservation"
+    },
+    {
+      "path": "evaluation/results/FROZEN_MANIFEST.json",
+      "role": "Frozen sanitized evaluation/results manifest pinning every published evidence file by SHA-256 and byte size"
+    },
+    {
+      "path": "verification/PRIVACY-REDACTIONS.md",
+      "role": "Tracked verification evidence host-path sanitization plus final compatibility/introspection consumer edits and pinned privacy-transition manifests; coordination profiles cover both final trees, while out-of-lane architecture consumer pins remain separate"
     }
   ]
 }

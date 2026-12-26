@@ -39,13 +39,22 @@ The default stable subset is `sessions-model`, `recovery-model`,
 `memory-model`, `boot-artifacts`, `elf-model`, and `introspection-model`.
 `elf-model` and `introspection-model` are default with settled inputs;
 `introspection-model` also runs `components/introspection/conformance-probes.sh`
-against the copied `verification/introspection/probes` sources. Validation,
-verification, and current-boot-v2-rebuild suites remain opt-in; the opt-in
-`boot-milestone-current` suite copies `boot`, `toolchain`,
-`coordination/scripts/heavy_job.py` (self-gating dependency) and
+against the copied probes under the final sanitized `verification/introspection`
+tree (which also carries its privacy checker and pinned transition manifest).
+Validation,
+verification, current-boot-v2-rebuild, and explicit warm-v2-evaluation suites
+remain opt-in; the opt-in `boot-milestone-current` suite copies `boot`,
+`toolchain`, `coordination/scripts/heavy_job.py` (self-gating dependency) and
 `components/memory` (required byte-checked mirror dependency), and child-suite
-environment propagates verified heavy-scope markers without trusting them until
-`boot/test.sh` checks its own cgroup limits. Suites requiring downloaded `.deb`
+environment propagates verified heavy-scope markers/serial settings without
+trusting them until `boot/test.sh` checks its own cgroup limits. The explicit
+opt-in `evaluation-v2-current-source` suite copies `evaluation`, `boot`,
+`toolchain`, `components/memory`, and `heavy_job.py`; it runs the fail-closed
+`bloodos_eval.cli blood-smoke --current-source-check` command in a single
+verified heavy-job child (preflight then `heavy_job.py run -- ...`, no nested
+scope), with a 180 s bound and warm provisioned toolchain only. The lightweight
+`evaluation-tests` suite copies `components/memory` for input-closure tests but
+does not invoke the heavy current-source run. Suites requiring downloaded `.deb`
 payloads (`elf-model`, `compatibility-tests`, `verification-compatibility`)
 require `hydrated:compatibility/debs.lock.json`; on a public checkout without
 hydrated payloads they are `blocked`, never passed or silently skipped.
@@ -77,28 +86,39 @@ hydrated payloads they are `blocked`, never passed or silently skipped.
   manifest hash/count/bytes, git head, config/orchestrator hashes, and per-input
   hashes at snapshot time). `snapshot_manifest_sha256` is the SHA-256 of the
   source manifest, not a host path.
-- `input-profiles.json` — reproducible source profiles:
-  - `public_checkout`: published HEAD checkout plus candidate boot-v2/
-    introspection/toolchain files to publish together, with hydrated `.deb`
-    payloads absent (`hydration=absent`); suites requiring `hydrated:`
-    prerequisites (`elf-model`, `compatibility-tests`,
-    `verification-compatibility`) are blocked, never passed/skipped.
+- `input-profiles.json` — reproducible source profiles refreshed for published
+  HEAD `4ffe3b2b` plus all candidate publication files, including the
+  publication-sanitized frozen `evaluation/` v2 handoff/results and final
+  sanitized `verification/` preserved trees, including the compatibility and
+  introspection `privacy_redaction_check.py` and
+  `privacy-redaction-transitions.json` files:
+  - `public_checkout`: published HEAD checkout plus candidate coordination/
+    evaluation files overlaid, with hydrated `.deb` payloads excluded
+    (`hydration=absent`); suites requiring `hydrated:` prerequisites
+    (`elf-model`, `compatibility-tests`, `verification-compatibility`) are
+    blocked, never passed/skipped.
   - `hydrated_inputs`: the same public checkout plus pinned
     `compatibility/primary/debs` (44 packages) and
     `compatibility/service-providers/primary/debs` payloads
     (`hydration=complete`); hydrated suites may run. Live checkout currently
     matches the hydrated profile matrix exactly.
   It records exact per-input hashes and a combined input hash for all 21
-  configured preserve paths (including the boot-suite gate dependency),
-  published Git head, immutable snapshot tree identity, and current config/
-  orchestrator hashes. The current live checkout matches `hydrated_inputs`;
-  a public checkout without debs matches `public_checkout` and blocks
-  hydrated-dependent suites.
+  configured preserve paths (including `evaluation` and the final
+  `verification/introspection` tree in place of the probes-only path), published
+  Git head/subject, immutable snapshot tree identity, and current
+  config/orchestrator hashes. The current live checkout matches
+  `hydrated_inputs`; a public checkout without debs matches `public_checkout`
+  and blocks hydrated-dependent suites. Sanitization changed only historical
+  coordination evidence private home-path text (`/home/<actual-user>` ->
+  `/home/<user>`) in logs/JSON excerpts, preserving statuses, source/hash
+  identities, and historical claims; verification evidence uses its documented
+  placeholders (`<user>`, `<uid>`, etc.).
 - `freshness-deferred.json` — explicit deferral marker: recorded orchestration
   evidence is validated strictly against its immutable snapshot provenance;
   current source identities are validated strictly against the selected
-  reproducible profile, not mutable per-path live hashes. Heavy suite reruns
-  remain deferred under memory-safe policy.
+  reproducible profile, not mutable per-path live hashes. External warm v2
+  evaluation/boot rerun evidence is indexed separately, while orchestration
+  heavy-suite reruns remain deferred under memory-safe policy.
 - `historical-opt-in-diagnostics.json` / `.log` — preserved earlier v1.1.0
   snapshot (`2026-12-26T09:26:53Z`, 5 failures), kept only as historical
   evidence. Updated ELF `RECHECK.md` attributes the old `elf-model` failure to
@@ -137,16 +157,53 @@ source-tree mutation fails closed (`source_tree_preserved=false`).
   `components/memory` mirror. Boot lane evidence records 53/53 checks and
   historical v1 evidence is preserved under `boot/evidence/legacy-v1`;
   independent static review `verification/boot/V2-STATIC-REVIEW.md` confirms
-  artifact/structure/handoff/provenance static claims and defers provisioning/
-  build/QEMU re-execution. The static-hardening pass (`boot/V2-RUNTIME-FOLLOWUP.md`,
-  `boot/evidence/v2-static-hardening.txt`) corrected legacy-v1 syscall-byte
-  wording and guard #PF docs, strengthened provisioning fixed-hash checks,
-  self-gated `boot/test.sh` through `heavy_job.py` without nested scopes,
-  required/byte-checked the memory mirror, and staged/verified publication with
-  error handling while preserving v2 binaries. Remaining runtime recheck and
-  hardening items (boot/IDT RWX huge page, MAPPED_LIMIT/raw-pointer trust,
-  partial multi-page probe coverage, emitter input/duplicate-page/alias/OSABI
-  details, unhandled guard #PF handler) stay open under `RC-BOOT-V2-01`.
+  artifact/structure/handoff/provenance static claims. The static-hardening
+  pass (`boot/V2-RUNTIME-FOLLOWUP.md`, `boot/evidence/v2-static-hardening.txt`)
+  corrected legacy-v1 syscall-byte wording and guard #PF docs, strengthened
+  provisioning fixed-hash checks, self-gated `boot/test.sh` through
+  `heavy_job.py` without nested scopes, required/byte-checked the memory
+  mirror, and staged/verified publication with error handling while preserving
+  v2 binaries. Independent warm heavy rerun
+  `verification/boot/V2-HEAVY-RERUN.md` now records actual verified scope:
+  heavy-job wrapper exit 0, full `boot/test.sh` 53/53 in 33 s with no nested
+  scope, source inputs byte-unchanged, warm toolchain validated unchanged (no
+  cold provisioning), rebuilt v2 pins separate from legacy v1, all QEMU
+  controls exact, and GDB handoff/bitmap/trap/page-table checks. Cold
+  provisioning/build reproducibility from tarball+patch and remaining hardening
+  items (boot/IDT RWX huge page, MAPPED_LIMIT/raw-pointer trust, partial
+  multi-page probe coverage, emitter input/duplicate-page/alias/OSABI details,
+  unhandled guard #PF handler) stay open under `RC-BOOT-V2-01`.
+
+## Explicit warm v2 evaluation integration
+
+`evaluation/README.md`, `evaluation/V2_HANDOFF.md`, and
+`evaluation/results/blood-current-source-v2-check/evidence.json` record the
+explicit fail-closed warm v2 current-source evaluation: status
+`current_source_v2_pass` under a verified heavy-job scope, warm provisioned
+toolchain only (no cold provisioning), source closure 27 files unchanged,
+`boot/test.sh` 53/53, exact parsed and 8 independent sandboxed QEMU outcomes,
+rebuilt artifacts matching v2 pins, legacy-v1 substitution checks false, and
+scratch removed. `current_source_v2_gate_required` refuses execution outside a
+verified scope and never launches a nested scope. Cold provisioning/build
+reproducibility and the remaining hardening/runtime limits in
+`boot/V2-RUNTIME-FOLLOWUP.md` remain pending. Frozen evaluation results are
+publication-sanitized and hash-pinned under
+`evaluation/results/PUBLICATION_SANITIZATION.md` and
+`evaluation/results/FROZEN_MANIFEST.json`; they remain a warm integration check,
+not a booted-OS/serial claim.
+
+## Verification evidence sanitization and final sanitized trees
+
+Tracked verification logs/evidence were host-path sanitized using placeholders
+such as `/home/<user>`, `<uid>`, `<repo>`, and `<approved-temp>`; see
+`verification/PRIVACY-REDACTIONS.md`. The verification owner completed the
+compatibility and introspection consumer edits and added pinned
+`privacy_redaction_check.py` / `privacy-redaction-transitions.json` files while
+leaving historical hash-claim manifests byte-unchanged. `verification-compatibility`
+copies the final `verification/compatibility` tree, and `introspection-model`
+now copies the final `verification/introspection` tree, so both are
+profile-covered. Coordination did not edit verification files or rerun those
+suites; out-of-lane architecture consumer pins remain separate.
 
 ## Introspection verification reconciliation
 

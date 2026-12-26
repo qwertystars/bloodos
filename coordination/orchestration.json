@@ -272,12 +272,12 @@
       "copies": [
         "components/introspection",
         "components/sessions",
-        "verification/introspection/probes"
+        "verification/introspection"
       ],
       "preserve_paths": [
         "components/introspection",
         "components/sessions",
-        "verification/introspection/probes"
+        "verification/introspection"
       ],
       "workdir": "{repo}",
       "required_prerequisites": [
@@ -376,12 +376,14 @@
       "copies": [
         "evaluation",
         "boot",
-        "toolchain"
+        "toolchain",
+        "components/memory"
       ],
       "preserve_paths": [
         "evaluation",
         "boot",
-        "toolchain"
+        "toolchain",
+        "components/memory"
       ],
       "workdir": "{repo}",
       "required_prerequisites": [
@@ -412,6 +414,77 @@
         }
       ],
       "scope": "host_evaluation_framework_validation_only_not_booted_os_result"
+    },
+    {
+      "id": "evaluation-v2-current-source",
+      "title": "Explicit warm v2 current-source evaluation under heavy gate (not cold provisioning or OS claim)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "evaluation",
+        "boot",
+        "toolchain",
+        "components/memory",
+        "coordination/scripts/heavy_job.py"
+      ],
+      "preserve_paths": [
+        "evaluation",
+        "boot",
+        "toolchain",
+        "components/memory",
+        "coordination/scripts/heavy_job.py"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:python3",
+        "tool:bash",
+        "tool:qemu-system-x86_64",
+        "tool:systemd-run",
+        "tool:systemctl",
+        "tool:sha256sum",
+        "tool:timeout",
+        "tool:readelf",
+        "tool:strings",
+        "tool:file"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 180,
+      "env": {
+        "PYTHONPATH": "{repo}/evaluation",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_EVAL_OUT": "{root}/coordination/evidence/orchestration/evaluation-v2-current-source"
+      },
+      "steps": [
+        {
+          "name": "heavy-gate-preflight",
+          "argv": [
+            "{python}",
+            "-B",
+            "coordination/scripts/heavy_job.py",
+            "preflight"
+          ]
+        },
+        {
+          "name": "v2-current-source-evaluation",
+          "argv": [
+            "{python}",
+            "-B",
+            "coordination/scripts/heavy_job.py",
+            "run",
+            "--",
+            "{python}",
+            "-B",
+            "-m",
+            "bloodos_eval.cli",
+            "blood-smoke",
+            "--current-source-check",
+            "--out",
+            "{root}/coordination/evidence/orchestration/evaluation-v2-current-source"
+          ]
+        }
+      ],
+      "scope": "explicit_warm_v2_current_source_evaluation_only_not_cold_provisioning_or_os_claim"
     },
     {
       "id": "inventory-tests",

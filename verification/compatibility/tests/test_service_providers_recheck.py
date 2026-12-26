@@ -10,6 +10,7 @@ import ast
 import collections
 import gzip
 import hashlib
+import importlib.util
 import json
 import re
 import unittest
@@ -40,6 +41,14 @@ def rjsonl_gz(p: Path):
         return [json.loads(line) for line in f]
 
 
+def load_privacy_check():
+    spec = importlib.util.spec_from_file_location(
+        "compat_sp_privacy_check", HERE.parent.parent / "privacy_redaction_check.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 class ServiceProvidersRecheckTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -62,13 +71,11 @@ class ServiceProvidersRecheckTests(unittest.TestCase):
     def test_prior_verification_evidence_preserved(self):
         manifest = EVID / "prior-verification-hashes.sha256"
         self.assertTrue(manifest.is_file(), manifest)
-        lines = [l for l in manifest.read_text().splitlines() if l.strip()]
-        self.assertGreaterEqual(len(lines), 20)
-        for line in lines:
-            digest, rel = line.split(None, 1)
-            p = ROOT / rel
-            self.assertTrue(p.is_file(), rel)
-            self.assertEqual(sha_file(p), digest, rel)
+        privacy = load_privacy_check()
+        results = privacy.verify_manifest(ROOT, manifest, privacy.load_mapping())
+        self.assertGreaterEqual(len(results), 20)
+        failed = [(rel, reason) for rel, ok, reason in results if not ok]
+        self.assertEqual([], failed)
 
     def test_etc_modules_reconciliation_and_unit_conditions(self):
         # actual baseline symlink record and resolved target

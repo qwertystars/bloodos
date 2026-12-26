@@ -11,7 +11,7 @@
 
 - Expected image SHA-256 `7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c`; observed `7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c`; match **True**
 - Expected payload SHA-256 `56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea`; observed `56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea`; match **True**
-- Resolved layout: boot/out; path `/home/srijan/development/bloodos/boot/out/boot-image.elf`
+- Resolved layout: boot/out; path `<repo>/boot/out/boot-image.elf`
 - Version mismatch present: **True**; notes: ['toolchain/boot_emit/main.blood now references BLOOD_DEV_STANDALONE=freestanding while boot/test.sh still sets BLOOD_DEV_STANDALONE=1', 'isolated current-source emitter cannot emit the legacy-era payload built from current boot/kernel (boot.emit: payload startup tail contains a non-freestanding or syscall path)', 'pinned prebuilt legacy-v1 emitter artifact used for negative controls because isolated current-source emitter rebuild/emit did not match legacy payload contract (emitter sha256 matches verification/boot/REPORT.md)']
 - Layout variants: `[{"exists": true, "layout": "primary", "path": "boot/out/boot-image.elf", "sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c", "sha256_matches_pin": true}, {"exists": true, "layout": "legacy-v1", "path": "boot/out/legacy-v1/boot-image.elf", "sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c", "sha256_matches_pin": true}]`
 
@@ -33,8 +33,8 @@
 
 ## Isolated scratch rebuild
 
-- Performed: True scope=isolated_scratch_host_build_not_sandboxed build_status=pass version_match=True isolated_cache_used=True cache_mode=0o700 scratch_cleanup={'path': '/home/srijan/.cache/tmp/opencode/bloodos-eval/blood-smoke-20261226T084832Z-b9373a/rebuild', 'removed': True, 'error': None}
-- Blood compiler `/home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood` sha256 `94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654` version ['blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)']
+- Performed: True scope=isolated_scratch_host_build_not_sandboxed build_status=pass version_match=True isolated_cache_used=True cache_mode=0o700 scratch_cleanup={'path': '<approved-scratch>/blood-smoke-20261226T084832Z-b9373a/rebuild', 'removed': True, 'error': None}
+- Blood compiler `<toolchain-cache>/v0.0.23/blood` sha256 `94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654` version ['blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)']
 - Rebuilt image sha `7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c`; rebuilt payload sha `56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea`; emitter sha `9e3aaf5af047274deddb9ac234374c2e94f2c7213648048774a967b6b8b61105`; deterministic positive emit True
   - `blood_check_kernel` rc=0 timed_out=False wall=0.286061s
   - `build_kernel_payload` rc=0 timed_out=False wall=0.679611s
@@ -67,9 +67,9 @@
 - `artifacts/rebuild-blood_check_emitter_current.log` sha256 `6df7c4d4ff013dba756ec601a2aac50f7db529170292416bc0225f84d008ad90` bytes 10
 - `artifacts/rebuild-blood_check_kernel.log` sha256 `6df7c4d4ff013dba756ec601a2aac50f7db529170292416bc0225f84d008ad90` bytes 10
 - `artifacts/rebuild-blood_check_negative.log` sha256 `6df7c4d4ff013dba756ec601a2aac50f7db529170292416bc0225f84d008ad90` bytes 10
-- `artifacts/rebuild-build_boot_emit_current.log` sha256 `d303cf22d24d983753e6b0d01e583fc0f098259265f6e6ca762a55d99609e744` bytes 141
-- `artifacts/rebuild-build_kernel_payload.log` sha256 `6132fa239b384c6e4f6ae57046f5149fe8cc3e8d40e8d9ce1e00e57f7fff86ba` bytes 144
-- `artifacts/rebuild-build_negative_payload.log` sha256 `df445e21982184d29b47bc03c058ba0beffdd50c44c7ba438bce767260166645` bytes 148
+- `artifacts/rebuild-build_boot_emit_current.log` sha256 `edb0d0408d1b15758127dfafa915ddaf2b276f32931ca883cf3221bc405748dc` bytes 141
+- `artifacts/rebuild-build_kernel_payload.log` sha256 `faef210ea0a68ec5304d7cb0818f32ca27c5501c7c228d374d251d1ab3fbe939` bytes 144
+- `artifacts/rebuild-build_negative_payload.log` sha256 `d4adb9e5ea9c90a6af5663216e9135f32a312198dd1c2192379b3e743eb4e0ae` bytes 148
 - `artifacts/rebuild-emit_negative.log` sha256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` bytes 0
 - `artifacts/rebuild-emit_positive.log` sha256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` bytes 0
 - `artifacts/rebuild-emit_positive_again.log` sha256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` bytes 0
@@ -94,7 +94,7 @@
 - deterministic_inputs_sha256: `98e3919ce596686a4b973d1ad07492d230dc347de206e2a962b5be81a44916bc`
 - qemu_version: `QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)`
 - qemu_args_template: `['qemu-system-x86_64', '-accel', 'tcg', '-machine', 'pc', '-cpu', 'qemu64', '-m', '64M', '-smp', '1', '-nodefaults', '-display', 'none', '-vga', 'none', '-monitor', 'none', '-nic', 'none', '-no-reboot', '-serial', 'none', '-device', 'isa-debug-exit,iobase=0x501,iosize=0x04', '-kernel', '/tmp/work/boot-image.elf']`
-- blood_compiler_path: `/home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood`
+- blood_compiler_path: `<toolchain-cache>/v0.0.23/blood`
 - blood_compiler_sha256: `94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654`
 - blood_compiler_version: `['blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)']`
 - isolated_rebuild_command_contract: `blood check/build in copied boot/kernel, boot/tests/negative, toolchain/boot_emit; isolated BLOOD_CACHE_DIR mode 0700; no shared cache; scratch removed`

@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import FRAMEWORK_NAME, FRAMEWORK_VERSION, RESULT_SCHEMA_VERSION
+from .publicize import publicize_evidence_dir
 from .sandbox import build_command, effective_sandbox_mode, sandbox_availability, sandbox_workdir
 from .util import (
     EvalError,
@@ -922,7 +923,8 @@ def _execute_qemu(
         write_json(out_dir / "evidence.json", result)
         report_md = _render_boot_report(result)
         (out_dir / "report.md").write_text(report_md, encoding="utf-8")
-        return result
+        publicize_evidence_dir(eval_dir, out_dir)
+        return json.loads((out_dir / "evidence.json").read_text(encoding="utf-8"))
     except Exception:
         cleanup_work = registry.cleanup(work_root)
         try:

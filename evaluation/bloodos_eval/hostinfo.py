@@ -109,7 +109,7 @@ def _git_info(repo_root: Path) -> Dict[str, Any]:
                 "available": True,
                 "commit": commit.stdout.strip() or None,
                 "dirty": bool(status.stdout.strip()),
-                "status_short": status.stdout.strip().splitlines()[:40],
+                "status_short": None,
             }
         )
     except (OSError, subprocess.SubprocessError):
@@ -125,7 +125,7 @@ def host_fingerprint(repo_root: Optional[Path] = None) -> Dict[str, Any]:
     fingerprint: Dict[str, Any] = {
         "captured_utc": utc_now(),
         "framework_version": FRAMEWORK_VERSION,
-        "hostname": platform.node(),
+        "hostname": "<host>",
         "os_release": os_release,
         "distro": {
             "id": os_release.get("ID"),
@@ -148,8 +148,8 @@ def host_fingerprint(repo_root: Optional[Path] = None) -> Dict[str, Any]:
             "total_kb": mem_kb,
             "bucket_gib": _memory_bucket_gib(mem_kb),
         },
-        "uid": os.getuid() if hasattr(os, "getuid") else None,
-        "euid": os.geteuid() if hasattr(os, "geteuid") else None,
+        "uid": None,
+        "euid": None,
         "python": {
             "version": sys.version.split()[0],
             "implementation": platform.python_implementation(),
@@ -162,7 +162,7 @@ def host_fingerprint(repo_root: Optional[Path] = None) -> Dict[str, Any]:
         "loadavg_at_start": list(load),
         "kvm_present": Path("/dev/kvm").exists(),
         "boot": {
-            "boot_id": _read_text("/proc/sys/kernel/random/boot_id") or None,
+            "boot_id": None,
             "uptime_s": _parse_uptime(),
             "os_boot_measured": False,
             "reason": "local adapter executes workloads as host processes; it does not boot an OS image",

@@ -76,7 +76,10 @@ run_step independent-verify python3 -B verification/compatibility/scripts/verify
 run_step recheck-tests python3 -B -m unittest discover -s verification/compatibility/tests -v
 
 echo "== prior verification evidence preservation =="
-if sha256sum -c verification/compatibility/service-providers-evidence/prior-verification-hashes.sha256 > "$EVID/prior-evidence-preserved.log" 2>&1; then
+if python3 -B "$HERE/privacy_redaction_check.py" \
+        --root "$ROOT" \
+        --manifest "$HERE/service-providers-evidence/prior-verification-hashes.sha256" \
+        > "$EVID/prior-evidence-preserved.log" 2>&1; then
     echo "prior verification evidence hashes match ($(wc -l < "$EVID/prior-evidence-preserved.log") files)" | tee -a "$EVID/prior-evidence-preserved.log"
     tail -n 2 "$EVID/prior-evidence-preserved.log"
 else

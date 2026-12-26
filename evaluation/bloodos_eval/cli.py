@@ -24,7 +24,7 @@ from .sandbox import mount_policy_summary, sandbox_availability
 from .qemu_boot import qemu_capability_probe, run_qemu_boot
 from .blood_smoke import (
     blood_smoke_capability_probe,
-    run_blood_current_source_check,
+    run_blood_current_source_v2_check,
     run_blood_smoke_artifact_only,
 )
 from .util import is_under_approved_temp
@@ -303,7 +303,7 @@ def cmd_blood_smoke(args: argparse.Namespace) -> int:
     # Default is historical legacy-v1 artifact-only QEMU tests; current-source integration
     # is explicit and fail-closed (never silently skipped or mixed with historical artifacts).
     if args.current_source_check:
-        result = run_blood_current_source_check(
+        result = run_blood_current_source_v2_check(
             eval_dir=EVAL_DIR,
             out_dir=out,
             toolchain_root=Path(args.toolchain_root).resolve() if args.toolchain_root else None,
@@ -314,26 +314,29 @@ def cmd_blood_smoke(args: argparse.Namespace) -> int:
         )
         summary = {
             "out_dir": str(out),
-            "mode": "current_source_check",
+            "mode": "current_source_v2_check",
             "status": result["status"],
             "failure_closed": result.get("failure_closed"),
             "skipped": result.get("skipped"),
             "failure_reason": result.get("failure_reason"),
             "labels": result["labels"],
+            "heavy_gate": result.get("heavy_gate"),
             "dependencies": result["dependencies"],
             "commands_executed": [
-                {k: c.get(k) for k in ["label", "returncode", "timed_out", "wall_s", "log_artifact", "diagnostic_excerpt"]}
+                {k: c.get(k) for k in ["label", "returncode", "timed_out", "wall_s", "log_artifact"]}
                 for c in result.get("commands_executed", [])
             ],
-            "current_failure": result.get("current_failure"),
-            "qemu_smoke_cases": [
-                {k: c.get(k) for k in ["case_id", "status", "expected_exit", "observed_exit", "timed_out", "failure_reason"]}
-                for c in result.get("qemu_smoke_cases", [])
+            "boot_test_parsed": result.get("boot_test_parsed"),
+            "independent_sandboxed_qemu_outcomes": [
+                {k: c.get(k) for k in ["case_id", "status", "expected_exit", "observed_exit", "timed_out", "control_pass", "failure_reason"]}
+                for c in result.get("independent_sandboxed_qemu_outcomes", [])
             ],
+            "rebuilt_artifacts": result.get("rebuilt_artifacts"),
+            "current_failure": result.get("current_failure"),
             "temporary_tooling": result.get("temporary_tooling"),
         }
         print(json.dumps(summary, indent=2, sort_keys=True))
-        return 0 if result["status"] == "current_source_pass" else 1
+        return 0 if result["status"] == "current_source_v2_pass" else 1
     result = run_blood_smoke_artifact_only(
         eval_dir=EVAL_DIR,
         out_dir=out,
@@ -557,13 +560,13 @@ def build_parser() -> argparse.ArgumentParser:
     bs = sub.add_parser("blood-smoke", help="Blood payload QEMU smoke tests: historical legacy-v1 artifact-only (default) or explicit fail-closed current-source check")
     bs.add_argument("--out", required=True)
     bs.add_argument("--artifact-only", action="store_true", help="historical legacy-v1 preserved-artifact-only QEMU tests (default; no Blood rebuild)")
-    bs.add_argument("--current-source-check", action="store_true", help="explicit fail-closed integration check of current Blood sources (no historical-artifact fallback)")
+    bs.add_argument("--current-source-check", action="store_true", help="explicit fail-closed v2 current-source evaluation (requires verified heavy_job scope; warm toolchain only)")
     bs.add_argument("--manifest", help="override historical legacy-v1 artifact manifest path (artifact-only mode)")
     bs.add_argument("--timeout-s", type=float, default=8.0)
     bs.add_argument("--memory-mb", type=int, default=64)
     bs.add_argument("--accel", choices=["tcg"], default="tcg")
     bs.add_argument("--toolchain-root", help="pinned Blood compiler/toolchain root for --current-source-check")
-    bs.add_argument("--build-timeout-s", type=float, default=90.0)
+    bs.add_argument("--build-timeout-s", type=float, default=180.0)
     bs.set_defaults(func=cmd_blood_smoke)
 
     cmp_p = sub.add_parser("compare", help="controlled paired comparison of two runs")

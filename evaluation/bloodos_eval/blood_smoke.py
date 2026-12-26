@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import FRAMEWORK_NAME, FRAMEWORK_VERSION, RESULT_SCHEMA_VERSION
+from .publicize import publicize_evidence_dir
 from .qemu_boot import QEMU_BINARY, _qemu_version
 from .sandbox import build_command, effective_sandbox_mode, sandbox_availability
 from .util import (
@@ -73,6 +74,39 @@ EXPECTED_RAW_ELF64_REJECT_EXIT = 1
 EXPECTED_RAW_ELF64_STDERR = "Error loading uncompressed kernel without PVH ELF Note"
 ISA_DEBUG_EXIT_IOSIZE = "0x04"
 ISA_DEBUG_EXIT_PORT = "0x501"
+
+# v2 freestanding boot milestone pins (boot/expected-sha256sums / boot/out).
+V2_BOOT_IMAGE_SHA256 = "809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340"
+V2_KERNEL_PAYLOAD_SHA256 = "fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a"
+V2_EXPECTED_SHA256SUMS_SHA256 = "101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6"
+V2_BOOT_TEST_SH_SHA256 = "e030b13972bdc3a989ba9eda973750328836f67136cad56db10258030a409264"
+V2_MEMORY_SOURCE_SHA256 = "8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125"
+V2_PATCH_SHA256 = "c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0"
+V2_SOURCE_TARBALL_SHA256 = "18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178"
+V2_SEED_ARCHIVE_SHA256 = "22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a"
+V2_SEED_COMPILER_SHA256 = "94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654"
+V2_COMPILER_SHA256 = "5b1a8e55c8954fa9ff90a10a3bd6ab758d785235d8f31c34a4ea1b9e2cc98749"
+V2_STD_STORE_SHA256 = "d61d7221ffbdcd7d137019899f48aa71cc6eff8559faaeb5b0adb3a71d9216dc"
+V2_PROVISIONED_KEY = "c2db3cd77746466d-18d244b5a0ae0c4c"
+V2_PROVISION_SCRIPT_EVIDENCE_SHA256 = "3f7fb5fbb6079a96bbb6a8e2e624783fc0bb53185e49b314f4834f206f79556e"
+V2_EXPECTED_POSITIVE_EXIT = 85
+V2_EXPECTED_NEGATIVE_41_EXIT = 83
+V2_EXPECTED_OVERFLOW_EXIT = 3
+V2_EXPECTED_SKIP_CALL_EXIT = 1
+V2_EXPECTED_HANG_TIMEOUT = 124
+V2_EXPECTED_RAW_ELF64_EXIT = 1
+V2_CURRENT_SOURCE_EVIDENCE_SCOPE = "current-source-v2-integration-check-not-historical-artifact-proof"
+V2_CURRENT_SOURCE_KIND = "blood_current_source_v2_check"
+V2_EXPECTED_QEMU_PATTERNS = [
+    ("positive_memory_64M", r"^PASS positive memory-handoff QEMU boot \(-m 64M\) \(exit 85\)$", 85),
+    ("positive_memory_96M", r"^PASS positive memory-handoff QEMU boot \(-m 96M\) \(exit 85\)$", 85),
+    ("positive_memory_128M", r"^PASS positive memory-handoff QEMU boot \(-m 128M\) \(exit 85\)$", 85),
+    ("negative_blood_41", r"^PASS negative Blood payload QEMU boot \(exit 83\)$", 83),
+    ("overflow_trap", r"^PASS overflow trap IDT handler QEMU boot \(integer_overflow=1 -> exit 3\) \(exit 3\)$", 3),
+    ("skip_call", r"^PASS skip-call control QEMU boot \(exit 1\)$", 1),
+    ("hang_timeout", r"^PASS emitter --hang control is bounded by timeout \(exit 124\)$", 124),
+    ("raw_elf64_reject", r"^PASS QEMU rejects raw ELF64 payload \(exit 1\)$", 1),
+]
 
 LAYOUT_CANDIDATES = [
     ("primary", "boot/out/boot-image.elf"),
@@ -171,8 +205,10 @@ def parse_blood_multiboot_structure(image_bytes: bytes) -> Dict[str, Any]:
         summary["multiboot_checksum_zero_mod_2_32"] = total == 0
         if total != 0:
             summary["issues"].append("multiboot_checksum_nonzero")
-        if not flags == 0:
-            summary["issues"].append(f"multiboot_flags_{flags}_expected_0")
+        if flags not in (0, 2):
+            summary["issues"].append(f"multiboot_flags_{flags}_expected_0_or_2")
+        elif flags == 2 and checksum != 0xE4524FFC:
+            summary["issues"].append(f"multiboot_flags2_checksum_{hex(checksum)}_expected_0xe4524ffc")
     else:
         summary["multiboot_header_within_8k"] = False
         summary["issues"].append("multiboot_header_missing")
@@ -184,8 +220,8 @@ def parse_blood_multiboot_structure(image_bytes: bytes) -> Dict[str, Any]:
     return summary
 
 
-def parse_blood_payload_structure(payload_bytes: bytes) -> Dict[str, Any]:
-    summary = parse_elf_structure(payload_bytes, expected_class=2, expected_machine=62, expected_entry=0x401000)
+def parse_blood_payload_structure(payload_bytes: bytes, *, expected_entry: int = 0x401000) -> Dict[str, Any]:
+    summary = parse_elf_structure(payload_bytes, expected_class=2, expected_machine=62, expected_entry=expected_entry)
     lowered = payload_bytes.lower()
     summary["foreign_libc_strings_present"] = any(s in lowered for s in [b"libc.so", b"ld-linux", b"glibc"])
     if summary["foreign_libc_strings_present"]:
@@ -1391,7 +1427,7 @@ def run_blood_smoke(
             result["isolated_rebuild"] = rebuild
         write_json(out_dir / "evidence.json", result)
         (out_dir / "report.md").write_text(_render_blood_smoke_report(result), encoding="utf-8")
-        return result
+        return _publicize_and_reload(eval_dir, out_dir)
     except Exception:
         cleanup_work = registry.cleanup(work_root)
         try:
@@ -1652,6 +1688,11 @@ def _artifact_entry_by_id(deps: Dict[str, Any], artifact_id: str) -> Optional[Di
     return next((e for e in deps.get("entries", []) if e.get("id") == artifact_id), None)
 
 
+def _publicize_and_reload(eval_dir: Path, out_dir: Path) -> Dict[str, Any]:
+    publicize_evidence_dir(eval_dir, out_dir)
+    return json.loads((out_dir / "evidence.json").read_text(encoding="utf-8"))
+
+
 def _finalize_tooling(out_dir: Path, registry: TempToolingRegistry, work_root: Path) -> Dict[str, Any]:
     cleanup_work = registry.cleanup(work_root)
     try:
@@ -1895,7 +1936,7 @@ def run_blood_smoke_artifact_only(
             }
             write_json(out_dir / "evidence.json", result)
             (out_dir / "report.md").write_text(_render_artifact_only_report(result), encoding="utf-8")
-            return result
+            return _publicize_and_reload(eval_dir, out_dir)
 
         boot_entry = _artifact_entry_by_id(deps, "boot_image")
         payload_entry = _artifact_entry_by_id(deps, "kernel_payload")
@@ -2179,7 +2220,7 @@ def run_blood_smoke_artifact_only(
         }
         write_json(out_dir / "evidence.json", result)
         (out_dir / "report.md").write_text(_render_artifact_only_report(result), encoding="utf-8")
-        return result
+        return _publicize_and_reload(eval_dir, out_dir)
     except Exception:
         registry.cleanup(work_root)
         try:
@@ -2426,7 +2467,7 @@ def run_blood_current_source_check(
             result["temporary_tooling"] = _finalize_tooling(out_dir, registry, work_root)
             write_json(out_dir / "evidence.json", result)
             (out_dir / "report.md").write_text(_render_current_source_report(result), encoding="utf-8")
-            return result
+            return _publicize_and_reload(eval_dir, out_dir)
 
         def record_command(label: str, argv: List[str], cwd: Path, *, env: Dict[str, str], log_path: Path) -> Dict[str, Any]:
             res = _run_build_command(argv, cwd=cwd, env=env, timeout_s=build_timeout_s, log_path=log_path)
@@ -2687,5 +2728,1233 @@ def _render_current_source_report(result: Dict[str, Any]) -> str:
     lines += ["", "## Gaps / non-claims", ""]
     for g in result.get("gaps", []):
         lines.append(f"- {g}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# v2 freestanding boot milestone current-source evaluation
+# (provisioned warm toolchain + verified heavy scope + isolated boot/test.sh copy)
+# ---------------------------------------------------------------------------
+
+V2_SOURCE_DIR_CLOSURE = [
+    "boot/kernel",
+    "boot/tests/negative",
+    "boot/tests/overflow",
+    "toolchain/boot_emit",
+    "toolchain/patches",
+    "toolchain/scripts",
+    "components/memory",
+]
+V2_SOURCE_FILE_CLOSURE = [
+    "boot/test.sh",
+    "boot/expected-sha256sums",
+    "boot/MEMORY-HANDOFF.md",
+    "boot/README.md",
+    "toolchain/README.md",
+    "toolchain/PROVENANCE.md",
+]
+V2_HEAVY_SERIAL_ENV = {
+    "MAKEFLAGS": "-j1",
+    "MFLAGS": "-j1",
+    "CMAKE_BUILD_PARALLEL_LEVEL": "1",
+    "CARGO_BUILD_JOBS": "1",
+    "GOMAXPROCS": "1",
+    "BLOODOS_BUILD_JOBS": "1",
+    "BLOODOS_HEAVY_SERIAL": "1",
+}
+V2_REQUIRED_BOOT_TEST_MARKERS = [
+    ("guest_payload_purity", r"^PASS guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present$"),
+    ("image_structure_bytecopy", r"^PASS image multiboot header/checksum, PT_LOAD alignment and payload byte-copy verified$"),
+    ("pinned_artifact_hashes", r"^PASS artifact hashes match pinned boot/expected-sha256sums$"),
+    ("published_artifacts", r"^PASS published boot/out/boot-image.elf, kernel-payload.elf and SHA256SUMS$"),
+    ("raw_elf64_diagnostic", r"^PASS raw ELF64 rejection diagnostic matches QEMU loader$"),
+    ("qemu_version_pinned", r"^PASS QEMU version pinned \(QEMU emulator version 10\.2\.1"),
+    ("provisioned_toolchain", r"^PASS provisioned patched freestanding compiler and std-store$"),
+    ("memory_mirror", r"^PASS guest memory.blood matches pinned component source"),
+]
+
+
+def _v2_heavy_gate_snapshot(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    """Verify the exact heavy_job.py child-scope env/cgroup contract (read-only)."""
+    env = os.environ if env is None else env
+    uid = os.getuid()
+    expected_scope = f"bloodos-heavy-{uid}.scope"
+    reasons: List[str] = []
+    env_observed = {k: env.get(k) for k in V2_HEAVY_SERIAL_ENV}
+    env_ok = True
+    for k, want in V2_HEAVY_SERIAL_ENV.items():
+        if env.get(k) != want:
+            env_ok = False
+            reasons.append(f"env:{k}={env.get(k)!r}_expected_{want!r}")
+    if env.get("BLOODOS_BUILD_JOBS") != "1":
+        env_ok = False
+    cgroup_rel = None
+    cgroup_base = None
+    cgroup_ok = False
+    limits_observed: Dict[str, Any] = {}
+    limits_ok = False
+    try:
+        for line in Path("/proc/self/cgroup").read_text(encoding="utf-8").splitlines():
+            if line.startswith("0::"):
+                cgroup_rel = line[3:].strip() or "/"
+                break
+        if cgroup_rel:
+            cgroup_base = Path(cgroup_rel).name
+            if cgroup_base == expected_scope:
+                cgroup_ok = True
+            else:
+                reasons.append(f"cgroup_basename={cgroup_base}_expected_{expected_scope}")
+            cg_dir = Path("/sys/fs/cgroup") / cgroup_rel.lstrip("/")
+            if cg_dir.is_dir():
+                expected_limits = {
+                    "memory.max": "4294967296",
+                    "memory.high": "3221225472",
+                    "memory.swap.max": "0",
+                    "pids.max": "256",
+                }
+                for field, want in expected_limits.items():
+                    fp = cg_dir / field
+                    val = fp.read_text(encoding="utf-8").strip() if fp.is_file() else None
+                    limits_observed[field] = val
+                    if val != want:
+                        reasons.append(f"limit:{field}={val!r}_expected_{want!r}")
+                limits_ok = all(limits_observed.get(k) == v for k, v in expected_limits.items())
+                limits_observed["cgroup_dir"] = str(cg_dir)
+            else:
+                reasons.append(f"cgroup_dir_missing:{cg_dir}")
+        else:
+            reasons.append("no_cgroup_v2_0::_entry")
+    except OSError as exc:
+        reasons.append(f"cgroup_read_error:{type(exc).__name__}:{exc}")
+    verified = bool(env_ok and cgroup_ok and limits_ok and not reasons)
+    return {
+        "verified": verified,
+        "expected_scope": expected_scope,
+        "serial_env_expected": dict(V2_HEAVY_SERIAL_ENV),
+        "serial_env_observed": env_observed,
+        "serial_env_ok": env_ok,
+        "cgroup_rel": cgroup_rel,
+        "cgroup_basename": cgroup_base,
+        "cgroup_ok": cgroup_ok,
+        "limits_observed": limits_observed,
+        "limits_ok": limits_ok,
+        "reasons": reasons,
+        "nested_scope_launched": False,
+        "gate_requirement": "run the evaluation child under python3 -B coordination/scripts/heavy_job.py run -- <command> after preflight; inside the verified scope this check never launches a nested scope",
+    }
+
+
+def parse_blood_multiboot_structure_v2(image_bytes: bytes) -> Dict[str, Any]:
+    """Validate v2 multiboot ELF32 structure/purity independent of exit code."""
+    summary = parse_blood_multiboot_structure(image_bytes)
+    summary["version_contract"] = "v2-freestanding"
+    issues = list(summary.get("issues", []))
+    # parse_blood_multiboot_structure already enforces flags in {0,2} and flags2 checksum.
+    if summary.get("multiboot_flags") != 2:
+        issues.append(f"multiboot_flags_{summary.get('multiboot_flags')}_expected_2_v2")
+    if summary.get("e_entry") != 0x100010:
+        issues.append(f"entry_{summary.get('e_entry')}_expected_0x100010")
+    if summary.get("multiboot_header_offset") != 0x1000:
+        issues.append(f"multiboot_offset_{summary.get('multiboot_header_offset')}_expected_0x1000")
+    if len(image_bytes) < 52:
+        summary["valid_header_v2"] = False
+        summary["issues"] = issues
+        return summary
+    e_phoff = struct.unpack_from("<I", image_bytes, 28)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", image_bytes, 42)
+    segments: List[Dict[str, int]] = []
+    if e_phnum != 5:
+        issues.append(f"phnum_{e_phnum}_expected_5")
+    if e_phentsize != 32 or e_phoff + e_phnum * e_phentsize > len(image_bytes):
+        issues.append("phdr_table_out_of_range")
+    else:
+        for i in range(e_phnum):
+            off = e_phoff + i * e_phentsize
+            p_type, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_flags, p_align = struct.unpack_from("<IIIIIIII", image_bytes, off)
+            if p_type != 1:
+                issues.append(f"phdr_{i}_type_{p_type}_not_PT_LOAD")
+                continue
+            if p_offset % 4096 != 0 or p_vaddr % 4096 != 0:
+                issues.append(f"phdr_{i}_unaligned")
+            if p_vaddr != p_paddr:
+                issues.append(f"phdr_{i}_paddr_ne_vaddr")
+            if p_filesz != p_memsz:
+                issues.append(f"phdr_{i}_filesz_ne_memsz")
+            if p_flags not in (4, 5, 6):
+                issues.append(f"phdr_{i}_flags_{p_flags}_not_R_RX_or_RW_NX")
+            if (p_flags & 1) and (p_flags & 2):
+                issues.append(f"phdr_{i}_WX_forbidden")
+            if p_offset + p_filesz > len(image_bytes):
+                issues.append(f"phdr_{i}_past_eof")
+            segments.append({"index": i, "offset": p_offset, "vaddr": p_vaddr, "filesz": p_filesz, "memsz": p_memsz, "flags": p_flags, "align": p_align})
+    if segments and segments[0]["offset"] != 0x1000:
+        issues.append(f"first_segment_offset_{hex(segments[0]['offset'])}_expected_0x1000")
+    # Executable segment syscall-opcode exclusion.
+    for seg in segments:
+        if seg["flags"] & 1:
+            data = image_bytes[seg["offset"]:seg["offset"] + seg["filesz"]]
+            if b"\x0f\x05" in data:
+                issues.append(f"syscall_opcode_0f05_in_exec_segment_{seg['index']}")
+    summary["segments"] = segments
+    summary["valid_header_v2"] = len(issues) == 0
+    summary["issues"] = issues
+    # Keep legacy valid_header reflecting v2 contract too for callers.
+    summary["valid_header"] = len(issues) == 0
+    return summary
+
+
+def parse_blood_payload_structure_v2(payload_bytes: bytes, *, payload_image_bytes: Optional[bytes] = None, image_segments: Optional[List[Dict[str, int]]] = None) -> Dict[str, Any]:
+    summary = parse_blood_payload_structure(payload_bytes, expected_entry=0x402000)
+    summary["version_contract"] = "v2-freestanding"
+    issues = list(summary.get("issues", []))
+    if summary.get("e_entry") != 0x402000:
+        issues.append(f"entry_{summary.get('e_entry')}_expected_0x402000")
+    if len(payload_bytes) >= 64:
+        e_phoff = struct.unpack_from("<Q", payload_bytes, 32)[0]
+        e_phentsize, e_phnum = struct.unpack_from("<HH", payload_bytes, 54)
+        loads: List[Dict[str, int]] = []
+        if e_phoff + e_phnum * e_phentsize > len(payload_bytes):
+            issues.append("payload_phdr_out_of_range")
+        else:
+            for i in range(e_phnum):
+                off = e_phoff + i * e_phentsize
+                p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = struct.unpack_from("<IIQQQQQQ", payload_bytes, off)
+                if p_type != 1:
+                    if p_type in (2, 3):
+                        issues.append(f"payload_forbidden_phdr_{p_type}")
+                    continue
+                if p_vaddr != p_paddr or p_filesz != p_memsz or p_align != 4096:
+                    issues.append(f"payload_phdr_{i}_addr_size_align")
+                if p_flags not in (4, 5):
+                    issues.append(f"payload_phdr_{i}_flags_{p_flags}")
+                if p_offset + p_filesz > len(payload_bytes):
+                    issues.append(f"payload_phdr_{i}_past_eof")
+                if p_flags & 1:
+                    if b"\x0f\x05" in payload_bytes[p_offset:p_offset + p_filesz]:
+                        issues.append(f"payload_syscall_opcode_in_exec_segment_{i}")
+                loads.append({"vaddr": p_vaddr, "filesz": p_filesz, "flags": p_flags, "offset": p_offset})
+        summary["load_segments"] = loads
+        # Freestanding startup stub/tail and overflow trap stub bytes.
+        if summary.get("e_entry") == 0x402000:
+            entry_off = None
+            for seg in loads:
+                if seg["vaddr"] <= 0x402000 < seg["vaddr"] + seg["filesz"]:
+                    entry_off = seg["offset"] + (0x402000 - seg["vaddr"])
+                    break
+            expected_tail = b"\x0f\x0b\xf4\xeb\xfe" + b"\xcc" * 7
+            expected_prefix = bytes.fromhex("31ed4883e4f0e8")
+            if entry_off is None or entry_off + 23 > len(payload_bytes):
+                issues.append("freestanding_entry_stub_out_of_range")
+            else:
+                stub = payload_bytes[entry_off:entry_off + 23]
+                if not stub.startswith(expected_prefix):
+                    issues.append("freestanding_start_stub_mismatch")
+                if stub[11:23] != expected_tail:
+                    issues.append("freestanding_start_tail_mismatch")
+        if b"\xbf\x01\x00\x00\x00\x0f\x0b" not in payload_bytes:
+            issues.append("freestanding_integer_overflow_trap_stub_missing")
+        if payload_image_bytes is not None and image_segments is not None:
+            by_va = {s["vaddr"]: s for s in image_segments}
+            copied = 0
+            for seg in loads:
+                imgseg = by_va.get(seg["vaddr"])
+                if imgseg is None:
+                    issues.append(f"payload_vaddr_{hex(seg['vaddr'])}_missing_in_image")
+                    continue
+                if imgseg["filesz"] != seg["filesz"] or imgseg["flags"] != seg["flags"]:
+                    issues.append(f"payload_mapping_mismatch_{hex(seg['vaddr'])}")
+                    continue
+                if payload_image_bytes[imgseg["offset"]:imgseg["offset"] + imgseg["filesz"]] != payload_bytes[seg["offset"]:seg["offset"] + seg["filesz"]]:
+                    issues.append(f"payload_bytes_not_copied_verbatim_{hex(seg['vaddr'])}")
+                    continue
+                copied += 1
+            if copied < 2:
+                issues.append(f"payload_copied_segments_{copied}_expected_at_least_2")
+    summary["valid_header_v2"] = len(issues) == 0
+    summary["issues"] = issues
+    summary["valid_header"] = len(issues) == 0
+    return summary
+
+
+def _v2_source_closure_hashes(repo_root: Path) -> Dict[str, Any]:
+    files: Dict[str, str] = {}
+    missing: List[str] = []
+    for rel in V2_SOURCE_DIR_CLOSURE:
+        root = repo_root / rel
+        if not root.is_dir():
+            missing.append(rel)
+            continue
+        for p in sorted(root.rglob("*")):
+            if "__pycache__" in p.parts:
+                continue
+            if p.is_symlink():
+                missing.append(str(p.relative_to(repo_root)) + ":symlink")
+                continue
+            if p.is_file():
+                files[str(p.relative_to(repo_root))] = sha256_file(p)
+    for rel in V2_SOURCE_FILE_CLOSURE:
+        p = repo_root / rel
+        if p.is_symlink():
+            missing.append(rel + ":symlink")
+        elif p.is_file():
+            files[rel] = sha256_file(p)
+        elif rel in ("boot/test.sh", "boot/expected-sha256sums"):
+            missing.append(rel)
+    return {"files": files, "file_count": len(files), "missing": missing, "tree_sha256": sha256_json(files)}
+
+
+def _validate_warm_provisioned_toolchain(toolchain_root: Path) -> Dict[str, Any]:
+    base = (toolchain_root / "freestanding-toolchain" / V2_PROVISIONED_KEY).resolve()
+    compiler = base / "blood"
+    std_store = base / "std-store"
+    sysroot = std_store / "sysroot.k2"
+    stamp = base / "stamp"
+    info: Dict[str, Any] = {
+        "required": True,
+        "warm_only": True,
+        "cold_provisioning_invoked": False,
+        "toolchain_root": str(toolchain_root),
+        "cache_key": V2_PROVISIONED_KEY,
+        "path": str(base),
+        "exists": base.is_dir(),
+        "compiler_path": str(compiler),
+        "std_store_path": str(std_store),
+        "stamp_path": str(stamp),
+        "stamp_exists": stamp.is_file(),
+        "compiler_exists": compiler.is_file(),
+        "std_store_exists": sysroot.is_file(),
+        "compiler_sha256": _sha(compiler),
+        "std_store_sysroot_sha256": _sha(sysroot),
+        "stamp_sha256": _sha(stamp),
+        "stamp_fields": {},
+        "compiler_matches_pin": False,
+        "std_store_matches_pin": False,
+        "valid": False,
+        "failure_reason": None,
+    }
+    if not (info["exists"] and info["stamp_exists"] and info["compiler_exists"] and info["std_store_exists"]):
+        info["failure_reason"] = "dependency_missing:warm_provisioned_toolchain"
+        return info
+    fields: Dict[str, str] = {}
+    try:
+        for line in stamp.read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                fields[k.strip()] = v.strip()
+    except OSError as exc:
+        info["failure_reason"] = f"warm_toolchain_stamp_unreadable:{type(exc).__name__}"
+        return info
+    info["stamp_fields"] = fields
+    expected_fields = {
+        "patch_sha256": V2_PATCH_SHA256,
+        "source_tarball_sha256": V2_SOURCE_TARBALL_SHA256,
+        "seed_archive_sha256": V2_SEED_ARCHIVE_SHA256,
+        "seed_compiler_sha256": V2_SEED_COMPILER_SHA256,
+        "compiler_sha256": V2_COMPILER_SHA256,
+    }
+    problems = []
+    for k, want in expected_fields.items():
+        if fields.get(k) != want:
+            problems.append(f"stamp:{k}={fields.get(k)!r}_expected_{want!r}")
+    if "std_store_sysroot_sha256" in fields and fields["std_store_sysroot_sha256"] != V2_STD_STORE_SHA256:
+        problems.append("stamp:std_store_sysroot_sha256_mismatch")
+    info["compiler_matches_pin"] = info["compiler_sha256"] == V2_COMPILER_SHA256
+    info["std_store_matches_pin"] = info["std_store_sysroot_sha256"] == V2_STD_STORE_SHA256
+    if not info["compiler_matches_pin"]:
+        problems.append("compiler_hash_mismatch")
+    if not info["std_store_matches_pin"]:
+        problems.append("std_store_hash_mismatch")
+    if problems:
+        info["failure_reason"] = "warm_toolchain_pin_mismatch:" + ",".join(problems)
+        return info
+    info["valid"] = True
+    return info
+
+
+def _validate_external_toolchain_inputs(toolchain_root: Path) -> Dict[str, Any]:
+    expected = {
+        "source_tarball": ("source/blood-main-full.tar.gz", V2_SOURCE_TARBALL_SHA256),
+        "seed_archive": ("blood-0.0.23-linux-x86_64.tar.gz", V2_SEED_ARCHIVE_SHA256),
+        "seed_compiler": ("v0.0.23/blood", V2_SEED_COMPILER_SHA256),
+        "clang": ("temp-deps/root/usr/lib/llvm-21/bin/clang", "412bbe8c60571a1eb06f48fde89635033621caeb01a9b4ee76d46711bae8e932"),
+        "lld": ("temp-deps/root/usr/lib/llvm-21/bin/lld", "6a65863a9eba1af6b6e8969f8e96a5ad4df0e8b705f98491a28b1790ce35718c"),
+        "ld_lld": ("temp-deps/root/usr/lib/llvm-21/bin/ld.lld", "6a65863a9eba1af6b6e8969f8e96a5ad4df0e8b705f98491a28b1790ce35718c"),
+        "clang_deb": ("temp-deps/debs/clang-21_1%3a21.1.8-6ubuntu1_amd64.deb", "792701d9c82e5f237879cc0bda552d8a127ea24b0c7d520e815aff14bd314b03"),
+        "lld_deb": ("temp-deps/debs/lld-21_1%3a21.1.8-6ubuntu1_amd64.deb", "eb4f4208329364938c91d958fcdc3226db032c88ae3529adce13c4f3983c0603"),
+    }
+    entries = []
+    all_ok = True
+    for key, (rel, want) in expected.items():
+        p = toolchain_root / rel
+        observed = _sha(p)
+        ok = p.is_file() and observed == want
+        all_ok = all_ok and ok
+        entries.append({"id": key, "path": str(p), "expected_sha256": want, "observed_sha256": observed, "exists": p.is_file(), "hash_matches": ok, "verified": ok})
+    return {"entries": entries, "all_verified": all_ok, "failure_reason": None if all_ok else "external_toolchain_input_pin_mismatch"}
+
+
+def _parse_boot_test_log(text: str) -> Dict[str, Any]:
+    lines = [ln.rstrip("\n") for ln in text.splitlines()]
+    pass_lines = [ln for ln in lines if ln.startswith("PASS ")]
+    fail_lines = [ln for ln in lines if ln.startswith("FAIL ")]
+    summary_match = re.search(r"^boot/test: (\d+) passed, (\d+) failed$", "\n".join(lines), flags=re.MULTILINE)
+    passed = int(summary_match.group(1)) if summary_match else None
+    failed = int(summary_match.group(2)) if summary_match else None
+    qemu_outcomes: List[Dict[str, Any]] = []
+    for label, pattern, expected_exit in V2_EXPECTED_QEMU_PATTERNS:
+        matched_line = next((ln for ln in lines if re.match(pattern, ln)), None)
+        observed_exit = None
+        if matched_line:
+            m = re.search(r"\(exit (-?\d+)\)$", matched_line)
+            if m:
+                observed_exit = int(m.group(1))
+        qemu_outcomes.append(
+            {
+                "label": label,
+                "expected_exit": expected_exit,
+                "observed_exit": observed_exit,
+                "exit_matches_expected": observed_exit == expected_exit,
+                "pass": bool(matched_line and observed_exit == expected_exit and not any(ln == matched_line.replace("PASS ", "FAIL ") for ln in fail_lines)),
+                "pass_line": matched_line,
+            }
+        )
+    required_markers: List[Dict[str, Any]] = []
+    for label, pattern in V2_REQUIRED_BOOT_TEST_MARKERS:
+        matched_line = next((ln for ln in lines if re.match(pattern, ln)), None)
+        required_markers.append({"label": label, "pass": matched_line is not None, "pass_line": matched_line})
+    return {
+        "pass_line_count": len(pass_lines),
+        "fail_line_count": len(fail_lines),
+        "fail_lines": fail_lines,
+        "summary_passed": passed,
+        "summary_failed": failed,
+        "summary_present": summary_match is not None,
+        "qemu_outcomes": qemu_outcomes,
+        "required_markers": required_markers,
+        "all_qemu_outcomes_pass": bool(qemu_outcomes) and all(q["pass"] for q in qemu_outcomes),
+        "all_required_markers_pass": bool(required_markers) and all(m["pass"] for m in required_markers),
+    }
+
+
+def run_blood_current_source_v2_check(
+    *,
+    eval_dir: Path,
+    out_dir: Path,
+    toolchain_root: Optional[Path] = None,
+    build_timeout_s: float = 180.0,
+    timeout_s: float = 8.0,
+    memory_mb: int = 64,
+    accel: str = "tcg",
+) -> Dict[str, Any]:
+    """v2 current-source evaluation: warm provisioned toolchain, verified heavy scope only.
+
+    Requires an already-verified heavy_job.py child scope; never launches a nested
+    scope, never cold-provisions, never uses legacy-v1 artifacts/pins/emitter, and
+    never silently skips. Copies the v2 source closure into isolated scratch and
+    reuses the copied boot/test.sh plus independent sandboxed QEMU outcome checks.
+    """
+    eval_dir = eval_dir.resolve()
+    repo_root = eval_dir.parent.resolve()
+    if not (is_inside(out_dir, eval_dir) or is_under_approved_temp(out_dir)):
+        raise SafetyViolation(f"v2 current-source output must stay inside evaluation/ or approved scratch: {out_dir}")
+    if out_dir.exists():
+        raise SafetyViolation(f"v2 current-source output directory already exists: {out_dir}")
+    if timeout_s < BOUNDS["min_timeout_s"] or timeout_s > BOUNDS["max_timeout_s"]:
+        raise EvalError(f"timeout_s must be within [{BOUNDS['min_timeout_s']}, {BOUNDS['max_timeout_s']}]")
+    if memory_mb < BOUNDS["min_memory_mb"] or memory_mb > BOUNDS["max_memory_mb"]:
+        raise EvalError(f"memory_mb must be within [{BOUNDS['min_memory_mb']}, {BOUNDS['max_memory_mb']}]")
+    if accel != "tcg":
+        raise EvalError("v2 current-source check supports accel=tcg only")
+    if build_timeout_s < 10.0 or build_timeout_s > 300.0:
+        raise EvalError("build_timeout_s must be within [10, 300] for the bounded warm heavy job")
+    out_dir.mkdir(parents=True, exist_ok=False)
+    artifacts_dir = out_dir / "artifacts"
+    artifacts_dir.mkdir()
+    run_id = f"blood-current-source-v2-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(3)}"
+    gate = _v2_heavy_gate_snapshot()
+    qemu_version = _qemu_version()
+    sandbox_info = sandbox_availability()
+
+    def minimal_temp_summary() -> Dict[str, Any]:
+        return {
+            "tracked_paths_created": 0,
+            "outside_repo_scratch_count": 0,
+            "outside_repo_scratch_removed": True,
+            "all_removed": True,
+            "removal_verified": True,
+            "leftovers": [],
+            "external_tooling_created": [],
+            "external_tooling_created_count": 0,
+            "ledger_path": "removal_ledger.json",
+            "shared_blood_cache_untouched_by_env": True,
+            "note": "No scratch work root created for this result.",
+        }
+
+    # Heavy gate is mandatory and fail-closed; no nested scope is ever launched.
+    if not gate["verified"]:
+        ledger = {
+            "schema_version": 1,
+            "generated_utc": utc_now(),
+            "evaluation_dir": str(eval_dir),
+            "work_root": None,
+            "approved_scratch_parent": str(approved_scratch_base().parent),
+            "temporary_paths_created": [],
+            "temporary_paths_created_count": 0,
+            "outside_repo_scratch_paths": [],
+            "outside_repo_scratch_count": 0,
+            "external_tooling_created": [],
+            "external_tooling_created_count": 0,
+            "leftovers": [],
+            "all_removed": True,
+            "removal_verified": True,
+            "outside_repo_scratch_removed": True,
+            "notes": ["Gate refusal created no temporary work root."],
+        }
+        write_json(out_dir / "removal_ledger.json", ledger)
+        deps = {
+            "heavy_gate": gate,
+            "toolchain_root": str(toolchain_root or Path(os.environ.get("BLOODOS_TOOLCHAIN") or DEFAULT_TOOLCHAIN_ROOT)),
+            "warm_toolchain_required": True,
+            "cold_provisioning_allowed": False,
+            "cold_provisioning_invoked": False,
+            "historical_artifacts_used": False,
+            "legacy_emitter_fallback_used": False,
+            "skipped": False,
+            "exact_dependency_report": [
+                "heavy gate: coordination/scripts/heavy_job.py run (post-preflight verified scope)",
+                "warm provisioned toolchain: toolchain_root/freestanding-toolchain/" + V2_PROVISIONED_KEY,
+                "qemu-system-x86_64: " + str(qemu_version),
+                "source closure copied only inside verified heavy scope",
+            ],
+        }
+        result = {
+            "schema_version": RESULT_SCHEMA_VERSION,
+            "framework": {"name": FRAMEWORK_NAME, "version": FRAMEWORK_VERSION},
+            "run_id": run_id,
+            "generated_utc": utc_now(),
+            "kind": V2_CURRENT_SOURCE_KIND,
+            "status": "current_source_v2_gate_required",
+            "failure_closed": True,
+            "skipped": False,
+            "failure_reason": "heavy_gate_required:run_under_default_heavy_job_py_after_preflight:" + ";".join(gate["reasons"]),
+            "labels": {
+                "evidence_scope": V2_CURRENT_SOURCE_EVIDENCE_SCOPE,
+                "current_source_integration_check": True,
+                "current_source_version": "v2",
+                "current_source_rebuild_attempted": False,
+                "heavy_gate_verified": False,
+                "nested_scope_launched": False,
+                "historical_artifact_substitution_used": False,
+                "legacy_emitter_fallback_used": False,
+                "skipped": False,
+                "is_historical_artifact_only": False,
+                "serial_readiness_verified": False,
+                "os_boot_measured": False,
+                "os_image_booted": False,
+                "host_process_baseline": False,
+                "comparative_claim_allowed": False,
+                "interpretation": "v2 current-source evaluation requires an already-verified heavy_job.py child scope; refused closed without launching heavy work or a nested scope.",
+            },
+            "heavy_gate": gate,
+            "dependencies": deps,
+            "source_copy": {"copied": False, "reason": "heavy_gate_not_verified"},
+            "commands_executed": [],
+            "current_failure": {
+                "stage": "heavy_gate_preflight",
+                "command": None,
+                "failure_reason": "heavy_gate_required",
+                "exit_code": None,
+                "timed_out": False,
+                "diagnostic_excerpt": "; ".join(gate["reasons"]),
+            },
+            "boot_test_sh_run": None,
+            "boot_test_parsed": None,
+            "independent_sandboxed_qemu_outcomes": [],
+            "rebuilt_artifacts": None,
+            "legacy_substitution_checks": {
+                "legacy_v1_artifacts_used": [],
+                "legacy_v1_pins_compared_as_pass": False,
+                "legacy_emitter_used": False,
+                "current_code_substitution_used": False,
+            },
+            "artifacts": {"files": []},
+            "resource_limits_and_sandbox": {
+                "heavy_gate_required": True,
+                "heavy_gate_verified": False,
+                "nested_scope_launched": False,
+                "build_timeout_s": build_timeout_s,
+            },
+            "reproducibility": {
+                "v2_pins": {"boot_image_sha256": V2_BOOT_IMAGE_SHA256, "kernel_payload_sha256": V2_KERNEL_PAYLOAD_SHA256},
+                "heavy_scope": gate["expected_scope"],
+                "nested_scope_launched": False,
+            },
+            "temporary_tooling": minimal_temp_summary(),
+            "gaps": [
+                "v2 current-source evaluation is heavy and must run under coordination/scripts/heavy_job.py run after preflight in the verified transient scope; this invocation refused closed.",
+                "Not a historical-artifact verification, fixture, serial-readiness, or OS/kernel boot/equivalence claim.",
+            ],
+            "owner_profile_refresh_documented": "evaluation/V2_HANDOFF.md",
+        }
+        write_json(out_dir / "evidence.json", result)
+        (out_dir / "report.md").write_text(_render_current_source_v2_report(result), encoding="utf-8")
+        return _publicize_and_reload(eval_dir, out_dir)
+
+    work_root = (approved_scratch_base() / run_id).resolve()
+    if not is_under_approved_temp(work_root):
+        raise SafetyViolation(f"v2 work root outside approved scratch: {work_root}")
+    work_root.mkdir(parents=True, exist_ok=False)
+    registry = TempToolingRegistry(evaluation_dir=eval_dir, work_root=work_root)
+    registry.register(work_root, kind="blood_v2_current_source_work_root", note=run_id)
+
+    toolchain = (toolchain_root or Path(os.environ.get("BLOODOS_TOOLCHAIN") or DEFAULT_TOOLCHAIN_ROOT)).resolve()
+    warnings: List[str] = []
+    failures: List[str] = []
+
+    def finish(result: Dict[str, Any]) -> Dict[str, Any]:
+        files = []
+        for p in sorted(artifacts_dir.iterdir()):
+            if p.is_file():
+                files.append({"path": f"artifacts/{p.name}", "sha256": sha256_file(p), "bytes": p.stat().st_size})
+        result["artifacts"] = {"files": files, **{k: v for k, v in result.get("artifacts", {}).items() if k != "files"}}
+        result["temporary_tooling"] = _finalize_tooling(out_dir, registry, work_root)
+        write_json(out_dir / "evidence.json", result)
+        (out_dir / "report.md").write_text(_render_current_source_v2_report(result), encoding="utf-8")
+        return _publicize_and_reload(eval_dir, out_dir)
+
+    base_result: Dict[str, Any] = {
+        "schema_version": RESULT_SCHEMA_VERSION,
+        "framework": {"name": FRAMEWORK_NAME, "version": FRAMEWORK_VERSION},
+        "run_id": run_id,
+        "generated_utc": utc_now(),
+        "kind": V2_CURRENT_SOURCE_KIND,
+        "status": "current_source_v2_failure",
+        "failure_closed": True,
+        "skipped": False,
+        "failure_reason": None,
+        "labels": {
+            "evidence_scope": V2_CURRENT_SOURCE_EVIDENCE_SCOPE,
+            "current_source_integration_check": True,
+            "current_source_version": "v2",
+            "current_source_rebuild_attempted": True,
+            "heavy_gate_verified": True,
+            "nested_scope_launched": False,
+            "historical_artifact_substitution_used": False,
+            "legacy_emitter_fallback_used": False,
+            "skipped": False,
+            "is_historical_artifact_only": False,
+            "is_blood_payload_smoke_result": False,
+            "serial_readiness_verified": False,
+            "os_boot_measured": False,
+            "os_image_booted": False,
+            "host_process_baseline": False,
+            "comparative_claim_allowed": False,
+            "interpretation": "Explicit v2 current-source evaluation in a verified heavy-job scope: warm provisioned toolchain only, isolated copied boot/test.sh and source closure, real QEMU outcomes verified, no legacy-v1 substitution or fallback.",
+        },
+        "heavy_gate": gate,
+        "dependencies": {
+            "heavy_gate": gate,
+            "toolchain_root": str(toolchain),
+            "warm_toolchain_required": True,
+            "cold_provisioning_allowed": False,
+            "cold_provisioning_invoked": False,
+            "warm_toolchain": None,
+            "external_readonly_toolchain_inputs": None,
+            "source_closure": None,
+            "expected_v2_pins": {
+                "boot_image_sha256": V2_BOOT_IMAGE_SHA256,
+                "kernel_payload_sha256": V2_KERNEL_PAYLOAD_SHA256,
+                "expected_sha256sums_sha256": V2_EXPECTED_SHA256SUMS_SHA256,
+                "boot_test_sh_sha256_pin": V2_BOOT_TEST_SH_SHA256,
+                "memory_source_sha256": V2_MEMORY_SOURCE_SHA256,
+                "patch_sha256": V2_PATCH_SHA256,
+                "provisioned_compiler_sha256": V2_COMPILER_SHA256,
+                "provisioned_std_store_sha256": V2_STD_STORE_SHA256,
+            },
+            "legacy_v1_excluded_pins": {
+                "boot_image_sha256": EXPECTED_BLOOD_IMAGE_SHA256,
+                "kernel_payload_sha256": EXPECTED_BLOOD_PAYLOAD_SHA256,
+                "legacy_emitter_sha256": LEGACY_V1_EMITTER_SHA256,
+            },
+            "cold_provisioning_invoked": False,
+            "historical_artifacts_used": False,
+            "legacy_emitter_fallback_used": False,
+            "skipped": False,
+            "exact_dependency_report": [
+                "heavy gate: verified already-inside bloodos-heavy-<uid>.scope; no nested scope launched",
+                "warm provisioned toolchain required: " + str(toolchain) + "/freestanding-toolchain/" + V2_PROVISIONED_KEY,
+                "qemu-system-x86_64: " + str(qemu_version),
+                "python3 stdlib evaluation runner",
+                "source closure copied to isolated scratch: " + ", ".join(V2_SOURCE_DIR_CLOSURE + V2_SOURCE_FILE_CLOSURE),
+            ],
+        },
+        "source_copy": {
+            "copied": False,
+            "scratch_closure_roots": V2_SOURCE_DIR_CLOSURE + V2_SOURCE_FILE_CLOSURE,
+            "memory_mirror_verified": False,
+            "expected_sha_file_verified": False,
+            "boot_test_sh_pin_matches": False,
+            "provenance_drift_notes": [],
+        },
+        "commands_executed": [],
+        "current_failure": None,
+        "boot_test_sh_run": None,
+        "boot_test_parsed": None,
+        "independent_sandboxed_qemu_outcomes": [],
+        "rebuilt_artifacts": None,
+        "legacy_substitution_checks": {
+            "legacy_v1_artifacts_used": [],
+            "legacy_v1_pins_compared_as_pass": False,
+            "legacy_emitter_used": False,
+            "historical_manifest_used": False,
+            "current_code_substitution_used": False,
+            "built_artifacts_equal_legacy_v1": False,
+        },
+        "artifacts": {"files": []},
+        "resource_limits_and_sandbox": {
+            "heavy_gate_required": True,
+            "heavy_gate_verified": True,
+            "nested_scope_launched": False,
+            "heavy_scope_limits": gate.get("limits_observed"),
+            "qemu_timeout_s": timeout_s,
+            "qemu_memory_mb": memory_mb,
+            "qemu_vcpus": 1,
+            "qemu_cpu": "qemu64",
+            "qemu_accel": accel,
+            "qemu_network": "-nic none",
+            "qemu_nodefaults": True,
+            "qemu_serial": "none",
+            "build_timeout_s": build_timeout_s,
+            "scratch_root": str(approved_scratch_base()),
+            "isolated_copied_boot_test_sh": True,
+            "warm_compiler_only": True,
+        },
+        "reproducibility": {
+            "v2_pins": {
+                "boot_image_sha256": V2_BOOT_IMAGE_SHA256,
+                "kernel_payload_sha256": V2_KERNEL_PAYLOAD_SHA256,
+            },
+            "boot_test_sh_sha256_pin": V2_BOOT_TEST_SH_SHA256,
+            "expected_sha256sums_sha256": V2_EXPECTED_SHA256SUMS_SHA256,
+            "memory_source_sha256": V2_MEMORY_SOURCE_SHA256,
+            "patch_sha256": V2_PATCH_SHA256,
+            "source_tarball_sha256": V2_SOURCE_TARBALL_SHA256,
+            "seed_archive_sha256": V2_SEED_ARCHIVE_SHA256,
+            "warm_compiler_sha256": V2_COMPILER_SHA256,
+            "warm_std_store_sha256": V2_STD_STORE_SHA256,
+            "qemu_version": qemu_version,
+            "provision_script_evidence_sha256": V2_PROVISION_SCRIPT_EVIDENCE_SHA256,
+        },
+        "gaps": [
+            "v2 current-source evaluation proves the current copied boot/test.sh and source closure against warm provisioned v2 pins; it is not an OS/kernel/userspace boot, fixture, serial-readiness, or equivalence claim.",
+            "It never uses legacy-v1 artifacts, legacy v1 pins as pass criteria, legacy emitter fallback, or historical manifest substitution.",
+            "Heavy builds/tests run only in the verified default heavy_job.py scope after preflight; nested scopes are forbidden and a missing/failed gate fails closed.",
+            "Warm provisioned toolchain only; cold provisioning is not attempted by evaluation and must be handled separately under the heavy gate if the validated cache is absent.",
+        ],
+        "owner_profile_refresh_documented": "evaluation/V2_HANDOFF.md",
+    }
+
+    try:
+        # 1) Fail-closed dependency validation before any heavy build.
+        closure_before = _v2_source_closure_hashes(repo_root)
+        base_result["source_copy"]["source_closure_hashes_before"] = {
+            "file_count": closure_before["file_count"],
+            "tree_sha256": closure_before["tree_sha256"],
+            "files": closure_before["files"],
+        }
+        if closure_before["missing"]:
+            failures.append("dependency_missing:source_closure:" + ",".join(closure_before["missing"]))
+        warm = _validate_warm_provisioned_toolchain(toolchain)
+        base_result["dependencies"]["warm_toolchain"] = warm
+        if not warm["valid"]:
+            failures.append(warm.get("failure_reason") or "warm_provisioned_toolchain_invalid")
+        external = _validate_external_toolchain_inputs(toolchain)
+        base_result["dependencies"]["external_readonly_toolchain_inputs"] = external
+        if not external["all_verified"]:
+            failures.append(external.get("failure_reason") or "external_toolchain_inputs_invalid")
+        if not qemu_version:
+            failures.append("dependency_missing:qemu-system-x86_64")
+        if failures:
+            base_result["status"] = "current_source_v2_failure"
+            base_result["failure_closed"] = True
+            base_result["failure_reason"] = ",".join(failures)
+            base_result["current_failure"] = {
+                "stage": "dependency_preflight",
+                "command": None,
+                "failure_reason": base_result["failure_reason"],
+                "exit_code": None,
+                "timed_out": False,
+                "diagnostic_excerpt": base_result["failure_reason"],
+            }
+            return finish(base_result)
+
+        # 2) Copy complete v2 source closure to isolated scratch (no external symlinks).
+        scratch_root = work_root / "repo"
+        scratch_root.mkdir()
+        copied_files: List[str] = []
+        for rel in V2_SOURCE_DIR_CLOSURE:
+            src = repo_root / rel
+            dest = scratch_root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src, dest, symlinks=False)
+            for p in sorted(dest.rglob("*")):
+                if p.is_file():
+                    copied_files.append(str(p.relative_to(scratch_root)))
+        for rel in V2_SOURCE_FILE_CLOSURE:
+            src = repo_root / rel
+            if not src.is_file():
+                continue
+            dest = scratch_root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+            copied_files.append(rel)
+        copied_hashes = {rel: sha256_file(scratch_root / rel) for rel in sorted(copied_files)}
+        boot_test_hash = copied_hashes.get("boot/test.sh")
+        expected_sha_hash = copied_hashes.get("boot/expected-sha256sums")
+        memory_guest_hash = copied_hashes.get("boot/kernel/memory.blood")
+        memory_component_hash = copied_hashes.get("components/memory/memory.blood")
+        boot_test_pin_ok = boot_test_hash == V2_BOOT_TEST_SH_SHA256
+        expected_sha_pin_ok = expected_sha_hash == V2_EXPECTED_SHA256SUMS_SHA256
+        memory_mirror_ok = memory_guest_hash == memory_component_hash == V2_MEMORY_SOURCE_SHA256
+        expected_sha_content = (scratch_root / "boot/expected-sha256sums").read_text(encoding="utf-8") if (scratch_root / "boot/expected-sha256sums").is_file() else ""
+        expected_sha_content_pins_ok = (
+            f"{V2_BOOT_IMAGE_SHA256}  boot-image.elf" in expected_sha_content
+            and f"{V2_KERNEL_PAYLOAD_SHA256}  kernel-payload.elf" in expected_sha_content
+        )
+        patch_hash = copied_hashes.get("toolchain/patches/blood-freestanding.patch")
+        patch_ok = patch_hash == V2_PATCH_SHA256
+        provision_script_rel = "toolchain/scripts/provision_patched_toolchain.sh"
+        provision_script_hash = copied_hashes.get(provision_script_rel)
+        if provision_script_hash != V2_PROVISION_SCRIPT_EVIDENCE_SHA256:
+            base_result["source_copy"]["provenance_drift_notes"].append(
+                f"live provision script sha256 {provision_script_hash} differs from v2 provenance evidence {V2_PROVISION_SCRIPT_EVIDENCE_SHA256}; recorded drift, script pins still validated by warm cache/stamp"
+            )
+        base_result["source_copy"].update(
+            {
+                "copied": True,
+                "scratch_root_relative": "repo",
+                "copied_file_count": len(copied_hashes),
+                "copied_tree_sha256": sha256_json(copied_hashes),
+                "copied_hashes": copied_hashes,
+                "memory_mirror_verified": memory_mirror_ok,
+                "memory_guest_sha256": memory_guest_hash,
+                "memory_component_sha256": memory_component_hash,
+                "expected_sha_file_verified": expected_sha_pin_ok and expected_sha_content_pins_ok,
+                "expected_sha_content_pins_match_v2": expected_sha_content_pins_ok,
+                "boot_test_sh_pin_matches": boot_test_pin_ok,
+                "boot_test_sh_sha256_observed": boot_test_hash,
+                "patch_pin_matches": patch_ok,
+                "patch_sha256_observed": patch_hash,
+                "provision_script_sha256_observed": provision_script_hash,
+            }
+        )
+        copy_failures = []
+        if not boot_test_pin_ok:
+            copy_failures.append("boot_test_sh_pin_mismatch")
+        if not expected_sha_pin_ok or not expected_sha_content_pins_ok:
+            copy_failures.append("expected_sha256sums_pin_mismatch")
+        if not memory_mirror_ok:
+            copy_failures.append("memory_mirror_or_pin_mismatch")
+        if not patch_ok:
+            copy_failures.append("blood_freestanding_patch_pin_mismatch")
+        if copy_failures:
+            base_result["status"] = "current_source_v2_failure"
+            base_result["failure_closed"] = True
+            base_result["failure_reason"] = ",".join(copy_failures)
+            base_result["current_failure"] = {
+                "stage": "source_copy_validation",
+                "command": None,
+                "failure_reason": base_result["failure_reason"],
+                "exit_code": None,
+                "timed_out": False,
+                "diagnostic_excerpt": base_result["failure_reason"],
+            }
+            return finish(base_result)
+
+        # 3) Copy validated warm provisioned toolchain into scratch (warm only; no provisioning build).
+        scratch_patched_base = scratch_root / "toolchain" / "freestanding-toolchain"
+        warm_source = Path(warm["path"])
+        warm_dest = scratch_patched_base / V2_PROVISIONED_KEY
+        warm_dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(warm_source, warm_dest, symlinks=False)
+        copied_compiler = warm_dest / "blood"
+        copied_sysroot = warm_dest / "std-store" / "sysroot.k2"
+        os.chmod(copied_compiler, 0o700)
+        copied_warm_ok = (
+            _sha(copied_compiler) == V2_COMPILER_SHA256
+            and _sha(copied_sysroot) == V2_STD_STORE_SHA256
+            and (warm_dest / "stamp").is_file()
+            and _sha(warm_dest / "stamp") == warm["stamp_sha256"]
+        )
+        base_result["dependencies"]["warm_toolchain"]["copied_into_scratch"] = True
+        base_result["dependencies"]["warm_toolchain"]["copied_path_relative"] = "repo/toolchain/freestanding-toolchain/" + V2_PROVISIONED_KEY
+        base_result["dependencies"]["warm_toolchain"]["copied_hashes_verified"] = copied_warm_ok
+        if not copied_warm_ok:
+            base_result["status"] = "current_source_v2_failure"
+            base_result["failure_closed"] = True
+            base_result["failure_reason"] = "warm_toolchain_copy_hash_mismatch"
+            base_result["current_failure"] = {
+                "stage": "warm_toolchain_copy",
+                "command": None,
+                "failure_reason": "warm_toolchain_copy_hash_mismatch",
+                "exit_code": None,
+                "timed_out": False,
+                "diagnostic_excerpt": "copied warm compiler/std-store/stamp hashes did not match pins",
+            }
+            return finish(base_result)
+
+        # Persist copy manifest for auditability.
+        copy_manifest = {
+            "copied_files": copied_hashes,
+            "copied_tree_sha256": base_result["source_copy"]["copied_tree_sha256"],
+            "memory_mirror_verified": memory_mirror_ok,
+            "warm_toolchain_copied_path": base_result["dependencies"]["warm_toolchain"]["copied_path_relative"],
+            "warm_compiler_sha256": V2_COMPILER_SHA256,
+            "warm_std_store_sha256": V2_STD_STORE_SHA256,
+            "external_readonly_inputs": external["entries"],
+            "v2_pins": base_result["dependencies"]["expected_v2_pins"],
+            "legacy_v1_excluded_pins": base_result["dependencies"]["legacy_v1_excluded_pins"],
+        }
+        write_json(artifacts_dir / "v2-input-copy-manifest.json", copy_manifest)
+
+        # 4) Run isolated copied boot/test.sh inside this verified heavy scope (no nested scope).
+        stage_home = work_root / "home"
+        stage_tmp = work_root / "tmp"
+        stage_home.mkdir()
+        stage_tmp.mkdir()
+        boot_test_log = work_root / "isolated-boot-test.run.log"
+        env = {
+            "PATH": os.environ.get("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"),
+            "HOME": str(stage_home),
+            "TMPDIR": str(stage_tmp),
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "BLOODOS_TOOLCHAIN": str(toolchain),
+            "BLOODOS_PATCHED_TOOLCHAIN": str(scratch_patched_base),
+            "BLOODOS_BOOT_WORK": str(scratch_root / "boot-work"),
+            "BLOODOS_BOOT_KEEP_WORK": "1",
+            "BLOOD_JOBS": "1",
+            "BLOOD_THREADS": "1",
+        }
+        env.update({k: os.environ.get(k, v) for k, v in V2_HEAVY_SERIAL_ENV.items()})
+        env.update(V2_HEAVY_SERIAL_ENV)
+        cmd_argv = ["bash", "boot/test.sh"]
+        start = time.monotonic()
+        run_res = _run_build_command(cmd_argv, cwd=scratch_root, env=env, timeout_s=build_timeout_s, log_path=boot_test_log)
+        log_text = boot_test_log.read_text(encoding="utf-8", errors="replace") if boot_test_log.is_file() else ""
+        log_art = _copy_artifact(boot_test_log, artifacts_dir, "isolated-boot-test.log", "isolated_copied_boot_test_log")
+        boot_run_entry = {
+            "label": "isolated_copied_boot_test_sh",
+            "argv": cmd_argv,
+            "cwd_relative": "repo",
+            "returncode": run_res["returncode"],
+            "timed_out": run_res["timed_out"],
+            "wall_s": run_res["wall_s"],
+            "log_artifact": log_art["path"],
+            "log_sha256": log_art["sha256"],
+            "output_preview": run_res["output_preview"],
+            "diagnostic_excerpt": summarize_text(log_text, 6000),
+            "env_heavy_serial_verified": {k: env.get(k) for k in V2_HEAVY_SERIAL_ENV},
+            "nested_scope_launched": False,
+        }
+        base_result["commands_executed"].append(boot_run_entry)
+        base_result["boot_test_sh_run"] = boot_run_entry
+        parsed = _parse_boot_test_log(log_text)
+        base_result["boot_test_parsed"] = parsed
+        if run_res["timed_out"] or run_res["returncode"] != 0:
+            failures.append(f"boot_test_sh_failed:rc={run_res['returncode']}:timeout={run_res['timed_out']}")
+        if not parsed["summary_present"] or parsed["summary_failed"] != 0 or parsed["fail_line_count"] != 0:
+            failures.append("boot_test_summary_or_fail_lines_indicate_failure")
+        if not parsed["all_qemu_outcomes_pass"]:
+            failures.append("boot_test_required_qemu_outcomes_missing_or_mismatch")
+        if not parsed["all_required_markers_pass"]:
+            failures.append("boot_test_required_markers_missing")
+
+        # 5) Verify published v2 artifacts and structure; reject legacy substitution.
+        out_image = scratch_root / "boot/out/boot-image.elf"
+        out_payload = scratch_root / "boot/out/kernel-payload.elf"
+        out_sums = scratch_root / "boot/out/SHA256SUMS"
+        built_image_sha = _sha(out_image)
+        built_payload_sha = _sha(out_payload)
+        legacy_equal = built_image_sha in {EXPECTED_BLOOD_IMAGE_SHA256} or built_payload_sha in {EXPECTED_BLOOD_PAYLOAD_SHA256}
+        v2_pins_ok = built_image_sha == V2_BOOT_IMAGE_SHA256 and built_payload_sha == V2_KERNEL_PAYLOAD_SHA256
+        sums_content_ok = False
+        sums_match_expected_file = False
+        if out_image.is_file() and out_payload.is_file() and out_sums.is_file():
+            sums_text = out_sums.read_text(encoding="utf-8", errors="replace")
+            sums_content_ok = (
+                f"{V2_BOOT_IMAGE_SHA256}  boot-image.elf" in sums_text
+                and f"{V2_KERNEL_PAYLOAD_SHA256}  kernel-payload.elf" in sums_text
+            )
+            sums_match_expected_file = out_sums.read_bytes() == (scratch_root / "boot/expected-sha256sums").read_bytes()
+            base_result["artifacts"]["built_boot_image"] = _copy_artifact(out_image, artifacts_dir, "v2-built-boot-image.elf", "current_source_v2_built_boot_image")
+            base_result["artifacts"]["built_kernel_payload"] = _copy_artifact(out_payload, artifacts_dir, "v2-built-kernel-payload.elf", "current_source_v2_built_kernel_payload")
+            base_result["artifacts"]["built_sha256sums"] = _copy_artifact(out_sums, artifacts_dir, "v2-built-SHA256SUMS", "current_source_v2_built_sha256sums")
+        v2_structure = parse_blood_multiboot_structure_v2(out_image.read_bytes()) if out_image.is_file() else {"valid_header": False, "issues": ["boot_image_missing"]}
+        v2_payload_structure = (
+            parse_blood_payload_structure_v2(out_payload.read_bytes(), payload_image_bytes=out_image.read_bytes() if out_image.is_file() else None, image_segments=v2_structure.get("segments"))
+            if out_payload.is_file()
+            else {"valid_header": False, "issues": ["kernel_payload_missing"]}
+        )
+        base_result["rebuilt_artifacts"] = {
+            "boot_image_sha256": built_image_sha,
+            "kernel_payload_sha256": built_payload_sha,
+            "matches_v2_pins": v2_pins_ok,
+            "equals_legacy_v1_target": legacy_equal,
+            "sha256sums_matches_v2_pins": sums_content_ok and sums_match_expected_file,
+            "boot_image_structure": v2_structure,
+            "kernel_payload_structure": v2_payload_structure,
+        }
+        base_result["legacy_substitution_checks"]["built_artifacts_equal_legacy_v1"] = legacy_equal
+        if not v2_pins_ok:
+            failures.append("published_artifacts_do_not_match_v2_pins")
+        if legacy_equal:
+            failures.append("legacy_v1_artifact_substitution_detected")
+        if not (sums_content_ok and sums_match_expected_file):
+            failures.append("published_SHA256SUMS_mismatch")
+        if not v2_structure.get("valid_header"):
+            failures.append("v2_boot_image_structure_invalid:" + ",".join(v2_structure.get("issues", [])[:5]))
+        if not v2_payload_structure.get("valid_header"):
+            failures.append("v2_kernel_payload_structure_invalid:" + ",".join(v2_payload_structure.get("issues", [])[:5]))
+
+        # 6) Independent sandboxed QEMU outcomes on real copied v2 artifacts.
+        work_dirs = sorted((scratch_root / "boot-work").glob("run-*")) if (scratch_root / "boot-work").is_dir() else []
+        work_dir = next((d for d in work_dirs if (d / "negative-image.elf").is_file() and (d / "overflow-image.elf").is_file()), None)
+        qemu_cases: List[Dict[str, Any]] = []
+        captures_dir = work_root / "captures"
+        captures_dir.mkdir()
+        if out_image.is_file():
+            for mem in (64, 96, 128):
+                qemu_cases.append(
+                    _run_smoke_case(
+                        case_id=f"v2_independent_positive_{mem}M",
+                        description=f"Independent sandboxed QEMU v2 positive memory-handoff image at -m {mem}M; exact exit 85",
+                        image_path=out_image,
+                        expected_exit=V2_EXPECTED_POSITIVE_EXIT,
+                        expected_hash=V2_BOOT_IMAGE_SHA256,
+                        timeout_s=timeout_s,
+                        memory_mb=mem,
+                        accel=accel,
+                        work_root=work_root,
+                        captures_dir=captures_dir,
+                        artifacts_dir=artifacts_dir,
+                    )
+                )
+        if work_dir is not None:
+            for case_id, fname, expected_exit in [
+                ("v2_independent_negative_41", "negative-image.elf", V2_EXPECTED_NEGATIVE_41_EXIT),
+                ("v2_independent_overflow_trap", "overflow-image.elf", V2_EXPECTED_OVERFLOW_EXIT),
+                ("v2_independent_skip_call", "skip-image.elf", V2_EXPECTED_SKIP_CALL_EXIT),
+            ]:
+                p = work_dir / fname
+                qemu_cases.append(
+                    _run_smoke_case(
+                        case_id=case_id,
+                        description=f"Independent sandboxed QEMU v2 {fname} exact exit {expected_exit}",
+                        image_path=p,
+                        expected_exit=expected_exit,
+                        expected_hash=None,
+                        timeout_s=timeout_s,
+                        memory_mb=memory_mb,
+                        accel=accel,
+                        work_root=work_root,
+                        captures_dir=captures_dir,
+                        artifacts_dir=artifacts_dir,
+                    )
+                )
+            hang = work_dir / "hang-image.elf"
+            if hang.is_file():
+                hang_case = _run_smoke_case(
+                    case_id="v2_independent_hang_timeout",
+                    description="Independent sandboxed QEMU v2 --hang image must be bounded as timeout (not pass/failure)",
+                    image_path=hang,
+                    expected_exit=None,
+                    expected_hash=None,
+                    expect_timeout=True,
+                    timeout_s=min(2.0, max(BOUNDS["min_timeout_s"], timeout_s)),
+                    memory_mb=memory_mb,
+                    accel=accel,
+                    work_root=work_root,
+                    captures_dir=captures_dir,
+                    artifacts_dir=artifacts_dir,
+                )
+                hang_case["classification_control"] = True
+                hang_case["control_pass"] = hang_case["status"] == "timeout" and hang_case["timed_out"] is True
+                hang_case["expected_timeout"] = True
+                hang_case["failure_reason"] = None if hang_case["control_pass"] else "hang_timeout_not_classified"
+                qemu_cases.append(hang_case)
+        if out_payload.is_file():
+            qemu_cases.append(
+                _run_smoke_case(
+                    case_id="v2_independent_raw_elf64_rejected",
+                    description="Independent sandboxed QEMU rejects raw v2 ELF64 payload with exact exit 1 and expected diagnostic",
+                    image_path=out_payload,
+                    expected_exit=V2_EXPECTED_RAW_ELF64_EXIT,
+                    expected_hash=V2_KERNEL_PAYLOAD_SHA256,
+                    expected_stderr_substring=EXPECTED_RAW_ELF64_STDERR,
+                    timeout_s=timeout_s,
+                    memory_mb=memory_mb,
+                    accel=accel,
+                    work_root=work_root,
+                    captures_dir=captures_dir,
+                    artifacts_dir=artifacts_dir,
+                )
+            )
+        base_result["independent_sandboxed_qemu_outcomes"] = qemu_cases
+        expected_case_ids = [
+            "v2_independent_positive_64M",
+            "v2_independent_positive_96M",
+            "v2_independent_positive_128M",
+            "v2_independent_negative_41",
+            "v2_independent_overflow_trap",
+            "v2_independent_skip_call",
+            "v2_independent_hang_timeout",
+            "v2_independent_raw_elf64_rejected",
+        ]
+        by_id = {c["case_id"]: c for c in qemu_cases}
+        for cid in expected_case_ids:
+            c = by_id.get(cid)
+            if c is None:
+                failures.append(f"independent_qemu_case_missing:{cid}")
+            elif cid == "v2_independent_hang_timeout":
+                if c.get("control_pass") is not True:
+                    failures.append("independent_qemu_case_failed:v2_independent_hang_timeout")
+            elif c.get("status") != "pass":
+                failures.append(f"independent_qemu_case_failed:{cid}:{c.get('status')}:{c.get('failure_reason')}")
+
+        # 7) Verify source/external inputs unchanged after run.
+        closure_after = _v2_source_closure_hashes(repo_root)
+        source_unchanged = closure_before["files"] == closure_after["files"]
+        base_result["source_copy"]["source_closure_unchanged_during_run"] = source_unchanged
+        base_result["source_copy"]["source_closure_hashes_after_tree_sha256"] = closure_after["tree_sha256"]
+        if not source_unchanged:
+            failures.append("source_closure_modified_during_run")
+        external_after = _validate_external_toolchain_inputs(toolchain)
+        external_unchanged = external_after["all_verified"] and {
+            e["id"]: e["observed_sha256"] for e in external_after["entries"]
+        } == {e["id"]: e["observed_sha256"] for e in external["entries"]}
+        base_result["dependencies"]["external_readonly_toolchain_inputs"]["unchanged_after_run"] = external_unchanged
+        if not external_unchanged:
+            failures.append("external_toolchain_inputs_changed_during_run")
+
+        # Overall classification: differentiate bounded timeout from other failures.
+        timed_out_boot = bool(run_res.get("timed_out"))
+        timed_out_independent = any(c.get("status") == "timeout" and c.get("case_id") != "v2_independent_hang_timeout" for c in qemu_cases)
+        if not failures:
+            overall = "current_source_v2_pass"
+            failure_reason = None
+            failure_closed = False
+        elif timed_out_boot or timed_out_independent:
+            overall = "current_source_v2_timeout"
+            failure_reason = ",".join(failures + ["timeout"])
+            failure_closed = True
+        else:
+            overall = "current_source_v2_failure"
+            failure_reason = ",".join(failures)
+            failure_closed = True
+        base_result["status"] = overall
+        base_result["failure_closed"] = failure_closed
+        base_result["failure_reason"] = failure_reason
+        if failure_closed:
+            base_result["current_failure"] = {
+                "stage": "boot_test_or_independent_qemu_or_artifact_validation",
+                "command": "isolated_copied_boot_test_sh",
+                "exit_code": run_res.get("returncode"),
+                "timed_out": run_res.get("timed_out"),
+                "failure_reason": failure_reason,
+                "diagnostic_excerpt": summarize_text(log_text, 6000),
+                "log_artifact": log_art["path"],
+                "log_sha256": log_art["sha256"],
+            }
+        return finish(base_result)
+    except Exception as exc:
+        try:
+            cleanup = registry.cleanup(work_root)
+        except Exception:
+            cleanup = {"removed": False}
+        base_result["status"] = "current_source_v2_failure"
+        base_result["failure_closed"] = True
+        base_result["failure_reason"] = f"v2_runner_exception:{type(exc).__name__}:{exc}"
+        base_result["current_failure"] = {
+            "stage": "v2_runner_exception",
+            "command": None,
+            "failure_reason": base_result["failure_reason"],
+            "exit_code": None,
+            "timed_out": False,
+            "diagnostic_excerpt": f"{type(exc).__name__}: {exc}",
+        }
+        base_result["temporary_tooling"] = minimal_temp_summary()
+        base_result["temporary_tooling"]["work_root_cleanup"] = cleanup
+        write_json(out_dir / "evidence.json", base_result)
+        (out_dir / "report.md").write_text(_render_current_source_v2_report(base_result), encoding="utf-8")
+        return _publicize_and_reload(eval_dir, out_dir)
+
+
+def _render_current_source_v2_report(result: Dict[str, Any]) -> str:
+    lines = [
+        "# Current Blood Source v2 Integration Evaluation (fail-closed, heavy-gated)",
+        "",
+        f"- Run ID: `{result['run_id']}`",
+        f"- Status: **{result['status']}**; failure_closed: **{result.get('failure_closed')}**; skipped: **{result.get('skipped')}**",
+        f"- Failure reason: `{result.get('failure_reason')}`",
+        f"- Scope: `{result['labels']['evidence_scope']}`",
+        f"- Interpretation: {result['labels']['interpretation']}",
+        f"- Heavy gate verified: **{result['labels'].get('heavy_gate_verified')}**; nested scope launched: **{result['labels'].get('nested_scope_launched')}**; warm compiler only: **{result.get('resource_limits_and_sandbox', {}).get('warm_compiler_only')}**",
+        "",
+        "## Heavy gate / scope contract",
+        "",
+    ]
+    gate = result.get("heavy_gate", {})
+    lines.append(f"- verified={gate.get('verified')}; expected_scope=`{gate.get('expected_scope')}`; cgroup=`{gate.get('cgroup_rel')}`; limits=`{gate.get('limits_observed')}`")
+    if gate.get("reasons"):
+        lines.append(f"- reasons: `{gate.get('reasons')}`")
+    lines += ["", "## Dependencies and pins", ""]
+    deps = result.get("dependencies", {})
+    for line in deps.get("exact_dependency_report", []):
+        lines.append(f"- {line}")
+    for k in ["expected_v2_pins", "legacy_v1_excluded_pins"]:
+        lines.append(f"- {k}: `{deps.get(k)}`")
+    wt = deps.get("warm_toolchain") or {}
+    lines.append(f"- warm toolchain valid={wt.get('valid')} compiled_copied={wt.get('copied_into_scratch')} compiler_sha256=`{wt.get('compiler_sha256')}` std_store_sha256=`{wt.get('std_store_sysroot_sha256')}`")
+    ext = deps.get("external_readonly_toolchain_inputs") or {}
+    lines.append(f"- external readonly inputs all_verified={ext.get('all_verified')} unchanged_after_run={ext.get('unchanged_after_run')}")
+    sc = result.get("source_copy", {})
+    lines.append(f"- isolated source copy copied={sc.get('copied')} files={sc.get('copied_file_count')} tree_sha256=`{sc.get('copied_tree_sha256')}` memory_mirror={sc.get('memory_mirror_verified')} boot_test_sh_pin={sc.get('boot_test_sh_pin_matches')} source_unchanged={sc.get('source_closure_unchanged_during_run')}")
+    for note in sc.get("provenance_drift_notes", []):
+        lines.append(f"- provenance drift: {note}")
+    lines += ["", "## Isolated copied boot/test.sh run", ""]
+    br = result.get("boot_test_sh_run")
+    if br:
+        lines.append(f"- rc={br.get('returncode')} timed_out={br.get('timed_out')} wall={br.get('wall_s')}s log=`{br.get('log_artifact')}` sha256=`{br.get('log_sha256')}`")
+        lines.append(f"- serial env used: `{br.get('env_heavy_serial_verified')}`; nested scope launched={br.get('nested_scope_launched')}")
+    bp = result.get("boot_test_parsed") or {}
+    if bp:
+        lines.append(f"- parsed: passed={bp.get('summary_passed')} failed={bp.get('summary_failed')} pass_lines={bp.get('pass_line_count')} fail_lines={bp.get('fail_line_count')} qemu_outcomes_pass={bp.get('all_qemu_outcomes_pass')} required_markers_pass={bp.get('all_required_markers_pass')}")
+        for q in bp.get("qemu_outcomes", []):
+            lines.append(f"  - {q['label']}: expected={q['expected_exit']} observed={q['observed_exit']} pass={q['pass']} line=`{q.get('pass_line')}`")
+    lines += ["", "## Independent sandboxed QEMU outcomes", ""]
+    for c in result.get("independent_sandboxed_qemu_outcomes", []):
+        lines.append(f"- `{c.get('case_id')}` status={c.get('status')} expected_exit={c.get('expected_exit')} observed_exit={c.get('observed_exit')} timed_out={c.get('timed_out')} control_pass={c.get('control_pass')} failure_reason={c.get('failure_reason')}")
+    ra = result.get("rebuilt_artifacts")
+    if ra:
+        lines += ["", "## Rebuilt v2 artifacts", ""]
+        lines.append(f"- boot_image_sha256=`{ra.get('boot_image_sha256')}` payload_sha256=`{ra.get('kernel_payload_sha256')}` matches_v2_pins={ra.get('matches_v2_pins')} equals_legacy_v1={ra.get('equals_legacy_v1_target')} sums_match={ra.get('sha256sums_matches_v2_pins')}")
+        lines.append(f"- boot image structure valid={ra.get('boot_image_structure', {}).get('valid_header')} issues={ra.get('boot_image_structure', {}).get('issues')}")
+        lines.append(f"- payload structure valid={ra.get('kernel_payload_structure', {}).get('valid_header')} issues={ra.get('kernel_payload_structure', {}).get('issues')}")
+    lines += ["", "## Legacy substitution checks", ""]
+    for k, v in (result.get("legacy_substitution_checks") or {}).items():
+        lines.append(f"- {k}: `{v}`")
+    lines += ["", "## Artifacts and hashes", ""]
+    for a in result.get("artifacts", {}).get("files", []):
+        lines.append(f"- `{a['path']}` sha256 `{a['sha256']}` bytes {a['bytes']}")
+    lines += ["", "## Temporary tooling removal", ""]
+    tt = result.get("temporary_tooling", {})
+    lines.append(f"- tracked paths={tt.get('tracked_paths_created')} outside_scratch={tt.get('outside_repo_scratch_count')} removed={tt.get('outside_repo_scratch_removed')} leftovers={tt.get('leftovers')} external={tt.get('external_tooling_created')}")
+    lines += ["", "## Gaps / non-claims / owner handoff", ""]
+    for g in result.get("gaps", []):
+        lines.append(f"- {g}")
+    lines.append(f"- Required owner profile refresh and copy list documented in `{result.get('owner_profile_refresh_documented', 'evaluation/V2_HANDOFF.md')}`.")
     lines.append("")
     return "\n".join(lines)

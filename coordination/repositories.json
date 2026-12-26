@@ -319,7 +319,7 @@
       "status": "actual",
       "path": "boot",
       "exists": true,
-      "scope": "History-preserving boot milestone: v2 top-level pins 809ddf3f.../fa6144fd..., manifest/expected 101e3b3b...; separate legacy-v1 pins 7d0b9297.../56c97a2e..., manifest 256035da... with no substitution. Static review confirms structure/provenance; hardening pass corrects docs/provisioning checks/gate/no-nesting/memory mirror/staged publish; runtime recheck and remaining hardening items open; not OS/kernel/hardware evidence.",
+      "scope": "History-preserving boot milestone: v2 top-level pins 809ddf3f.../fa6144fd..., 101e3b3b... separate from legacy-v1 pins 7d0b9297.../56c97a2e..., 256035da... (no substitution). Static review/hardening and independent warm heavy rerun verify boot/test.sh 53/53, exact QEMU/GDB handoff/bitmap/trap checks, source/toolchain unchanged warm-only; cold provisioning and hardening/runtime limits remain open; not OS/kernel/hardware evidence.",
       "evidence": [
         {
           "path": "boot/test.sh"
@@ -389,6 +389,35 @@
         },
         {
           "path": "boot/evidence/v2-static-hardening.txt"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Gate and clean result"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Full acceptance and artifacts"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Independent QEMU checks"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Independent guest handoff, bitmap, and trap checks"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Scope and limitations"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/boot-test.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/gdb-positive.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/artifact-compare.log"
         }
       ]
     },
@@ -399,7 +428,7 @@
       "status": "actual",
       "path": "toolchain",
       "exists": true,
-      "scope": "Blood-written multiboot image emitter hardened for v2 freestanding payloads; pinned v2 artifacts/evidence plus separate historical v1 artifacts; pending independent v2 recheck; not OS loader.",
+      "scope": "Blood-written multiboot image emitter hardened for v2 freestanding payloads; pinned v2 artifacts/evidence plus separate historical v1 artifacts; independent warm heavy rerun verifies current emitter/artifact generation under the verified heavy scope; cold provisioning/recheck and remaining emitter/runtime hardening limits stay open under RC-BOOT-V2-01; not an OS loader.",
       "evidence": [
         {
           "path": "toolchain/boot_emit/main.blood"
@@ -469,7 +498,7 @@
       "status": "actual",
       "path": "evaluation",
       "exists": true,
-      "scope": "Reproducible host-process baseline framework and tests; booted target adapters and OS-image results are not yet implemented.",
+      "scope": "Host-process evaluation framework plus bounded QEMU fixture and explicit gated warm v2 current-source blood-smoke evaluation (current_source_v2_pass: warm toolchain, unchanged source closure, boot/test.sh 53/53, exact QEMU/GDB-independent checks, rebuilt v2 pins with legacy-v1 excluded/substitution false; cold provisioning pending). Historical legacy-v1 artifact-only mode preserved; frozen evaluation/results metadata is publication-sanitized and hash-pinned; no booted OS/guest/serial-readiness/Ubuntu-equivalence claim.",
       "evidence": [
         {
           "path": "evaluation/README.md"
@@ -479,6 +508,36 @@
         },
         {
           "path": "evaluation/config/targets.json"
+        },
+        {
+          "path": "evaluation/README.md",
+          "heading": "Blood payload smoke modes (historical artifact-only vs explicit current-source check)"
+        },
+        {
+          "path": "evaluation/README.md",
+          "heading": "2. Explicit fail-closed v2 current-source evaluation (`--current-source-check`)"
+        },
+        {
+          "path": "evaluation/README.md",
+          "heading": "Evidence labels and non-claims"
+        },
+        {
+          "path": "evaluation/V2_HANDOFF.md",
+          "heading": "Evaluation entry points"
+        },
+        {
+          "path": "evaluation/V2_HANDOFF.md",
+          "heading": "v2 pins and warm provisioned toolchain"
+        },
+        {
+          "path": "evaluation/V2_HANDOFF.md",
+          "heading": "Handoff evidence produced"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v2-check/evidence.json"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v2-check/report.md"
         }
       ]
     },

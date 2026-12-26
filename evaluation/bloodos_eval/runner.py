@@ -21,6 +21,7 @@ from . import FRAMEWORK_NAME, FRAMEWORK_VERSION, RESULT_SCHEMA_VERSION
 from .util import utc_now
 from . import agent_tasks, harness as harness_mod
 from .adapters import TargetAdapter, load_adapter
+from .publicize import publicize_evidence_dir, redact_obj
 from .holdout import load_holdout_config
 from .sandbox import build_command, effective_sandbox_mode, sandbox_availability, sandbox_workdir
 from .util import (
@@ -253,7 +254,12 @@ class InstanceExecutor:
             if not src.exists():
                 continue
             dest = self.raw_dir / f"{result_id}.{label}.txt"
-            shutil.copyfile(src, dest)
+            raw_bytes = src.read_bytes()
+            try:
+                sanitized = redact_obj(raw_bytes.decode("utf-8"))
+                dest.write_text(sanitized, encoding="utf-8")
+            except UnicodeDecodeError:
+                shutil.copyfile(src, dest)
             persisted[label] = {
                 "path": f"raw/{dest.name}",
                 "sha256": sha256_file(dest),
@@ -1066,6 +1072,8 @@ def run_campaign(
         }
     )
     write_json(out_dir / "run.json", run_meta)
+    publicize_evidence_dir(eval_dir, out_dir)
+    summary = read_json(out_dir / "summary.json")
     return {
         "run_id": run_id,
         "out_dir": str(out_dir),
@@ -1227,5 +1235,6 @@ def human_ingest_result(
         ],
     }
     out = packet_dir / "result.json"
+    record = redact_obj(record)
     write_json(out, record)
     return {"result_path": str(out), "record": record}

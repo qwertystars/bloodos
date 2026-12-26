@@ -35,11 +35,17 @@ architecture selection. They are **not** booted BloodOS/T3OS/Ubuntu OS-image res
   artifacts in `evaluation/historical/legacy-v1-manifest.json`, no Blood compiler or
   current-source rebuild, exact exits 85/83/1/1 and classification controls, fail
   closed on missing/tampered artifacts; exact dependencies reported in evidence.
-- `blood-current-source-check/` — explicit fail-closed current-source integration
-  check (`blood-smoke --current-source-check`): exact current compiler/source/boot
-  script dependencies, isolated scratch/cache, current failure reported (on this
-  snapshot `blood_check_kernel` rc 1: `std.PhysRegion` unbound versus pinned Blood
-  v0.0.23), no historical-artifact substitution, no legacy fallback, no silent skip.
+- `blood-current-source-check/` — **preserved historical** fail-closed v1-style
+  current-source integration check evidence: exact compiler/source/boot script
+  dependencies and old `blood_check_kernel` rc 1 failure (`std.PhysRegion` unbound
+  versus pinned Blood v0.0.23). Not overwritten.
+- `blood-current-source-v2-check/` — v2 freestanding current-source evaluation run
+  inside the verified default heavy-job scope with warm provisioned toolchain only:
+  isolated copied v2 source closure + copied `boot/test.sh`, real QEMU outcomes
+  (positive 64M/96M/128M→85, negative→83, overflow→3, skip→1, hang timeout,
+  raw ELF64→1), independent sandboxed QEMU outcome checks, v2 pin verification,
+  legacy-v1 exclusion checks, and dependency/source hashes. See
+  `evaluation/V2_HANDOFF.md` for the required owner profile refresh and copy list.
 - `environment-probe.json` — read-only host/sandbox mount policy/targets/harness/
   workload/QEMU capability probe.
 - `plans/` — generated plans and plan summaries used for these runs.
@@ -47,3 +53,15 @@ architecture selection. They are **not** booted BloodOS/T3OS/Ubuntu OS-image res
 Every run/boot report carries its own evidence labels, gaps, holdout sealing status,
 temporary scratch removal verification, and artifact hashes. Scratch is outside the
 repository under `~/.cache/tmp/opencode/bloodos-eval` and is verified removed.
+
+## Publication sanitization and freeze
+
+- All old and new evidence under `evaluation/results/` was sanitized before
+  publication to remove hostnames, usernames/home paths, raw scope/cgroup IDs,
+  numeric UIDs, boot IDs, and git working-tree path listings.
+- Original unsanitized evidence is preserved privately outside Git (archive
+  SHA-256 recorded without raw identifiers).
+- Transformations/hash changes: [`PUBLICATION_SANITIZATION.md`](PUBLICATION_SANITIZATION.md)
+  and [`PUBLICATION_SANITIZATION.json`](PUBLICATION_SANITIZATION.json).
+- Final frozen file hashes: [`FROZEN_MANIFEST.json`](FROZEN_MANIFEST.json) and
+  [`FROZEN_MANIFEST.sha256`](FROZEN_MANIFEST.sha256).

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import RESULT_SCHEMA_VERSION
+from .publicize import redact_obj, redact_text
 from .util import utc_now
 from .util import EvalError, median, read_json, read_jsonl, sha256_file, write_json
 
@@ -539,7 +540,8 @@ def render_compare_markdown(result: Dict[str, Any]) -> str:
 def write_comparison(result: Dict[str, Any], out_path: Path | str) -> Path:
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    write_json(out_path, result)
+    clean_result = redact_obj(result)
+    write_json(out_path, clean_result)
     md_path = out_path.with_suffix(".md")
-    md_path.write_text(render_compare_markdown(result), encoding="utf-8")
+    md_path.write_text(redact_text(render_compare_markdown(clean_result)), encoding="utf-8")
     return out_path

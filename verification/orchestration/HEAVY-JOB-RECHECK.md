@@ -19,10 +19,10 @@ An active boot scope was reported before this recheck. This review **did not
 touch, interrupt, query for mutation, or compete with it**:
 
 - The default lock path
-  `/run/user/1000/bloodos-coordination-heavy-job.lock` existed (read-only
+  `/run/user/<uid>/bloodos-coordination-heavy-job.lock` existed (read-only
   metadata observed: 185 bytes, mtime 2026-12-26 16:10:39 +0530); it was never
   opened, locked, modified, or removed by this review.
-- The default fixed scope `bloodos-heavy-1000.scope` was never started,
+- The default fixed scope `bloodos-heavy-<uid>.scope` was never started,
   stopped, or queried; the default `heavy_job.py run` invocation was never
   used.
 - Every mocked CLI/process test used an explicit scratch `--lock-file`.
@@ -56,17 +56,17 @@ Evidence: `heavy-job-recheck-evidence/checks.json`
 - With `HOME`, `XDG_RUNTIME_DIR`, `BLOODOS_HEAVY_LOCK`,
   `BLOODOS_HEAVY_JOB_LOCK`, and `USER` all changed to hostile values,
   `default_lock_path()` still returned
-  `/run/user/1000/bloodos-coordination-heavy-job.lock`; environment overrides
+  `/run/user/<uid>/bloodos-coordination-heavy-job.lock`; environment overrides
   cannot redirect the default lock.
 - When runtime write access is unavailable, the fallback resolved through
   `pwd.getpwuid(uid).pw_dir` to
-  `/home/srijan/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock`
+  `/home/<user>/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock`
   identically under differing `HOME`/XDG/environment overrides. Missing passwd
   entry and relative passwd home both raised `HeavyJobError` (fail closed).
 - Default `scope_unit_name()` is `bloodos-heavy-1000`; invalid prefix
   `../bad` raised `HeavyJobError`.
 - The mocked runner `scope_command` recorded by fake `systemd-run` used
-  `--unit=bloodos-heavy-1000` and `--scope-unit bloodos-heavy-1000.scope`,
+  `--unit=bloodos-heavy-1000` and `--scope-unit bloodos-heavy-<uid>.scope`,
   plus `MemoryHigh=3G`, `MemoryMax=4G`, `MemorySwapMax=0`, `TasksMax=256`.
 
 ### 2. Fixed scope active/inactive check

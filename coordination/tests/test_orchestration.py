@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -82,6 +83,43 @@ class SourceIdentityAssertions:
         self.assertIn("memory-safe", deferred["reason"].lower())
         self.assertTrue(deferred["deferred_heavy_validations"])
 
+    def assertCleanGitExportParity(self) -> None:
+        config = orch.load_config(ROOT)
+        expected_paths = self._preserve_paths(config)
+        try:
+            probe = subprocess.run(
+                ["git", "-C", str(ROOT), "rev-parse", "--is-inside-work-tree"],
+                capture_output=True, text=True, timeout=10, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            self.skipTest(f"git worktree unavailable: {exc}")
+        if probe.returncode != 0 or probe.stdout.strip() != "true":
+            self.skipTest("clean git export parity requires a git worktree")
+        profiles_doc = json.loads(
+            (ROOT / "coordination/evidence/orchestration/input-profiles.json").read_text(encoding="utf-8")
+        )
+        public_profile = profiles_doc["profiles"]["public_checkout"]
+        self.assertEqual(sorted(public_profile["inputs"]), expected_paths)
+        with _scratch_dir() as td:
+            export = Path(td)
+            proc = subprocess.run(
+                ["git", "-C", str(ROOT), "checkout-index", "--all", f"--prefix={export}/"],
+                capture_output=True, text=True, timeout=60, check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(orch.detect_input_profile(export, config), "public_checkout")
+            for rel in expected_paths:
+                self.assertEqual(
+                    orch.tree_hash(export, [rel])["sha256"],
+                    public_profile["inputs"][rel],
+                    f"clean git export parity mismatch for preserve path: {rel}",
+                )
+            self.assertEqual(
+                orch.tree_hash(export, expected_paths)["sha256"],
+                public_profile["combined_input_sha256"],
+                "clean git export combined identity differs from public profile",
+            )
+
 
 class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
     @classmethod
@@ -147,12 +185,35 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             self.assertIn(required_copy, suites["boot-milestone-current"]["preserve_paths"])
         self.assertIn("boot", suites["evaluation-tests"]["copies"])
         self.assertIn("toolchain", suites["evaluation-tests"]["preserve_paths"])
+        self.assertIn("components/memory", suites["evaluation-tests"]["copies"])
+        self.assertIn("components/memory", suites["evaluation-tests"]["preserve_paths"])
+        v2 = suites["evaluation-v2-current-source"]
+        self.assertFalse(v2["default_enabled"])
+        for required_copy in ("evaluation", "boot", "toolchain", "components/memory", "coordination/scripts/heavy_job.py"):
+            self.assertIn(required_copy, v2["copies"])
+            self.assertIn(required_copy, v2["preserve_paths"])
+        self.assertEqual(v2["timeout_s"], 180)
+        self.assertEqual(v2["env"]["BLOODOS_TOOLCHAIN"], "{toolchain}")
+        self.assertEqual(v2["scope"], "explicit_warm_v2_current_source_evaluation_only_not_cold_provisioning_or_os_claim")
+        self.assertEqual([st["name"] for st in v2["steps"]], ["heavy-gate-preflight", "v2-current-source-evaluation"])
+        self.assertEqual(v2["steps"][0]["argv"][-2:], ["coordination/scripts/heavy_job.py", "preflight"])
+        self.assertIn("heavy_job.py", " ".join(v2["steps"][1]["argv"]))
+        self.assertIn("bloodos_eval.cli", v2["steps"][1]["argv"])
+        self.assertIn("--current-source-check", v2["steps"][1]["argv"])
+        self.assertIn("--out", v2["steps"][1]["argv"])
         self.assertEqual(suites["verification-memory"]["setup_dirs"], ["{home}/.cache/tmp/opencode"])
         self.assertIn("tool:strings", suites["verification-memory"]["required_prerequisites"])
         self.assertIn("components/introspection", suites["introspection-model"]["copies"])
         self.assertIn("components/sessions", suites["introspection-model"]["copies"])
-        self.assertIn("verification/introspection/probes", suites["introspection-model"]["copies"])
-        self.assertIn("verification/introspection/probes", suites["introspection-model"]["preserve_paths"])
+        self.assertIn("verification/introspection", suites["introspection-model"]["copies"])
+        self.assertIn("verification/introspection", suites["introspection-model"]["preserve_paths"])
+        for privacy_file in (
+            "verification/introspection/privacy_redaction_check.py",
+            "verification/introspection/privacy-redaction-transitions.json",
+            "verification/compatibility/privacy_redaction_check.py",
+            "verification/compatibility/privacy-redaction-transitions.json",
+        ):
+            self.assertTrue((ROOT / privacy_file).is_file(), privacy_file)
         self.assertEqual(
             [st["name"] for st in suites["introspection-model"]["steps"]],
             ["component-test-sh", "conformance-probes"],
@@ -171,6 +232,9 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
         scratch = orch._resolve_scratch_root(ROOT, self.config, None)
         self.assertNotIn(ROOT.resolve(), scratch.parents)
         self.assertNotEqual(scratch, ROOT.resolve())
+
+    def test_profiles_match_clean_git_export_parity(self) -> None:
+        self.assertCleanGitExportParity()
 
     def test_tree_hash_detects_changes(self) -> None:
         with _scratch_dir() as td:
@@ -414,7 +478,7 @@ class FaultInjectionSelfTestTests(SourceIdentityAssertions, unittest.TestCase):
                     "name": "check-heavy-env",
                     "argv": [
                         "{python}", "-B", "-c",
-                        "import os,sys; sys.exit(0 if os.environ.get('BLOODOS_HEAVY_SERIAL')=='1' and os.environ.get('BLOODOS_BUILD_JOBS')=='1' else 9)",
+                        "import os,sys; req={'BLOODOS_HEAVY_SERIAL':'1','BLOODOS_BUILD_JOBS':'1','MAKEFLAGS':'-j1','MFLAGS':'-j1','CMAKE_BUILD_PARALLEL_LEVEL':'1','CARGO_BUILD_JOBS':'1','GOMAXPROCS':'1'}; sys.exit(0 if all(os.environ.get(k)==v for k,v in req.items()) else 9)",
                     ],
                 }],
             }
@@ -422,7 +486,16 @@ class FaultInjectionSelfTestTests(SourceIdentityAssertions, unittest.TestCase):
                 "bounds": {"default_timeout_s": 5, "max_timeout_s": 10, "max_total_duration_s": 30, "max_output_bytes": 10000},
                 "suites": [suite],
             }
-            with mock.patch.dict(os.environ, {"BLOODOS_HEAVY_SERIAL": "1", "BLOODOS_BUILD_JOBS": "1"}, clear=False):
+            heavy_env = {
+                "BLOODOS_HEAVY_SERIAL": "1",
+                "BLOODOS_BUILD_JOBS": "1",
+                "MAKEFLAGS": "-j1",
+                "MFLAGS": "-j1",
+                "CMAKE_BUILD_PARALLEL_LEVEL": "1",
+                "CARGO_BUILD_JOBS": "1",
+                "GOMAXPROCS": "1",
+            }
+            with mock.patch.dict(os.environ, heavy_env, clear=False):
                 result = orch._execute_suite(
                     suite,
                     root=root,

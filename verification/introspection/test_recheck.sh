@@ -145,6 +145,8 @@ for probe in \
 done
 
 echo "== historical evidence preservation check =="
-( cd "$REPO" && sha256sum -c "$HERE/evidence-recheck/historical-preserved.sha256" ) \
+( cd "$REPO" && python3 -B "$HERE/privacy_redaction_check.py" \
+    --root "$REPO" \
+    --manifest "$HERE/evidence-recheck/historical-preserved.sha256" ) \
     > "$EVID/historical-preserved-unchanged.log"
 echo "recheck scope: host Blood VM/native policy model only; not I5/I2/G3/G6 conformance"

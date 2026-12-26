@@ -6,10 +6,10 @@
 
 ## Runs
 
-- **left**: `/home/srijan/development/bloodos/evaluation/results/compare-smoke-a` run `bloodos-eval-20261226T083023Z-f6d3fa` groups=2
+- **left**: `<repo>/evaluation/results/compare-smoke-a` run `bloodos-eval-20261226T083023Z-f6d3fa` groups=2
   - group `host-local::mock-scripted::mock-deterministic-v1::mock` target `host-local` scope `host-process-baseline` hardware `d5834abdab4bafcf` results=1
   - group `host-local::suite::none::suite` target `host-local` scope `host-process-baseline` hardware `d5834abdab4bafcf` results=2
-- **right**: `/home/srijan/development/bloodos/evaluation/results/compare-smoke-b` run `bloodos-eval-20261226T083023Z-c65bd4` groups=2
+- **right**: `<repo>/evaluation/results/compare-smoke-b` run `bloodos-eval-20261226T083023Z-c65bd4` groups=2
   - group `host-local::mock-scripted::mock-deterministic-v1::mock` target `host-local` scope `host-process-baseline` hardware `d5834abdab4bafcf` results=1
   - group `host-local::suite::none::suite` target `host-local` scope `host-process-baseline` hardware `d5834abdab4bafcf` results=2
 

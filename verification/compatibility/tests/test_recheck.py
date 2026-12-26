@@ -46,16 +46,22 @@ def load_recheck():
     return mod
 
 
+def load_privacy_check():
+    spec = importlib.util.spec_from_file_location(
+        "compat_privacy_check", HERE.parent.parent / "privacy_redaction_check.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 class HistoricalEvidenceTests(unittest.TestCase):
     def test_historical_report_evidence_and_old_verifier_preserved(self):
         self.assertTrue(REC.is_file(), REC)
-        lines = [ln for ln in REC.read_text().splitlines() if ln.strip()]
-        self.assertGreaterEqual(len(lines), 10)
-        for line in lines:
-            digest, rel = line.split(None, 1)
-            p = ROOT / rel
-            self.assertTrue(p.is_file(), rel)
-            self.assertEqual(sha_file(p), digest, rel)
+        privacy = load_privacy_check()
+        results = privacy.verify_manifest(ROOT, REC, privacy.load_mapping())
+        self.assertGreaterEqual(len(results), 10)
+        failed = [(rel, reason) for rel, ok, reason in results if not ok]
+        self.assertEqual([], failed)
         self.assertTrue((ROOT / "verification/compatibility/scripts/run-historical.sh").is_file())
 
 

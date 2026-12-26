@@ -147,16 +147,36 @@ The validator is stdlib-only, offline, and read-only. It checks:
   prototype component models (sessions, recovery, memory); they are not
   booted/integrated OS enforcement, durability, or guest-memory evidence.
 - [`boot/`](../boot/test.sh) and [`toolchain/boot_emit/`](../toolchain/boot_emit/main.blood)
-  are the **historical** boot milestone (independently verified narrow QEMU
-  multiboot/debug-exit fixture), not a kernel/userland desktop or next-iteration
-  implementation. Independent verification in
-  [`verification/boot/REPORT.md`](../verification/boot/REPORT.md) confirms the
-  narrow fixture and records findings (`RC-BOOT-01` through `RC-BOOT-04`) tracked
-  for `boot-next-iteration`; they remain marked `open_next_iteration`. The
-  historical milestone relies on the temporary Blood seed/host toolchain tracked
-  in [`temporary-dependencies.json`](temporary-dependencies.json).
-- [`evaluation/`](../evaluation/README.md) is a validated host-process framework
-  baseline only; no booted BloodOS/T3OS/Ubuntu OS-image comparison exists yet.
+  contain the completed **v2 freestanding** boot milestone with separately
+  preserved historical-v1 artifacts and reports. Independent static review
+  ([`V2-STATIC-REVIEW.md`](../verification/boot/V2-STATIC-REVIEW.md)), the
+  static-hardening pass, and the independent warm heavy rerun
+  ([`V2-HEAVY-RERUN.md`](../verification/boot/V2-HEAVY-RERUN.md)) verify the
+  documented static scope, `boot/test.sh` 53/53 under a verified heavy-job
+  scope, rebuilt v2 artifact pins, QEMU controls, and GDB handoff/bitmap/trap
+  checks. Cold provisioning/build reproducibility and remaining hardening/
+  runtime limits in [`boot/V2-RUNTIME-FOLLOWUP.md`](../boot/V2-RUNTIME-FOLLOWUP.md)
+  stay open under `RC-BOOT-V2-01`; historical findings `RC-BOOT-01` through
+  `RC-BOOT-04` remain tracked for `boot-next-iteration`. This is not a general
+  kernel/userland desktop, hardware, or serial-readiness claim, and it relies on
+  the temporary Blood seed/host toolchain tracked in
+  [`temporary-dependencies.json`](temporary-dependencies.json).
+- [`evaluation/`](../evaluation/README.md) is a validated host-process
+  framework with a bounded QEMU boot-fixture adapter, preserved historical
+  legacy-v1 artifact-only smoke mode, and an explicit fail-closed warm v2
+  current-source evaluation. The recorded `current_source_v2_pass`
+  ([`evidence.json`](../evaluation/results/blood-current-source-v2-check/evidence.json))
+  verifies warm toolchain/source closure, 53/53 boot checks, exact QEMU outcomes,
+  and rebuilt v2 pins under a verified heavy gate; cold provisioning remains
+  pending and no booted BloodOS/T3OS/Ubuntu OS-image comparison exists yet.
+  Frozen `evaluation/results/` is publication-sanitized and hash-pinned under
+  [`PUBLICATION_SANITIZATION.md`](../evaluation/results/PUBLICATION_SANITIZATION.md)
+  and `FROZEN_MANIFEST.json`. `verification/` evidence was likewise host-path
+  sanitized under
+  [`PRIVACY-REDACTIONS.md`](../verification/PRIVACY-REDACTIONS.md); the
+  verification owner completed the compatibility/introspection consumer edits
+  and pinned transition manifests, which the coordination profiles cover as
+  final trees, without claiming verification suites were newly rerun here.
 - [`compatibility/`](../compatibility/selection.json) currently contains initial
   package selection and static parser/fetch scripts; it does not yet prove any
   Ubuntu package/ABI/runtime compatibility.
@@ -202,14 +222,25 @@ missing), and `skipped` (optional prerequisite missing). History is precise:
 manifest 256035da...), rejecting substitution either way and extra/unlisted
 entries recursively. Opt-in `boot-milestone-current` copies the v2
 boot/toolchain source rebuild plus the self-gating `heavy_job.py` and required
-`components/memory` mirror; static-hardening/runtime-followup evidence and
-pending independent v2 recheck are tracked under `RC-BOOT-V2-01` and do not
-turn lane evidence into an OS claim. Structured introspection F1-F3/R1-R4
-component implementation, preserved historical probes, and pending independent
-R2 verdict are tracked under `RC-COMP-INTRO-01`. Evidence, public/hydrated
-profiles, opt-in residuals, and temporary host tooling removal are documented
-in [`evidence/orchestration/README.md`](evidence/orchestration/README.md) and
+`components/memory` mirror; static-hardening, independent warm heavy rerun, and
+remaining cold/hardening limits are tracked under `RC-BOOT-V2-01` and do not
+turn lane evidence into an OS claim. Opt-in
+`evaluation-v2-current-source` copies `evaluation`, `boot`, `toolchain`,
+`components/memory`, and `heavy_job.py`, then runs the fail-closed warm
+current-source evaluation under the verified heavy gate without nested scopes;
+cold provisioning remains out of scope. Structured introspection F1-F3/R1-R4
+implementation and scope rechecks are independently verified closed at host
+policy-model scope under `RC-COMP-INTRO-01`, while historical probes/reports
+remain preserved and superseded expectations are not claimed green. Evidence,
+public/hydrated profiles, opt-in residuals, and temporary host tooling removal
+are documented in
+[`evidence/orchestration/README.md`](evidence/orchestration/README.md) and
 [`temporary-dependencies.json`](temporary-dependencies.json) (`TD-11`).
+Public/hydrated profiles hash the current sanitized `evaluation/` and final
+`verification/` preserved trees, including the compatibility/introspection
+privacy checkers and transition manifests; verification suites are still not
+claimed newly rerun here. Out-of-lane architecture consumer pins remain their
+owner's responsibility.
 
 ## Maintenance rules
 

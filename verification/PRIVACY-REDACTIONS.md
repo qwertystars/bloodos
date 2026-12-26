@@ -100,3 +100,150 @@ public profile pin or hash manifest references these newly added files.
 | `verification/boot/v2-heavy-rerun-evidence/warm-toolchain-check.log` | 1513 | 1513 | `233a11b72aa094a3e475012a254b945a9d4111f8ca8ad923e51d1324b4464ecc` | `0533001aaac229f11a57a3d5f873e97d89a1ed3593f98cee623edd6f776967b5` |
 | `verification/boot/V2-HEAVY-VERIFY.md` | 11479 | 11480 | `0737c10fc1725e3fc41b2cb584253e3845d2875ddc76483d40be6a5d2a36aece` | `188fe1727e2159c815ab6055897fab0858977b7d1b71b047569b9504a4421eda` |
 | `verification/boot/V2-HEAVY-RERUN.md` | 9336 | 9337 | `28377ea289847576361abdd6d7a9099f7f1137c8bba64436584869fff0d532bd` | `a569940cb20a165ca7f61967590a9eb9a5ede718ea12b57ba976ecc203c2c399` |
+
+## Tracked `verification/` evidence host-path cleanup (uncommitted, 2026-12-26)
+
+Scope: tracked `verification/` recorded logs/evidence text only. All in-progress
+untracked `verification/boot/COLD-PROVISION-HARNESS.md`,
+`cold-provision-evidence/`, `cold-provision-harness.sh`, and
+`cold-provision-logcap.py` files were left untouched. Other lanes were not
+edited.
+
+- **Modified:** 200 tracked verification files; 3,829 placeholder replacements:
+  - 3,554 `/home/<actual>` home paths -> `/home/<user>`
+  - 142 `user-<numeric>.slice` + 108 `user@<numeric>.service` fragments ->
+    `<uid>`
+  - 8 `/run/user/<numeric>` runtime paths -> `/run/user/<uid>`
+  - 13 `bloodos-heavy-<numeric>.scope` scope UIDs -> `<uid>`
+  - 4 `uid <numeric>` recorded error-message UIDs -> `uid <uid>`
+- **Protected / excluded from redaction:**
+  - Program behavior (1 file, unchanged):
+    `verification/orchestration/reproduce_heavy_job_recheck.py`.
+  - Historical hash-claim manifests/logs (13 files, unchanged):
+    `verification/boot/evidence/artifact-hashes.log`,
+    `verification/elf/evidence/{inputs,placement-inputs,recheck-inputs}-sha256.log`,
+    `verification/introspection/evidence/inputs-sha256.log`,
+    `verification/memory/{evidence,recheck/evidence,recheck/evidence-v2}/inputs-sha256.log`,
+    `verification/orchestration/evidence/isolation/shared-toolchain-key-{before,after}.sha256`,
+    `verification/orchestration/recheck-evidence/snapshot-target-sha256.txt`,
+    `verification/sessions/{evidence,evidence-recheck}/inputs-sha256.log`.
+  - Example-only files/lines: `verification/memory/RECHECK.md`,
+    `verification/memory/RECHECK-UPDATE.md`,
+    `verification/orchestration/HEAVY-JOB-REVIEW.md` (unchanged), plus the
+    reproduction-command example line retained in
+    `verification/memory/REPORT.md`.
+- **Originals preserved privately:** 200 files under
+  `~/.cache/tmp/opencode/bloodos-verification-privacy-originals-20261226/`
+  (`0700` directory, `0600` files), outside the repository.
+- **Full machine-readable transformation map (old/new SHA-256, bytes, counts)
+  and reference mapping:**
+  [`VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json`](VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json).
+- **Affected active integrity references for reconciliation** (intentionally
+  left unchanged; historical hash claims not rewritten): 29 tracked files
+  reference pre-redaction hashes of modified evidence, including active
+  consumers `architecture/check_references.py` (hardcoded recovery-log pins),
+  `verification/introspection/test_recheck.sh` and `test_r2.sh`
+  (`historical-preserved.sha256` checks), `verification/compatibility/run.sh`
+  and `run-service-providers.sh` (`historical-hashes.sha256` /
+  `prior-verification-hashes.sha256` checks), `verification/elf/run_placement.sh`
+  / `run_recheck.sh`, and `verification/memory/recheck/exercise_isolated.sh`.
+  Full reference file list with reference counts is in the manifest JSON
+  (`affected_active_integrity_references.references`). Reconciliation/refresh
+  is deferred until owner approval and coordination profile refresh; no commit
+  or history rewrite was performed.
+
+### Active consumer repair and pinned transition manifests (uncommitted, 2026-12-26)
+
+Active `verification/` consumers now validate historical hash claims against
+strict, path-keyed old-to-new transition manifests pinned by exact SHA-256.
+Historical hash-claim manifests remain byte-for-byte unchanged; unapproved
+file changes, changed manifest claims, duplicate entries, unsafe paths, and
+tampered transition manifests fail closed.
+
+- **Compatibility lane:**
+  - Checker: `verification/compatibility/privacy_redaction_check.py`
+  - Public transition manifest:
+    `verification/compatibility/privacy-redaction-transitions.json`
+    (mapping id `verification-compatibility-redaction-transitions-20261226`,
+    SHA-256 `d54bcf1361d2c23ddd9d70b84f9098b05b4fd7e03e8138f0ac1af3113ac8138d`,
+    6 exact transitions: 4 redacted logs plus the 2 previously pinned consumer
+    scripts `run.sh` and `tests/test_recheck.py`)
+  - Updated consumers: `verification/compatibility/run.sh`,
+    `verification/compatibility/run-service-providers.sh`,
+    `verification/compatibility/tests/test_recheck.py`,
+    `verification/compatibility/tests/test_service_providers_recheck.py`
+- **Introspection lane:**
+  - Checker: `verification/introspection/privacy_redaction_check.py`
+  - Public transition manifest:
+    `verification/introspection/privacy-redaction-transitions.json`
+    (mapping id `verification-introspection-redaction-transitions-20261226`,
+    SHA-256 `9014af678ac21416e9b38c9dfd8ca1033b72feef6a906a1c94d7986d682ffebc`,
+    33 exact transitions: 31 redacted evidence logs plus the 2 consumer scripts
+    `test_recheck.sh` and `test_r2.sh`)
+  - Updated consumers: `verification/introspection/test_recheck.sh`,
+    `verification/introspection/test_r2.sh`
+- **Tests:** `verification/tests/test_privacy_redaction_consumers.py`
+  (real manifests, tamper rejection, transition schema/path sanitization, and
+  isolated lane-copy checks).
+- **Isolated-copy dependencies checked:**
+  - `verification-compatibility` already copies `verification/compatibility`;
+    both new compatibility files are inside that copy root, so no new copy
+    path or tool prerequisite is needed.
+  - `introspection-model` copies only `verification/introspection/probes` and
+    does not run `test_recheck.sh` or `test_r2.sh`. If those scripts are added
+    to an isolated-copy suite, the new dependencies to copy are
+    `verification/introspection/privacy_redaction_check.py` and
+    `verification/introspection/privacy-redaction-transitions.json` (in
+    addition to the existing script/evidence/tests/probes/components paths;
+    copying the whole `verification/introspection` lane covers them).
+  - Memory, ELF, sessions, recovery, and orchestration active scripts were
+    checked: none parse historical hash-manifest entries at runtime (they only
+    hash current files or pass historical manifests as input files), so no
+    consumer edits or new copy paths are needed there.
+- **Coordination reconciliation path list (not edited outside owned lane):**
+  - New pinned files: `verification/compatibility/privacy_redaction_check.py`,
+    `verification/compatibility/privacy-redaction-transitions.json`,
+    `verification/introspection/privacy_redaction_check.py`,
+    `verification/introspection/privacy-redaction-transitions.json`,
+    `verification/tests/test_privacy_redaction_consumers.py`.
+  - Changed consumer scripts: `verification/compatibility/run.sh`,
+    `verification/compatibility/run-service-providers.sh`,
+    `verification/compatibility/tests/test_recheck.py`,
+    `verification/compatibility/tests/test_service_providers_recheck.py`,
+    `verification/introspection/test_recheck.sh`,
+    `verification/introspection/test_r2.sh`.
+  - Unchanged historical claims that now contain old hashes of changed
+    consumer scripts (resolved by the lane transition manifests above, pending
+    coordination/architecture reconciliation):
+    `verification/compatibility/service-providers-evidence/prior-verification-hashes.sha256`,
+    `verification/introspection/evidence-r2/historical-preserved.sha256`,
+    `verification/introspection/evidence-r2/run-inputs.sha256`.
+  - Existing coordination/architecture consumers outside this lane
+    (for example `architecture/check_references.py`) must refresh their
+    allowed-transition/profile pins for these paths before staging.
+
+### Final publication audit and remaining historical caveats (2026-12-26)
+
+The audited publication snapshot keeps the historical hash claims intact and
+excludes all untracked `verification/boot/COLD-PROVISION-*` and
+`verification/boot/cold-provision-*` work. The compatibility and introspection
+consumer repairs, pinned transition manifests, final sanitized verification
+trees, frozen evaluation results, architecture pins, and coordination
+public/hydrated profiles are published together.
+
+- **Verified absent from the staged publication tree:** actual hostname, boot
+  ID (dashed and canonical forms), machine ID, raw transient session-scope
+  UUIDs, and newly introduced home paths or username tokens.
+- **Remaining historical/example caveats (preserved intentionally):**
+  - The 13 protected historical hash-claim manifests/logs listed above retain
+    their original path text, including historical home/username paths, so their
+    historical hash claims remain byte-for-byte truthful.
+  - `verification/memory/REPORT.md` retains one reproduction-command example
+    line containing the historical home path.
+  - `verification/boot/evidence/strace-boot-emit-build.log` retains two
+    pre-existing bare username tokens in original strace argument lines, while
+    all recorded home paths and raw session-scope identifiers in that log were
+    replaced with placeholders.
+- These residuals are confined to protected historical hash claims or explicit
+  example/strace lines and contain no actual hostname, boot ID, machine ID, or
+  raw session-scope identifier.

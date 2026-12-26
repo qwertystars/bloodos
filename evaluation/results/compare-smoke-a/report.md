@@ -84,15 +84,15 @@ Total results: **3** — pass 3, fail 0, skipped 0, error 0, timeout 0. Scored p
 ## Temporary tooling removal
 
 - Registered temporary paths created: **4**; all removed: **True**; removal verified: **True**.
-- Outside-repo scratch under approved `/home/srijan/.cache/tmp/opencode`: count **4**, removed verified **True**.
+- Outside-repo scratch under approved `<approved-temp>`: count **4**, removed verified **True**.
 - Leftovers: none; forbidden external tooling created outside evaluation/ and approved temp: **0** .
 - Ledger: `removal_ledger.json` — Temporary scratch is registered under the approved ~/.cache/tmp/opencode tree or evaluation-owned temp and verified removed; no packages/system changes were installed; no scratch or __pycache__ remains in the lane.
 
 ## Evidence files and reproducibility
 
 - `plan.json` sha256 `d58732cfcd32893c0f320d2c89f5d406ead51bf99b7368c0fea13634ba2aae47` (5349 bytes)
-- `results.jsonl` sha256 `3ce0d63575db66e6d986d8d17c6fe7e4f434c9477f9c26429fc0262244b75d96` (22138 bytes)
-- `removal_ledger.json` sha256 `2e919a1b1b3f7d7037093e2f03a9ae9e9c1f1222d82f18074d7bdebd6a4166c2` (3219 bytes)
+- `results.jsonl` sha256 `466b67f811c7ed6820323b1ab4dd824eb9acedd3ab72b6046efbb4daed6fee90` (22138 bytes)
+- `removal_ledger.json` sha256 `b8cdc0e31aa7dcfab4d4516a24aae7d7ddc73f6ef21279ee0e1a376764963fed` (3219 bytes)
 - `raw/` (8 files)
 - `run.json / summary.json / report.md` — run metadata, machine-readable summary and this report (written/updated at run completion)
 

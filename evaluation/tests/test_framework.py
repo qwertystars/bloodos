@@ -1022,61 +1022,130 @@ class BloodPayloadSmokeTests(unittest.TestCase):
             self.assertTrue(ev["temporary_tooling"]["outside_repo_scratch_removed"])
             self.assertEqual(ev["temporary_tooling"]["leftovers"], [])
 
-    def test_current_source_integration_check_fail_closed_no_skip_no_fallback(self) -> None:
-        out = self.root / "current-source"
-        rc = cli.main(["blood-smoke", "--current-source-check", "--out", str(out)])
-        ev = json.loads((out / "evidence.json").read_text())
-        self.assertEqual(ev["kind"], "blood_current_source_check")
-        self.assertTrue(ev["current_source_rebuild_attempted"])
-        self.assertFalse(ev["skipped"])
-        self.assertTrue(ev["labels"]["current_source_integration_check"])
-        self.assertEqual(ev["labels"]["evidence_scope"], blood_smoke.CURRENT_SOURCE_EVIDENCE_SCOPE)
-        self.assertFalse(ev["historical_artifacts_used"])
-        self.assertFalse(ev["historical_artifact_substitution_used"])
-        self.assertFalse(ev["legacy_emitter_fallback_used"])
-        self.assertFalse(ev["labels"]["historical_artifact_substitution_used"])
-        self.assertFalse(ev["labels"]["legacy_emitter_fallback_used"])
-        self.assertFalse(ev["labels"]["skipped"])
-        self.assertFalse(ev["labels"]["os_boot_measured"])
-        self.assertFalse(ev["labels"]["os_image_booted"])
-        # Exact dependencies recorded.
-        deps = ev["dependencies"]
-        self.assertTrue(deps["blood_compiler"]["available"])
-        self.assertEqual(deps["blood_compiler"]["sha256"], "94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654")
-        self.assertIn("blood 0.0.23", " ".join(deps["blood_compiler"]["version"] or []))
-        self.assertTrue(deps["sources"]["boot_test_sh"]["exists"])
-        self.assertEqual(len(deps["sources"]["trees"]), 3)
-        self.assertTrue(all("tree_sha256" in tree for tree in deps["sources"]["trees"].values()))
-        self.assertGreaterEqual(len(deps["exact_dependency_report"]), 6)
-        if ev["status"] != "current_source_pass":
+    def test_v2_artifacts_structure_and_boot_test_log_parser(self) -> None:
+        repo = EVAL_DIR.parent
+        image = repo / "boot/out/boot-image.elf"
+        payload = repo / "boot/out/kernel-payload.elf"
+        self.assertTrue(image.is_file())
+        self.assertTrue(payload.is_file())
+        self.assertEqual(util.sha256_file(image), blood_smoke.V2_BOOT_IMAGE_SHA256)
+        self.assertEqual(util.sha256_file(payload), blood_smoke.V2_KERNEL_PAYLOAD_SHA256)
+        image_bytes = image.read_bytes()
+        payload_bytes = payload.read_bytes()
+        img_struct = blood_smoke.parse_blood_multiboot_structure_v2(image_bytes)
+        self.assertTrue(img_struct["valid_header"], msg=json.dumps(img_struct, sort_keys=True))
+        self.assertEqual(img_struct["multiboot_flags"], 2)
+        self.assertTrue(img_struct["multiboot_checksum_zero_mod_2_32"])
+        self.assertEqual(img_struct["multiboot_header_offset"], 0x1000)
+        self.assertEqual(img_struct["e_entry"], 0x100010)
+        self.assertEqual(len(img_struct["segments"]), 5)
+        for seg in img_struct["segments"]:
+            self.assertIn(seg["flags"], (4, 5, 6))
+            self.assertEqual(seg["flags"] & 7, seg["flags"])
+            self.assertFalse(bool(seg["flags"] & 1) and bool(seg["flags"] & 2))
+        pay_struct = blood_smoke.parse_blood_payload_structure_v2(payload_bytes, payload_image_bytes=image_bytes, image_segments=img_struct["segments"])
+        self.assertTrue(pay_struct["valid_header"], msg=json.dumps(pay_struct, sort_keys=True))
+        self.assertEqual(pay_struct["e_entry"], 0x402000)
+        self.assertFalse(pay_struct["has_dynamic_or_interp"])
+        # Log parser recognizes complete v2 boot/test.sh outcomes and fails closed on missing lines.
+        evidence_log = repo / "boot/evidence/v2-test-run.txt"
+        if evidence_log.is_file():
+            parsed = blood_smoke._parse_boot_test_log(evidence_log.read_text(encoding="utf-8"))
+            self.assertTrue(parsed["summary_present"])
+            self.assertEqual(parsed["summary_failed"], 0)
+            self.assertGreaterEqual(parsed["summary_passed"], 53)
+            self.assertTrue(parsed["all_qemu_outcomes_pass"], msg=json.dumps(parsed["qemu_outcomes"], sort_keys=True))
+            self.assertTrue(parsed["all_required_markers_pass"], msg=json.dumps(parsed["required_markers"], sort_keys=True))
+        sample = "\n".join(
+            [f"PASS {m}" for _, m in [("", "guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present")]]
+            + [
+                "PASS QEMU version pinned (QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4))",
+                "PASS provisioned patched freestanding compiler and std-store",
+                "PASS guest memory.blood matches pinned component source",
+                "PASS positive memory-handoff QEMU boot (-m 64M) (exit 85)",
+                "PASS positive memory-handoff QEMU boot (-m 96M) (exit 85)",
+                "PASS positive memory-handoff QEMU boot (-m 128M) (exit 85)",
+                "PASS negative Blood payload QEMU boot (exit 83)",
+                "PASS overflow trap IDT handler QEMU boot (integer_overflow=1 -> exit 3) (exit 3)",
+                "PASS skip-call control QEMU boot (exit 1)",
+                "PASS emitter --hang control is bounded by timeout (exit 124)",
+                "PASS QEMU rejects raw ELF64 payload (exit 1)",
+                "PASS raw ELF64 rejection diagnostic matches QEMU loader",
+                "PASS image multiboot header/checksum, PT_LOAD alignment and payload byte-copy verified",
+                "PASS artifact hashes match pinned boot/expected-sha256sums",
+                "PASS published boot/out/boot-image.elf, kernel-payload.elf and SHA256SUMS",
+                "boot/test: 53 passed, 0 failed",
+            ]
+        )
+        parsed_sample = blood_smoke._parse_boot_test_log(sample)
+        self.assertEqual(parsed_sample["summary_failed"], 0)
+        self.assertTrue(parsed_sample["all_qemu_outcomes_pass"])
+        self.assertTrue(parsed_sample["all_required_markers_pass"])
+        broken = blood_smoke._parse_boot_test_log("PASS negative Blood payload QEMU boot (exit 83)\nboot/test: 1 passed, 1 failed")
+        self.assertFalse(broken["all_qemu_outcomes_pass"])
+        self.assertEqual(broken["summary_failed"], 1)
+
+    def test_current_source_v2_gate_required_fail_closed_no_nested_scope(self) -> None:
+        # Simulate being outside the verified heavy scope even if the unit test process
+        # happens to inherit one: remove serial env keys so the gate check refuses closed.
+        saved = {k: os.environ.get(k) for k in blood_smoke.V2_HEAVY_SERIAL_ENV}
+        try:
+            for k in blood_smoke.V2_HEAVY_SERIAL_ENV:
+                os.environ.pop(k, None)
+            out = self.root / "current-v2-gate"
+            rc = cli.main(["blood-smoke", "--current-source-check", "--out", str(out)])
             self.assertEqual(rc, 1)
+            ev = json.loads((out / "evidence.json").read_text())
+            self.assertEqual(ev["kind"], blood_smoke.V2_CURRENT_SOURCE_KIND)
+            self.assertEqual(ev["status"], "current_source_v2_gate_required")
             self.assertTrue(ev["failure_closed"])
-            self.assertIn(ev["status"], {"current_source_failure", "current_source_timeout"})
-            cf = ev["current_failure"]
-            self.assertIsNotNone(cf)
-            self.assertIsNotNone(cf.get("diagnostic_excerpt"))
-            if ev["status"] == "current_source_timeout":
-                self.assertTrue(cf.get("timed_out") or "timeout" in (ev.get("failure_reason") or ""))
-            if ev["failure_reason"].startswith("current_source_command_failed:blood_check_kernel"):
-                self.assertEqual(cf["command"], "blood_check_kernel")
-                self.assertEqual(cf["exit_code"], 1)
-                self.assertIn("std.PhysRegion", cf["diagnostic_excerpt"])
-                self.assertIn("unbound_name", cf["diagnostic_excerpt"])
-            self.assertTrue(ev["commands_executed"])
-            self.assertTrue(ev["commands_executed"][0]["log_artifact"].startswith("artifacts/"))
+            self.assertFalse(ev["skipped"])
+            self.assertEqual(ev["labels"]["evidence_scope"], blood_smoke.V2_CURRENT_SOURCE_EVIDENCE_SCOPE)
+            self.assertFalse(ev["labels"]["heavy_gate_verified"])
+            self.assertFalse(ev["labels"]["nested_scope_launched"])
+            self.assertFalse(ev["labels"]["current_source_rebuild_attempted"])
+            self.assertFalse(ev["labels"]["historical_artifact_substitution_used"])
+            self.assertFalse(ev["labels"]["legacy_emitter_fallback_used"])
+            self.assertFalse(ev["labels"]["skipped"])
+            self.assertFalse(ev["labels"]["os_boot_measured"])
+            self.assertFalse(ev["heavy_gate"]["verified"])
+            self.assertFalse(ev["heavy_gate"]["nested_scope_launched"])
+            self.assertIn("heavy_gate_required", ev["failure_reason"])
+            self.assertEqual(ev["commands_executed"], [])
+            self.assertIsNone(ev["boot_test_sh_run"])
+            self.assertEqual(ev["independent_sandboxed_qemu_outcomes"], [])
+            self.assertFalse(ev["dependencies"]["cold_provisioning_invoked"])
+            self.assertFalse(ev["dependencies"]["historical_artifacts_used"])
+            self.assertFalse(ev["dependencies"]["legacy_emitter_fallback_used"])
+            self.assertTrue(ev["temporary_tooling"]["all_removed"])
+            self.assertEqual(ev["temporary_tooling"]["leftovers"], [])
+            self.assertTrue(Path(out / "removal_ledger.json").is_file())
+            self.assertIn("heavy gate", (out / "report.md").read_text().lower())
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def test_v2_warm_toolchain_validation_readonly(self) -> None:
+        repo = EVAL_DIR.parent
+        toolchain = Path(os.environ.get("BLOODOS_TOOLCHAIN") or blood_smoke.DEFAULT_TOOLCHAIN_ROOT)
+        warm = blood_smoke._validate_warm_provisioned_toolchain(toolchain)
+        if not warm["exists"]:
+            # Do not silently skip assertions if warm cache is missing; this test documents
+            # the explicit fail-closed behavior instead.
+            self.assertFalse(warm["valid"])
+            self.assertIn("dependency_missing", warm.get("failure_reason") or "")
         else:
-            self.assertEqual(rc, 0)
-            self.assertFalse(ev["failure_closed"])
-            self.assertEqual([c["case_id"] for c in ev["qemu_smoke_cases"]], ["current_source_positive", "current_source_negative_41", "current_source_skip_call", "current_source_raw_elf64_rejected"])
-            self.assertTrue(all(c["status"] == "pass" for c in ev["qemu_smoke_cases"]))
-        # Artifact log hashes match persisted files alive in the output dir.
-        for a in ev["artifacts"]["files"]:
-            p = out / a["path"]
-            self.assertTrue(p.exists(), msg=a["path"])
-            self.assertEqual(util.sha256_file(p), a["sha256"])
-        self.assertFalse(ev["temporary_tooling"]["leftovers"])
-        self.assertTrue(ev["temporary_tooling"]["outside_repo_scratch_removed"])
-        self.assertEqual(ev["temporary_tooling"]["external_tooling_created"], [])
+            self.assertTrue(warm["valid"], msg=json.dumps(warm, sort_keys=True))
+            self.assertEqual(warm["compiler_sha256"], blood_smoke.V2_COMPILER_SHA256)
+            self.assertEqual(warm["std_store_sysroot_sha256"], blood_smoke.V2_STD_STORE_SHA256)
+            self.assertFalse(warm["cold_provisioning_invoked"])
+            self.assertTrue(warm["warm_only"])
+        ext = blood_smoke._validate_external_toolchain_inputs(toolchain)
+        if Path(toolchain / "source/blood-main-full.tar.gz").is_file():
+            self.assertTrue(ext["all_verified"], msg=json.dumps(ext, sort_keys=True))
 
 
 if __name__ == "__main__":

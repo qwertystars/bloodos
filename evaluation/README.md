@@ -47,6 +47,10 @@ outside the repository under the approved `~/.cache/tmp/opencode/bloodos-eval` t
 and removed after every instance/run; `removal_ledger.json` registers every temporary
 path and verifies removal. Persistent evidence artifacts live under `evaluation/results/`
 or `evaluation/human-packets/`; no scratch or `__pycache__` is left in the lane.
+Public evidence is minimized via `bloodos_eval/publicize.py` (no hostnames,
+usernames/home paths, raw scope/cgroup IDs, numeric UIDs, boot IDs, or git
+working-tree path listings); existing evidence is sanitized and frozen per
+`results/PUBLICATION_SANITIZATION.md` and `results/FROZEN_MANIFEST.json`.
 
 ## What is included
 
@@ -152,21 +156,26 @@ Missing or hash-mismatched historical artifacts fail closed with explicit
 dependency errors and nonzero exit; current code is never substituted for missing
 legacy source, and nothing is silently skipped.
 
-### 2. Explicit fail-closed current-source integration check (`--current-source-check`)
+### 2. Explicit fail-closed v2 current-source evaluation (`--current-source-check`)
 
-`python3 -B -m bloodos_eval.cli blood-smoke --current-source-check --out DIR`
-copies the **current** `boot/kernel`, `boot/tests/negative`, and
-`toolchain/boot_emit` sources into isolated scratch, uses the pinned Blood compiler
-with isolated `BLOOD_CACHE_DIR` (0700), runs check/build/emit and sandboxed QEMU
-exact-exit cases, and reports exact dependencies (compiler path/hash/version,
-source tree hashes, `boot/test.sh` hash, llvm-bin path, QEMU/bwrap availability)
-and the first current failure. It never uses historical artifacts, never falls back
-to the legacy emitter, and never skips: missing dependencies/source or build/test
-failure returns nonzero with `failure_closed=true` and `skipped=false`. On the
-current snapshot it fails at `blood_check_kernel` (rc 1) because current
-`boot/kernel` uses `std.PhysRegion` unknown to pinned Blood v0.0.23; see
-`evaluation/results/blood-current-source-check/report.md`. Historical evidence
-under `evaluation/results/blood-payload-smoke/` is preserved and never rewritten.
+`PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli blood-smoke --current-source-check --out DIR`
+must run as the verified child of the default heavy gate
+(`python3 -B coordination/scripts/heavy_job.py run -- …` after preflight). Outside a
+verified `bloodos-heavy-<uid>.scope` it fails closed with
+`current_source_v2_gate_required` and never launches a nested scope. Inside the
+scope it validates and copies the warm provisioned freestanding compiler/std-store
+(`freestanding-toolchain/c2db3cd7…`), hashes the v2 pins (`809ddf3f…`/`fa6144fd…`,
+`boot/test.sh`, memory mirror `8ec4dc1f…`, patch `c2db3cd7…`, external tarball/seed/
+temp-deps), copies the complete v2 source closure into isolated scratch, runs the
+copied `boot/test.sh` (no repo `boot/out` writes, no cold provisioning, no legacy
+fallback/substitution), then independently runs sandboxed QEMU outcomes: positive
+`-m 64M/96M/128M` → **85**, negative 41 → **83**, overflow trap → **3**, skip-call
+→ **1**, hang bounded timeout, raw ELF64 rejection → **1** + PVH diagnostic.
+It records exact dependencies, provenance drift, source/external hashes before/after,
+and all artifacts. See `V2_HANDOFF.md` for the required owner profile refresh and
+copy list. The old v1 current-source failure evidence under
+`evaluation/results/blood-current-source-check/` is preserved as historical; new
+v2 evidence is under `evaluation/results/blood-current-source-v2-check/`.
 
 Both modes keep `evidence_scope=blood-payload-smoke-not-os` and labels
 `serial_readiness_verified=false`, `os_boot_measured=false`,

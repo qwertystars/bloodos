@@ -36,15 +36,15 @@
     },
     "fixed_scope_inactive": {
       "activating": {
-        "detail": "exit=75: heavy job lock busy: fixed per-user transient scope bloodos-heavy-1000.scope is already active; refusing to run concurrently",
+        "detail": "exit=75: heavy job lock busy: fixed per-user transient scope bloodos-heavy-<uid>.scope is already active; refusing to run concurrently",
         "result": "LockBusyError"
       },
       "active": {
-        "detail": "exit=75: heavy job lock busy: fixed per-user transient scope bloodos-heavy-1000.scope is already active; refusing to run concurrently",
+        "detail": "exit=75: heavy job lock busy: fixed per-user transient scope bloodos-heavy-<uid>.scope is already active; refusing to run concurrently",
         "result": "LockBusyError"
       },
       "error": {
-        "detail": "exit=77: cannot verify fixed per-user scope bloodos-heavy-1000.scope is inactive (rc=1): manager error; refusing heavy job",
+        "detail": "exit=77: cannot verify fixed per-user scope bloodos-heavy-<uid>.scope is inactive (rc=1): manager error; refusing heavy job",
         "result": "ScopeUnavailableError"
       },
       "failed": {
@@ -60,7 +60,7 @@
         "result": "ScopeUnavailableError"
       },
       "timeout": {
-        "detail": "exit=77: cannot verify fixed per-user scope bloodos-heavy-1000.scope: TimeoutExpired: Command '['systemctl']' timed out after 8 seconds; refusing heavy job",
+        "detail": "exit=77: cannot verify fixed per-user scope bloodos-heavy-<uid>.scope: TimeoutExpired: Command '['systemctl']' timed out after 8 seconds; refusing heavy job",
         "result": "ScopeUnavailableError"
       },
       "unknown": {
@@ -94,12 +94,12 @@
         "--",
         "/usr/bin/python3",
         "-B",
-        "/home/srijan/development/bloodos/coordination/scripts/heavy_job.py",
+        "/home/<user>/development/bloodos/coordination/scripts/heavy_job.py",
         "__scope-exec",
         "--lock-file",
-        "/home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/parent-death.lock",
+        "/home/<user>/.cache/tmp/opencode/heavy-job-recheck-20261226/parent-death.lock",
         "--scope-unit",
-        "bloodos-heavy-1000.scope",
+        "bloodos-heavy-<uid>.scope",
         "--",
         "/usr/bin/python3",
         "-B",
@@ -141,11 +141,11 @@
         "result": "ok"
       },
       "host_missing": {
-        "detail": "MemAvailable field missing in /home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/host-missing/meminfo",
+        "detail": "MemAvailable field missing in /home/<user>/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/host-missing/meminfo",
         "result": "MemoryPreflightError"
       },
       "malformed_memory_current": {
-        "detail": "unparseable memory.current at /home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/bad-current/cgroup/test.slice/job.scope/memory.current: 'oops'",
+        "detail": "unparseable memory.current at /home/<user>/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/bad-current/cgroup/test.slice/job.scope/memory.current: 'oops'",
         "result": "MemoryPreflightError"
       },
       "memory_high_short": {
@@ -161,11 +161,11 @@
         "result": "MemoryPreflightError"
       },
       "negative_memory_current": {
-        "detail": "negative memory.current at /home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/neg-current/cgroup/test.slice/job.scope/memory.current: '-1'; refusing heavy job",
+        "detail": "negative memory.current at /home/<user>/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/neg-current/cgroup/test.slice/job.scope/memory.current: '-1'; refusing heavy job",
         "result": "MemoryPreflightError"
       },
       "negative_memory_max": {
-        "detail": "negative cgroup limit /home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/neg-max/cgroup/test.slice/job.scope/memory.max='-1'",
+        "detail": "negative cgroup limit /home/<user>/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/neg-max/cgroup/test.slice/job.scope/memory.max='-1'",
         "result": "MemoryPreflightError"
       },
       "reserve_6gib_host_10gib_pass": {
@@ -186,14 +186,14 @@
       }
     },
     "uid_lock_and_scope_name": {
-      "default_path_with_env_overrides": "/run/user/1000/bloodos-coordination-heavy-job.lock",
-      "expected_runtime_path": "/run/user/1000/bloodos-coordination-heavy-job.lock",
-      "fallback_path_a": "/home/srijan/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
-      "fallback_path_b": "/home/srijan/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+      "default_path_with_env_overrides": "/run/user/<uid>/bloodos-coordination-heavy-job.lock",
+      "expected_runtime_path": "/run/user/<uid>/bloodos-coordination-heavy-job.lock",
+      "fallback_path_a": "/home/<user>/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+      "fallback_path_b": "/home/<user>/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
       "invalid_unit_prefix_error": "HeavyJobError: invalid unit prefix: '../bad'",
-      "missing_passwd_error": "HeavyJobError: cannot resolve stable passwd home for uid 1000; refusing alternate lock path",
-      "passwd_home": "/home/srijan",
-      "relative_passwd_error": "HeavyJobError: passwd home for uid 1000 is not absolute (relative/home); refusing lock path",
+      "missing_passwd_error": "HeavyJobError: cannot resolve stable passwd home for uid <uid>; refusing alternate lock path",
+      "passwd_home": "/home/<user>",
+      "relative_passwd_error": "HeavyJobError: passwd home for uid <uid> is not absolute (relative/home); refusing lock path",
       "scope_unit_default": "bloodos-heavy-1000"
     }
   }

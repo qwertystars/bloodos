@@ -49,7 +49,7 @@
 - `artifacts/serial.log` sha256 `05886de3a2fdf76aa4f71f1e4a9ec5dea149b87bd922b556dc5e225708656d6d` bytes 67 role `guest_serial_output`
 - `artifacts/qemu.stdout.log` sha256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` bytes 0 role `qemu_stdout`
 - `artifacts/qemu.stderr.log` sha256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` bytes 0 role `qemu_stderr`
-- `artifacts/qemu-args.json` sha256 `620a1e41c4c8b57a806b6b896104075a514b773f2c44481bd9b91e9f85fac74b` bytes 2774 role `qemu_arguments`
+- `artifacts/qemu-args.json` sha256 `e2f22080fb1b1b75c4e741e05554d4e4875c6bf643b665775f8542c9b4f13ef7` bytes 2774 role `qemu_arguments`
 - guest input: `{"fixture_version": "bloodos-qemu-boot-fixture-v1", "image_bytes": 65536, "image_sha256": "3a9ed9a2bad0d93c783f7bcc0847f173af380c00deb24126812402919410c053", "mode": "failure", "role": "evaluation_boot_fixture", "seed": "20261226", "sha256_matches_artifact": true}`
 
 ## Reproducibility

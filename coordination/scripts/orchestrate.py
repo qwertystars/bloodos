@@ -1161,9 +1161,17 @@ def _execute_suite(
         "LC_ALL": "C.UTF-8",
         "PYTHONDONTWRITEBYTECODE": "1",
     }
-    # Preserve verified heavy-job scope markers for nested boot/test.sh gate checks;
-    # boot/test.sh still validates its own cgroup scope before trusting them.
-    for heavy_env in ("BLOODOS_HEAVY_SERIAL", "BLOODOS_BUILD_JOBS"):
+    # Preserve verified heavy-job scope markers/serial env for nested boot/test.sh
+    # gate checks; children still validate their own cgroup scope before trusting them.
+    for heavy_env in (
+        "BLOODOS_HEAVY_SERIAL",
+        "BLOODOS_BUILD_JOBS",
+        "MAKEFLAGS",
+        "MFLAGS",
+        "CMAKE_BUILD_PARALLEL_LEVEL",
+        "CARGO_BUILD_JOBS",
+        "GOMAXPROCS",
+    ):
         if heavy_env in os.environ:
             env[heavy_env] = os.environ[heavy_env]
     for path_item in suite.get("prepend_path", []):

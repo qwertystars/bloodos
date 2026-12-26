@@ -8,7 +8,7 @@
 
 ## Exact artifact dependencies (preserved historical manifest)
 
-- Manifest: `/home/srijan/development/bloodos/evaluation/historical/legacy-v1-manifest.json` sha256 `0ce7f808faf2ae8cf8bcb5ee2322bcdaf646e5cdc85e341db911a1c06e1b2361`
+- Manifest: `<repo>/evaluation/historical/legacy-v1-manifest.json` sha256 `0ce7f808faf2ae8cf8bcb5ee2322bcdaf646e5cdc85e341db911a1c06e1b2361`
 - `boot_image` `boot/out/legacy-v1/boot-image.elf` sha256 `7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c` verified=True observed=`7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c`
 - `kernel_payload` `boot/out/legacy-v1/kernel-payload.elf` sha256 `56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea` verified=True observed=`56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea`
 - `negative_41_image` `evaluation/results/blood-payload-smoke/artifacts/rebuilt-negative-image.elf` sha256 `b5f88e96cacd6c476a3152353081d7c3ee0d2a6b5d0814f6efb62ff8418ed5f3` verified=True observed=`b5f88e96cacd6c476a3152353081d7c3ee0d2a6b5d0814f6efb62ff8418ed5f3`

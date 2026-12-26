@@ -14,9 +14,11 @@ Payload modes:
 
 --lightweight skips the full inventory graph/relation/edition scans, inventory build-lock output
 hash sweep, and inventory-index selection resolution scan. It still validates links, reports,
-tracked metadata locks, boot v2 hashes/static review + independent warm rerun evidence (with cold
-provisioning pending), memory/introspection/recovery/sessions evidence, compatibility metadata
-(and payloads in hydrated mode), and stable status links.
+tracked metadata locks, the privacy-redaction manifest public hashes for exact affected evidence
+files (with historical claims preserved) plus separately pinned authorized script-transition
+manifests (exact old/new hashes, overlap cross-checked), boot v2 hashes/static review + independent warm rerun
+evidence (with cold provisioning pending), memory/introspection/recovery/sessions evidence,
+compatibility metadata (and payloads in hydrated mode), and stable status links.
 """
 from __future__ import annotations
 
@@ -37,6 +39,43 @@ DEFERRED: list[str] = []
 CHECKS = 0
 LIGHTWEIGHT = False
 ACTIVE_MODE = "auto"
+REDACTION_MANIFEST_REL = Path(
+    "verification/VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json"
+)
+EXPECTED_REDACTION_MANIFEST_SHA256 = (
+    "396a0e7a7e54a99cae46ca9914ed67a3de068d8336a668bd91612c5e8d5ea74e"
+)
+REDACTION_BY_PATH: dict[str, dict] = {}
+TRANSITION_BY_PATH: dict[str, dict] = {}
+SCRIPT_TRANSITION_BY_PATH: dict[str, dict] = {}
+TRANSITION_SPECS = (
+    {
+        "path": "verification/compatibility/privacy-redaction-transitions.json",
+        "sha256": "d54bcf1361d2c23ddd9d70b84f9098b05b4fd7e03e8138f0ac1af3113ac8138d",
+        "mapping_id": "verification-compatibility-redaction-transitions-20261226",
+        "prefix": "verification/compatibility/",
+        "scripts": {
+            "verification/compatibility/run.sh",
+            "verification/compatibility/tests/test_recheck.py",
+        },
+    },
+    {
+        "path": "verification/introspection/privacy-redaction-transitions.json",
+        "sha256": "9014af678ac21416e9b38c9dfd8ca1033b72feef6a906a1c94d7986d682ffebc",
+        "mapping_id": "verification-introspection-redaction-transitions-20261226",
+        "prefix": "verification/introspection/",
+        "scripts": {
+            "verification/introspection/test_recheck.sh",
+            "verification/introspection/test_r2.sh",
+        },
+    },
+)
+ALLOWED_SCRIPT_TRANSITIONS = {
+    "verification/compatibility/run.sh",
+    "verification/compatibility/tests/test_recheck.py",
+    "verification/introspection/test_recheck.sh",
+    "verification/introspection/test_r2.sh",
+}
 
 
 def ok(msg: str) -> None:
@@ -73,6 +112,265 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def check_redaction_manifest() -> None:
+    """Pin public hashes for exact privacy-redacted verification evidence files."""
+    global REDACTION_BY_PATH
+    manifest = ROOT / REDACTION_MANIFEST_REL
+    if not manifest.is_file():
+        fail(f"missing {REDACTION_MANIFEST_REL}")
+        return
+    actual_manifest_hash = sha256_file(manifest)
+    if actual_manifest_hash != EXPECTED_REDACTION_MANIFEST_SHA256:
+        fail(
+            f"privacy redaction manifest tampered: SHA-256 {actual_manifest_hash} != "
+            f"{EXPECTED_REDACTION_MANIFEST_SHA256}"
+        )
+        return
+    try:
+        doc = read_json(manifest)
+    except json.JSONDecodeError as exc:
+        fail(f"invalid privacy redaction manifest JSON: {exc}")
+        return
+    expected_rule_keys = {
+        "home_path",
+        "user_slice",
+        "user_service",
+        "run_user",
+        "heavy_scope_uid",
+        "uid_number",
+    }
+    if (
+        doc.get("schema") != 1
+        or doc.get("type") != "verification_privacy_redaction_manifest"
+        or doc.get("date") != "2026-12-26"
+        or "verification/" not in str(doc.get("scope", ""))
+        or set(doc.get("rules", {}).keys()) != expected_rule_keys
+    ):
+        fail("privacy redaction manifest header/rules schema mismatch")
+        return
+    modified = doc.get("modified")
+    totals = doc.get("totals")
+    if not isinstance(modified, list) or not isinstance(totals, dict):
+        fail("privacy redaction manifest missing modified/totals structures")
+        return
+    if doc.get("modified_file_count") != len(modified) or len(modified) != 200:
+        fail(
+            f"privacy redaction manifest modified_file_count mismatch "
+            f"(declared={doc.get('modified_file_count')}, entries={len(modified)}, expected=200)"
+        )
+        return
+    sha_re = re.compile(r"^[0-9a-f]{64}$")
+    seen: set[str] = set()
+    sum_counts = {key: 0 for key in expected_rule_keys}
+    mapping: dict[str, dict] = {}
+    bad: list[str] = []
+    for entry in modified:
+        if not isinstance(entry, dict):
+            bad.append("non-object modified entry")
+            continue
+        rel = entry.get("path")
+        old_sha = entry.get("old_sha256")
+        new_sha = entry.get("new_sha256")
+        counts = entry.get("counts")
+        if (
+            not isinstance(rel, str)
+            or not rel.startswith("verification/")
+            or rel.startswith("/")
+            or ".." in Path(rel).parts
+        ):
+            bad.append(f"invalid modified path {rel!r}")
+            continue
+        if rel in seen:
+            bad.append(f"duplicate modified path {rel}")
+            continue
+        seen.add(rel)
+        if (
+            not isinstance(old_sha, str)
+            or not isinstance(new_sha, str)
+            or not sha_re.fullmatch(old_sha)
+            or not sha_re.fullmatch(new_sha)
+            or old_sha == new_sha
+        ):
+            bad.append(f"invalid old/new SHA-256 for {rel}")
+            continue
+        if (
+            not isinstance(entry.get("old_bytes"), int)
+            or not isinstance(entry.get("new_bytes"), int)
+            or entry["old_bytes"] < 0
+            or entry["new_bytes"] < 0
+        ):
+            bad.append(f"invalid byte counts for {rel}")
+            continue
+        if (
+            not isinstance(counts, dict)
+            or not counts
+            or set(counts) - expected_rule_keys
+            or any(not isinstance(v, int) or v <= 0 for v in counts.values())
+        ):
+            bad.append(f"invalid redaction counts for {rel}")
+            continue
+        for key, val in counts.items():
+            sum_counts[key] += val
+        path = ROOT / rel
+        if not path.is_file():
+            bad.append(f"missing redacted file {rel}")
+        else:
+            if path.stat().st_size != entry["new_bytes"]:
+                bad.append(f"public byte-size mismatch for {rel}")
+            current_sha = sha256_file(path)
+            if current_sha != new_sha:
+                bad.append(f"public SHA-256 tamper/mismatch for {rel}")
+        mapping[rel] = entry
+    if sum_counts != totals:
+        bad.append("manifest totals do not equal summed per-file redaction counts")
+    active_refs = (
+        doc.get("affected_active_integrity_references", {})
+        .get("references", {})
+        .get("architecture/check_references.py")
+    )
+    required_arch_refs = {
+        "verification/recovery/evidence/recheck-test-run.log",
+        "verification/recovery/evidence/test-run.log",
+    }
+    if not isinstance(active_refs, list) or not required_arch_refs.issubset(active_refs):
+        bad.append("manifest affected_active_integrity_references missing architecture recovery logs")
+    if bad:
+        fail(f"privacy redaction manifest/evidence validation failed: {bad[:5]}")
+        return
+    REDACTION_BY_PATH = mapping
+    ok(
+        f"privacy redaction manifest pinned {len(modified)} exact public evidence hashes "
+        f"(200 expected; historical old claims preserved separately; tamper rejected)"
+    )
+
+
+def check_redaction_transitions() -> None:
+    """Pin exact authorized script transitions separately from private evidence transforms."""
+    global TRANSITION_BY_PATH, SCRIPT_TRANSITION_BY_PATH
+    if not REDACTION_BY_PATH:
+        fail("cannot validate authorized script transitions without validated redaction manifest")
+        return
+    expected_entry_keys = {"path", "old_sha256", "new_sha256", "old_bytes", "new_bytes"}
+    sha_re = re.compile(r"^[0-9a-f]{64}$")
+    transition_map: dict[str, dict] = {}
+    script_map: dict[str, dict] = {}
+    bad: list[str] = []
+    for spec in TRANSITION_SPECS:
+        rel_manifest = spec["path"]
+        manifest_path = ROOT / rel_manifest
+        if not manifest_path.is_file():
+            bad.append(f"missing transition manifest {rel_manifest}")
+            continue
+        actual_sha = sha256_file(manifest_path)
+        if actual_sha != spec["sha256"]:
+            bad.append(f"transition manifest tampered: {rel_manifest} SHA-256 mismatch")
+            continue
+        try:
+            doc = read_json(manifest_path)
+        except json.JSONDecodeError as exc:
+            bad.append(f"invalid transition manifest JSON {rel_manifest}: {exc}")
+            continue
+        if (
+            not isinstance(doc, dict)
+            or set(doc)
+            != {"schema", "type", "mapping_id", "date", "scope", "transitions"}
+            or doc.get("schema") != 1
+            or doc.get("type") != "verification_redaction_transition_manifest"
+            or doc.get("mapping_id") != spec["mapping_id"]
+            or doc.get("date") != "2026-12-26"
+            or not isinstance(doc.get("scope"), str)
+            or not doc.get("scope")
+            or not isinstance(doc.get("transitions"), list)
+        ):
+            bad.append(f"transition manifest schema/identity mismatch: {rel_manifest}")
+            continue
+        seen_scripts: set[str] = set()
+        for index, entry in enumerate(doc["transitions"]):
+            if not isinstance(entry, dict) or set(entry) != expected_entry_keys:
+                bad.append(f"{rel_manifest}: transition {index} schema mismatch")
+                continue
+            rel = entry.get("path")
+            old_sha = entry.get("old_sha256")
+            new_sha = entry.get("new_sha256")
+            old_bytes = entry.get("old_bytes")
+            new_bytes = entry.get("new_bytes")
+            if (
+                not isinstance(rel, str)
+                or not rel
+                or rel.startswith("/")
+                or "\\" in rel
+                or "\x00" in rel
+                or "/home/" in rel
+                or not rel.startswith(spec["prefix"])
+                or any(part in ("", ".", "..") for part in Path(rel).parts)
+            ):
+                bad.append(f"{rel_manifest}: unsafe/invalid path {rel!r}")
+                continue
+            if rel in transition_map:
+                bad.append(f"{rel_manifest}: duplicate/conflicting transition path {rel}")
+                continue
+            if (
+                not isinstance(old_sha, str)
+                or not isinstance(new_sha, str)
+                or not sha_re.fullmatch(old_sha)
+                or not sha_re.fullmatch(new_sha)
+                or old_sha == new_sha
+            ):
+                bad.append(f"{rel_manifest}: invalid transition hashes for {rel}")
+                continue
+            if (
+                not isinstance(old_bytes, int)
+                or isinstance(old_bytes, bool)
+                or not isinstance(new_bytes, int)
+                or isinstance(new_bytes, bool)
+                or old_bytes < 0
+                or new_bytes < 0
+            ):
+                bad.append(f"{rel_manifest}: invalid transition sizes for {rel}")
+                continue
+            target = ROOT / rel
+            if not target.is_file():
+                bad.append(f"missing transition target {rel}")
+                continue
+            if target.stat().st_size != new_bytes or sha256_file(target) != new_sha:
+                bad.append(f"authorized transition target tampered/mismatch: {rel}")
+                continue
+            evidence_entry = REDACTION_BY_PATH.get(rel)
+            if evidence_entry is not None:
+                if (
+                    evidence_entry["old_sha256"] != old_sha
+                    or evidence_entry["new_sha256"] != new_sha
+                    or evidence_entry["old_bytes"] != old_bytes
+                    or evidence_entry["new_bytes"] != new_bytes
+                ):
+                    bad.append(
+                        f"transition disagrees with privacy evidence manifest for {rel}"
+                    )
+            else:
+                if rel not in ALLOWED_SCRIPT_TRANSITIONS:
+                    bad.append(f"transition path is neither redacted evidence nor authorized script: {rel}")
+                    continue
+                seen_scripts.add(rel)
+                script_map[rel] = entry
+            transition_map[rel] = entry
+        expected_scripts = set(spec["scripts"])
+        if seen_scripts != expected_scripts:
+            bad.append(
+                f"{rel_manifest}: authorized script set mismatch "
+                f"(got={sorted(seen_scripts)}, expected={sorted(expected_scripts)})"
+            )
+    if bad:
+        fail(f"authorized script transition validation failed: {bad[:5]}")
+        return
+    TRANSITION_BY_PATH = transition_map
+    SCRIPT_TRANSITION_BY_PATH = script_map
+    ok(
+        f"authorized script transitions pinned separately ({len(script_map)} scripts, "
+        f"{len(transition_map) - len(script_map)} redacted evidence paths cross-checked; "
+        f"tamper rejected)"
+    )
+
+
 def verify_hash_manifest(manifest: Path, label: str) -> None:
     if not manifest.is_file():
         fail(f"missing {manifest.relative_to(ROOT)} for {label}")
@@ -83,7 +381,7 @@ def verify_hash_manifest(manifest: Path, label: str) -> None:
         if not line or line.startswith("#"):
             continue
         parts = line.split(None, 1)
-        if len(parts) != 2 or len(parts[0]) != 64:
+        if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0]):
             fail(f"malformed hash entry in {manifest.relative_to(ROOT)}: {line!r}")
             return
         entries.append((parts[0], parts[1].strip()))
@@ -91,16 +389,48 @@ def verify_hash_manifest(manifest: Path, label: str) -> None:
         fail(f"empty hash manifest {manifest.relative_to(ROOT)}")
         return
     bad = []
+    redacted = 0
+    script_transitions = 0
+    historical_preserved = 0
     for expected, rel in entries:
         p = ROOT / rel
         if not p.is_file():
             bad.append(f"missing {rel}")
-        elif sha256_file(p) != expected:
+            continue
+        actual = sha256_file(p)
+        redaction = REDACTION_BY_PATH.get(rel)
+        script_transition = SCRIPT_TRANSITION_BY_PATH.get(rel)
+        if redaction is not None:
+            if expected not in (redaction["old_sha256"], redaction["new_sha256"]):
+                bad.append(f"unexpected historical hash claim for redacted {rel}")
+            elif actual != redaction["new_sha256"]:
+                bad.append(f"public hash tamper/mismatch for redacted {rel}")
+            else:
+                redacted += 1
+                if expected == redaction["old_sha256"]:
+                    historical_preserved += 1
+        elif script_transition is not None:
+            if expected not in (
+                script_transition["old_sha256"],
+                script_transition["new_sha256"],
+            ):
+                bad.append(f"unexpected historical hash claim for script transition {rel}")
+            elif actual != script_transition["new_sha256"]:
+                bad.append(f"authorized script transition tamper/mismatch for {rel}")
+            else:
+                script_transitions += 1
+                if expected == script_transition["old_sha256"]:
+                    historical_preserved += 1
+        elif actual != expected:
             bad.append(f"changed {rel}")
     if bad:
         fail(f"{label} preserved-hash mismatches: {bad[:3]}")
     else:
-        ok(f"{label} preserved hashes verified ({len(entries)} files)")
+        ok(
+            f"{label} preserved hashes verified ({len(entries)} files; "
+            f"{redacted} redaction-pinned, {script_transitions} script-transition-pinned, "
+            f"{historical_preserved} historical claims preserved)"
+        )
 
 
 def parse_sums(path: Path) -> dict[str, str]:
@@ -728,21 +1058,31 @@ def check_verification_reports() -> None:
             fail(f"{path.relative_to(ROOT)} missing expected anchor: {phrase}")
     ok("memory verification REPORT/RECHECK/RECHECK-UPDATE + v2 fixture/storage evidence present")
 
-    # Recovery historical chain.
+    # Recovery historical chain. Privacy-redacted public logs are pinned to the
+    # manifest's public new_sha256 while their historical old_sha256 claims stay preserved.
     rec = ROOT / "verification" / "recovery"
     historical = {
         rec / "REPORT.md": "6aef439036f695407ab7d769ff2b09c93632a215248b19791cd97f8232b634ba",
         rec / "RECHECK.md": "95c86eb3fad80eb20cf93e17dfbdd6e41293968e30aa5b5132b7049c7d221788",
         rec / "evidence" / "test-run.log": "f14df15f58375aeac4f275cc5ac6b1c2b53e5d810d1606285e3d9d08b9861ca1",
         rec / "evidence" / "recheck-test-run.log": "0a42331616b6e02737605f9fb6aaa5fb3ff6a98ab116de514e3480d3402c0c5e",
+        rec / "evidence" / "d2-recheck-test-run.log": "693d1953279b2016fa35086526802e58cb1b395d19f35a22a74f9d0ef5bf79dd",
         rec / "probes" / "check_replay_ambiguous_conformance.blood": "e2653b7ddae5a4249dc9cbfaa623d274cb8a605dfcd3a6e45fd7118d4349d6da",
         rec / "probes" / "explicit_recovery_conformance.blood": "ba8502e4b9e36641f94805be9144e42eba039442e514d6a2af810e509deb37a5",
     }
-    for path, expected in historical.items():
+    for path, historical_expected in historical.items():
+        rel = path.relative_to(ROOT).as_posix()
+        redaction = REDACTION_BY_PATH.get(rel)
+        if redaction is not None:
+            if redaction["old_sha256"] != historical_expected:
+                fail(f"historical recovery hash claim mismatch with redaction manifest: {rel}")
+            expected = redaction["new_sha256"]
+        else:
+            expected = historical_expected
         if not path.is_file():
-            fail(f"missing historical recovery artifact {path.relative_to(ROOT)}")
+            fail(f"missing historical recovery artifact {rel}")
         elif sha256_file(path) != expected:
-            fail(f"historical recovery artifact changed: {path.relative_to(ROOT)}")
+            fail(f"historical recovery artifact changed/tampered: {rel}")
     d2_recheck = rec / "D2-RECHECK.md"
     if not d2_recheck.is_file():
         fail("missing verification/recovery/D2-RECHECK.md")
@@ -753,7 +1093,7 @@ def check_verification_reports() -> None:
         for name in ("REPORT.md", "RECHECK.md", "D2-RECHECK.md", "evidence/test-run.log", "evidence/recheck-test-run.log", "evidence/d2-recheck-test-run.log", "probes/check_replay_ambiguous_conformance.blood", "probes/explicit_recovery_conformance.blood", "tests/adversarial_tests.blood"):
             if not (rec / name).is_file():
                 fail(f"missing verification/recovery/{name}")
-        ok("recovery historical artifacts preserved by hash; D2-RECHECK present")
+        ok("recovery historical artifacts preserved/public-redaction hashes pinned; D2-RECHECK present")
 
     # Sessions historical chain + current recheck.
     sess = ROOT / "verification" / "sessions"
@@ -828,14 +1168,23 @@ def check_status_links_and_wording() -> None:
 
     for doc in ("README.md", "REFERENCES.md"):
         text = (ARCH / doc).read_text(encoding="utf-8")
-        for token in ("V2-STATIC-REVIEW.md", "V2-HEAVY-RERUN.md", "RECHECK-UPDATE.md", "VERDICT.md", "public-metadata-only", "RETRIEVAL.md"):
+        for token in (
+            "V2-STATIC-REVIEW.md",
+            "V2-HEAVY-RERUN.md",
+            "VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json",
+            "privacy-redaction-transitions.json",
+            "RECHECK-UPDATE.md",
+            "VERDICT.md",
+            "public-metadata-only",
+            "RETRIEVAL.md",
+        ):
             if token not in text:
                 fail(f"{doc} missing current evidence/checker token: {token}")
     for doc in ("README.md", "REFERENCES.md", "GATES.md", "PROPOSAL.md"):
         text = (ARCH / doc).read_text(encoding="utf-8")
         if "V2-HEAVY-RERUN.md" not in text or "cold provisioning" not in text.lower():
             fail(f"{doc} missing current warm-rerun vs pending cold-provisioning distinction")
-    ok("architecture docs reference v2 boot static/warm-rerun + pending cold provisioning, memory/introspection evidence, and public/hydrated checker modes")
+    ok("architecture docs reference v2 boot static/warm-rerun + pending cold provisioning, privacy redaction manifest, memory/introspection evidence, and public/hydrated checker modes")
 
     forbidden = (
         "unreachable linux",
@@ -855,6 +1204,8 @@ def check_status_links_and_wording() -> None:
         "independent booted-guest memory runtime is deferred",
         "independent v2 runtime verification is deferred",
         "no independent booted-guest memory run in published head",
+        "preserved byte-for-byte",
+        "byte-for-byte unchanged",
     )
     docs = sorted((ARCH / "adr").glob("*.md")) + sorted(ARCH.glob("*.md"))
     hits = []
@@ -921,6 +1272,8 @@ def main(argv=None) -> int:
         print(f"PAYLOAD_STATE {label}: pinned={len(pkgs) if lock else 'unknown'} present={len(pkgs)-len(missing) if lock else 'unknown'} missing={len(missing) if lock else 'unknown'}")
     if ACTIVE_MODE == "public-metadata-only":
         print(f"PUBLIC_METADATA_ONLY ignored payload bytes are not required; blocked checks are reported at the end")
+    check_redaction_manifest()
+    check_redaction_transitions()
     check_markdown_links()
     check_boot()
     check_inventory()

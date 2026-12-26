@@ -1538,7 +1538,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "Reference performance claims lack published harness/data/model/hardware/error taxonomy, and the current BloodOS evaluation framework has only host-process baseline results with deferred VM/SSH adapters, mock harnesses, and unsealed default holdout key.",
+      "summary": "Reference performance claims lack published harness/data/model/hardware/error taxonomy, and the current BloodOS evaluation framework records host-process baseline results, a bounded QEMU fixture, and an explicit gated warm v2 current-source integration check (current_source_v2_pass) but still lacks real OS-image VM/SSH target adapters, sealed holdout/multi-model/human protocol, booted-target evidence, and cold provisioning; frozen evaluation/results metadata is publication-sanitized and hash-pinned.",
       "source_ids": [],
       "evidence": [
         {
@@ -1556,6 +1556,17 @@
         {
           "path": "evaluation/tests/test_framework.py",
           "symbol": "test_matched_host_baseline_comparison_and_refusals"
+        },
+        {
+          "path": "evaluation/README.md",
+          "heading": "Blood payload smoke modes (historical artifact-only vs explicit current-source check)"
+        },
+        {
+          "path": "evaluation/V2_HANDOFF.md",
+          "heading": "Handoff evidence produced"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v2-check/evidence.json"
         }
       ],
       "tests": [
@@ -1574,7 +1585,8 @@
       "closure_criteria": [
         "Implement VM/SSH booted-target adapter with boot start/ready evidence and guest hardware fingerprint.",
         "Run identical plans on BloodOS and Ubuntu/T3OS on matching hardware with sealed holdout, multiple models, human protocol, and raw logs.",
-        "Publish limitations/statistics and never present host baseline or mock results as OS/performance claims."
+        "Publish limitations/statistics and never present host baseline or mock results as OS/performance claims.",
+        "Frozen evaluation/results metadata remains publication-sanitized and hash-pinned under evaluation/results/PUBLICATION_SANITIZATION.md before public distribution."
       ],
       "related": [
         "RC-CROSS-AGENT-01",
@@ -3370,7 +3382,7 @@
     },
     {
       "id": "RC-BOOT-V2-01",
-      "title": "Boot v2 static review confirms artifacts/layout but lists hardening/provenance/test gaps and defers runtime recheck",
+      "title": "Boot v2 static/hardening findings with independent warm heavy rerun verified; cold provisioning and remaining hardening/runtime limits open",
       "category": "boot_verification_scope_finding",
       "layers": [
         "L1",
@@ -3380,7 +3392,7 @@
       ],
       "status": "open_next_iteration",
       "severity": "medium",
-      "summary": "boot/ publishes completed v2 freestanding milestone with exact v2 pins (boot-image.elf 809ddf3f..., kernel-payload.elf fa6144fd..., SHA256SUMS/expected-sha256sums 101e3b3b...) and separate preserved historical v1 archive/evidence (7d0b9297..., 56c97a2e..., manifest 256035da...; no substitution). Independent static review verification/boot/V2-STATIC-REVIEW.md confirms artifact hashes/ELF/multiboot structure/setup/trampoline/IDT/page tables/handoff/payload no-syscall invariant/provenance and v1 preservation but does not rerun provisioning/build/QEMU. The static-hardening pass (boot/V2-RUNTIME-FOLLOWUP.md, boot/evidence/v2-static-hardening.txt) corrected legacy-v1 syscall wording, unhandled guard #PF docs, made provisioning verify fixed patch/source/seed/Clang/LLD/compiler/sysroot hashes on reuse, self-gated boot/test.sh through heavy_job.py without scope nesting, required/byte-checked the memory mirror, and staged/verified publication with failure handling; v2 binaries/evidence remain unchanged. Runtime re-verification (cold provisioning, boot/test.sh, QEMU 64/96/128M + trap/negative controls, memory probe) and remaining hardening items (boot/IDT RWX page, MAPPED_LIMIT/raw-pointer trust, partial multi-page probe coverage, emitter input/duplicate-page/alias/OSABI details, unhandled #PF trap) stay open before next kernel/OS/hardware claim.",
+      "summary": "boot/ publishes completed v2 freestanding milestone with exact v2 pins (809ddf3f.../fa6144fd..., SHA256SUMS/expected 101e3b3b...) and separate preserved historical v1 archive/evidence (7d0b9297..., 56c97a2e..., manifest 256035da...; no substitution). Static review confirms artifact/structure/handoff/page-table/provenance claims; static-hardening pass fixes provisioning full hash checks, self-gated boot/test.sh via heavy_job without nested scope, required memory mirror, staged/verified publication and legacy/guard docs. Independent warm heavy rerun verification/boot/V2-HEAVY-RERUN.md now records actual verified scope: heavy_job wrapper exit 0, full boot/test.sh 53/53 in 33s under the verified scope with no nested scope, source inputs byte-unchanged, warm provisioned toolchain validated unchanged with no cold provisioning invocation, rebuilt v2 artifacts matching pins and separate from legacy v1, all independent QEMU outcomes exact (positive 64/96/128M=85, negative 83, overflow trap 3, skip-call 1, hang 124, raw ELF64 rejection 1+PVH), plus GDB-confirmed handoff magic/count/EBX, bitmap before/after words, trap handler and page-table permissions. Still pending: cold provisioning/build from tarball+patch reproducibility, and remaining hardening/runtime limits (boot/IDT RWX huge page, MAPPED_LIMIT/raw-pointer trust, partial multi-page probe coverage, emitter details, unhandled guard #PF handler) in boot/V2-RUNTIME-FOLLOWUP.md. No general OS/kernel/userland/hardware/serial claim.",
       "source_ids": [],
       "evidence": [
         {
@@ -3447,6 +3459,47 @@
         },
         {
           "path": "boot/evidence/v2-static-hardening.txt"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Gate and clean result"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Full acceptance and artifacts"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Independent QEMU checks"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Independent guest handoff, bitmap, and trap checks"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Scope and limitations"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/boot-test.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/gdb-positive.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/gdb-overflow.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/artifact-compare.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/warm-toolchain-check.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/input-drift.diff"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/warm-drift.diff"
         }
       ],
       "tests": [
@@ -3469,11 +3522,17 @@
           "path": "boot/evidence/v2-static-hardening.txt",
           "contains": "gate_contract_static=ok",
           "state": "present"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/boot-test.log",
+          "contains": "boot/test: 53 passed, 0 failed",
+          "state": "present"
         }
       ],
       "closure_criteria": [
-        "Independent verifier re-runs boot/test.sh and v2 artifact/QEMU controls against pinned inputs, preserves historical v1 reports/evidence, and updates verification/boot evidence without claiming general OS/kernel/hardware behavior.",
-        "v2 and legacy-v1 exact artifact pins stay separate in orchestration/validation; neither substitutes for the other."
+        "Independent verifier re-runs boot/test.sh and v2 artifact/QEMU controls against pinned inputs, preserves historical v1 reports/evidence, and updates verification/boot evidence without claiming general OS/kernel/hardware behavior (warm heavy rerun is recorded in verification/boot/V2-HEAVY-RERUN.md).",
+        "v2 and legacy-v1 exact artifact pins stay separate in orchestration/validation; neither substitutes for the other.",
+        "Cold provisioning/build from pinned tarball+patch is reproducibly verified under the memory-safe heavy gate, and remaining hardening/runtime items listed in boot/V2-RUNTIME-FOLLOWUP.md are resolved or explicitly bounded before any next kernel/OS/hardware claim."
       ],
       "related": [
         "RC-BOOT-01",
@@ -3709,7 +3768,7 @@
         "RC-CROSS-AGENT-01",
         "RC-CROSS-VERIFY-01"
       ],
-      "maturity": "r1_r4_implementation_complete_pending_independent_r2_verdict",
+      "maturity": "r1_r4_implementation_and_independent_r2_verdict_closed_host_policy_model_scope",
       "closure_scope": "verified_host_policy_model_f1_f3_r1_r4_scope_only",
       "closure_note": "Closed at verified host Blood VM/native structured-query policy-model scope by verification/introspection/VERDICT.md: R1-R4 fixes independently confirmed (5/5 conformance VM/native, 1/1 key-reuse observation VM/native, negative Caller compile probes, F1-F3 regression test), while historical REPORT.md/RECHECK.md/probes/evidence remain byte-preserved and superseded expectations are distinguished. No OS enforcement, authentication, secret broker, durable/tamper-evident audit, I5/I2/G3/G6, or booted-guest evidence is claimed."
     }

@@ -560,8 +560,8 @@
       "id": "boot-milestone",
       "workstream_node": "boot-milestone",
       "status": "prototype",
-      "maturity": "historical_v1_verified_v2_static_hardening_complete_runtime_recheck_deferred",
-      "summary": "Historical v1 QEMU milestone preserved separately (boot/out/legacy-v1 + boot/evidence/legacy-v1; 7d0b9297..., 56c97a2e..., manifest 256035da...) and never substituted for v2. Current top-level v2 pins (809ddf3f..., fa6144fd..., manifest/expected 101e3b3b...) and 53/53 recorded lane checks remain unchanged. Independent static review confirms artifact/structure/handoff/page-table/provenance claims and lists hardening/runtime issues; static-hardening pass corrected legacy-v1 syscall wording/guard #PF docs, strengthened provisioning hash checks, self-gated boot/test.sh through heavy_job.py without nesting, required memory mirror byte-match, and staged/verified publication failure handling. Runtime provisioning/boot/QEMU/memory-probe recheck and remaining hardening items remain open (boot/V2-RUNTIME-FOLLOWUP.md); no general OS/kernel/userland/hardware/serial/driver claim.",
+      "maturity": "historical_v1_verified_v2_static_hardening_warm_heavy_rerun_verified_cold_pending",
+      "summary": "Historical v1 QEMU milestone preserved separately (boot/out/legacy-v1 + boot/evidence/legacy-v1; 7d0b9297..., 56c97a2e..., manifest 256035da...) and never substituted for v2. Current v2 top-level pins (809ddf3f..., fa6144fd..., manifest/expected 101e3b3b...) match independent warm heavy rerun verification/boot/V2-HEAVY-RERUN.md: heavy gate clean exit 0, boot/test.sh 53/53 in 33s with no nested scope, source inputs unchanged, warm provisioned toolchain validated unchanged (no cold provisioning), all independent QEMU outcomes exact, and GDB handoff/bitmap/trap/page-table checks verified. Static-hardening pass updated provisioning hash checks, boot self-gate/mirror/publication/docs. Still pending: cold provisioning/build reproducibility and remaining hardening/runtime limits (boot/IDT RWX huge page, MAPPED_LIMIT/raw-pointer trust, partial multi-page probe coverage, emitter details, unhandled guard #PF) in boot/V2-RUNTIME-FOLLOWUP.md; no general OS/kernel/userland/hardware/serial/driver claim.",
       "evidence": [
         {
           "path": "boot/test.sh"
@@ -637,6 +637,44 @@
         },
         {
           "path": "boot/evidence/v2-static-hardening.txt"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Gate and clean result"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Full acceptance and artifacts"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Independent QEMU checks"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Independent guest handoff, bitmap, and trap checks"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Scope and limitations"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/boot-test.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/gdb-positive.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/gdb-overflow.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/artifact-compare.log"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/input-drift.diff"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/warm-drift.diff"
         }
       ],
       "known_root_causes": [
@@ -666,8 +704,8 @@
       "id": "boot-emitter",
       "workstream_node": "boot-emitter",
       "status": "prototype",
-      "maturity": "historical_v1_emitter_and_v2_static_hardening_complete_runtime_recheck_deferred",
-      "summary": "Blood-written multiboot1 ELF32 emitter: v2 hardens payload validation (freestanding ELF64 shape/segments/no syscall opcodes/startup tail), page tables/W^X/NX/guard/IDT trap/handoff metadata and negative controls; pinned v2 artifacts/evidence plus separate historical v1 artifacts. Independent static review confirms structure/hashes but notes emitter hardening items (input size read before cap, duplicate-page nonzero check, handoff table truncation cap, lexical same-path/OSABI checks) and defers runtime recheck; not a general OS loader.",
+      "maturity": "historical_v1_emitter_v2_static_hardening_warm_heavy_rerun_verified_cold_pending",
+      "summary": "Blood-written multiboot1 ELF32 emitter: v2 hardens payload validation/page tables/W^X/NX/guard/IDT trap/handoff metadata. Static review + hardening pass correct docs/provisioning/gate/mirror/publication; independent warm heavy rerun verifies current emitter/artifact generation under heavy scope and exact QEMU/GDB outcomes with warm toolchain unchanged. Cold provisioning/recheck and remaining emitter/runtime hardening items (pre-read size bound, duplicate-page check, handoff truncation cap, alias/OSABI, legacy docs) remain pending under RC-BOOT-V2-01; not a general OS loader.",
       "evidence": [
         {
           "path": "toolchain/boot_emit/main.blood"
@@ -696,6 +734,13 @@
         },
         {
           "path": "boot/evidence/v2-static-hardening.txt"
+        },
+        {
+          "path": "verification/boot/V2-HEAVY-RERUN.md",
+          "heading": "Full acceptance and artifacts"
+        },
+        {
+          "path": "verification/boot/v2-heavy-rerun-evidence/boot-test.log"
         }
       ],
       "known_root_causes": [
@@ -709,7 +754,7 @@
       "workstream_node": "boot-next-iteration",
       "status": "proposed",
       "maturity": "v2_freestanding_milestone_complete_full_kernel_os_iteration_not_started",
-      "summary": "The v2 freestanding boot milestone is completed/published in lane evidence, but a full kernel/OS/general userland/hardware iteration beyond it is not implemented; historical v1 reports and pending independent v2 recheck remain tracked separately.",
+      "summary": "The v2 freestanding boot milestone is completed/published in lane evidence and independently verified at warm-heavy-rerun scope (boot/test.sh 53/53, source closure unchanged, rebuilt v2 pins, exact QEMU controls and GDB handoff/bitmap/trap checks), while cold provisioning/build reproducibility and remaining hardening/runtime limits stay open under RC-BOOT-V2-01; a full kernel/OS/general userland/hardware iteration beyond this milestone is not implemented.",
       "evidence": [
         {
           "path": "verification/boot/REPORT.md",
@@ -789,8 +834,8 @@
       "id": "evaluation-framework",
       "workstream_node": "evaluation-framework",
       "status": "actual",
-      "maturity": "host_process_framework_and_qemu_boot_fixture_validation",
-      "summary": "Evaluation framework runs safe workloads, holdout plans, mock/external/human harness protocols, labels, cleanup ledger, and paired comparisons on host processes, plus bounded QEMU boot-evidence fixture/readiness checks explicitly labelled qemu-boot-fixture-not-os. Real BloodOS/T3OS/Ubuntu OS-image VM/SSH adapters and booted target results remain not implemented.",
+      "maturity": "host_process_and_qemu_fixture_plus_explicit_warm_v2_current_source_evaluation",
+      "summary": "Evaluation framework runs host-process workloads/plans/harnesses/labels/cleanup/paired comparisons plus bounded QEMU boot-fixture evidence. Blood smoke is decoupled into preserved historical legacy-v1 artifact-only QEMU mode and explicit fail-closed v2 current-source mode requiring an already-verified heavy-job scope (no nested scope); updated tests cover structural v2 parsing, gate refusal and warm-toolchain validation. Actual verified scope (evaluation/results/blood-current-source-v2-check/evidence.json, V2_HANDOFF.md): status current_source_v2_pass under verified heavy scope, warm toolchain validated/copied with no cold provisioning, source closure unchanged, boot/test.sh 53/53, all parsed and independent sandboxed QEMU outcomes exact, rebuilt artifacts match v2 pins and exclude legacy v1 substitution, scratch removed. Cold provisioning remains pending; frozen evaluation/results metadata is publication-sanitized and hash-pinned, and final sanitized verification compatibility/introspection trees with pinned privacy-transition manifests are profile-covered without claiming verification suites were rerun; no booted OS/guest/serial-readiness or Ubuntu-equivalence claim.",
       "evidence": [
         {
           "path": "evaluation/README.md",
@@ -806,6 +851,43 @@
         {
           "path": "evaluation/ADAPTERS.md",
           "heading": "Current unavailable target entries"
+        },
+        {
+          "path": "evaluation/README.md",
+          "heading": "Blood payload smoke modes (historical artifact-only vs explicit current-source check)"
+        },
+        {
+          "path": "evaluation/README.md",
+          "heading": "1. Historical legacy-v1 artifact-only QEMU mode (default / `--artifact-only`)"
+        },
+        {
+          "path": "evaluation/README.md",
+          "heading": "2. Explicit fail-closed v2 current-source evaluation (`--current-source-check`)"
+        },
+        {
+          "path": "evaluation/V2_HANDOFF.md",
+          "heading": "Evaluation entry points"
+        },
+        {
+          "path": "evaluation/V2_HANDOFF.md",
+          "heading": "v2 pins and warm provisioned toolchain"
+        },
+        {
+          "path": "evaluation/V2_HANDOFF.md",
+          "heading": "Worker input copy closure (implemented)"
+        },
+        {
+          "path": "evaluation/V2_HANDOFF.md",
+          "heading": "Handoff evidence produced"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v2-check/evidence.json"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v2-check/report.md"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v2-check/artifacts/isolated-boot-test.log"
         }
       ],
       "known_root_causes": [
@@ -820,6 +902,21 @@
         {
           "path": "evaluation/tests/test_framework.py",
           "symbol": "test_capability_skips_are_not_passes",
+          "state": "present"
+        },
+        {
+          "path": "evaluation/tests/test_framework.py",
+          "symbol": "test_v2_artifacts_structure_and_boot_test_log_parser",
+          "state": "present"
+        },
+        {
+          "path": "evaluation/tests/test_framework.py",
+          "symbol": "test_current_source_v2_gate_required_fail_closed_no_nested_scope",
+          "state": "present"
+        },
+        {
+          "path": "evaluation/tests/test_framework.py",
+          "symbol": "test_v2_warm_toolchain_validation_readonly",
           "state": "present"
         }
       ]

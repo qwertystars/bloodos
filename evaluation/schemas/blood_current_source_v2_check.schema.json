@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodos-eval v2 current-source evaluation evidence",
+  "type": "object",
+  "required": ["schema_version", "run_id", "generated_utc", "kind", "status", "failure_closed", "skipped", "labels", "heavy_gate", "dependencies", "source_copy", "commands_executed", "current_failure", "boot_test_sh_run", "boot_test_parsed", "independent_sandboxed_qemu_outcomes", "rebuilt_artifacts", "legacy_substitution_checks", "artifacts", "resource_limits_and_sandbox", "reproducibility", "temporary_tooling", "gaps"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "blood_current_source_v2_check"},
+    "status": {"enum": ["current_source_v2_pass", "current_source_v2_failure", "current_source_v2_timeout", "current_source_v2_gate_required"]},
+    "failure_closed": {"type": "boolean"},
+    "skipped": {"const": false},
+    "labels": {
+      "type": "object",
+      "required": ["evidence_scope", "current_source_integration_check", "current_source_version", "heavy_gate_verified", "nested_scope_launched", "historical_artifact_substitution_used", "legacy_emitter_fallback_used", "skipped", "os_boot_measured", "os_image_booted", "host_process_baseline", "comparative_claim_allowed"],
+      "properties": {
+        "evidence_scope": {"const": "current-source-v2-integration-check-not-historical-artifact-proof"},
+        "current_source_integration_check": {"const": true},
+        "current_source_version": {"const": "v2"},
+        "heavy_gate_verified": {"type": "boolean"},
+        "nested_scope_launched": {"const": false},
+        "historical_artifact_substitution_used": {"const": false},
+        "legacy_emitter_fallback_used": {"const": false},
+        "skipped": {"const": false},
+        "os_boot_measured": {"const": false},
+        "os_image_booted": {"const": false},
+        "host_process_baseline": {"const": false},
+        "comparative_claim_allowed": {"const": false}
+      }
+    },
+    "heavy_gate": {
+      "type": "object",
+      "required": ["verified", "expected_scope", "nested_scope_launched"]
+    },
+    "dependencies": {
+      "type": "object",
+      "required": ["heavy_gate", "warm_toolchain_required", "cold_provisioning_invoked", "expected_v2_pins", "legacy_v1_excluded_pins", "exact_dependency_report"]
+    },
+    "source_copy": {
+      "type": "object",
+      "required": ["copied", "scratch_closure_roots"]
+    },
+    "commands_executed": {"type": "array", "items": {"type": "object"}},
+    "current_failure": {"type": ["object", "null"]},
+    "boot_test_sh_run": {"type": ["object", "null"]},
+    "boot_test_parsed": {"type": ["object", "null"]},
+    "independent_sandboxed_qemu_outcomes": {"type": "array", "items": {"type": "object"}},
+    "rebuilt_artifacts": {"type": ["object", "null"]},
+    "legacy_substitution_checks": {
+      "type": "object",
+      "required": ["legacy_v1_artifacts_used", "legacy_v1_pins_compared_as_pass", "legacy_emitter_used", "current_code_substitution_used", "built_artifacts_equal_legacy_v1"]
+    },
+    "artifacts": {"type": "object", "required": ["files"]},
+    "resource_limits_and_sandbox": {"type": "object"},
+    "reproducibility": {"type": "object"},
+    "temporary_tooling": {"type": "object", "required": ["ledger_path", "outside_repo_scratch_removed", "all_removed", "leftovers"]},
+    "gaps": {"type": "array", "items": {"type": "string"}}
+  }
+}

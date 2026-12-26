@@ -11,8 +11,8 @@
 
 - tool:python3 stdlib runner
 - tool:qemu-system-x86_64 path=qemu-system-x86_64 version=QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)
-- tool:blood path=/home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood sha256=94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654 version=['blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)'] available=True
-- toolchain_root path=/home/srijan/.cache/tmp/opencode/bloodos-toolchain llvm_bin=/home/srijan/.cache/tmp/opencode/bloodos-toolchain/temp-deps/root/usr/lib/llvm-21/bin llvm_bin_exists=True
+- tool:blood path=<toolchain-cache>/v0.0.23/blood sha256=94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654 version=['blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)'] available=True
+- toolchain_root path=<toolchain-cache> llvm_bin=<toolchain-cache>/temp-deps/root/usr/lib/llvm-21/bin llvm_bin_exists=True
 - source_tree:boot/kernel files=3 tree_sha256=c0dfa8430a88e7c253129f8c2c3748e8d78aa3225b5c958c31239d8ce113a3d6
 - source_tree:boot/tests/negative files=2 tree_sha256=d50ccb92d638bc07d9627b8285a3f189d73c30a8bc83fe717c9b611375823988
 - source_tree:toolchain/boot_emit files=2 tree_sha256=aadad9f852a3a2a42f930aab107768cb33295f4aa106b2da0673e86ee5f6cff1
@@ -39,7 +39,7 @@
 
 - stage: `current_source_build`
 - command: `blood_check_kernel`
-- argv: `['/home/srijan/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood', 'check', '.']`
+- argv: `['<toolchain-cache>/v0.0.23/blood', 'check', '.']`
 - exit_code: `1`
 - timed_out: `False`
 - diagnostic_excerpt: `[load] rejected unbound_name: std.PhysRegion (main.blood) at main.blood:66:23

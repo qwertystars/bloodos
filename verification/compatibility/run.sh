@@ -85,7 +85,10 @@ run_step recheck-independent python3 -B verification/compatibility/scripts/reche
 run_step recheck-tests python3 -B -m unittest discover -s verification/compatibility/tests -v
 
 echo "== historical evidence preservation =="
-if sha256sum -c verification/compatibility/recheck-evidence/historical-hashes.sha256 > "$EVID/historical-preserved.log" 2>&1; then
+if python3 -B "$HERE/privacy_redaction_check.py" \
+        --root "$ROOT" \
+        --manifest "$HERE/recheck-evidence/historical-hashes.sha256" \
+        > "$EVID/historical-preserved.log" 2>&1; then
     echo "historical REPORT/evidence/original verifier hashes match" | tee -a "$EVID/historical-preserved.log"
     tail -n 2 "$EVID/historical-preserved.log"
 else
