@@ -1,0 +1,304 @@
+/// Deterministic bounded test transport for the serial driver logic.
+///
+/// `TestUart` models only the PC16550D register behaviors the driver exercises: DLAB routing,
+/// DIVISOR latches, scratchpad probe, self-clearing FCR FIFO resets, seeded LSR/RBR responses,
+/// and floating/stuck-low/scratch-mismatch bus faults. It records a bounded trace of requested
+/// register accesses. It is a test double, not a hardware or timing model, and it does not claim
+/// baud, FIFO, interrupt, modem-line or wire behavior.
+namespace serial;
+
+@derive(Eq, Copy)
+priv enum TestBusMode {
+    Present,
+    Floating,
+    StuckLow,
+    ScratchBad,
+}
+
+priv const TEST_TRACE_MAX: u64 = 128u64;
+priv const TEST_SCRIPT_MAX: u64 = 32u64;
+priv const TEST_IIR_NO_INTERRUPT: u8 = 0x01u8;
+priv const TEST_IIR_FIFO_ENABLED: u8 = 0xc0u8;
+
+/// Bounded simulated UART plus port-access trace for host/VM/standalone tests.
+pub struct TestUart {
+    priv base_port: u16,
+    priv mode: TestBusMode,
+    priv lcr: u8,
+    priv fcr: u8,
+    priv mcr: u8,
+    priv ier: u8,
+    priv scr: u8,
+    priv dll: u8,
+    priv dlm: u8,
+    priv lsr_repeat: u8,
+    priv lsr_script: [u8; 32],
+    priv lsr_script_len: u64,
+    priv lsr_script_pos: u64,
+    priv rbr_script: [u8; 32],
+    priv rbr_script_len: u64,
+    priv rbr_script_pos: u64,
+    priv trace_offset: [u8; 128],
+    priv trace_value: [u8; 128],
+    priv trace_write: [bool; 128],
+    priv trace_n: u64,
+    priv trace_overflow: bool,
+    priv tx_byte_count: u64,
+    priv thr_last: u8,
+    priv protocol_fault: bool,
+}
+
+priv fn test_uart_with(base: u16, mode: TestBusMode) -> TestUart {
+    TestUart {
+        base_port: base,
+        mode,
+        lcr: 0u8,
+        fcr: 0u8,
+        mcr: 0u8,
+        ier: 0u8,
+        scr: 0u8,
+        dll: 0u8,
+        dlm: 0u8,
+        lsr_repeat: LSR_THRE | LSR_TEMT,
+        lsr_script: [0u8; 32],
+        lsr_script_len: 0u64,
+        lsr_script_pos: 0u64,
+        rbr_script: [0u8; 32],
+        rbr_script_len: 0u64,
+        rbr_script_pos: 0u64,
+        trace_offset: [0u8; 128],
+        trace_value: [0u8; 128],
+        trace_write: [false; 128],
+        trace_n: 0u64,
+        trace_overflow: false,
+        tx_byte_count: 0u64,
+        thr_last: 0u8,
+        protocol_fault: false,
+    }
+}
+
+/// A present 16550-like device with reset LSR 0x60 (THRE|TEMT).
+pub fn TestUart.present(base: u16) -> TestUart {
+    test_uart_with(base, TestBusMode.Present)
+}
+
+/// An absent bus whose reads float high (0xff) and whose writes are ignored.
+pub fn TestUart.floating(base: u16) -> TestUart {
+    test_uart_with(base, TestBusMode.Floating)
+}
+
+/// An absent bus whose reads stick low (0x00) and whose writes are ignored.
+pub fn TestUart.stuck_low(base: u16) -> TestUart {
+    test_uart_with(base, TestBusMode.StuckLow)
+}
+
+/// A device whose scratchpad reads back the complement of the written value.
+pub fn TestUart.scratch_mismatch(base: u16) -> TestUart {
+    test_uart_with(base, TestBusMode.ScratchBad)
+}
+
+pub fn TestUart.base(io: TestUart) -> u16 { io.base_port }
+pub fn TestUart.lcr(io: TestUart) -> u8 { io.lcr }
+pub fn TestUart.fcr(io: TestUart) -> u8 { io.fcr }
+pub fn TestUart.mcr(io: TestUart) -> u8 { io.mcr }
+pub fn TestUart.ier(io: TestUart) -> u8 { io.ier }
+pub fn TestUart.scr(io: TestUart) -> u8 { io.scr }
+pub fn TestUart.dll_value(io: TestUart) -> u8 { io.dll }
+pub fn TestUart.dlm_value(io: TestUart) -> u8 { io.dlm }
+pub fn TestUart.tx_count(io: TestUart) -> u64 { io.tx_byte_count }
+pub fn TestUart.last_thr(io: TestUart) -> u8 { io.thr_last }
+pub fn TestUart.protocol_error(io: TestUart) -> bool { io.protocol_fault }
+pub fn TestUart.trace_overflowed(io: TestUart) -> bool { io.trace_overflow }
+
+/// Sets the LSR value returned after the scripted sequence is exhausted.
+pub fn TestUart.set_lsr_repeat(mut io: TestUart, value: u8) {
+    io.lsr_repeat = value
+}
+
+/// Appends one scripted LSR read response (up to 32; overflow saturates the script length).
+pub fn TestUart.push_lsr(mut io: TestUart, value: u8) {
+    if io.lsr_script_len < TEST_SCRIPT_MAX {
+        io.lsr_script[io.lsr_script_len] = value
+        io.lsr_script_len = io.lsr_script_len + 1u64
+    }
+}
+
+/// Appends one RBR byte for later RBR reads.
+pub fn TestUart.push_rbr(mut io: TestUart, value: u8) {
+    if io.rbr_script_len < TEST_SCRIPT_MAX {
+        io.rbr_script[io.rbr_script_len] = value
+        io.rbr_script_len = io.rbr_script_len + 1u64
+    }
+}
+
+/// Clears the observed access trace while retaining device state.
+pub fn TestUart.clear_trace(mut io: TestUart) {
+    io.trace_n = 0u64
+    io.trace_overflow = false
+}
+
+pub fn TestUart.trace_len(io: TestUart) -> u64 { io.trace_n }
+
+pub fn TestUart.trace_was_write(io: TestUart, index: u64) -> bool {
+    if index < io.trace_n {
+        io.trace_write[index]
+    } else {
+        false
+    }
+}
+
+pub fn TestUart.trace_offset(io: TestUart, index: u64) -> u8 {
+    if index < io.trace_n {
+        io.trace_offset[index]
+    } else {
+        0xffu8
+    }
+}
+
+pub fn TestUart.trace_value(io: TestUart, index: u64) -> u8 {
+    if index < io.trace_n {
+        io.trace_value[index]
+    } else {
+        0x00u8
+    }
+}
+
+priv fn record_access(mut io: TestUart, offset: u8, value: u8, is_write: bool) {
+    if io.trace_n < TEST_TRACE_MAX {
+        let at = io.trace_n
+        io.trace_offset[at] = offset
+        io.trace_value[at] = value
+        io.trace_write[at] = is_write
+        io.trace_n = io.trace_n + 1u64
+    } else {
+        io.trace_overflow = true
+    }
+}
+
+priv fn apply_write(mut io: TestUart, offset: u8, value: u8) {
+    if offset == OFF_RBR {
+        if (io.lcr & LCR_DLAB) != 0u8 {
+            io.dll = value
+        } else {
+            io.thr_last = value
+            io.tx_byte_count = io.tx_byte_count + 1u64
+        }
+    } else if offset == OFF_IER {
+        if (io.lcr & LCR_DLAB) != 0u8 {
+            io.dlm = value
+        } else {
+            io.ier = value
+        }
+    } else if offset == OFF_FCR {
+        // FCR1/FCR2 FIFO resets self-clear (PC16550D section 8.6.4); keep enable/DMA/trigger bits.
+        io.fcr = value & 0xc9u8
+    } else if offset == OFF_LCR {
+        io.lcr = value
+    } else if offset == OFF_MCR {
+        io.mcr = value
+    } else if offset == OFF_SCR {
+        io.scr = value
+    }
+}
+
+priv fn pop_lsr(mut io: TestUart) -> u8 {
+    if io.lsr_script_pos < io.lsr_script_len {
+        let value = io.lsr_script[io.lsr_script_pos]
+        io.lsr_script_pos = io.lsr_script_pos + 1u64
+        return value
+    }
+    io.lsr_repeat
+}
+
+priv fn pop_rbr(mut io: TestUart) -> u8 {
+    if io.rbr_script_pos < io.rbr_script_len {
+        let value = io.rbr_script[io.rbr_script_pos]
+        io.rbr_script_pos = io.rbr_script_pos + 1u64
+        return value
+    }
+    0x00u8
+}
+
+priv fn read_present(mut io: TestUart, offset: u8) -> u8 {
+    if offset == OFF_RBR {
+        if (io.lcr & LCR_DLAB) != 0u8 {
+            return io.dll
+        }
+        return pop_rbr(mut io)
+    }
+    if offset == OFF_IER {
+        if (io.lcr & LCR_DLAB) != 0u8 {
+            return io.dlm
+        }
+        return io.ier
+    }
+    if offset == OFF_IIR {
+        let base: u8 = if (io.fcr & FCR_FIFO_ENABLE) != 0u8 {
+            TEST_IIR_FIFO_ENABLED
+        } else {
+            0u8
+        }
+        return base | TEST_IIR_NO_INTERRUPT
+    }
+    if offset == OFF_LCR { return io.lcr }
+    if offset == OFF_MCR { return io.mcr }
+    if offset == OFF_LSR { return pop_lsr(mut io) }
+    if offset == OFF_MSR { return 0x00u8 }
+    if offset == OFF_SCR { return io.scr }
+    0xffu8
+}
+
+priv fn port_write(mut io: TestUart, offset: u8, value: u8) {
+    record_access(mut io, offset, value, true)
+    let mode = io.mode
+    match mode {
+        .Present => apply_write(mut io, offset, value),
+        .ScratchBad => apply_write(mut io, offset, value),
+        .Floating => {}
+        .StuckLow => {}
+    }
+}
+
+priv fn port_read(mut io: TestUart, offset: u8) -> u8 {
+    let mode = io.mode
+    let value: u8 = match mode {
+        .Floating => 0xffu8,
+        .StuckLow => 0x00u8,
+        .Present => read_present(mut io, offset),
+        .ScratchBad => {
+            if offset == OFF_SCR {
+                io.scr ^ 0xffu8
+            } else {
+                read_present(mut io, offset)
+            }
+        },
+    }
+    record_access(mut io, offset, value, false)
+    value
+}
+
+/// Drives `d` to completion against this simulated bus and returns its final outcome. A failed
+/// protocol acknowledgement stops the loop and sets `protocol_error`.
+pub fn TestUart.run(mut io: TestUart, mut d: Driver) -> Outcome {
+    let finished = false
+    while !finished {
+        match d.next() {
+            .Done => finished = true,
+            .Write { offset, value } => {
+                port_write(mut io, offset, value)
+                if !d.wrote() {
+                    io.protocol_fault = true
+                    finished = true
+                }
+            },
+            .Read { offset } => {
+                let value = port_read(mut io, offset)
+                if !d.read(value) {
+                    io.protocol_fault = true
+                    finished = true
+                }
+            },
+        }
+    }
+    d.outcome()
+}

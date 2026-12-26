@@ -1,0 +1,718 @@
+/// Host-process Blood tests for the bounded 16550 serial driver logic and deterministic
+/// TestUart transport. These exercise the pure guest-compatible core and are not booted-guest,
+/// QEMU, or real-hardware evidence.
+namespace serial.tests;
+
+priv fn fallback_readiness() -> serial.Readiness {
+    serial.Readiness {
+        schema: 0u8,
+        state: serial.ReadinessState.Unsupported,
+        presence: serial.Presence.Unknown,
+        failure: serial.Failure.ProbeMismatch,
+        port: 0u16,
+        divisor: 0u16,
+        poll_budget: 0u32,
+        polls_used: 0u32,
+        init_writes: 0u8,
+        line_status: 0u8,
+        error_status: 0u8,
+    }
+}
+
+priv fn run_init(mut io: serial.TestUart, cfg: serial.Config) -> serial.Readiness {
+    let d = serial.Driver.init(cfg)
+    match io.run(mut d) {
+        .Init(report) => report,
+        _ => fallback_readiness(),
+    }
+}
+
+priv fn trace_count(io: serial.TestUart, offset: u8, is_write: bool) -> u64 {
+    let i = 0u64
+    let n = 0u64
+    while i < io.trace_len() {
+        if io.trace_offset(i) == offset && io.trace_was_write(i) == is_write {
+            n = n + 1u64
+        }
+        i = i + 1u64
+    }
+    n
+}
+
+priv fn buf_equals(out: [u8], n: u64, expected: [u8]) -> bool {
+    if n != expected.len() {
+        return false
+    }
+    let i = 0u64
+    while i < n {
+        if out[i] != expected[i] {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+priv fn ready_fixture() -> serial.Readiness {
+    serial.Readiness {
+        schema: serial.READINESS_SCHEMA,
+        state: serial.ReadinessState.Ready,
+        presence: serial.Presence.Present,
+        failure: serial.Failure.None,
+        port: serial.COM1_BASE,
+        divisor: 1u16,
+        poll_budget: 100000u32,
+        polls_used: 1u32,
+        init_writes: 9u8,
+        line_status: 0x60u8,
+        error_status: 0x00u8,
+    }
+}
+
+test "configuration validates aligned port window, nonzero divisor and bounded poll budget" {
+    let c = serial.Config.com1()
+    assert c.base() == 0x3f8u16
+    assert c.divisor() == 1u16
+    assert c.poll_budget() == 100000u32
+
+    let c2 = serial.Config.new(0x2f8u16, 0x1234u16, 1u32)?
+    assert c2.base() == 0x2f8u16
+    assert c2.divisor() == 0x1234u16
+    assert c2.poll_budget() == 1u32
+
+    let low = serial.Config.new(0x0100u16, 0xffffu16, serial.MAX_POLL_BUDGET)?
+    assert low.base() == 0x0100u16
+    assert low.divisor() == 0xffffu16
+    assert low.poll_budget() == serial.MAX_POLL_BUDGET
+
+    let high = serial.Config.new(0xfff8u16, 1u16, 1u32)?
+    assert high.base() == 0xfff8u16
+
+    assert (try serial.Config.new(0x0000u16, 1u16, 1u32)) is .Err(serial.ConfigError.BadBase)
+    assert (try serial.Config.new(0x00f8u16, 1u16, 1u32)) is .Err(serial.ConfigError.BadBase)
+    assert (try serial.Config.new(0x03f9u16, 1u16, 1u32)) is .Err(serial.ConfigError.BadBase)
+    assert (try serial.Config.new(0xfff9u16, 1u16, 1u32)) is .Err(serial.ConfigError.BadBase)
+    assert (try serial.Config.new(0x3f8u16, 0u16, 1u32)) is .Err(serial.ConfigError.BadDivisor)
+    assert (try serial.Config.new(0x3f8u16, 1u16, 0u32)) is .Err(serial.ConfigError.BadPollBudget)
+    assert (try serial.Config.com1_with(1u16, serial.MAX_POLL_BUDGET + 1u32)) is .Err(serial.ConfigError.BadPollBudget)
+}
+
+test "initialization programs PC16550D registers in exact bounded order" {
+    let cfg = serial.Config.new(0x3f8u16, 1u16, 64u32)?
+    let io = serial.TestUart.present(0x3f8u16)
+    let r = run_init(mut io, cfg)
+
+    assert r.schema == serial.READINESS_SCHEMA
+    assert r.state is serial.ReadinessState.Ready
+    assert r.presence is serial.Presence.Present
+    assert r.failure is serial.Failure.None
+    assert r.ready()
+    assert r.tx_capable()
+    assert r.port == 0x3f8u16
+    assert r.divisor == 1u16
+    assert r.poll_budget == 64u32
+    assert r.polls_used == 1u32
+    assert r.init_writes == serial.INIT_WRITE_COUNT
+    assert r.line_status == 0x60u8
+    assert r.error_status == 0x00u8
+    assert !io.protocol_error()
+    assert !io.trace_overflowed()
+    assert io.trace_len() == 12u64
+
+    // IER=0, scratch A5/read, scratch 5A/read, DLAB+DLL+DLM, 8N1, FCR, MCR, LSR read.
+    assert io.trace_was_write(0u64)
+    assert io.trace_offset(0u64) == serial.OFF_IER
+    assert io.trace_value(0u64) == 0x00u8
+    assert io.trace_was_write(1u64)
+    assert io.trace_offset(1u64) == serial.OFF_SCR
+    assert io.trace_value(1u64) == 0xa5u8
+    assert !io.trace_was_write(2u64)
+    assert io.trace_offset(2u64) == serial.OFF_SCR
+    assert io.trace_value(2u64) == 0xa5u8
+    assert io.trace_was_write(3u64)
+    assert io.trace_offset(3u64) == serial.OFF_SCR
+    assert io.trace_value(3u64) == 0x5au8
+    assert !io.trace_was_write(4u64)
+    assert io.trace_offset(4u64) == serial.OFF_SCR
+    assert io.trace_value(4u64) == 0x5au8
+    assert io.trace_was_write(5u64)
+    assert io.trace_offset(5u64) == serial.OFF_LCR
+    assert io.trace_value(5u64) == 0x80u8
+    assert io.trace_was_write(6u64)
+    assert io.trace_offset(6u64) == serial.OFF_DLL
+    assert io.trace_value(6u64) == 1u8
+    assert io.trace_was_write(7u64)
+    assert io.trace_offset(7u64) == serial.OFF_DLM
+    assert io.trace_value(7u64) == 0u8
+    assert io.trace_was_write(8u64)
+    assert io.trace_offset(8u64) == serial.OFF_LCR
+    assert io.trace_value(8u64) == 0x03u8
+    assert io.trace_was_write(9u64)
+    assert io.trace_offset(9u64) == serial.OFF_FCR
+    assert io.trace_value(9u64) == 0xc7u8
+    assert io.trace_was_write(10u64)
+    assert io.trace_offset(10u64) == serial.OFF_MCR
+    assert io.trace_value(10u64) == 0x0bu8
+    assert !io.trace_was_write(11u64)
+    assert io.trace_offset(11u64) == serial.OFF_LSR
+    assert io.trace_value(11u64) == 0x60u8
+
+    assert io.ier() == 0u8
+    assert io.lcr() == 0x03u8
+    assert io.fcr() == 0xc1u8 // FCR1/FCR2 FIFO resets self-clear
+    assert io.mcr() == 0x0bu8
+    assert io.scr() == 0x5au8
+    assert io.dll_value() == 1u8
+    assert io.dlm_value() == 0u8
+    assert io.tx_count() == 0u64
+}
+
+test "divisor is split into low and high latches and port is reported" {
+    let cfg = serial.Config.new(0x2f8u16, 0x1234u16, 17u32)?
+    let io = serial.TestUart.present(0x2f8u16)
+    let r = run_init(mut io, cfg)
+    assert r.state is serial.ReadinessState.Ready
+    assert r.port == 0x2f8u16
+    assert r.divisor == 0x1234u16
+    assert r.poll_budget == 17u32
+    assert io.dll_value() == 0x34u8
+    assert io.dlm_value() == 0x12u8
+    assert io.trace_value(6u64) == 0x34u8
+    assert io.trace_value(7u64) == 0x12u8
+}
+
+test "driver protocol is idempotent until acknowledged and rejects wrong acknowledgements" {
+    let cfg = serial.Config.com1()
+    let t = serial.Driver.tx(cfg, 0x41u8)
+    assert t.operation() is serial.Operation.Tx
+    match t.next() {
+        .Read { offset } => assert offset == serial.OFF_LSR,
+        _ => assert false,
+    }
+    match t.next() {
+        .Read { offset } => assert offset == serial.OFF_LSR,
+        _ => assert false,
+    }
+    assert !t.wrote()
+    assert t.read(0x60u8)
+    match t.next() {
+        .Write { offset, value } => {
+            assert offset == serial.OFF_THR
+            assert value == 0x41u8
+        },
+        _ => assert false,
+    }
+    match t.next() {
+        .Write { offset, value } => {
+            assert offset == serial.OFF_THR
+            assert value == 0x41u8
+        },
+        _ => assert false,
+    }
+    assert !t.read(0x00u8)
+    assert t.wrote()
+    match t.next() {
+        .Done => assert true,
+        _ => assert false,
+    }
+    match t.next() {
+        .Done => assert true,
+        _ => assert false,
+    }
+    match t.outcome() {
+        .Tx(serial.WriteOutcome.Accepted { polls, line_status, error_status }) => {
+            assert polls == 1u32
+            assert line_status == 0x60u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert !t.wrote()
+    assert !t.read(0x00u8)
+}
+
+test "absent floating, stuck-low and non-scratchpad buses fail closed without further writes" {
+    let cfg = serial.Config.com1()
+
+    let floating = serial.TestUart.floating(0x3f8u16)
+    let rf = run_init(mut floating, cfg)
+    assert rf.state is serial.ReadinessState.Absent
+    assert rf.presence is serial.Presence.FloatingBus
+    assert rf.failure is serial.Failure.FloatingBus
+    assert !rf.ready()
+    assert !rf.tx_capable()
+    assert rf.init_writes == 2u8
+    assert rf.polls_used == 0u32
+    assert rf.line_status == 0x00u8
+    assert rf.error_status == 0x00u8
+    assert floating.trace_len() == 3u64
+    assert !floating.trace_was_write(2u64)
+    assert floating.trace_offset(2u64) == serial.OFF_SCR
+    assert floating.trace_value(2u64) == 0xffu8
+    assert floating.tx_count() == 0u64
+
+    let stuck = serial.TestUart.stuck_low(0x3f8u16)
+    let rs = run_init(mut stuck, cfg)
+    assert rs.state is serial.ReadinessState.Absent
+    assert rs.presence is serial.Presence.StuckLow
+    assert rs.failure is serial.Failure.StuckLow
+    assert rs.init_writes == 2u8
+    assert stuck.trace_len() == 3u64
+    assert stuck.trace_value(2u64) == 0x00u8
+
+    let bad = serial.TestUart.scratch_mismatch(0x3f8u16)
+    let rb = run_init(mut bad, cfg)
+    assert rb.state is serial.ReadinessState.Unsupported
+    assert rb.presence is serial.Presence.ScratchMismatch
+    assert rb.failure is serial.Failure.ProbeMismatch
+    assert !rb.ready()
+    assert !rb.tx_capable()
+    assert rb.init_writes == 2u8
+    assert bad.trace_len() == 3u64
+    assert !bad.trace_was_write(2u64)
+    assert bad.trace_offset(2u64) == serial.OFF_SCR
+    assert bad.trace_value(2u64) == 0x5au8
+    assert bad.lcr() == 0u8 // stopped before configuration writes
+    assert bad.scr() == 0xa5u8
+
+    let zero = serial.TestUart.present(0x3f8u16)
+    zero.set_lsr_repeat(0x00u8)
+    let rz = run_init(mut zero, cfg)
+    assert rz.state is serial.ReadinessState.Absent
+    assert rz.presence is serial.Presence.StuckLow
+    assert rz.failure is serial.Failure.StuckLow
+    assert rz.init_writes == 9u8
+    assert rz.polls_used == 1u32
+    assert zero.trace_len() == 12u64
+
+    let ones = serial.TestUart.present(0x3f8u16)
+    ones.set_lsr_repeat(0xffu8)
+    let ro = run_init(mut ones, cfg)
+    assert ro.state is serial.ReadinessState.Absent
+    assert ro.presence is serial.Presence.FloatingBus
+    assert ro.failure is serial.Failure.FloatingBus
+    assert ro.line_status == 0xffu8
+    assert ro.error_status == 0x00u8
+    assert ro.polls_used == 1u32
+}
+
+test "readiness polling is bounded, can recover before the budget, and surfaces line errors" {
+    let cfg = serial.Config.new(0x3f8u16, 1u16, 3u32)?
+    let io = serial.TestUart.present(0x3f8u16)
+    io.set_lsr_repeat(0x01u8) // DR set but THRE/TEMT clear: not transmit-ready
+    let r = run_init(mut io, cfg)
+    assert r.state is serial.ReadinessState.Timeout
+    assert r.presence is serial.Presence.Present
+    assert r.failure is serial.Failure.Timeout
+    assert !r.ready()
+    assert !r.tx_capable()
+    assert r.polls_used == 3u32
+    assert r.init_writes == 9u8
+    assert r.line_status == 0x01u8
+    assert r.error_status == 0x00u8
+    assert io.trace_len() == 14u64
+    assert trace_count(io, serial.OFF_LSR, false) == 3u64
+    assert trace_count(io, serial.OFF_LSR, true) == 0u64
+
+    let busy = serial.TestUart.present(0x3f8u16)
+    busy.push_lsr(0x01u8)
+    busy.push_lsr(0x01u8)
+    busy.set_lsr_repeat(0x60u8)
+    let rb = run_init(mut busy, cfg)
+    assert rb.state is serial.ReadinessState.Ready
+    assert rb.polls_used == 3u32
+    assert rb.line_status == 0x60u8
+    assert trace_count(busy, serial.OFF_LSR, false) == 3u64
+
+    let err = serial.TestUart.present(0x3f8u16)
+    err.push_lsr(0x04u8) // PE with no THRE/TEMT
+    err.set_lsr_repeat(0x60u8)
+    let re = run_init(mut err, cfg)
+    assert re.state is serial.ReadinessState.Degraded
+    assert re.presence is serial.Presence.Present
+    assert re.failure is serial.Failure.None
+    assert !re.ready()
+    assert re.tx_capable()
+    assert re.polls_used == 2u32
+    assert re.line_status == 0x60u8
+    assert re.error_status == 0x04u8
+
+    let immediate = serial.TestUart.present(0x3f8u16)
+    immediate.set_lsr_repeat(0x64u8) // TEMT|THRE|PE
+    let ri = run_init(mut immediate, cfg)
+    assert ri.state is serial.ReadinessState.Degraded
+    assert ri.polls_used == 1u32
+    assert ri.line_status == 0x64u8
+    assert ri.error_status == 0x04u8
+
+    let one_budget = serial.Config.new(0x3f8u16, 1u16, 1u32)?
+    let never = serial.TestUart.present(0x3f8u16)
+    never.set_lsr_repeat(0x01u8)
+    let rn = run_init(mut never, one_budget)
+    assert rn.state is serial.ReadinessState.Timeout
+    assert rn.polls_used == 1u32
+}
+
+test "transmit accepts only after THRE, bounds timeout, detects absence and reports RX errors" {
+    let cfg = serial.Config.new(0x3f8u16, 1u16, 4u32)?
+    let io = serial.TestUart.present(0x3f8u16)
+    let init_r = run_init(mut io, cfg)
+    assert init_r.ready()
+    io.clear_trace()
+    io.push_lsr(0x01u8)
+    io.push_lsr(0x01u8)
+    io.set_lsr_repeat(0x60u8)
+    let d = serial.Driver.tx(cfg, 0x41u8)
+    match io.run(mut d) {
+        .Tx(serial.WriteOutcome.Accepted { polls, line_status, error_status }) => {
+            assert polls == 3u32
+            assert line_status == 0x60u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert !io.protocol_error()
+    assert io.tx_count() == 1u64
+    assert io.last_thr() == 0x41u8
+    assert io.trace_len() == 4u64
+    assert io.trace_was_write(3u64)
+    assert io.trace_offset(3u64) == serial.OFF_THR
+    assert io.trace_value(3u64) == 0x41u8
+
+    // LSR 0x00 (THRE|TEMT clear while THR/TSR hold a character) must poll, not read as absent.
+    let active = serial.TestUart.present(0x3f8u16)
+    active.push_lsr(0x00u8)
+    active.set_lsr_repeat(0x60u8)
+    let da = serial.Driver.tx(cfg, 0x42u8)
+    match active.run(mut da) {
+        .Tx(serial.WriteOutcome.Accepted { polls, line_status, error_status }) => {
+            assert polls == 2u32
+            assert line_status == 0x60u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert active.trace_len() == 3u64
+    assert active.trace_value(0u64) == 0x00u8
+    assert active.trace_value(1u64) == 0x60u8
+    assert active.tx_count() == 1u64
+    assert active.last_thr() == 0x42u8
+
+    let slow = serial.TestUart.present(0x3f8u16)
+    slow.set_lsr_repeat(0x01u8)
+    let dt = serial.Driver.tx(cfg, 0x99u8)
+    match slow.run(mut dt) {
+        .Tx(serial.WriteOutcome.Failed { failure, polls, line_status, error_status }) => {
+            assert failure is serial.Failure.Timeout
+            assert polls == 4u32
+            assert line_status == 0x01u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert slow.trace_len() == 4u64
+    assert trace_count(slow, serial.OFF_THR, true) == 0u64
+    assert slow.tx_count() == 0u64
+
+    let floating = serial.TestUart.floating(0x3f8u16)
+    let df = serial.Driver.tx(cfg, 0x55u8)
+    match floating.run(mut df) {
+        .Tx(serial.WriteOutcome.Failed { failure, polls, line_status, error_status }) => {
+            assert failure is serial.Failure.FloatingBus
+            assert polls == 1u32
+            assert line_status == 0xffu8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert floating.trace_len() == 1u64
+    assert floating.tx_count() == 0u64
+
+    let stuck = serial.TestUart.stuck_low(0x3f8u16)
+    let ds = serial.Driver.tx(cfg, 0x55u8)
+    match stuck.run(mut ds) {
+        .Tx(serial.WriteOutcome.Failed { failure, polls, line_status, error_status }) => {
+            assert failure is serial.Failure.Timeout
+            assert polls == 4u32
+            assert line_status == 0x00u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert stuck.trace_len() == 4u64
+    assert stuck.tx_count() == 0u64
+
+    // A receive line error does not falsely block a dry transmitter, but is surfaced.
+    let noisy = serial.TestUart.present(0x3f8u16)
+    noisy.set_lsr_repeat(0x24u8) // THRE|PE
+    let dn = serial.Driver.tx(cfg, 0x5au8)
+    match noisy.run(mut dn) {
+        .Tx(serial.WriteOutcome.Accepted { polls, line_status, error_status }) => {
+            assert polls == 1u32
+            assert line_status == 0x24u8
+            assert error_status == 0x04u8
+        },
+        _ => assert false,
+    }
+    assert noisy.tx_count() == 1u64
+    assert noisy.last_thr() == 0x5au8
+}
+
+test "receive consumes data or error byte, reports line errors and times out without one" {
+    let cfg = serial.Config.new(0x3f8u16, 1u16, 3u32)?
+
+    let io = serial.TestUart.present(0x3f8u16)
+    let r0 = run_init(mut io, cfg)
+    assert r0.ready()
+    io.clear_trace()
+    io.push_lsr(0x01u8)
+    io.push_rbr(0x5au8)
+    io.set_lsr_repeat(0x60u8)
+    let dr = serial.Driver.rx(cfg)
+    match io.run(mut dr) {
+        .Rx(serial.ReadOutcome.Byte { value, polls, line_status, error_status }) => {
+            assert value == 0x5au8
+            assert polls == 1u32
+            assert line_status == 0x01u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert io.trace_len() == 2u64
+    assert !io.trace_was_write(0u64)
+    assert io.trace_offset(0u64) == serial.OFF_LSR
+    assert io.trace_value(0u64) == 0x01u8
+    assert !io.trace_was_write(1u64)
+    assert io.trace_offset(1u64) == serial.OFF_RBR
+    assert io.trace_value(1u64) == 0x5au8
+
+    let err = serial.TestUart.present(0x3f8u16)
+    err.push_lsr(0x05u8) // DR|PE
+    err.push_rbr(0x99u8)
+    err.set_lsr_repeat(0x60u8)
+    let de = serial.Driver.rx(cfg)
+    match err.run(mut de) {
+        .Rx(serial.ReadOutcome.LineError { value, status, polls }) => {
+            assert value == 0x99u8
+            assert status == 0x05u8
+            assert polls == 1u32
+        },
+        _ => assert false,
+    }
+    assert err.trace_len() == 2u64
+    assert err.trace_offset(1u64) == serial.OFF_RBR
+    assert err.trace_value(1u64) == 0x99u8
+
+    let fifo_err = serial.TestUart.present(0x3f8u16)
+    fifo_err.push_lsr(0x81u8) // DR|FIFO error bit 7
+    fifo_err.push_rbr(0x42u8)
+    fifo_err.set_lsr_repeat(0x60u8)
+    let df = serial.Driver.rx(cfg)
+    match fifo_err.run(mut df) {
+        .Rx(serial.ReadOutcome.LineError { value, status, polls }) => {
+            assert value == 0x42u8
+            assert status == 0x81u8
+            assert polls == 1u32
+        },
+        _ => assert false,
+    }
+
+    let timeout = serial.TestUart.present(0x3f8u16)
+    timeout.set_lsr_repeat(0x40u8) // TEMT set, DR clear, no error
+    let dt = serial.Driver.rx(cfg)
+    match timeout.run(mut dt) {
+        .Rx(serial.ReadOutcome.Timeout { polls, line_status, error_status }) => {
+            assert polls == 3u32
+            assert line_status == 0x40u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert timeout.trace_len() == 3u64
+    assert trace_count(timeout, serial.OFF_RBR, false) == 0u64
+
+    let floating = serial.TestUart.floating(0x3f8u16)
+    let dfl = serial.Driver.rx(cfg)
+    match floating.run(mut dfl) {
+        .Rx(serial.ReadOutcome.Failed { failure, polls, line_status, error_status }) => {
+            assert failure is serial.Failure.FloatingBus
+            assert polls == 1u32
+            assert line_status == 0xffu8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert floating.trace_len() == 1u64
+
+    let stuck = serial.TestUart.stuck_low(0x3f8u16)
+    let ds = serial.Driver.rx(cfg)
+    match stuck.run(mut ds) {
+        .Rx(serial.ReadOutcome.Timeout { polls, line_status, error_status }) => {
+            assert polls == 3u32
+            assert line_status == 0x00u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert stuck.trace_len() == 3u64
+    assert trace_count(stuck, serial.OFF_RBR, false) == 0u64
+
+    // An error observed with no DR is reported if a later DR byte arrives cleanly.
+    let delayed = serial.TestUart.present(0x3f8u16)
+    delayed.push_lsr(0x04u8) // PE without DR
+    delayed.push_lsr(0x01u8) // DR, no current error
+    delayed.push_rbr(0x33u8)
+    delayed.set_lsr_repeat(0x60u8)
+    let dd = serial.Driver.rx(cfg)
+    match delayed.run(mut dd) {
+        .Rx(serial.ReadOutcome.Byte { value, polls, line_status, error_status }) => {
+            assert value == 0x33u8
+            assert polls == 2u32
+            assert line_status == 0x01u8
+            assert error_status == 0x04u8
+        },
+        _ => assert false,
+    }
+}
+
+test "flush waits for TEMT with bound, timeout, absence and error reporting" {
+    let cfg = serial.Config.new(0x3f8u16, 1u16, 3u32)?
+    let io = serial.TestUart.present(0x3f8u16)
+    io.push_lsr(0x20u8) // THRE only, TSR still busy
+    io.set_lsr_repeat(0x60u8)
+    let d = serial.Driver.flush(cfg)
+    match io.run(mut d) {
+        .Flush(serial.FlushOutcome.Drained { polls, line_status, error_status }) => {
+            assert polls == 2u32
+            assert line_status == 0x60u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert io.trace_len() == 2u64
+    assert trace_count(io, serial.OFF_LSR, false) == 2u64
+    assert trace_count(io, serial.OFF_LSR, true) == 0u64
+
+    let active = serial.TestUart.present(0x3f8u16)
+    active.push_lsr(0x00u8)
+    active.set_lsr_repeat(0x60u8)
+    let da = serial.Driver.flush(cfg)
+    match active.run(mut da) {
+        .Flush(serial.FlushOutcome.Drained { polls, line_status, error_status }) => {
+            assert polls == 2u32
+            assert line_status == 0x60u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert active.trace_len() == 2u64
+
+    let slow = serial.TestUart.present(0x3f8u16)
+    slow.set_lsr_repeat(0x20u8)
+    let ds = serial.Driver.flush(cfg)
+    match slow.run(mut ds) {
+        .Flush(serial.FlushOutcome.Failed { failure, polls, line_status, error_status }) => {
+            assert failure is serial.Failure.Timeout
+            assert polls == 3u32
+            assert line_status == 0x20u8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+    assert slow.trace_len() == 3u64
+
+    let floating = serial.TestUart.floating(0x3f8u16)
+    let df = serial.Driver.flush(cfg)
+    match floating.run(mut df) {
+        .Flush(serial.FlushOutcome.Failed { failure, polls, line_status, error_status }) => {
+            assert failure is serial.Failure.FloatingBus
+            assert polls == 1u32
+            assert line_status == 0xffu8
+            assert error_status == 0x00u8
+        },
+        _ => assert false,
+    }
+
+    let noisy = serial.TestUart.present(0x3f8u16)
+    noisy.set_lsr_repeat(0x64u8) // TEMT|THRE|PE
+    let dn = serial.Driver.flush(cfg)
+    match noisy.run(mut dn) {
+        .Flush(serial.FlushOutcome.Drained { polls, line_status, error_status }) => {
+            assert polls == 1u32
+            assert line_status == 0x64u8
+            assert error_status == 0x04u8
+        },
+        _ => assert false,
+    }
+}
+
+test "readiness renders a stable key=value line atomically into a caller buffer" {
+    let ready = ready_fixture()
+    assert ready.ready()
+    let out = [0u8; 256]
+    let n = serial.render_readiness(ready, mut out)?
+    assert n == 146u64
+    assert buf_equals(out, n, b"BLOODOS_SERIAL v=1 state=ready presence=present failure=none ready=1 port=0x03f8 divisor=1 polls=1 budget=100000 init_writes=9 lsr=0x60 err=0x00\r\n")
+
+    let degraded = serial.Readiness {
+        schema: 1u8,
+        state: serial.ReadinessState.Degraded,
+        presence: serial.Presence.Present,
+        failure: serial.Failure.None,
+        port: 0x3f8u16,
+        divisor: 1u16,
+        poll_budget: 100000u32,
+        polls_used: 2u32,
+        init_writes: 9u8,
+        line_status: 0x60u8,
+        error_status: 0x04u8,
+    }
+    let nd = serial.render_readiness(degraded, mut out)?
+    assert nd == 149u64
+    assert buf_equals(out, nd, b"BLOODOS_SERIAL v=1 state=degraded presence=present failure=none ready=0 port=0x03f8 divisor=1 polls=2 budget=100000 init_writes=9 lsr=0x60 err=0x04\r\n")
+
+    let absent = serial.Readiness {
+        schema: 1u8,
+        state: serial.ReadinessState.Absent,
+        presence: serial.Presence.FloatingBus,
+        failure: serial.Failure.FloatingBus,
+        port: 0x3f8u16,
+        divisor: 1u16,
+        poll_budget: 100000u32,
+        polls_used: 0u32,
+        init_writes: 2u8,
+        line_status: 0x00u8,
+        error_status: 0x00u8,
+    }
+    let na = serial.render_readiness(absent, mut out)?
+    assert na == 160u64
+    assert buf_equals(out, na, b"BLOODOS_SERIAL v=1 state=absent presence=floating_bus failure=floating_bus ready=0 port=0x03f8 divisor=1 polls=0 budget=100000 init_writes=2 lsr=0x00 err=0x00\r\n")
+
+    let timeout = serial.Readiness {
+        schema: 1u8,
+        state: serial.ReadinessState.Timeout,
+        presence: serial.Presence.Present,
+        failure: serial.Failure.Timeout,
+        port: 0x2f8u16,
+        divisor: 0x1234u16,
+        poll_budget: 7u32,
+        polls_used: 7u32,
+        init_writes: 9u8,
+        line_status: 0x01u8,
+        error_status: 0x12u8,
+    }
+    let nt = serial.render_readiness(timeout, mut out)?
+    assert buf_equals(out, nt, b"BLOODOS_SERIAL v=1 state=timeout presence=present failure=timeout ready=0 port=0x02f8 divisor=4660 polls=7 budget=7 init_writes=9 lsr=0x01 err=0x12\r\n")
+
+    let small = [0xaau8; 145]
+    let res = try serial.render_readiness(ready, mut small)
+    assert res is .Err(serial.RenderError.BufferTooSmall)
+    assert small[0] == 0xaau8
+    assert small[144] == 0xaau8
+
+    let exact = [0u8; 146]
+    let ne = serial.render_readiness(ready, mut exact)?
+    assert ne == 146u64
+    assert exact[0] == 66u8
+    assert exact[145] == 10u8
+}

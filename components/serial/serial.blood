@@ -1,0 +1,911 @@
+/// Bounded, no-heap PC16550D-compatible serial driver logic for early boot.
+///
+/// This component owns the portable policy of the classic 16550 register interface: validated
+/// configuration, the initialization/probe sequence, bounded polling state machines, timeout and
+/// absent-device classification, line-status error reporting, and a stable readiness line for
+/// humans and agents. It does **not** perform x86 port I/O and contains no hardware binding.
+/// The caller owns a tiny port-I/O loop over `Driver.next`/`Driver.wrote`/`Driver.read`; see
+/// README.md for the exact two-operation binding handoff to the boot owner.
+///
+/// Primary device reference: Texas Instruments PC16550D datasheet, SNLS378C (June 1995, revised
+/// May 2015), Tables 1-5 and sections 8.5-8.6. Register offsets, bit meanings, reset states,
+/// self-clearing FCR resets and LSR read/clear behavior follow that datasheet. Divisor zero is
+/// rejected; divisor one is accepted for the common QEMU/PC 115200-at-1.8432-MHz convention even
+/// though the datasheet text specifies divisors 2..65535. The divisor is programmed verbatim and
+/// no baud rate or crystal frequency is measured or claimed.
+///
+/// Scope honesty: this is host/VM-tested driver logic plus a deterministic test transport. It is
+/// not booted-guest, real-hardware, interrupt, receive-buffer, USB/PCI, or baud-accuracy evidence.
+namespace serial;
+
+/// Standard legacy PC COM port base addresses (8-byte aligned register blocks).
+pub const COM1_BASE: u16 = 0x3f8u16;
+pub const COM2_BASE: u16 = 0x2f8u16;
+pub const COM3_BASE: u16 = 0x3e8u16;
+pub const COM4_BASE: u16 = 0x2e8u16;
+
+/// Lowest and highest accepted 8-byte aligned x86 port base for an 8-register 16550 window.
+pub const MIN_PORT_BASE: u16 = 0x100u16;
+pub const MAX_PORT_BASE: u16 = 0xfff8u16;
+
+/// Defaults for COM1: divisor 1 and a bounded poll budget per operation.
+pub const DEFAULT_DIVISOR: u16 = 1u16;
+pub const DEFAULT_POLL_BUDGET: u32 = 100000u32;
+pub const MAX_POLL_BUDGET: u32 = 1000000u32;
+
+/// Readiness text schema version.
+pub const READINESS_SCHEMA: u8 = 1u8;
+
+/// Number of register writes in the successful initialization sequence.
+pub const INIT_WRITE_COUNT: u8 = 9u8;
+
+/// PC16550D register offsets from the selected base (Table 1 / Table 2).
+pub const OFF_RBR: u8 = 0u8;
+pub const OFF_THR: u8 = 0u8;
+pub const OFF_DLL: u8 = 0u8;
+pub const OFF_IER: u8 = 1u8;
+pub const OFF_DLM: u8 = 1u8;
+pub const OFF_IIR: u8 = 2u8;
+pub const OFF_FCR: u8 = 2u8;
+pub const OFF_LCR: u8 = 3u8;
+pub const OFF_MCR: u8 = 4u8;
+pub const OFF_LSR: u8 = 5u8;
+pub const OFF_MSR: u8 = 6u8;
+pub const OFF_SCR: u8 = 7u8;
+
+/// Line Control Register bits (section 8.6.2). 8N1 = 8 data bits, no parity, 1 stop bit.
+pub const LCR_8N1: u8 = 0x03u8;
+pub const LCR_DLAB: u8 = 0x80u8;
+
+/// FIFO Control Register bits (section 8.6.4). FCR1/FCR2 self-clear after resetting the FIFOs.
+pub const FCR_FIFO_ENABLE: u8 = 0x01u8;
+pub const FCR_CLEAR_RX: u8 = 0x02u8;
+pub const FCR_CLEAR_TX: u8 = 0x04u8;
+pub const FCR_TRIGGER_14: u8 = 0xc0u8;
+pub const FCR_INIT: u8 = FCR_FIFO_ENABLE | FCR_CLEAR_RX | FCR_CLEAR_TX | FCR_TRIGGER_14;
+
+/// Modem Control Register bits (section 8.6.7). OUT2 is asserted for PC interrupt gating;
+/// interrupts themselves are disabled in IER for polling mode.
+pub const MCR_DTR: u8 = 0x01u8;
+pub const MCR_RTS: u8 = 0x02u8;
+pub const MCR_OUT1: u8 = 0x04u8;
+pub const MCR_OUT2: u8 = 0x08u8;
+pub const MCR_INIT: u8 = MCR_DTR | MCR_RTS | MCR_OUT2;
+
+/// Line Status Register bits (section 8.6.3).
+pub const LSR_DR: u8 = 0x01u8;
+pub const LSR_OE: u8 = 0x02u8;
+pub const LSR_PE: u8 = 0x04u8;
+pub const LSR_FE: u8 = 0x08u8;
+pub const LSR_BI: u8 = 0x10u8;
+pub const LSR_LINE_ERRORS: u8 = LSR_OE | LSR_PE | LSR_FE | LSR_BI;
+pub const LSR_THRE: u8 = 0x20u8;
+pub const LSR_TEMT: u8 = 0x40u8;
+pub const LSR_FIFO_ERROR: u8 = 0x80u8;
+pub const LSR_ERROR_MASK: u8 = LSR_LINE_ERRORS | LSR_FIFO_ERROR;
+
+/// Two-pattern scratchpad probe values (section 8.6.9: SCR is an 8-bit R/W register).
+pub const SCR_PROBE_A5: u8 = 0xa5u8;
+pub const SCR_PROBE_5A: u8 = 0x5au8;
+
+/// Validated driver configuration. Fields are private so every `Config` value is valid.
+@derive(Eq, Copy)
+pub struct Config {
+    priv base: u16,
+    priv divisor: u16,
+    priv poll_budget: u32,
+}
+
+/// Why a configuration value was refused.
+@derive(Eq, Copy)
+pub enum ConfigError {
+    BadBase,
+    BadDivisor,
+    BadPollBudget,
+}
+
+/// Validates an 8-byte aligned x86 port base, a nonzero 16-bit divisor and a bounded poll budget.
+pub fn Config.new(base: u16, divisor: u16, poll_budget: u32) -> Config fails { ConfigError } {
+    if base < MIN_PORT_BASE || base > MAX_PORT_BASE || (base % 8u16) != 0u16 {
+        fail ConfigError.BadBase
+    }
+    if divisor == 0u16 {
+        fail ConfigError.BadDivisor
+    }
+    if poll_budget == 0u32 || poll_budget > MAX_POLL_BUDGET {
+        fail ConfigError.BadPollBudget
+    }
+    Config { base, divisor, poll_budget }
+}
+
+/// Default validated COM1 configuration: base 0x3f8, divisor 1, budget 100000 polls.
+pub fn Config.com1() -> Config {
+    Config { base: COM1_BASE, divisor: DEFAULT_DIVISOR, poll_budget: DEFAULT_POLL_BUDGET }
+}
+
+/// COM1 configuration with explicit divisor and poll budget.
+pub fn Config.com1_with(divisor: u16, poll_budget: u32) -> Config fails { ConfigError } {
+    Config.new(COM1_BASE, divisor, poll_budget)?
+}
+
+pub fn Config.base(c: Config) -> u16 { c.base }
+pub fn Config.divisor(c: Config) -> u16 { c.divisor }
+pub fn Config.poll_budget(c: Config) -> u32 { c.poll_budget }
+
+/// What the probe observed on the device/bus side.
+@derive(Eq, Copy)
+pub enum Presence {
+    Unknown,
+    Present,
+    FloatingBus,
+    StuckLow,
+    ScratchMismatch,
+}
+
+/// Final outcome of the initialization/readiness probe.
+@derive(Eq, Copy)
+pub enum ReadinessState {
+    Ready,
+    Degraded,
+    Absent,
+    Unsupported,
+    Timeout,
+}
+
+/// Runtime hardware failure classification. `None` accompanies a clean Ready or Degraded probe.
+@derive(Eq, Copy)
+pub enum Failure {
+    None,
+    ProbeMismatch,
+    FloatingBus,
+    StuckLow,
+    Timeout,
+}
+
+/// Structured readiness report, also rendered as a stable key=value ASCII line.
+@derive(Eq, Copy)
+pub struct Readiness {
+    pub schema: u8,
+    pub state: ReadinessState,
+    pub presence: Presence,
+    pub failure: Failure,
+    pub port: u16,
+    pub divisor: u16,
+    pub poll_budget: u32,
+    pub polls_used: u32,
+    pub init_writes: u8,
+    pub line_status: u8,
+    pub error_status: u8,
+}
+
+/// True only for a clean, present, transmitter-ready probe with no observed line/FIFO error.
+pub fn Readiness.ready(r: Readiness) -> bool {
+    match r.state {
+        .Ready => true,
+        _ => false,
+    }
+}
+
+/// True when the configured device is present and its transmitter was observed ready, including
+/// the degraded-with-RX-error case so callers may still emit diagnostics.
+pub fn Readiness.tx_capable(r: Readiness) -> bool {
+    match r.state {
+        .Ready => true,
+        .Degraded => true,
+        _ => false,
+    }
+}
+
+/// One port-space request emitted by the driver state machine.
+@derive(Eq, Copy)
+pub enum Action {
+    Write { offset: u8, value: u8 },
+    Read { offset: u8 },
+    Done,
+}
+
+/// Which transaction a `Driver` executes.
+@derive(Eq, Copy)
+pub enum Operation {
+    Init,
+    Tx,
+    Rx,
+    Flush,
+}
+
+/// Outcome of one bounded transmit attempt. `Accepted` means the byte was written to THR after
+/// observing THRE; it does not claim the byte reached the wire (use `Flush` for TEMT draining).
+@derive(Eq, Copy)
+pub enum WriteOutcome {
+    Accepted {
+        polls: u32,
+        line_status: u8,
+        error_status: u8,
+    },
+    Failed {
+        failure: Failure,
+        polls: u32,
+        line_status: u8,
+        error_status: u8,
+    },
+}
+
+/// Outcome of one bounded receive attempt. On `LineError`, the RBR byte is consumed and returned
+/// together with the LSR snapshot that reported the error, matching the PC16550D LSR/RBR clear
+/// rules. `Timeout` means DR never set within the configured poll budget.
+@derive(Eq, Copy)
+pub enum ReadOutcome {
+    Byte {
+        value: u8,
+        polls: u32,
+        line_status: u8,
+        error_status: u8,
+    },
+    LineError {
+        value: u8,
+        status: u8,
+        polls: u32,
+    },
+    Timeout {
+        polls: u32,
+        line_status: u8,
+        error_status: u8,
+    },
+    Failed {
+        failure: Failure,
+        polls: u32,
+        line_status: u8,
+        error_status: u8,
+    },
+}
+
+/// Outcome of bounded transmitter draining: waits for LSR.TEMT (THR and TSR both empty).
+@derive(Eq, Copy)
+pub enum FlushOutcome {
+    Drained {
+        polls: u32,
+        line_status: u8,
+        error_status: u8,
+    },
+    Failed {
+        failure: Failure,
+        polls: u32,
+        line_status: u8,
+        error_status: u8,
+    },
+}
+
+/// Typed result of a completed `Driver` transaction, or `.Pending` before completion.
+@derive(Eq, Copy)
+pub enum Outcome {
+    Pending,
+    Init(Readiness),
+    Tx(WriteOutcome),
+    Rx(ReadOutcome),
+    Flush(FlushOutcome),
+}
+
+/// Why readiness rendering failed. Rendering checks the complete length before writing, so a
+/// refused call leaves the caller's buffer unchanged.
+@derive(Eq, Copy)
+pub enum RenderError {
+    BufferTooSmall,
+}
+
+@derive(Eq, Copy)
+priv enum Task {
+    Init,
+    Tx,
+    Rx,
+    Flush,
+}
+
+@derive(Eq, Copy)
+priv enum Pending {
+    None,
+    Write,
+    Read,
+}
+
+/// Pure state-machine driver value. The caller performs each requested `Action` and then calls
+/// `wrote` or `read` with the matching observation before requesting the next action.
+pub struct Driver {
+    priv cfg: Config,
+    priv task: Task,
+    priv step: u8,
+    priv pending: Pending,
+    priv pending_off: u8,
+    priv pending_val: u8,
+    priv polls: u32,
+    priv last_lsr: u8,
+    priv observed_error: u8,
+    priv writes: u8,
+    priv presence: Presence,
+    priv rx_status: u8,
+    priv tx_byte: u8,
+    priv outcome: Outcome,
+    priv done: bool,
+}
+
+priv fn empty_driver(cfg: Config, task: Task) -> Driver {
+    Driver {
+        cfg,
+        task,
+        step: 0u8,
+        pending: Pending.None,
+        pending_off: 0u8,
+        pending_val: 0u8,
+        polls: 0u32,
+        last_lsr: 0u8,
+        observed_error: 0u8,
+        writes: 0u8,
+        presence: Presence.Unknown,
+        rx_status: 0u8,
+        tx_byte: 0u8,
+        outcome: Outcome.Pending,
+        done: false,
+    }
+}
+
+/// Starts the bounded probe + initialization sequence.
+pub fn Driver.init(cfg: Config) -> Driver {
+    empty_driver(cfg, Task.Init)
+}
+
+/// Starts one bounded transmit attempt for `byte`.
+pub fn Driver.tx(cfg: Config, byte: u8) -> Driver {
+    let d = empty_driver(cfg, Task.Tx)
+    d.tx_byte = byte
+    d
+}
+
+/// Starts one bounded receive attempt.
+pub fn Driver.rx(cfg: Config) -> Driver {
+    empty_driver(cfg, Task.Rx)
+}
+
+/// Starts one bounded transmitter-drain attempt.
+pub fn Driver.flush(cfg: Config) -> Driver {
+    empty_driver(cfg, Task.Flush)
+}
+
+pub fn Driver.operation(d: Driver) -> Operation {
+    match d.task {
+        .Init => Operation.Init,
+        .Tx => Operation.Tx,
+        .Rx => Operation.Rx,
+        .Flush => Operation.Flush,
+    }
+}
+
+pub fn Driver.outcome(d: Driver) -> Outcome {
+    d.outcome
+}
+
+/// Returns the next required register operation. While a read/write is outstanding, repeated
+/// calls return the same request until it is acknowledged with `wrote` or `read`.
+pub fn Driver.next(mut d: Driver) -> Action {
+    match d.pending {
+        .Write => Action.Write { offset: d.pending_off, value: d.pending_val },
+        .Read => Action.Read { offset: d.pending_off },
+        .None => {
+            if d.done {
+                return Action.Done
+            }
+            match d.task {
+                .Init => init_next(mut d),
+                .Tx => tx_next(mut d),
+                .Rx => rx_next(mut d),
+                .Flush => flush_next(mut d),
+            }
+        },
+    }
+}
+
+/// Acknowledges the outstanding write request. Returns false (and changes nothing) if no write
+/// is outstanding.
+pub fn Driver.wrote(mut d: Driver) -> bool {
+    if !(d.pending is Pending.Write) {
+        return false
+    }
+    d.pending = Pending.None
+    match d.task {
+        .Init => {
+            d.writes = d.writes + 1u8
+            d.step = d.step + 1u8
+        },
+        .Tx => {
+            let outcome: WriteOutcome = WriteOutcome.Accepted {
+                polls: d.polls,
+                line_status: d.last_lsr,
+                error_status: d.observed_error,
+            }
+            finish(mut d, Outcome.Tx(outcome))
+        },
+        .Rx => {}
+        .Flush => {}
+    }
+    true
+}
+
+/// Delivers the observed byte for the outstanding read request. Returns false (and changes
+/// nothing) if no read is outstanding.
+pub fn Driver.read(mut d: Driver, value: u8) -> bool {
+    if !(d.pending is Pending.Read) {
+        return false
+    }
+    d.pending = Pending.None
+    match d.task {
+        .Init => init_read(mut d, value),
+        .Tx => tx_read(mut d, value),
+        .Rx => rx_read(mut d, value),
+        .Flush => flush_read(mut d, value),
+    }
+    true
+}
+
+priv fn request_write(mut d: Driver, offset: u8, value: u8) -> Action {
+    d.pending = Pending.Write
+    d.pending_off = offset
+    d.pending_val = value
+    Action.Write { offset, value }
+}
+
+priv fn request_read(mut d: Driver, offset: u8) -> Action {
+    d.pending = Pending.Read
+    d.pending_off = offset
+    Action.Read { offset }
+}
+
+priv fn init_next(mut d: Driver) -> Action {
+    if d.step == 0u8 { return request_write(mut d, OFF_IER, 0u8) }
+    if d.step == 1u8 { return request_write(mut d, OFF_SCR, SCR_PROBE_A5) }
+    if d.step == 2u8 { return request_read(mut d, OFF_SCR) }
+    if d.step == 3u8 { return request_write(mut d, OFF_SCR, SCR_PROBE_5A) }
+    if d.step == 4u8 { return request_read(mut d, OFF_SCR) }
+    if d.step == 5u8 { return request_write(mut d, OFF_LCR, LCR_DLAB) }
+    if d.step == 6u8 {
+        let lo: u8 = (d.cfg.divisor & 0x00ffu16).to_u8()
+        return request_write(mut d, OFF_DLL, lo)
+    }
+    if d.step == 7u8 {
+        let hi: u8 = (d.cfg.divisor.to_u32() >> 8u32).to_u8()
+        return request_write(mut d, OFF_DLM, hi)
+    }
+    if d.step == 8u8 { return request_write(mut d, OFF_LCR, LCR_8N1) }
+    if d.step == 9u8 { return request_write(mut d, OFF_FCR, FCR_INIT) }
+    if d.step == 10u8 { return request_write(mut d, OFF_MCR, MCR_INIT) }
+    request_read(mut d, OFF_LSR)
+}
+
+priv fn tx_next(mut d: Driver) -> Action {
+    if d.step == 0u8 {
+        request_read(mut d, OFF_LSR)
+    } else {
+        request_write(mut d, OFF_THR, d.tx_byte)
+    }
+}
+
+priv fn rx_next(mut d: Driver) -> Action {
+    if d.step == 0u8 {
+        request_read(mut d, OFF_LSR)
+    } else {
+        request_read(mut d, OFF_RBR)
+    }
+}
+
+priv fn flush_next(mut d: Driver) -> Action {
+    request_read(mut d, OFF_LSR)
+}
+
+priv fn finish(mut d: Driver, outcome: Outcome) {
+    d.outcome = outcome
+    d.done = true
+    d.pending = Pending.None
+}
+
+priv fn observe_error(mut d: Driver, value: u8) {
+    let bits: u8 = value & LSR_ERROR_MASK
+    if bits != 0u8 {
+        d.observed_error = d.observed_error | bits
+    }
+}
+
+priv fn finish_readiness(
+    mut d: Driver,
+    state: ReadinessState,
+    presence: Presence,
+    failure: Failure,
+) {
+    let report: Readiness = Readiness {
+        schema: READINESS_SCHEMA,
+        state,
+        presence,
+        failure,
+        port: d.cfg.base,
+        divisor: d.cfg.divisor,
+        poll_budget: d.cfg.poll_budget,
+        polls_used: d.polls,
+        init_writes: d.writes,
+        line_status: d.last_lsr,
+        error_status: d.observed_error,
+    }
+    finish(mut d, Outcome.Init(report))
+}
+
+priv fn init_scratch(
+    mut d: Driver,
+    value: u8,
+    expected: u8,
+    next_step: u8,
+    mark_present: bool,
+) {
+    if value == expected {
+        if mark_present {
+            d.presence = Presence.Present
+        }
+        d.step = next_step
+        return
+    }
+    if value == 0xffu8 {
+        d.presence = Presence.FloatingBus
+        finish_readiness(mut d, ReadinessState.Absent, Presence.FloatingBus, Failure.FloatingBus)
+    } else if value == 0x00u8 {
+        d.presence = Presence.StuckLow
+        finish_readiness(mut d, ReadinessState.Absent, Presence.StuckLow, Failure.StuckLow)
+    } else {
+        d.presence = Presence.ScratchMismatch
+        finish_readiness(mut d, ReadinessState.Unsupported, Presence.ScratchMismatch, Failure.ProbeMismatch)
+    }
+}
+
+priv fn init_read(mut d: Driver, value: u8) {
+    if d.step == 2u8 {
+        init_scratch(mut d, value, SCR_PROBE_A5, 3u8, false)
+        return
+    }
+    if d.step == 4u8 {
+        init_scratch(mut d, value, SCR_PROBE_5A, 5u8, true)
+        return
+    }
+    d.polls = d.polls + 1u32
+    d.last_lsr = value
+    if value == 0xffu8 {
+        d.presence = Presence.FloatingBus
+        finish_readiness(mut d, ReadinessState.Absent, Presence.FloatingBus, Failure.FloatingBus)
+    } else if value == 0x00u8 {
+        d.presence = Presence.StuckLow
+        finish_readiness(mut d, ReadinessState.Absent, Presence.StuckLow, Failure.StuckLow)
+    } else {
+        observe_error(mut d, value)
+        if (value & (LSR_THRE | LSR_TEMT)) == (LSR_THRE | LSR_TEMT) {
+            if d.observed_error == 0u8 {
+                finish_readiness(mut d, ReadinessState.Ready, Presence.Present, Failure.None)
+            } else {
+                finish_readiness(mut d, ReadinessState.Degraded, Presence.Present, Failure.None)
+            }
+        } else if d.polls >= d.cfg.poll_budget {
+            finish_readiness(mut d, ReadinessState.Timeout, Presence.Present, Failure.Timeout)
+        }
+    }
+}
+
+priv fn tx_failed(mut d: Driver, failure: Failure) {
+    let outcome: WriteOutcome = WriteOutcome.Failed {
+        failure,
+        polls: d.polls,
+        line_status: d.last_lsr,
+        error_status: d.observed_error,
+    }
+    finish(mut d, Outcome.Tx(outcome))
+}
+
+priv fn tx_read(mut d: Driver, value: u8) {
+    d.polls = d.polls + 1u32
+    d.last_lsr = value
+    if value == 0xffu8 {
+        // All-ones LSR is a floating-bus fault, never a healthy 16550 status.
+        tx_failed(mut d, Failure.FloatingBus)
+    } else {
+        // LSR 0x00 is legal while THR/TSR hold an active character (THRE and TEMT both clear),
+        // so it must poll to the bound rather than being mistaken for a stuck-low bus.
+        observe_error(mut d, value)
+        if (value & LSR_THRE) != 0u8 {
+            d.step = 1u8
+        } else if d.polls >= d.cfg.poll_budget {
+            tx_failed(mut d, Failure.Timeout)
+        }
+    }
+}
+
+priv fn rx_failed(mut d: Driver, failure: Failure) {
+    let outcome: ReadOutcome = ReadOutcome.Failed {
+        failure,
+        polls: d.polls,
+        line_status: d.last_lsr,
+        error_status: d.observed_error,
+    }
+    finish(mut d, Outcome.Rx(outcome))
+}
+
+priv fn rx_read(mut d: Driver, value: u8) {
+    if d.step == 0u8 {
+        d.polls = d.polls + 1u32
+        d.last_lsr = value
+        if value == 0xffu8 {
+            rx_failed(mut d, Failure.FloatingBus)
+            return
+        }
+        // LSR 0x00 simply means no data/ready/error bits yet; poll within the bound.
+        observe_error(mut d, value)
+        if (value & LSR_DR) != 0u8 {
+            if (value & LSR_ERROR_MASK) != 0u8 {
+                d.rx_status = value
+            } else {
+                d.rx_status = 0u8
+            }
+            d.step = 1u8
+        } else if d.polls >= d.cfg.poll_budget {
+            let outcome: ReadOutcome = ReadOutcome.Timeout {
+                polls: d.polls,
+                line_status: d.last_lsr,
+                error_status: d.observed_error,
+            }
+            finish(mut d, Outcome.Rx(outcome))
+        }
+        return
+    }
+    if d.rx_status != 0u8 {
+        let outcome: ReadOutcome = ReadOutcome.LineError {
+            value,
+            status: d.rx_status,
+            polls: d.polls,
+        }
+        finish(mut d, Outcome.Rx(outcome))
+    } else {
+        let outcome: ReadOutcome = ReadOutcome.Byte {
+            value,
+            polls: d.polls,
+            line_status: d.last_lsr,
+            error_status: d.observed_error,
+        }
+        finish(mut d, Outcome.Rx(outcome))
+    }
+}
+
+priv fn flush_failed(mut d: Driver, failure: Failure) {
+    let outcome: FlushOutcome = FlushOutcome.Failed {
+        failure,
+        polls: d.polls,
+        line_status: d.last_lsr,
+        error_status: d.observed_error,
+    }
+    finish(mut d, Outcome.Flush(outcome))
+}
+
+priv fn flush_read(mut d: Driver, value: u8) {
+    d.polls = d.polls + 1u32
+    d.last_lsr = value
+    if value == 0xffu8 {
+        flush_failed(mut d, Failure.FloatingBus)
+        return
+    }
+    // LSR 0x00 is legal while a character is in THR/TSR; wait for TEMT or timeout.
+    observe_error(mut d, value)
+    if (value & LSR_TEMT) != 0u8 {
+        let outcome: FlushOutcome = FlushOutcome.Drained {
+            polls: d.polls,
+            line_status: d.last_lsr,
+            error_status: d.observed_error,
+        }
+        finish(mut d, Outcome.Flush(outcome))
+    } else if d.polls >= d.cfg.poll_budget {
+        flush_failed(mut d, Failure.Timeout)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Stable bounded readiness rendering (key=value ASCII for humans and agents)
+// ---------------------------------------------------------------------------
+
+priv const TXT_PREFIX: [u8; 25] = b"BLOODOS_SERIAL v=1 state=";
+priv const TXT_PRESENCE: [u8; 10] = b" presence=";
+priv const TXT_FAILURE: [u8; 9] = b" failure=";
+priv const TXT_READY: [u8; 7] = b" ready=";
+priv const TXT_PORT: [u8; 6] = b" port=";
+priv const TXT_DIVISOR: [u8; 9] = b" divisor=";
+priv const TXT_POLLS: [u8; 7] = b" polls=";
+priv const TXT_BUDGET: [u8; 8] = b" budget=";
+priv const TXT_INIT_WRITES: [u8; 13] = b" init_writes=";
+priv const TXT_LSR: [u8; 5] = b" lsr=";
+priv const TXT_ERR: [u8; 5] = b" err=";
+priv const TXT_CRLF: [u8; 2] = [13u8, 10u8];
+priv const TXT_0X: [u8; 2] = b"0x";
+priv const NAME_READY: [u8; 5] = b"ready";
+priv const NAME_DEGRADED: [u8; 8] = b"degraded";
+priv const NAME_ABSENT: [u8; 6] = b"absent";
+priv const NAME_UNSUPPORTED: [u8; 11] = b"unsupported";
+priv const NAME_TIMEOUT: [u8; 7] = b"timeout";
+priv const NAME_UNKNOWN: [u8; 7] = b"unknown";
+priv const NAME_PRESENT: [u8; 7] = b"present";
+priv const NAME_FLOATING_BUS: [u8; 12] = b"floating_bus";
+priv const NAME_STUCK_LOW: [u8; 9] = b"stuck_low";
+priv const NAME_SCRATCH_MISMATCH: [u8; 16] = b"scratch_mismatch";
+priv const NAME_NONE: [u8; 4] = b"none";
+priv const NAME_PROBE_MISMATCH: [u8; 14] = b"probe_mismatch";
+
+priv fn state_name_len(state: ReadinessState) -> u64 {
+    match state {
+        .Ready => 5u64,
+        .Degraded => 8u64,
+        .Absent => 6u64,
+        .Unsupported => 11u64,
+        .Timeout => 7u64,
+    }
+}
+
+priv fn put_state_name(mut out: [u8], at: u64, state: ReadinessState) -> u64 {
+    match state {
+        .Ready => put_bytes(mut out, at, NAME_READY),
+        .Degraded => put_bytes(mut out, at, NAME_DEGRADED),
+        .Absent => put_bytes(mut out, at, NAME_ABSENT),
+        .Unsupported => put_bytes(mut out, at, NAME_UNSUPPORTED),
+        .Timeout => put_bytes(mut out, at, NAME_TIMEOUT),
+    }
+}
+
+priv fn presence_name_len(presence: Presence) -> u64 {
+    match presence {
+        .Unknown => 7u64,
+        .Present => 7u64,
+        .FloatingBus => 12u64,
+        .StuckLow => 9u64,
+        .ScratchMismatch => 16u64,
+    }
+}
+
+priv fn put_presence_name(mut out: [u8], at: u64, presence: Presence) -> u64 {
+    match presence {
+        .Unknown => put_bytes(mut out, at, NAME_UNKNOWN),
+        .Present => put_bytes(mut out, at, NAME_PRESENT),
+        .FloatingBus => put_bytes(mut out, at, NAME_FLOATING_BUS),
+        .StuckLow => put_bytes(mut out, at, NAME_STUCK_LOW),
+        .ScratchMismatch => put_bytes(mut out, at, NAME_SCRATCH_MISMATCH),
+    }
+}
+
+priv fn failure_name_len(failure: Failure) -> u64 {
+    match failure {
+        .None => 4u64,
+        .ProbeMismatch => 14u64,
+        .FloatingBus => 12u64,
+        .StuckLow => 9u64,
+        .Timeout => 7u64,
+    }
+}
+
+priv fn put_failure_name(mut out: [u8], at: u64, failure: Failure) -> u64 {
+    match failure {
+        .None => put_bytes(mut out, at, NAME_NONE),
+        .ProbeMismatch => put_bytes(mut out, at, NAME_PROBE_MISMATCH),
+        .FloatingBus => put_bytes(mut out, at, NAME_FLOATING_BUS),
+        .StuckLow => put_bytes(mut out, at, NAME_STUCK_LOW),
+        .Timeout => put_bytes(mut out, at, NAME_TIMEOUT),
+    }
+}
+
+priv fn decimal_len(value: u64) -> u64 {
+    if value == 0u64 {
+        return 1u64
+    }
+    let x = value
+    let n = 0u64
+    while x > 0u64 {
+        n = n + 1u64
+        x = x / 10u64
+    }
+    n
+}
+
+priv fn put_byte(mut out: [u8], at: u64, byte: u8) -> u64 {
+    out[at] = byte
+    at + 1u64
+}
+
+priv fn put_bytes(mut out: [u8], at: u64, src: [u8]) -> u64 {
+    for i in 0..src.len() {
+        out[at + i] = src[i]
+    }
+    at + src.len()
+}
+
+priv fn put_decimal(mut out: [u8], at: u64, value: u64) -> u64 {
+    let len = decimal_len(value)
+    if value == 0u64 {
+        out[at] = 48u8
+    } else {
+        let x = value
+        let pos = at + len
+        while x > 0u64 {
+            pos = pos - 1u64
+            out[pos] = 48u8 + (x % 10u64).to_u8()
+            x = x / 10u64
+        }
+    }
+    at + len
+}
+
+priv fn hex_digit(value: u8) -> u8 {
+    let n = value & 0x0fu8
+    if n < 10u8 {
+        48u8 + n
+    } else {
+        87u8 + n
+    }
+}
+
+priv fn put_hex2(mut out: [u8], at: u64, value: u8) -> u64 {
+    let p = put_bytes(mut out, at, TXT_0X)
+    let q = put_byte(mut out, p, hex_digit(((value.to_u32() >> 4u32) & 0x0fu32).to_u8()))
+    put_byte(mut out, q, hex_digit(value))
+}
+
+priv fn put_hex4(mut out: [u8], at: u64, value: u16) -> u64 {
+    let p = put_bytes(mut out, at, TXT_0X)
+    let v = value.to_u32()
+    let q = put_byte(mut out, p, hex_digit(((v >> 12u32) & 0x0fu32).to_u8()))
+    let r = put_byte(mut out, q, hex_digit(((v >> 8u32) & 0x0fu32).to_u8()))
+    let s = put_byte(mut out, r, hex_digit(((v >> 4u32) & 0x0fu32).to_u8()))
+    put_byte(mut out, s, hex_digit((v & 0x0fu32).to_u8()))
+}
+
+priv fn readiness_text_len(r: Readiness) -> u64 {
+    TXT_PREFIX.len() + state_name_len(r.state)
+    + TXT_PRESENCE.len() + presence_name_len(r.presence)
+    + TXT_FAILURE.len() + failure_name_len(r.failure)
+    + TXT_READY.len() + 1u64
+    + TXT_PORT.len() + 6u64
+    + TXT_DIVISOR.len() + decimal_len(r.divisor.to_u64())
+    + TXT_POLLS.len() + decimal_len(r.polls_used.to_u64())
+    + TXT_BUDGET.len() + decimal_len(r.poll_budget.to_u64())
+    + TXT_INIT_WRITES.len() + decimal_len(r.init_writes.to_u64())
+    + TXT_LSR.len() + 4u64
+    + TXT_ERR.len() + 4u64
+    + TXT_CRLF.len()
+}
+
+/// Renders one stable ASCII line for humans/agents:
+/// `BLOODOS_SERIAL v=1 state=... presence=... failure=... ready=0|1 port=0x.... divisor=...
+/// polls=... budget=... init_writes=... lsr=0x.. err=0x..\r\n`.
+/// The full required length is checked before any byte is written.
+pub fn render_readiness(r: Readiness, mut out: [u8]) -> u64 fails { RenderError } {
+    let need = readiness_text_len(r)
+    if out.len() < need {
+        fail RenderError.BufferTooSmall
+    }
+    let at = 0u64
+    at = put_bytes(mut out, at, TXT_PREFIX)
+    at = put_state_name(mut out, at, r.state)
+    at = put_bytes(mut out, at, TXT_PRESENCE)
+    at = put_presence_name(mut out, at, r.presence)
+    at = put_bytes(mut out, at, TXT_FAILURE)
+    at = put_failure_name(mut out, at, r.failure)
+    at = put_bytes(mut out, at, TXT_READY)
+    let ready_digit: u8 = if r.state is ReadinessState.Ready { 49u8 } else { 48u8 }
+    at = put_byte(mut out, at, ready_digit)
+    at = put_bytes(mut out, at, TXT_PORT)
+    at = put_hex4(mut out, at, r.port)
+    at = put_bytes(mut out, at, TXT_DIVISOR)
+    at = put_decimal(mut out, at, r.divisor.to_u64())
+    at = put_bytes(mut out, at, TXT_POLLS)
+    at = put_decimal(mut out, at, r.polls_used.to_u64())
+    at = put_bytes(mut out, at, TXT_BUDGET)
+    at = put_decimal(mut out, at, r.poll_budget.to_u64())
+    at = put_bytes(mut out, at, TXT_INIT_WRITES)
+    at = put_decimal(mut out, at, r.init_writes.to_u64())
+    at = put_bytes(mut out, at, TXT_LSR)
+    at = put_hex2(mut out, at, r.line_status)
+    at = put_bytes(mut out, at, TXT_ERR)
+    at = put_hex2(mut out, at, r.error_status)
+    put_bytes(mut out, at, TXT_CRLF)
+}

@@ -1,0 +1,51 @@
+# Serial lane gated verification evidence
+# Date: 2026-12-26
+# Command: python3 -B coordination/scripts/heavy_job.py preflight && python3 -B coordination/scripts/heavy_job.py run -- ./components/serial/test.sh
+# Scope: host/VM/standalone pure driver logic with deterministic test transport; not QEMU/guest/real-hardware serial evidence
+# Paths are sanitized to <checkout>/.bloodos/tmp/<lane-scratch>.
+== pinned compiler ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== blood check . ==
+ok: check
+PASS blood check
+== blood lint . ==
+serial.Driver: advice lint[unmarked_copy] (serial.Driver): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `serial.Driver` under `"affine"` in `blood-lint.json`
+PASS blood lint
+== blood test --engine vm . ==
+ok listed=0 picked=10 executed=10 passed=10 failed=0 skipped=0 refused=0
+PASS blood test
+== standalone direct-x64 build without Clang on PATH ==
+ok: built serial.demo.main -> <checkout>/.bloodos/tmp/<lane-scratch>/work/serial-demo-x64
+PASS standalone build
+== standalone binary properties and host-run demo ==
+<checkout>/.bloodos/tmp/<lane-scratch>/work/serial-demo-x64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+
+There is no dynamic section in this file.
+
+Elf file type is EXEC (Executable file)
+Entry point 0x402000
+There are 3 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset             VirtAddr           PhysAddr
+                 FileSiz            MemSiz              Flags  Align
+  LOAD           0x0000000000000000 0x0000000000400000 0x0000000000400000
+                 0x0000000000001a58 0x0000000000001a58  R      0x1000
+  LOAD           0x0000000000002000 0x0000000000402000 0x0000000000402000
+                 0x0000000000012e49 0x0000000000012e49  R E    0x1000
+  GNU_STACK      0x0000000000000000 0x0000000000000000 0x0000000000000000
+                 0x0000000000000000 0x0000000000000000  RW     0x10
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .rodata .got 
+   01     .text 
+   02     
+	not a dynamic executable
+ldd_exit=1
+standalone_run_exit=0
+d26148ba7124d29e5ceee998dfe14fb3aad3d2ce2a0024b20358e6747cda1068  <checkout>/.bloodos/tmp/<lane-scratch>/work/serial-demo-x64
+PASS standalone host-run and guest-core binary checks
+== recorded evidence ==
+scope: host/VM/standalone pure driver logic with deterministic test transport; not QEMU/guest/real-hardware serial evidence
+serial/test: all checks passed

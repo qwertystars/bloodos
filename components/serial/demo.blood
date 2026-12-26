@@ -1,0 +1,141 @@
+/// Standalone no-heap self-test for the direct x64 backend.
+///
+/// Uses no `std` service, no heap, no `Vec`, and no test syntax. It drives the same bounded pure
+/// `serial.Driver` state machine used by the guest-core handoff against the deterministic
+/// `serial.TestUart` fake, checks exact register order, absent/timeout/error paths and the
+/// structured readiness line, and returns 0 only if every check passes. This is host-run core
+/// evidence, not QEMU/guest or hardware evidence.
+namespace serial.demo;
+
+priv fn buf_equals(out: [u8], n: u64, expected: [u8]) -> bool {
+    if n != expected.len() {
+        return false
+    }
+    let i = 0u64
+    while i < n {
+        if out[i] != expected[i] {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+priv fn ready_report(mut io: serial.TestUart, cfg: serial.Config) -> serial.Readiness {
+    let d = serial.Driver.init(cfg)
+    match io.run(mut d) {
+        .Init(report) => report,
+        _ => serial.Readiness {
+            schema: 0u8,
+            state: serial.ReadinessState.Unsupported,
+            presence: serial.Presence.Unknown,
+            failure: serial.Failure.ProbeMismatch,
+            port: 0u16,
+            divisor: 0u16,
+            poll_budget: 0u32,
+            polls_used: 0u32,
+            init_writes: 0u8,
+            line_status: 0u8,
+            error_status: 0u8,
+        },
+    }
+}
+
+priv fn run() -> u8 {
+    let cfg = serial.Config.com1()
+    if cfg.base() != 0x3f8u16 || cfg.divisor() != 1u16 || cfg.poll_budget() != 100000u32 {
+        return 10u8
+    }
+
+    let io = serial.TestUart.present(0x3f8u16)
+    let r = ready_report(mut io, cfg)
+    if !(r.state is serial.ReadinessState.Ready) || !r.ready() || r.init_writes != 9u8 {
+        return 11u8
+    }
+    if r.polls_used != 1u32 || r.line_status != 0x60u8 || r.error_status != 0x00u8 {
+        return 12u8
+    }
+    if io.protocol_error() || io.trace_len() != 12u64 || io.lcr() != 0x03u8 || io.mcr() != 0x0bu8 {
+        return 13u8
+    }
+    if io.fcr() != 0xc1u8 || io.scr() != 0x5au8 || io.dll_value() != 1u8 || io.dlm_value() != 0u8 {
+        return 14u8
+    }
+    if !io.trace_was_write(6u64) || io.trace_offset(6u64) != serial.OFF_DLL || io.trace_value(6u64) != 1u8 {
+        return 15u8
+    }
+    if !io.trace_was_write(10u64) || io.trace_offset(10u64) != serial.OFF_MCR || io.trace_value(10u64) != 0x0bu8 {
+        return 16u8
+    }
+    let out = [0u8; 256]
+    let n = match (try serial.render_readiness(r, mut out)) {
+        .Ok(bytes) => bytes,
+        .Err(_) => return 90u8,
+    }
+    let expected = b"BLOODOS_SERIAL v=1 state=ready presence=present failure=none ready=1 port=0x03f8 divisor=1 polls=1 budget=100000 init_writes=9 lsr=0x60 err=0x00\r\n"
+    if !buf_equals(out, n, expected) {
+        return 17u8
+    }
+
+    let floating = serial.TestUart.floating(0x3f8u16)
+    let rf = ready_report(mut floating, cfg)
+    if !(rf.state is serial.ReadinessState.Absent)
+        || !(rf.failure is serial.Failure.FloatingBus)
+        || rf.init_writes != 2u8
+        || floating.trace_len() != 3u64 {
+        return 18u8
+    }
+
+    let timeout_cfg = match (try serial.Config.com1_with(1u16, 2u32)) {
+        .Ok(c) => c,
+        .Err(_) => return 91u8,
+    }
+    let timeout = serial.TestUart.present(0x3f8u16)
+    timeout.set_lsr_repeat(0x01u8)
+    let rt = ready_report(mut timeout, timeout_cfg)
+    if !(rt.state is serial.ReadinessState.Timeout) || rt.polls_used != 2u32 {
+        return 19u8
+    }
+
+    io.clear_trace()
+    io.set_lsr_repeat(0x60u8)
+    let td = serial.Driver.tx(cfg, 0x41u8)
+    match io.run(mut td) {
+        .Tx(serial.WriteOutcome.Accepted { polls, line_status, error_status }) => {
+            if polls != 1u32 || line_status != 0x60u8 || error_status != 0x00u8 {
+                return 20u8
+            }
+        },
+        _ => return 21u8,
+    }
+    if io.tx_count() != 1u64 || io.last_thr() != 0x41u8 || io.trace_len() != 2u64 {
+        return 22u8
+    }
+    if !io.trace_was_write(1u64) || io.trace_offset(1u64) != serial.OFF_THR || io.trace_value(1u64) != 0x41u8 {
+        return 23u8
+    }
+
+    io.clear_trace()
+    io.push_lsr(0x01u8)
+    io.push_rbr(0x33u8)
+    io.set_lsr_repeat(0x60u8)
+    let rd = serial.Driver.rx(cfg)
+    match io.run(mut rd) {
+        .Rx(serial.ReadOutcome.Byte { value, polls, line_status, error_status }) => {
+            if value != 0x33u8 || polls != 1u32 || line_status != 0x01u8 || error_status != 0x00u8 {
+                return 24u8
+            }
+        },
+        _ => return 25u8,
+    }
+
+    match (try serial.Config.new(0x3f9u16, 1u16, 1u32)) {
+        .Err(err) => if !(err is serial.ConfigError.BadBase) { return 26u8 },
+        .Ok(_) => return 27u8,
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    run()
+}
