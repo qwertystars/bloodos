@@ -53,6 +53,16 @@ and keep enforcement/integration gaps open.
   current worktree diff before editing. Continue only the authorized unfinished
   scope, reuse paid-for pins/evidence, preserve others' changes, and report
   blockers or deferred checks instead of redoing or widening work.
+- **Worktrees and Git ownership:** Use the existing checkout for disjoint
+  lanes; create a linked worktree only when work genuinely needs a second
+  checkout. Identify the original via `git worktree list --porcelain`; place
+  linked checkouts only at `<repo>/.worktree/<unique>` (`.worktrees` may only
+  be a relative symlink to `.worktree`), add `/.worktree/` and `/.worktrees`
+  to local `.git/info/exclude`, and verify canonical containment with
+  `git check-ignore`. Maintain one Git owner and a per-worker ownership ledger
+  under `.bloodos/work`. Before safe removal via `git worktree remove` and
+  scoped `git worktree prune`, require verified pushed work and clean tracked,
+  untracked, and ignored state; never force removal, and report blockers.
 - Preserve scope honesty and actual-versus-proposed labels. Host-process,
   model, research, prototype, metadata, and static results are not booted-OS,
   equivalence, security, performance, or all-Blood results. Read
