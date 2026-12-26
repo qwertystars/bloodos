@@ -1,0 +1,44 @@
+PASS patch changes only boot/map-guest-v1 overlay files
+PASS patch adds workspace.blood at overlay common ancestor
+PASS patch does not touch preserved output/pin paths
+PASS isolated tree has no published map-guest-v1 artifact namespace/pin
+PASS isolated non-overlay pinned inputs match live checkout (0 mismatches)
+PASS published boot/map-guest-v1 unchanged during review
+PASS preserved v3 artifacts and pin manifest match orchestration pins
+PASS preserved v2 artifacts and pin manifest match orchestration pins
+PASS overlay manifest generator --check current (71 entries)
+PASS fixture generator --check current (21 cases/20 QEMU fixtures)
+PASS STAGE_SHA256SUMS closes independently over overlay sources
+PASS STAGE_MANIFEST hashes/bytes close independently over 71 overlay entries
+PASS PROVENANCE overlay hashes close; runtime/artifacts remain pending/unpublished
+PASS pins.json input hashes match isolated pinned inputs
+PASS JSON contract has schema 1 and 21 unique cases
+PASS exactly one offline-only case info_above_window_but_mapped at 0x30000000 (beyond 128M)
+PASS marker/exit bijection ((value<<1)|1) holds; SUCCESS=97; InfoInvalid=181
+PASS 5 QEMU accept controls + 1 offline accept case exit 97; 15 distinct reachable rejection exits (181 unreachable)
+PASS unreachable EARLY_INFO_INVALID is not fabricated as a fixture
+PASS manifest.tsv is exactly the 20 QEMU cases and excludes offline-only case
+PASS 21 fixture blobs present including offline-only blob
+PASS all 21 blobs parse (magic/segments/ranges) and ranges match JSON present_ranges
+PASS 21 generated case sources use guarded fixtures/namespaces/markers and no stack bitmap/raw API
+PASS fixture_marker maps all 17 statuses exactly; reject helper has no fail collision/InfoInvalid producer
+PASS fixture bitmap storage is fixed to dedicated pages 0x2006000..0x2008000
+PASS fixture reserved ranges exclude guards, stack, handoff, tables, and dedicated bitmap pages
+PASS early-map constants match guard/stack/handoff/bitmap contract
+PASS validator requires boot-owned ranges, guards, handoff, and both bitmap pages unavailable
+PASS validator reserves/verifies low 1 MiB and every caller reserved range
+PASS all fixture bitmap helpers use guarded local slice over dedicated bitmap header
+PASS overlay memory.blood byte-identical to pinned components/memory mirror
+PASS QEMU version pinned 10.2.1 from fresh log
+PASS 43 actual QEMU statuses match manifest/live contract exactly; no signal/timeout tokens
+PASS offline-only case absent from actual QEMU status labels
+PASS actual rejection exits are precise and distinct; 5 accept controls exit 97
+PASS fresh gated console 110 PASS/0 FAIL and check_evidence PASS
+PASS fresh results.json records 43 runs and 21/20/1 offline-only fixture contract
+PASS fresh candidate artifacts match expected reproducible hashes and preserve v2/v3 hashes
+PASS 40 fixture payload/image hashes match logs; offline-only has no QEMU artifacts/status
+PASS live image/payload: multiboot, no-W+X page tables, guards absent, dedicated bitmap pages 0x2006000..0x2008000
+PASS live and 20 fixture images/payloads independently pass ELF, page-table, guard, bitmap, blob checks
+PASS fresh input hashes match actual isolated pinned/overlay files including workspace.blood
+PASS offline-only case retained separately in JSON/source/blob with SUCCESS marker
+independent_review: 43 PASS, 0 FAIL

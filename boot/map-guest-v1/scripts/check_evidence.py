@@ -42,6 +42,7 @@ INPUT_FILES = [
     "boot/tests/hardening/check_emitted_wx.py",
     "coordination/scripts/heavy_job.py",
     "components/memory/memory.blood",
+    "boot/map-guest-v1/workspace.blood",
     "boot/map-guest-v1/kernel/early.blood", "boot/map-guest-v1/kernel/main.blood",
     "boot/map-guest-v1/kernel/memory.blood", "boot/map-guest-v1/kernel/package.blood",
     "boot/map-guest-v1/oracle.py", "boot/map-guest-v1/scripts/gated_acceptance.sh",
@@ -189,13 +190,29 @@ def verify_overlay_provenance(base: Path) -> None:
         assert entry.get("bytes") == (base / rel).stat().st_size, f"manifest byte drift: {rel}"
     provenance = json.loads((base / "PROVENANCE.json").read_text())
     assert provenance.get("namespace") == "map-guest-v1"
-    assert provenance.get("status") == "lightweight-static-only-runtime-pending"
+    assert provenance.get("status") == "lightweight-static-plus-gated-own-check-runtime-evidence"
     runtime = provenance.get("runtime", {})
-    assert runtime.get("state") == "pending" and runtime.get("artifacts_published") is False
+    assert runtime.get("state") == "gated-own-check-evidence-recorded" and \
+        runtime.get("artifacts_published") is False, "PROVENANCE runtime state/label drift"
+    assert runtime.get("artifact_namespace") is None, "artifact namespace must remain unpublished"
     overlay_files = provenance.get("overlay_files", {})
     assert set(overlay_files) == actual, "PROVENANCE overlay file set drift"
     for rel, digest in overlay_files.items():
         assert digest == C.sha_file(base / rel), f"PROVENANCE overlay hash drift: {rel}"
+    evidence_root = base / "evidence" / "runtime"
+    evidence_files = sorted(
+        p.relative_to(base).as_posix() for p in evidence_root.rglob("*")
+        if p.is_file() and not p.is_symlink()
+    )
+    bound_evidence = provenance.get("runtime_evidence", {}).get("files", {})
+    assert evidence_files and set(bound_evidence) == set(evidence_files), \
+        "PROVENANCE runtime evidence file set drift"
+    for rel in evidence_files:
+        entry = bound_evidence[rel]
+        assert entry.get("sha256") == C.sha_file(base / rel), \
+            f"PROVENANCE runtime evidence hash drift: {rel}"
+        assert entry.get("bytes") == (base / rel).stat().st_size, \
+            f"PROVENANCE runtime evidence byte drift: {rel}"
     for rel, want in provenance.get("generated_manifests", {}).items():
         assert (base / rel).is_file() and C.sha_file(base / rel) == want, \
             f"generated manifest hash drift: {rel}"

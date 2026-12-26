@@ -596,6 +596,7 @@ if [ "$fail" -eq 0 ]; then
         boot/tests/hardening/check_emitted_wx.py \
         coordination/scripts/heavy_job.py \
         components/memory/memory.blood \
+        boot/map-guest-v1/workspace.blood \
         boot/map-guest-v1/kernel/early.blood boot/map-guest-v1/kernel/main.blood \
         boot/map-guest-v1/kernel/memory.blood boot/map-guest-v1/kernel/package.blood \
         boot/map-guest-v1/oracle.py \

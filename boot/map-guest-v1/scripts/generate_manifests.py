@@ -36,12 +36,15 @@ FIXTURE_CONTRACT = {
     "qemu_fixture_ram": ["64M", "96M"],
 }
 
+RUNTIME_EVIDENCE_DIR = BASE / "evidence" / "runtime"
+RUNTIME_EVIDENCE_REL = "evidence/runtime"
+
 NON_CLAIMS = [
-    "lightweight static/host-side checks only; heavy Blood compile/build/emit/QEMU acceptance is pending",
-    "all 20 QEMU fixtures are unexecuted (runtime pending); one case is offline-only",
-    "no runtime evidence, booted-OS, hardware, loader-enforcement, Ubuntu compatibility, security, performance, or release claim",
+    "lightweight static/host-side checks plus archived own-check gated warm QEMU/emulator evidence and independent static/runtime artifact review; the publication pass did not rerun builds or QEMU",
+    "runtime evidence is QEMU 10.2.1/SeaBIOS/isa-debug-exit emulator evidence with fixed synthetic maps and warm pinned toolchain only; one case is offline-only",
+    "no booted-OS, physical hardware, loader-enforcement, Ubuntu compatibility, security, performance, or release claim",
     "no map-guest-v1 artifact namespace or pin file is published by this overlay",
-    "offline-only info_above_window_but_mapped case is excluded from the 20-row QEMU fixture manifest",
+    "offline-only info_above_window_but_mapped case is excluded from the 20-row QEMU fixture manifest and QEMU statuses",
     "preserved v3/v2 sources, artifacts, and pins are unchanged and read-only inputs",
 ]
 
@@ -83,6 +86,27 @@ def pins_doc() -> dict:
     }
 
 
+def runtime_evidence() -> dict:
+    if RUNTIME_EVIDENCE_DIR.is_symlink() or not RUNTIME_EVIDENCE_DIR.is_dir():
+        raise C.OverlayError("missing archived runtime evidence directory")
+    files: dict[str, dict] = {}
+    for p in sorted(RUNTIME_EVIDENCE_DIR.rglob("*")):
+        if p.is_dir() and not p.is_symlink():
+            continue
+        rel = p.relative_to(BASE).as_posix()
+        if p.is_symlink() or not p.is_file():
+            raise C.OverlayError(f"runtime evidence missing/symlink: {rel}")
+        data = p.read_bytes()
+        files[rel] = {"sha256": C.sha_bytes(data), "bytes": len(data)}
+    if not files:
+        raise C.OverlayError("archived runtime evidence directory is empty")
+    return {
+        "directory": RUNTIME_EVIDENCE_REL,
+        "binding": "SHA-256 and byte size of archived sanitized evidence computed by the owning generator; exact tested runtime input hashes are recorded in evidence/runtime/input-sha256.txt",
+        "files": files,
+    }
+
+
 def stage_manifest(entries: list[dict]) -> dict:
     return {
         "schema": 1,
@@ -92,7 +116,7 @@ def stage_manifest(entries: list[dict]) -> dict:
         "preserved_v2": C.PRESERVED_V2,
         "version_separation": {
             "artifacts_published": False,
-            "runtime_state": "pending",
+            "runtime_state": "gated-own-check-evidence-recorded",
         },
         "fixture_contract": FIXTURE_CONTRACT,
         "entries": entries,
@@ -113,14 +137,16 @@ def provenance_doc(overlay_manifest_sha: str, inputs_manifest_sha: str,
         "schema": 1,
         "namespace": "map-guest-v1",
         "overlay_root": C.OVERLAY_REL,
-        "status": "lightweight-static-only-runtime-pending",
+        "status": "lightweight-static-plus-gated-own-check-runtime-evidence",
         "runtime": {
-            "state": "pending",
+            "state": "gated-own-check-evidence-recorded",
             "artifacts_published": False,
             "artifact_namespace": None,
             "intended_artifact_namespace": "boot/out/map-guest-v1",
             "intended_pin_file": "boot/expected-sha256sums.map-guest-v1",
-            "independent_review": "pending",
+            "independent_review": "archived-independent-static-runtime-artifact-review-pass",
+            "evidence_mode": "archived sanitized own-check gated warm QEMU 10.2.1/SeaBIOS/isa-debug-exit emulator run; publication pass did not rerun builds or QEMU",
+            "exact_tested_inputs": "evidence/runtime/input-sha256.txt records exact gated-run input hashes; runtime source/helper inputs match the published tree, while generated PROVENANCE.json/STAGE_MANIFEST.json/STAGE_SHA256SUMS were regenerated after the run to record this evidence",
         },
         "source_origin": {
             "description": "self-contained public-safe opt-in overlay integrating the independently reviewed additive v4 early-map candidate; no private sibling tree is read at runtime",
@@ -136,6 +162,7 @@ def provenance_doc(overlay_manifest_sha: str, inputs_manifest_sha: str,
             "provenance/inputs.sha256": inputs_manifest_sha,
         },
         "overlay_files": overlay_hashes,
+        "runtime_evidence": runtime_evidence(),
         "overlay_entry_count": len(entries),
         "commands": {
             "lightweight_verification": "python3 -B boot/map-guest-v1/scripts/verify_overlay.py",

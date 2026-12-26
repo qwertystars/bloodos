@@ -286,16 +286,15 @@ def render_case(case, data):
         "            [" + ", ".join(hx(x) for x in starts) + "],",
         "            [" + ", ".join(hx(x) for x in ends) + "],",
         "        )",
-        "        let bitmap = [0u64; 1024]",
         "        let alloc = memory.Allocator.empty()",
         "        let storage = memory.BitmapStorage {",
         f"            base: {hx(FIXTURE_BITMAP_BASE)}, bytes: {hx(FIXTURE_BITMAP_BYTES)},",
         "        }",
-        "        let outcome = early.validate_early_core(",
-        f"            map, {hx(u(case['info']['addr']))}, mut alloc, mut bitmap, storage,",
+        "        let outcome = early.fixture_validate(",
+        f"            map, {hx(u(case['info']['addr']))}, mut alloc, storage,",
         f"            {hx(FIXTURE_WINDOW_BASE)}, {window_frames}u64,",
         f"            {reserved_count}u64,",
-        "            support.fixture_reserved_starts(), support.fixture_reserved_ends(), false,",
+        "            boot.tests.early_map.support.fixture_reserved_starts(), boot.tests.early_map.support.fixture_reserved_ends(),",
         "        )",
         "        let got_marker: u8 = early.fixture_marker(outcome.status)",
         f"        let expected_marker: u8 = 0x{value & 0xff:02x}u8",
@@ -307,27 +306,27 @@ def render_case(case, data):
         assert value == 0x30
         for lo, hi in labels_to_ranges(exp.get("reserved_pages", [])):
             lines += [
-                f"        if !early.range_unavailable(alloc, bitmap, {hx(lo)}, {hx(hi)}) {{",
+                f"        if !early.fixture_range_unavailable(alloc, storage, {hx(lo)}, {hx(hi)}) {{",
                 "            return early.FIXTURE_POSTCHECK_FAILED",
                 "        }",
             ]
         if "expected_unavailable_range" in exp:
             lo, hi = (u(v) for v in exp["expected_unavailable_range"])
             lines += [
-                f"        if !early.range_unavailable(alloc, bitmap, {hx(lo)}, {hx(hi)}) {{",
+                f"        if !early.fixture_range_unavailable(alloc, storage, {hx(lo)}, {hx(hi)}) {{",
                 "            return early.FIXTURE_POSTCHECK_FAILED",
                 "        }",
             ]
         if "expected_free_frame" in exp:
             lines += [
-                f"        if !support.fixture_frame_is_free(alloc, bitmap, {hx(u(exp['expected_free_frame']))}) {{",
+                f"        if !boot.tests.early_map.support.fixture_frame_is_free(alloc, storage, {hx(u(exp['expected_free_frame']))}) {{",
                 "            return early.FIXTURE_POSTCHECK_FAILED",
                 "        }",
             ]
         for key in ("expected_gap_frame", "expected_hole_frame"):
             if key in exp:
                 lines += [
-                    f"        if !support.fixture_frame_is_unavailable(alloc, bitmap, {hx(u(exp[key]))}) {{",
+                    f"        if !boot.tests.early_map.support.fixture_frame_is_unavailable(alloc, storage, {hx(u(exp[key]))}) {{",
                     "            return early.FIXTURE_POSTCHECK_FAILED",
                     "        }",
                 ]
@@ -337,13 +336,13 @@ def render_case(case, data):
                 "free": "fixture_frame_is_free",
             }[state]
             lines += [
-                f"        if !support.{helper}(alloc, bitmap, {hx(u(addr))}) {{",
+                f"        if !boot.tests.early_map.support.{helper}(alloc, storage, {hx(u(addr))}) {{",
                 "            return early.FIXTURE_POSTCHECK_FAILED",
                 "        }",
             ]
         for lo, hi in labels_to_ranges(exp.get("outside_window_pages", [])):
             lines += [
-                f"        if !support.fixture_present(map, {hx(lo)}, {hx(hi - lo)}) {{",
+                f"        if !boot.tests.early_map.support.fixture_present(map, {hx(lo)}, {hx(hi - lo)}) {{",
                 "            return early.FIXTURE_POSTCHECK_FAILED",
                 "        }",
             ]

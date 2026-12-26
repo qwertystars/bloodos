@@ -26,6 +26,7 @@ MARKER = ".map-guest-v1-stage"
 MANIFEST = "MANIFEST.sha256"
 
 STAGE_PREFIXES = (
+    "workspace.blood",
     "kernel/early.blood",
     "kernel/main.blood",
     "kernel/package.blood",

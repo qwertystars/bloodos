@@ -475,19 +475,21 @@ def verify_manifest(fixtures, data):
 def check_generated_source(case, source_text):
     cid = case["id"]
     assert f"namespace boot.tests.early_map.{cid};" in source_text
-    call = source_text.find("early.validate_early_core(")
+    call = source_text.find("early.fixture_validate(")
     assert call >= 0, f"{cid}: missing published validate_early_core call"
     # No direct unsafe raw metadata API may appear before/around the validation call.
     forbidden = ["std.PhysRegion", "std.phys_bytes_from_parts", "std.phys_words_mut_at"]
     for needle in forbidden:
         assert needle not in source_text, f"{cid}: direct unsafe access {needle}"
-    for post in ("early.range_unavailable(", "support.fixture_present("):
+    for post in ("early.fixture_range_unavailable(", "boot.tests.early_map.support.fixture_present("):
         pos = source_text.find(post)
         if pos >= 0:
             assert pos > call, f"{cid}: postcheck before validation"
     marker = case["expected"]["id"]
     assert f"let expected_marker: u8 = 0x{MARKERS[marker]:02x}u8" in source_text
     assert "early.fixture_marker(outcome.status)" in source_text
+    assert "let bitmap = [0u64; 1024]" not in source_text
+    assert "let bitmap = early.fixture_bitmap_words(storage)" not in source_text
     ranges = [(u(a), u(b)) for a, b in
               case.get("synthetic_map", case["present_ranges"])]
     starts = [a for a, _ in ranges] + [0] * (16 - len(ranges))
@@ -593,7 +595,11 @@ def check_source_guards(early):
     assert not re.search(r"\bif\s*\(?\s*false\b|&&\s*false\b|\|\|\s*true\b", early), \
         "dead-code bypass in published validator source"
     spans = _function_spans(early)
-    allowed = {"read_pt_u64", "reserve_cstring", "validate_early_core", "live_probe"}
+    allowed = {
+        "read_pt_u64", "reserve_cstring", "validate_early_core", "live_probe",
+        "fixture_validate", "fixture_range_unavailable",
+        "fixture_frame_is_free", "fixture_frame_is_unavailable",
+    }
     for m in RAW_API_RE.finditer(early):
         pos = m.start()
         line_start = early.rfind("\n", 0, pos) + 1
@@ -702,7 +708,7 @@ def audit(fixtures_dir, root=None):
             assert not RAW_API_RE.search(src), f"{name}: direct unsafe raw API"
         # Validator emits all markers; InfoInvalid has no producer branch.
         assert ".InfoInvalid => 0x5au8" in early
-        assert "fail(EarlyStatus.InfoInvalid" not in early, \
+        assert "reject(EarlyStatus.InfoInvalid" not in early, \
             "InfoInvalid is unreachable dead status in published validator"
         assert "pub fn validate_early_core(" in early
         assert "early.live_probe()" in main

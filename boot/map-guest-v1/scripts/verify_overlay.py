@@ -59,7 +59,7 @@ def main() -> int:
     req(BASE == ROOT / C.OVERLAY_REL, "overlay location mismatch")
     allowed_top = {
         "README.md", "PROVENANCE.json", "STAGE_MANIFEST.json", "STAGE_SHA256SUMS",
-        "pins.json", "oracle.py", "kernel", "tests", "hardening-fixtures", "emitter",
+        "pins.json", "oracle.py", "workspace.blood", "kernel", "tests", "hardening-fixtures", "emitter",
         "scripts", "provenance", "evidence",
     }
     actual_top = {p.name for p in BASE.iterdir()}
@@ -141,8 +141,9 @@ def main() -> int:
     req(manifest.get("preserved_v2") == C.PRESERVED_V2, "stage manifest preserved v2 drift")
     req(manifest.get("version_separation", {}).get("artifacts_published") is False,
         "version-separated manifest must not claim published artifacts")
-    req(manifest.get("version_separation", {}).get("runtime_state") == "pending",
-        "version-separated manifest must keep runtime pending")
+    req(manifest.get("version_separation", {}).get("runtime_state") ==
+        "gated-own-check-evidence-recorded",
+        "version-separated manifest must record gated own-check evidence")
     counts = manifest.get("fixture_contract", {})
     req(counts.get("cases") == 21 and counts.get("qemu_fixtures") == 20,
         "fixture contract must be 21 cases / 20 QEMU fixtures")
@@ -156,16 +157,142 @@ def main() -> int:
     req(not any(p.startswith("boot/out/") or p.startswith("boot/expected-sha256sums")
                 for p in paths), "overlay manifest claims preserved output/pin path")
     provenance = json.loads((BASE / "PROVENANCE.json").read_text(encoding="utf-8"))
-    req(provenance.get("status") == "lightweight-static-only-runtime-pending",
-        "provenance status must label static-only/runtime-pending")
-    req(provenance.get("runtime", {}).get("state") == "pending",
-        "runtime state must remain pending")
+    req(provenance.get("status") == "lightweight-static-plus-gated-own-check-runtime-evidence",
+        "provenance status must label archived gated own-check evidence")
+    req(provenance.get("runtime", {}).get("state") == "gated-own-check-evidence-recorded",
+        "runtime state must record gated own-check evidence")
     req(provenance.get("runtime", {}).get("artifacts_published") is False,
         "artifacts must not be claimed published")
     req(provenance.get("runtime", {}).get("artifact_namespace") is None,
         "artifact namespace must remain unpublished")
     req(provenance.get("overlay_files", {}).get("README.md") == C.sha_file(BASE / "README.md"),
         "provenance overlay hash mismatch")
+
+    # Archived sanitized runtime evidence: hashes bound by owning generator, exact
+    # tested runtime inputs unchanged, offline-only exclusion, and scope limits.
+    ev_dir = BASE / "evidence" / "runtime"
+    ev_files = sorted(
+        p.relative_to(BASE).as_posix() for p in ev_dir.rglob("*")
+        if p.is_file() and not p.is_symlink())
+    required_ev = {
+        "evidence/runtime/README.md", "evidence/runtime/results.json",
+        "evidence/runtime/qemu-status.txt", "evidence/runtime/artifact-sha256.txt",
+        "evidence/runtime/fixture-sha256.txt", "evidence/runtime/input-sha256.txt",
+        "evidence/runtime/check-evidence.log",
+        "evidence/runtime/independent-review.txt", "evidence/runtime/run-console.txt",
+    }
+    bound_ev = provenance.get("runtime_evidence", {}).get("files", {})
+    req(required_ev <= set(ev_files) and set(bound_ev) == set(ev_files),
+        "archived runtime evidence file set or PROVENANCE binding drift")
+    for rel in ev_files:
+        entry = bound_ev.get(rel, {})
+        if entry.get("sha256") != C.sha_file(BASE / rel) or \
+                entry.get("bytes") != (BASE / rel).stat().st_size:
+            failures.append(f"archived runtime evidence hash/byte drift: {rel}")
+
+    def parse_sha_file(path: Path) -> dict[str, str]:
+        rows: dict[str, str] = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            parts = line.split(None, 1)
+            if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+                raise ValueError(f"malformed hash line in {path.name}")
+            rows[parts[1].strip()] = parts[0]
+        return rows
+
+    try:
+        tested_inputs = parse_sha_file(ev_dir / "input-sha256.txt")
+        tested_metadata = {
+            "boot/map-guest-v1/STAGE_MANIFEST.json":
+                "33c30c051fc8ac52f9ed250835a5671103f24c2d9c7ffc88e8fb897f0918faaa",
+            "boot/map-guest-v1/STAGE_SHA256SUMS":
+                "9ed4f11f5399861b4e9016e10c1c027218b8f8b109f49019a4a1875c62d1bb1c",
+            "boot/map-guest-v1/PROVENANCE.json":
+                "03d18e322469fabf0363260cd70101dd0453e5f2588e14c7a5be438b8a0a1410",
+        }
+        req("boot/map-guest-v1/workspace.blood" in tested_inputs and
+            len(tested_inputs) >= 33, "runtime evidence omits workspace/input hashes")
+        for rel, want in tested_metadata.items():
+            req(tested_inputs.get(rel) == want,
+                f"tested generated metadata hash drift: {rel}")
+        for rel, want in tested_inputs.items():
+            if rel in tested_metadata:
+                continue
+            path = ROOT / rel
+            if path.is_symlink() or not path.is_file() or C.sha_file(path) != want:
+                failures.append(f"published input differs from tested runtime input: {rel}")
+        results = json.loads((ev_dir / "results.json").read_text(encoding="utf-8"))
+        req(results.get("qemu_run_count") == 43 and
+            str(results.get("qemu_version", "")).startswith(
+                "QEMU emulator version 10.2.1"),
+            "archived results must record 43 QEMU 10.2.1 runs")
+        req(results.get("input_hashes") == tested_inputs,
+            "archived results input hashes disagree with input-sha256.txt")
+        fixture_contract = results.get("fixture_manifest", {})
+        req(fixture_contract.get("cases") == 21 and
+            fixture_contract.get("qemu_fixtures") == 20 and
+            fixture_contract.get("offline_only") == ["info_above_window_but_mapped"],
+            "archived results fixture contract drift")
+        observed: dict[str, str] = {}
+        qver = []
+        for line in (ev_dir / "qemu-status.txt").read_text(encoding="utf-8").splitlines():
+            if line.startswith("qemu_version "):
+                qver.append(line)
+                continue
+            if not line.strip():
+                continue
+            parts = line.split(None, 1)
+            if len(parts) != 2 or not re.fullmatch(r"exit:[0-9]+", parts[1].strip()):
+                failures.append(f"non-exit archived QEMU status line: {line!r}")
+                continue
+            observed[parts[0]] = parts[1].strip()
+        cases = json.loads((BASE / "hardening-fixtures" / "early_map_cases.json")
+                           .read_text(encoding="utf-8"))["cases"]
+        expected_status = {
+            "live-64M": "exit:85", "live-96M": "exit:85", "live-128M": "exit:85",
+        }
+        for case in cases:
+            if case.get("qemu_fixture", True) is False:
+                continue
+            for mem in ("64M", "96M"):
+                expected_status[f"fixture-{case['id']}-{mem}"] = \
+                    f"exit:{case['expected']['exit']}"
+        req(len(qver) == 1 and qver[0].startswith(
+            "qemu_version QEMU emulator version 10.2.1"),
+            "archived QEMU version is not pinned 10.2.1")
+        req(len(observed) == 43 and observed == expected_status,
+            "archived QEMU statuses differ from 43-run contract")
+        req(not any("info_above_window_but_mapped" in k for k in observed),
+            "offline-only case appeared in archived QEMU statuses")
+        req(results.get("qemu_status") == dict(sorted(observed.items())),
+            "archived results qemu_status disagrees with qemu-status.txt")
+        artsums = parse_sha_file(ev_dir / "artifact-sha256.txt")
+        req(artsums == results.get("candidate_artifacts") and
+            set(artsums) == {"boot-image.elf", "kernel-payload.elf", "boot-emit"},
+            "archived candidate artifact hashes disagree with results.json")
+        preserved = set(C.PRESERVED_V3.values()) | set(C.PRESERVED_V2.values())
+        req(not (set(artsums.values()) & preserved),
+            "candidate artifact hash reuses preserved v3/v2 artifact")
+        fixsums = parse_sha_file(ev_dir / "fixture-sha256.txt")
+        req(len(fixsums) == 40 and
+            fixsums == results.get("fixture_artifacts", {}).get("sha_manifest") and
+            not any("info_above_window_but_mapped" in k for k in fixsums),
+            "archived fixture artifact hashes/offline exclusion drift")
+        console = (ev_dir / "run-console.txt").read_text(encoding="utf-8")
+        review = (ev_dir / "independent-review.txt").read_text(encoding="utf-8")
+        req("gated_acceptance: 110 passed, 0 failed" in console and
+            sum(1 for ln in console.splitlines() if ln.startswith("PASS ")) == 110 and
+            not any(ln.startswith("FAIL ") for ln in console.splitlines()),
+            "archived gated console is not 110 PASS/0 FAIL")
+        req("independent_review: 43 PASS, 0 FAIL" in review and
+            not any(ln.startswith("FAIL ") for ln in review.splitlines()),
+            "archived independent review is not 43 PASS/0 FAIL")
+        req("check_evidence: PASS" in
+            (ev_dir / "check-evidence.log").read_text(encoding="utf-8"),
+            "archived check_evidence log missing PASS")
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        failures.append(f"runtime evidence validation failed: {exc}")
 
     # Clean staging into scratch, byte-identical tree, staged static/oracle checks, clean.
     SCRATCH.mkdir(parents=True, exist_ok=True)
@@ -178,7 +305,7 @@ def main() -> int:
         f"clean staging failed rc={proc.returncode}: {sanitize(proc.stdout).strip()[:400]}")
     if stage.is_dir():
         entries = [ln for ln in (stage / "MANIFEST.sha256").read_text().splitlines() if ln]
-        req(len(entries) == 57, f"expected 57 staged entries, got {len(entries)}")
+        req(len(entries) == 58, f"expected 58 staged entries, got {len(entries)}")
         for p in stage.rglob("*"):
             req(not p.is_symlink(), f"symlink in stage {p.relative_to(stage)}")
         # Unrelated cwd portable execution on staged clean tree.
@@ -255,10 +382,10 @@ def main() -> int:
         return 1
     print("PASS public-safety/preserved-v3-v2 pins/static manifests")
     print("PASS generator --check, 21 cases/20 QEMU fixtures/1 offline-only, oracle")
-    print("PASS clean staging 57 files exact tree/byte-identical/clean removal")
+    print("PASS clean staging 58 files exact tree/byte-identical/clean removal")
     print("PASS staging refuses traversal/private/absolute/symlink destinations")
     print("PASS portable unrelated-cwd staged checks and signal-safe status regression")
-    print("PASS provenance closure status=static-only runtime=pending artifacts=false")
+    print("PASS provenance closure runtime evidence bound; exact tested inputs; artifacts=false")
     print("verify_overlay=PASS")
     print("scope=lightweight host-side checks only; no Blood compiler/build/QEMU/scope/Git")
     return 0

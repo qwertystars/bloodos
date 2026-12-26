@@ -219,12 +219,108 @@ pub struct EarlyOutcome {
     pub legacy_code: u8,
 }
 
-priv fn fail(status: EarlyStatus, legacy_code: u8) -> EarlyOutcome {
+priv fn reject(status: EarlyStatus, legacy_code: u8) -> EarlyOutcome {
     EarlyOutcome { status, legacy_code }
 }
 
 priv fn ok() -> EarlyOutcome {
     EarlyOutcome { status: EarlyStatus.Success, legacy_code: 0u8 }
+}
+
+priv fn fixture_bitmap_map(storage: memory.BitmapStorage) -> PresentMap {
+    let bitmap_base: u64 = storage.base
+    let bitmap_bytes: u64 = storage.bytes
+    PresentMap.synthetic(
+        1u64,
+        [bitmap_base, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64],
+        [bitmap_base + bitmap_bytes, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64],
+    )
+}
+
+/// Fixture validation using the emitter's dedicated non-stack bitmap pages and the
+/// guarded handoff slice header at HANDOFF_WORDS_HEADER_OFF (slice stays local).
+pub fn fixture_validate(
+    present_map: PresentMap,
+    mbi_addr: u64,
+    mut alloc: memory.Allocator,
+    storage: memory.BitmapStorage,
+    window_base: u64,
+    window_count: u64,
+    reserved_count: u64,
+    reserved_starts: [u64; 16],
+    reserved_ends: [u64; 16],
+) -> EarlyOutcome needs { std.Unsafe } {
+    let bitmap_base: u64 = storage.base
+    let bitmap_bytes: u64 = storage.bytes
+    let map = fixture_bitmap_map(storage)
+    if !present_write(map, bitmap_base, bitmap_bytes) {
+        return reject(EarlyStatus.HandoffInvalid, 20u8)
+    }
+    // Guarded raw mutable slice: present_write(map, bitmap_base, bitmap_bytes) above.
+    let bitmap: [u64] = std.phys_words_mut_at<u64>(HANDOFF_VADDR + HANDOFF_WORDS_HEADER_OFF)
+    validate_early_core(
+        present_map, mbi_addr, mut alloc, mut bitmap, storage,
+        window_base, window_count, reserved_count,
+        reserved_starts, reserved_ends, false,
+    )
+}
+
+/// Fixture postcheck query over the dedicated bitmap pages (slice stays local).
+pub fn fixture_range_unavailable(
+    alloc: memory.Allocator,
+    storage: memory.BitmapStorage,
+    start: u64,
+    end: u64,
+) -> bool needs { std.Unsafe } {
+    let bitmap_base: u64 = storage.base
+    let bitmap_bytes: u64 = storage.bytes
+    let map = fixture_bitmap_map(storage)
+    if !present_write(map, bitmap_base, bitmap_bytes) {
+        return false
+    }
+    // Guarded raw mutable slice: present_write(map, bitmap_base, bitmap_bytes) above.
+    let bitmap: [u64] = std.phys_words_mut_at<u64>(HANDOFF_VADDR + HANDOFF_WORDS_HEADER_OFF)
+    range_unavailable(alloc, bitmap, start, end)
+}
+
+/// Fixture postcheck query for a free frame over the dedicated bitmap pages.
+pub fn fixture_frame_is_free(
+    alloc: memory.Allocator,
+    storage: memory.BitmapStorage,
+    addr: u64,
+) -> bool needs { std.Unsafe } {
+    let bitmap_base: u64 = storage.base
+    let bitmap_bytes: u64 = storage.bytes
+    let map = fixture_bitmap_map(storage)
+    if !present_write(map, bitmap_base, bitmap_bytes) {
+        return false
+    }
+    // Guarded raw mutable slice: present_write(map, bitmap_base, bitmap_bytes) above.
+    let bitmap: [u64] = std.phys_words_mut_at<u64>(HANDOFF_VADDR + HANDOFF_WORDS_HEADER_OFF)
+    match (try alloc.frame_state(bitmap, addr)) {
+        .Ok(s) => s is .Free,
+        .Err(_) => false,
+    }
+}
+
+/// Fixture postcheck query for an unavailable frame over the dedicated bitmap pages.
+pub fn fixture_frame_is_unavailable(
+    alloc: memory.Allocator,
+    storage: memory.BitmapStorage,
+    addr: u64,
+) -> bool needs { std.Unsafe } {
+    let bitmap_base: u64 = storage.base
+    let bitmap_bytes: u64 = storage.bytes
+    let map = fixture_bitmap_map(storage)
+    if !present_write(map, bitmap_base, bitmap_bytes) {
+        return false
+    }
+    // Guarded raw mutable slice: present_write(map, bitmap_base, bitmap_bytes) above.
+    let bitmap: [u64] = std.phys_words_mut_at<u64>(HANDOFF_VADDR + HANDOFF_WORDS_HEADER_OFF)
+    match (try alloc.frame_state(bitmap, addr)) {
+        .Ok(s) => s is .Unavailable,
+        .Err(_) => false,
+    }
 }
 
 /// Fixture debug-exit marker values: success 0x30; rejection classes 0x50..0x5f exactly as
@@ -288,7 +384,7 @@ priv fn reserve_cstring(
     legacy_code: u8,
 ) -> EarlyOutcome needs { std.Unsafe } {
     if addr == 0u64 || addr >= MAPPED_LIMIT {
-        return fail(EarlyStatus.StringUnmapped, legacy_code)
+        return reject(EarlyStatus.StringUnmapped, legacy_code)
     }
     let max_scan: u64 = 4096u64
     let avail: u64 = MAPPED_LIMIT - addr
@@ -300,7 +396,7 @@ priv fn reserve_cstring(
         let rem_in_page: u64 = PAGE_SIZE - (cur % PAGE_SIZE)
         let want: u64 = if rem_in_page < scan_len - n { rem_in_page } else { scan_len - n }
         if !present_read(map, cur, want) {
-            return fail(EarlyStatus.StringUnmapped, legacy_code)
+            return reject(EarlyStatus.StringUnmapped, legacy_code)
         }
         // Guarded raw read: present_read(map, cur, want) above.
         let chunk_region = std.PhysRegion { addr: cur, bytes: want }
@@ -320,19 +416,19 @@ priv fn reserve_cstring(
         n = n + want
     }
     if !found {
-        return fail(EarlyStatus.StringTooLong, legacy_code)
+        return reject(EarlyStatus.StringTooLong, legacy_code)
     }
     let end: u64 = addr + n
     if !checked_range(addr, n) {
-        return fail(EarlyStatus.StringUnmapped, legacy_code)
+        return reject(EarlyStatus.StringUnmapped, legacy_code)
     }
     match (try alloc.reserve_range(mut bitmap, addr, end)) {
         .Ok(_) => if range_unavailable(alloc, bitmap, addr, end) {
             ok()
         } else {
-            fail(EarlyStatus.ReservationCoverage, legacy_code)
+            reject(EarlyStatus.ReservationCoverage, legacy_code)
         },
-        .Err(_) => fail(EarlyStatus.ReservationFailed, legacy_code),
+        .Err(_) => reject(EarlyStatus.ReservationFailed, legacy_code),
     }
 }
 
@@ -353,33 +449,33 @@ pub fn validate_early_core(
     live_map_probes: bool,
 ) -> EarlyOutcome needs { std.Unsafe } {
     if !present_map_valid(map) {
-        return fail(EarlyStatus.PresentMapInvalid, 74u8)
+        return reject(EarlyStatus.PresentMapInvalid, 74u8)
     }
     if reserved_count > HANDOFF_MAX_RANGES {
-        return fail(EarlyStatus.ReservationFailed, 33u8)
+        return reject(EarlyStatus.ReservationFailed, 33u8)
     }
     if bitmap.len != memory.bitmap_words(window_count) {
-        return fail(EarlyStatus.HandoffInvalid, 20u8)
+        return reject(EarlyStatus.HandoffInvalid, 20u8)
     }
 
     // 1. Multiboot info block: validate the whole range before forming the raw slice.
     if !present_read(map, mbi_addr, MULTIBOOT_INFO_SIZE) {
-        return fail(EarlyStatus.InfoUnmapped, 69u8)
+        return reject(EarlyStatus.InfoUnmapped, 69u8)
     }
     // Guarded raw read: present_read(map, mbi_addr, MULTIBOOT_INFO_SIZE) above.
     let info_region = std.PhysRegion { addr: mbi_addr, bytes: MULTIBOOT_INFO_SIZE }
     let info: [u8] = std.phys_bytes_from_parts(info_region, mbi_addr, MULTIBOOT_INFO_SIZE)
     let flags: u32 = load_u32(info, 0u64)
     if (flags & MULTIBOOT_INFO_MMAP_FLAG) == 0u32 {
-        return fail(EarlyStatus.NoMmap, 22u8)
+        return reject(EarlyStatus.NoMmap, 22u8)
     }
     let mmap_length: u64 = load_u32(info, 44u64).to_u64()
     let mmap_addr: u64 = load_u32(info, 48u64).to_u64()
     if mmap_length == 0u64 || !checked_range(mmap_addr, mmap_length) {
-        return fail(EarlyStatus.MmapLimit, 23u8)
+        return reject(EarlyStatus.MmapLimit, 23u8)
     }
     if !present_read(map, mmap_addr, mmap_length) {
-        return fail(EarlyStatus.MmapUnmapped, 70u8)
+        return reject(EarlyStatus.MmapUnmapped, 70u8)
     }
     // Guarded raw read: present_read(map, mmap_addr, mmap_length) above.
     let mmap_region = std.PhysRegion { addr: mmap_addr, bytes: mmap_length }
@@ -392,30 +488,30 @@ pub fn validate_early_core(
         .Ok(_) => {}
         .Err(err) => {
             if err is memory.MemoryError.MalformedMap {
-                return fail(EarlyStatus.MapMalformed, 25u8)
+                return reject(EarlyStatus.MapMalformed, 25u8)
             }
             if err is memory.MemoryError.MapRangeOverflow {
-                return fail(EarlyStatus.MapOverflow, 25u8)
+                return reject(EarlyStatus.MapOverflow, 25u8)
             }
-            return fail(EarlyStatus.ReservationFailed, 25u8)
+            return reject(EarlyStatus.ReservationFailed, 25u8)
         },
     }
     if !alloc.is_initialized() || alloc.base() != window_base || alloc.frame_count() != window_count {
-        return fail(EarlyStatus.ReservationFailed, 26u8)
+        return reject(EarlyStatus.ReservationFailed, 26u8)
     }
     if alloc.free_count() == 0u64 {
-        return fail(EarlyStatus.NoFreeFrames, 27u8)
+        return reject(EarlyStatus.NoFreeFrames, 27u8)
     }
 
     // 2a. Live map probes preserve the original live ABI codes; fixtures skip them.
     if live_map_probes {
         match (try alloc.frame_state(bitmap, PROBE_FREE_FRAME)) {
-            .Ok(s) => if !(s is .Free) { return fail(EarlyStatus.ReservationCoverage, 28u8) },
-            .Err(_) => return fail(EarlyStatus.ReservationCoverage, 28u8),
+            .Ok(s) => if !(s is .Free) { return reject(EarlyStatus.ReservationCoverage, 28u8) },
+            .Err(_) => return reject(EarlyStatus.ReservationCoverage, 28u8),
         }
         match (try alloc.frame_state(bitmap, PROBE_MAP_GAP)) {
-            .Ok(s) => if !(s is .Unavailable) { return fail(EarlyStatus.ReservationCoverage, 29u8) },
-            .Err(_) => return fail(EarlyStatus.ReservationCoverage, 29u8),
+            .Ok(s) => if !(s is .Unavailable) { return reject(EarlyStatus.ReservationCoverage, 29u8) },
+            .Err(_) => return reject(EarlyStatus.ReservationCoverage, 29u8),
         }
     }
 
@@ -424,7 +520,7 @@ pub fn validate_early_core(
     while !mark_done {
         match mark.next(mmap) {
             .End => mark_done = true,
-            .Malformed => return fail(EarlyStatus.MapMalformed, 30u8),
+            .Malformed => return reject(EarlyStatus.MapMalformed, 30u8),
             .Entry(e) => {
                 if e.kind != memory.MMAP_TYPE_AVAILABLE && e.length != 0u64 {
                     let end = e.base + e.length
@@ -433,7 +529,7 @@ pub fn validate_early_core(
                         let lo = if e.base > window_base { e.base } else { window_base }
                         let hi = if end < win_end { end } else { win_end }
                         if lo < hi && !range_unavailable(alloc, bitmap, lo, hi) {
-                            return fail(EarlyStatus.ReservationCoverage, 31u8)
+                            return reject(EarlyStatus.ReservationCoverage, 31u8)
                         }
                     }
                 }
@@ -444,34 +540,34 @@ pub fn validate_early_core(
     // 3. Reserve low 1 MiB policy and every fixed/reserved range.
     match (try alloc.reserve_range(mut bitmap, 0u64, LOW_POLICY_END)) {
         .Ok(_) => {}
-        .Err(_) => return fail(EarlyStatus.ReservationFailed, 32u8),
+        .Err(_) => return reject(EarlyStatus.ReservationFailed, 32u8),
     }
     for i in 0..reserved_count {
         let start: u64 = reserved_starts[i]
         let end: u64 = reserved_ends[i]
         if start > end || end > MAPPED_LIMIT {
-            return fail(EarlyStatus.ReservationFailed, 33u8)
+            return reject(EarlyStatus.ReservationFailed, 33u8)
         }
         match (try alloc.reserve_range(mut bitmap, start, end)) {
             .Ok(_) => {}
-            .Err(_) => return fail(EarlyStatus.ReservationFailed, 34u8),
+            .Err(_) => return reject(EarlyStatus.ReservationFailed, 34u8),
         }
     }
 
     // 4. Dynamic metadata reservations: info, map, strings, modules.
     match (try alloc.reserve_range(mut bitmap, mbi_addr, mbi_addr + MULTIBOOT_INFO_SIZE)) {
         .Ok(_) => {}
-        .Err(_) => return fail(EarlyStatus.ReservationFailed, 61u8),
+        .Err(_) => return reject(EarlyStatus.ReservationFailed, 61u8),
     }
     match (try alloc.reserve_range(mut bitmap, mmap_addr, mmap_addr + mmap_length)) {
         .Ok(_) => {}
-        .Err(_) => return fail(EarlyStatus.ReservationFailed, 62u8),
+        .Err(_) => return reject(EarlyStatus.ReservationFailed, 62u8),
     }
     if !range_unavailable(alloc, bitmap, mbi_addr, mbi_addr + MULTIBOOT_INFO_SIZE) {
-        return fail(EarlyStatus.ReservationCoverage, 63u8)
+        return reject(EarlyStatus.ReservationCoverage, 63u8)
     }
     if !range_unavailable(alloc, bitmap, mmap_addr, mmap_addr + mmap_length) {
-        return fail(EarlyStatus.ReservationCoverage, 64u8)
+        return reject(EarlyStatus.ReservationCoverage, 64u8)
     }
     if (flags & MULTIBOOT_INFO_CMDLINE_FLAG) != 0u32 {
         let cmdline: u64 = load_u32(info, 16u64).to_u64()
@@ -491,17 +587,17 @@ pub fn validate_early_core(
         if mods_count > 0u64 {
             let table_bytes: u64 = mods_count * 16u64
             if !checked_range(mods_addr, table_bytes) {
-                return fail(EarlyStatus.ModuleUnmapped, 37u8)
+                return reject(EarlyStatus.ModuleUnmapped, 37u8)
             }
             if !present_read(map, mods_addr, table_bytes) {
-                return fail(EarlyStatus.ModuleUnmapped, 72u8)
+                return reject(EarlyStatus.ModuleUnmapped, 72u8)
             }
             match (try alloc.reserve_range(mut bitmap, mods_addr, mods_addr + table_bytes)) {
                 .Ok(_) => {}
-                .Err(_) => return fail(EarlyStatus.ReservationFailed, 38u8),
+                .Err(_) => return reject(EarlyStatus.ReservationFailed, 38u8),
             }
             if !range_unavailable(alloc, bitmap, mods_addr, mods_addr + table_bytes) {
-                return fail(EarlyStatus.ReservationCoverage, 67u8)
+                return reject(EarlyStatus.ReservationCoverage, 67u8)
             }
             // Guarded raw read: present_read(map, mods_addr, table_bytes) above.
             let mods_region = std.PhysRegion { addr: mods_addr, bytes: table_bytes }
@@ -512,18 +608,18 @@ pub fn validate_early_core(
                 let mod_end: u64 = load_u32(mods, at + 4u64).to_u64()
                 let cmd: u64 = load_u32(mods, at + 8u64).to_u64()
                 if mod_end < mod_start || mod_end > MAPPED_LIMIT {
-                    return fail(EarlyStatus.ModuleRange, 40u8)
+                    return reject(EarlyStatus.ModuleRange, 40u8)
                 }
                 if mod_end > mod_start {
                     if !present_read(map, mod_start, mod_end - mod_start) {
-                        return fail(EarlyStatus.ModuleUnmapped, 73u8)
+                        return reject(EarlyStatus.ModuleUnmapped, 73u8)
                     }
                     match (try alloc.reserve_range(mut bitmap, mod_start, mod_end)) {
                         .Ok(_) => {}
-                        .Err(_) => return fail(EarlyStatus.ReservationFailed, 41u8),
+                        .Err(_) => return reject(EarlyStatus.ReservationFailed, 41u8),
                     }
                     if !range_unavailable(alloc, bitmap, mod_start, mod_end) {
-                        return fail(EarlyStatus.ReservationCoverage, 68u8)
+                        return reject(EarlyStatus.ReservationCoverage, 68u8)
                     }
                 }
                 let rc = reserve_cstring(map, mut alloc, mut bitmap, cmd, 42u8)
@@ -546,8 +642,8 @@ pub fn validate_early_core(
         let a = lo
         while a < hi {
             match (try alloc.frame_state(bitmap, a)) {
-                .Ok(s) => if !(s is .Unavailable) { return fail(EarlyStatus.ReservationCoverage, 43u8) },
-                .Err(_) => return fail(EarlyStatus.ReservationCoverage, 43u8),
+                .Ok(s) => if !(s is .Unavailable) { return reject(EarlyStatus.ReservationCoverage, 43u8) },
+                .Err(_) => return reject(EarlyStatus.ReservationCoverage, 43u8),
             }
             a = a + memory.PAGE_SIZE
         }
@@ -557,7 +653,7 @@ pub fn validate_early_core(
         let end: u64 = reserved_ends[i]
         if end > start {
             if !range_unavailable(alloc, bitmap, start, end) {
-                return fail(EarlyStatus.ReservationCoverage, 44u8)
+                return reject(EarlyStatus.ReservationCoverage, 44u8)
             }
         }
     }

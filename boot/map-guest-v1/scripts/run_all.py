@@ -92,7 +92,8 @@ def main() -> int:
         f"run_all_rc={rc}\n"
         f"stopped_at={stopped_at or 'none'}\n"
         "scope=lightweight static/host-side checks only; no Blood compiler/build/QEMU/scope/Git\n"
-        "runtime=gated compile/build/emit/QEMU acceptance pending; preserved v3/v2 pins untouched\n")
+        "runtime=archived gated own-check QEMU/emulator evidence recorded; "
+        "publication pass ran lightweight checks only; preserved v3/v2 pins untouched\n")
     out_path.write_text("".join(chunks), encoding="utf-8")
     print(f"run_all_rc={rc}")
     return rc

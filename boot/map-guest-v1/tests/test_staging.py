@@ -21,7 +21,7 @@ import overlay_common as C  # noqa: E402
 ROOT = C.find_checkout_root(BASE)
 SCRATCH = ROOT / ".bloodos" / "work" / "team-map-final"
 FIXTURES = BASE / "hardening-fixtures"
-STAGE_FILES = 57
+STAGE_FILES = 58
 
 
 def sha256(path: Path) -> str:
@@ -82,7 +82,8 @@ class ManifestAndStaticTests(unittest.TestCase):
         self.assertEqual(manifest["preserved_v3"], C.PRESERVED_V3)
         self.assertEqual(manifest["preserved_v2"], C.PRESERVED_V2)
         self.assertEqual(manifest["version_separation"]["artifacts_published"], False)
-        self.assertEqual(manifest["version_separation"]["runtime_state"], "pending")
+        self.assertEqual(manifest["version_separation"]["runtime_state"],
+                         "gated-own-check-evidence-recorded")
         contract = manifest["fixture_contract"]
         self.assertEqual(contract["cases"], 21)
         self.assertEqual(contract["qemu_fixtures"], 20)
@@ -127,14 +128,25 @@ class ManifestAndStaticTests(unittest.TestCase):
         self.assertFalse((ROOT / "boot/out/map-guest-v1").exists())
         self.assertFalse((ROOT / "boot/expected-sha256sums.map-guest-v1").exists())
         prov = json.loads((BASE / "PROVENANCE.json").read_text())
-        self.assertEqual(prov["status"], "lightweight-static-only-runtime-pending")
-        self.assertEqual(prov["runtime"]["state"], "pending")
+        self.assertEqual(prov["status"],
+                         "lightweight-static-plus-gated-own-check-runtime-evidence")
+        self.assertEqual(prov["runtime"]["state"], "gated-own-check-evidence-recorded")
         self.assertEqual(prov["runtime"]["artifacts_published"], False)
         self.assertIsNone(prov["runtime"]["artifact_namespace"])
         for rel, digest in prov["overlay_files"].items():
             self.assertEqual(C.sha_file(BASE / rel), digest, rel)
         self.assertEqual(prov["generated_manifests"]["STAGE_MANIFEST.json"],
                          byte_sha(BASE / "STAGE_MANIFEST.json"))
+        ev = prov["runtime_evidence"]["files"]
+        ev_dir = BASE / "evidence" / "runtime"
+        self.assertIn("evidence/runtime/results.json", ev)
+        self.assertIn("evidence/runtime/independent-review.txt", ev)
+        self.assertEqual(set(ev), {
+            p.relative_to(BASE).as_posix() for p in ev_dir.rglob("*") if p.is_file()
+        })
+        for rel, entry in ev.items():
+            self.assertEqual(entry["sha256"], C.sha_file(BASE / rel), rel)
+            self.assertEqual(entry["bytes"], (BASE / rel).stat().st_size, rel)
 
     def test_public_safety_no_private_sibling_or_python_artifacts(self):
         forbidden = ("/" + "home/", "/" + "ho" + "me/", "sri" + "jan",

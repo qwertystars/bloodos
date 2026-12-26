@@ -25,18 +25,12 @@ pub fn fixture_reserved_ends() -> [u64; 16] {
     ]
 }
 
-pub fn fixture_frame_is_free(alloc: memory.Allocator, bitmap: [u64], addr: u64) -> bool {
-    match (try alloc.frame_state(bitmap, addr)) {
-        .Ok(s) => s is .Free,
-        .Err(_) => false,
-    }
+pub fn fixture_frame_is_free(alloc: memory.Allocator, storage: memory.BitmapStorage, addr: u64) -> bool needs { std.Unsafe } {
+    early.fixture_frame_is_free(alloc, storage, addr)
 }
 
-pub fn fixture_frame_is_unavailable(alloc: memory.Allocator, bitmap: [u64], addr: u64) -> bool {
-    match (try alloc.frame_state(bitmap, addr)) {
-        .Ok(s) => s is .Unavailable,
-        .Err(_) => false,
-    }
+pub fn fixture_frame_is_unavailable(alloc: memory.Allocator, storage: memory.BitmapStorage, addr: u64) -> bool needs { std.Unsafe } {
+    early.fixture_frame_is_unavailable(alloc, storage, addr)
 }
 
 pub fn fixture_present(map: early.PresentMap, addr: u64, len: u64) -> bool needs { std.Unsafe } {

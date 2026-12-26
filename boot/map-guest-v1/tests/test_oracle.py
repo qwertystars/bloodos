@@ -183,7 +183,7 @@ class OracleMutationTests(unittest.TestCase):
         ov = fresh()
         p = ov / "tests/early_map/case_valid_minimal.blood"
         p.write_text(p.read_text().replace(
-            "let outcome = early.validate_early_core(",
+            "let outcome = early.fixture_validate(",
             "let raw = std.PhysRegion { addr: 0x2100000u64, bytes: 4u64 }\n"
             "        let outcome = early.validate_early_core(", 1))
         with self.assertRaises(AssertionError):
@@ -202,7 +202,7 @@ class OracleMutationTests(unittest.TestCase):
         p = ov / "kernel/early.blood"
         p.write_text(p.read_text().replace(
             "if !present_map_valid(map) {",
-            "if false { return fail(EarlyStatus.InfoInvalid, 90u8) }\n"
+            "if false { return reject(EarlyStatus.InfoInvalid, 90u8) }\n"
             "    if !present_map_valid(map) {", 1))
         with self.assertRaises(AssertionError):
             oracle.audit(ov / "hardening-fixtures", ov)

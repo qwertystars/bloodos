@@ -1,4 +1,4 @@
-# map-guest-v1: opt-in early-map guest fixture overlay (static-only; runtime pending)
+# map-guest-v1: opt-in early-map guest fixture overlay (reviewed runtime correction; archived gated evidence; artifacts unpublished)
 
 This tracked, self-contained, public-safe overlay at `boot/map-guest-v1/` carries the
 integrated early-map guest validation source, 21 generated case definitions/blobs, the
@@ -13,13 +13,20 @@ only when explicitly invoked. It has no private sibling-lane dependency.
 
 ## Status and non-claims
 
-- **Runtime pending — 20 QEMU fixtures unexecuted; one offline-only.** This pass
-  performed lightweight static/host-side checks only: no Blood compile/type-check,
-  payload/emitter build, image emit, W^X run, QEMU, heavy gate/scope, Git write,
-  delegation, or external scratch. All 20 QEMU fixtures in the manifest and the live
-  control remain unexecuted, `info_above_window_but_mapped` is offline-only (absent
-  from the 20-row QEMU manifest), and the deferred gated runner and its evidence
-  checker have not been executed here.
+- **Archived gated own-check runtime evidence plus independent review.** Sanitized
+  outputs from one fresh isolated gated warm reproduction are archived under
+  `evidence/runtime/` and bound by SHA-256/bytes in `PROVENANCE.json`: the heavy
+  gate exited 0 with `gated_acceptance: 110 passed, 0 failed`, `check_evidence:
+  PASS`, 43 exact QEMU 10.2.1 statuses (3 live multiboot controls `exit:85` at
+  64M/96M/128M and 20 fixtures x 64M/96M matching the manifest; zero
+  `signal:`/`timeout`), and independent static/runtime artifact review reported
+  `43 PASS, 0 FAIL`. The publication pass performed lightweight static/host-side
+  checks only: no heavy rerun, Blood compile/build, image emit, QEMU, worktree,
+  external scratch, or delegation. `evidence/runtime/input-sha256.txt` records the
+  exact tested runtime inputs; every non-metadata input matches this tree
+  byte-for-byte, while generated `PROVENANCE.json`/`STAGE_MANIFEST.json`/
+  `STAGE_SHA256SUMS` were regenerated after the run to record this evidence and
+  label; their run-time hashes are preserved and checked.
 - **Warm-only runner.** `scripts/gated_acceptance.sh` runs read-only
   `scripts/check_warm_cache.py` before staging, logs, or work creation: pinned provision
   inputs and an existing verified warm freestanding cache must match the pinned stamp,
@@ -39,11 +46,15 @@ only when explicitly invoked. It has no private sibling-lane dependency.
   `<checkout-scratch>`, `<checkout>`, `<toolchain>`, `<parent-checkout>`, `<home>`).
   Stop at the first failure with exit 1.
 - **No artifact namespace published.** No `boot/out/map-guest-v1/` directory or
-  `boot/expected-sha256sums.map-guest-v1` file exists. The candidate hashes are only
-  informational after a future gated pass; publication is a separate boot-owner step.
-- **No booted-OS or kernel claim.** QEMU/SeaBIOS and `isa-debug-exit` are test
-  emulator controls. Fixtures use fixed synthetic present maps/blobs; only the live
-  multiboot control exercises QEMU's real memory map via `early.live_probe()`.
+  `boot/expected-sha256sums.map-guest-v1` file exists. Candidate artifact hashes in
+  `evidence/runtime/results.json`/`artifact-sha256.txt` are informational only; a
+  separate boot-owner publication decision remains pending.
+- **Emulator and warm-only limits; no booted-OS or kernel claim.** QEMU 10.2.1/
+  SeaBIOS and `isa-debug-exit` are test emulator controls with fixed synthetic
+  present maps/blobs and a warm pinned toolchain; only the live multiboot control
+  exercises QEMU's real memory map via `early.live_probe()`. This is not physical
+  hardware, booted-OS/kernel, loader enforcement, security, performance, Ubuntu
+  compatibility, or release evidence.
 - **One advertised class is unreachable.** `EARLY_INFO_INVALID` (exit 181) has a
   marker arm but no producer branch in the published validator. Fixtures do not
   fabricate it; 15/16 reachable rejection classes are covered.
@@ -57,7 +68,7 @@ only when explicitly invoked. It has no private sibling-lane dependency.
 | Path | Role |
 |---|---|
 | `kernel/{early,main,memory,package}.blood` | Additive freestanding guest package `boot.kernel`; `memory.blood` mirrors pinned `components/memory/memory.blood` byte-for-byte |
-| `tests/early_map/{package,support,case_*.blood}` | Generated 21-case Blood package depending on `../../kernel`; each case calls published `early.validate_early_core(...)` before postchecks |
+| `tests/early_map/{package,support,case_*.blood}` | Generated 21-case Blood package depending on `../../kernel`; each case calls published `early.fixture_validate(...)` (guarded dedicated-bitmap wrapper over `validate_early_core`) before postchecks |
 | `hardening-fixtures/early_map_cases.json` | 21-case JSON contract (21st flagged `qemu_fixture: false`) |
 | `hardening-fixtures/early_guest/{21 .bin,manifest.tsv}` | Generated fixed fixture blobs and 20-row QEMU manifest |
 | `emitter/{main,package}.blood` | Version-separated fixture-capable Blood emitter (`--early-fixture BLOB`, fixed present-range page masking) |
@@ -69,13 +80,15 @@ only when explicitly invoked. It has no private sibling-lane dependency.
 | `scripts/qemu_status.py` | Overlay-local signal-safe QEMU status wrapper (host INT/TERM/HUP kills child group and emits `signal:<N>`; `PR_SET_PDEATHSIG` prevents orphaned children) |
 | `scripts/qemu_status_regression.py` | Overlay-local wrapper regression including host signals and wrapper SIGKILL |
 | `scripts/generate_manifests.py` | Owning generator for `pins.json`, `STAGE_MANIFEST.json`, `STAGE_SHA256SUMS`, `PROVENANCE.json`, `provenance/*.sha256` |
-| `scripts/stage.py` | Clean staging of 57 runtime/source files from tracked/overlay inputs; exact tree, symlink/private refusal, deterministic staged manifest |
+| `workspace.blood` | Workspace membership grouping `kernel`, `emitter`, and `tests/early_map` at their common ancestor |
+| `scripts/stage.py` | Clean staging of 58 runtime/source files from tracked/overlay inputs; exact tree, symlink/private refusal, deterministic staged manifest |
 | `scripts/verify_overlay.py` | Lightweight self-check suite (public safety, pins, manifests, oracle, clean staging/removal, containment, signal-safe status regression) |
 | `scripts/gated_acceptance.sh` | Deferred self-gating warm-only heavy acceptance runner (read-only warm precondition, nested-gate refusal, sanitized logs, v3/v2 read-only checks, static/oracle/staging, checks/builds/emits, QEMU controls) |
 | `scripts/check_warm_cache.py` | Read-only warm freestanding cache/pinned-input precondition (no builds/writes; path-safe errors; fails closed exit 2) |
 | `scripts/check_evidence.py` | Validates deferred gated-run status tokens/artifacts/inputs, overlay provenance closure, JSON/manifest contract, fixture artifacts/hashes/logs, stale-artifact reuse refusal, and writes own-check `results.json` |
 | `tests/test_oracle.py`, `tests/test_staging.py` | Deterministic oracle/mutation/clean-staging/tamper/signal/manifest, workspace-root containment, and clean file-only/empty-dir parity unittests |
 | `scripts/run_all.py`, `evidence/static-checks.txt` | Owning lightweight suite and its sanitized generated transcript |
+| `evidence/runtime/` | Archived sanitized gated own-check QEMU/emulator evidence, independent review report, exact tested input hashes, and binding/scope note |
 
 ## Version separation and manifests
 
@@ -84,14 +97,15 @@ only when explicitly invoked. It has no private sibling-lane dependency.
   `boot/hardening-fixtures/early_map_cases.json`, `toolchain/boot_emit/**`) and preserved
   v2 (`boot/expected-sha256sums`, `boot/out/**`) separately from the new
   `boot/map-guest-v1/**` entries. `STAGE_MANIFEST.json` is generated by its owning tool,
-  lists additive overlay entries only, and records runtime `pending` / artifacts
-  unpublished.
+  lists additive overlay entries only, and records archived gated own-check runtime
+  evidence / artifacts unpublished.
 - `provenance/overlay-files.sha256`, `provenance/inputs.sha256`, and `PROVENANCE.json`
-  are generated by `scripts/generate_manifests.py`; no hand edits. The deferred runner
-  checks v3/v2 pins read-only and never writes `boot/out/v3`, `boot/out/`, or
+  are generated by `scripts/generate_manifests.py`; no hand edits. `PROVENANCE.json`
+  also binds `evidence/runtime/**` by SHA-256/byte size. The gated runner checks v3/v2
+  pins read-only and never writes `boot/out/v3`, `boot/out/`, or
   `boot/expected-sha256sums*`.
 - Staged scratch gets its own `MANIFEST.sha256` with `owner=` source paths; the staged
-  tree must contain exactly 57 files plus manifest/marker and no symlinks/extra files.
+  tree must contain exactly 58 files plus manifest/marker and no symlinks/extra files.
 
 ## Fixture, live control, and signal-safe acceptance contract
 
@@ -113,7 +127,7 @@ uses the overlay-local copy, runs `scripts/qemu_status_regression.py`, and traps
 `INT/TERM/HUP` for cleanup with distinct signal exit codes, so a terminated process,
 host signal, or timeout cannot alias a passing QEMU exit.
 
-## Lightweight commands (run in this pass)
+## Lightweight commands (publication pass; no heavy rerun)
 
 From checkout root:
 
@@ -130,7 +144,7 @@ command) and runs manifest/generator/static/oracle/runner/overlay/staging/mutati
 signal-safe checks. All mutable scratch stays under checkout
 `.bloodos/work/team-map-final/` and is removed.
 
-## Exact deferred gated handoff (NOT run in this pass)
+## Exact gated handoff (archived evidence above; rerun only in an authorized serial slot)
 
 Run only in an authorized serial heavy slot from checkout root:
 
@@ -154,8 +168,11 @@ tokens, all 20 fixture payload/image/log/fixture-sha evidences, and refuses reus
 preserved v2/v3 artifacts. Expected on success: 21 cases/20 QEMU fixtures + 1 offline-only,
 live `exit:85` x3, 40 fixture statuses matching manifest, signal-safe regression PASS,
 and `check_evidence: PASS`. Any gated run is own-check QEMU/emulator evidence only;
-independent review, publication, and booted-OS/hardware claims remain pending.
+independent review is archived in `evidence/runtime/independent-review.txt`, while
+artifact publication and booted-OS/hardware claims remain pending.
 
-After an actual gated pass, boot-owner publication may add a separate
+The archived evidence above came from a fresh isolated gated pass of these exact
+runtime sources; this publication pass did not rerun the heavy gate. A future
+boot-owner publication may add a separate
 `boot/out/map-guest-v1/` namespace and `boot/expected-sha256sums.map-guest-v1` only if
 preserved v3/v2 pins remain unchanged; this overlay does not write them.

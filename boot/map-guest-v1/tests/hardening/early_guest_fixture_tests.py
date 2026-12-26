@@ -360,11 +360,12 @@ def check_generated_files(overlay, fixtures, data):
         assert f"namespace boot.tests.early_map.{cid};" in src
         assert f"let expected_marker: u8 = 0x{value & 0xff:02x}u8" in src
         assert "early.fixture_marker(outcome.status)" in src
-        assert "early.validate_early_core(" in src
-        assert "mut alloc, mut bitmap, storage" in src
+        assert "early.fixture_validate(" in src
+        assert "mut alloc, storage" in src
         assert "base: 0x2006000u64, bytes: 0x2000u64," in src
-        assert "support.fixture_reserved_starts(), support.fixture_reserved_ends(), false," in src
-        assert "let bitmap = [0u64; 1024]" in src
+        assert "boot.tests.early_map.support.fixture_reserved_starts(), boot.tests.early_map.support.fixture_reserved_ends()," in src
+        assert "let bitmap = [0u64; 1024]" not in src
+        assert "let bitmap = early.fixture_bitmap_words(storage)" not in src
         assert "early.FIXTURE_STATUS_MISMATCH" in src
         window = u(case.get("fixture_window_frames", 32768))
         reserved = u(case.get("fixture_reserved_count", 6))
@@ -373,8 +374,8 @@ def check_generated_files(overlay, fixtures, data):
         for needle in ("std.PhysRegion", "std.phys_bytes_from_parts",
                        "std.phys_words_mut_at"):
             assert needle not in src, f"{cid}: direct unsafe metadata access {needle}"
-        call_pos = src.index("early.validate_early_core(")
-        for post in ("early.range_unavailable(", "support.fixture_present("):
+        call_pos = src.index("early.fixture_validate(")
+        for post in ("early.fixture_range_unavailable(", "boot.tests.early_map.support.fixture_present("):
             pos = src.find(post)
             if pos >= 0:
                 assert pos > call_pos, f"{cid}: postcheck before validation"
@@ -506,7 +507,11 @@ def check_guard_structure(early):
                 break
         assert own is not None, f"raw access outside a function at byte {pos}"
         owned.append((own, pos))
-    allowed = {"read_pt_u64", "reserve_cstring", "validate_early_core", "live_probe"}
+    allowed = {
+        "read_pt_u64", "reserve_cstring", "validate_early_core", "live_probe",
+        "fixture_validate", "fixture_range_unavailable",
+        "fixture_frame_is_free", "fixture_frame_is_unavailable",
+    }
     for own, pos in owned:
         assert own in allowed, f"raw access in unexpected function {own}"
     for own, pos in owned:
@@ -570,12 +575,17 @@ def check_early_sources(overlay, data):
     assert "pub const FIXTURE_POSTCHECK_FAILED: u8 = 0x60u8;" in early
     assert "pub const FIXTURE_STATUS_MISMATCH: u8 = 0x61u8;" in early
     assert ".InfoInvalid => 0x5au8" in early
-    assert "fail(EarlyStatus.InfoInvalid" not in early, \
+    assert "reject(EarlyStatus.InfoInvalid" not in early, \
         "published validator must not fabricate an InfoInvalid producer"
     assert "pub fn PresentMap.synthetic(" in early
     assert "pub fn validate_early_core(" in early
+    assert "pub fn fixture_validate(" in early and "let bitmap: [u64] = std.phys_words_mut_at<u64>(HANDOFF_VADDR + HANDOFF_WORDS_HEADER_OFF)" in early
     assert "pub fn live_probe() -> u8 needs { std.Unsafe } {" in early
-    assert "return fail(EarlyStatus.InfoUnmapped, 69u8)" in early
+    workspace = (overlay / "workspace.blood").read_text()
+    assert workspace.strip() == \
+        'Workspace { members: ["kernel", "emitter", "tests/early_map"] }', \
+        "map-guest-v1 workspace membership drift"
+    assert "return reject(EarlyStatus.InfoUnmapped, 69u8)" in early
     guard_order = [
         ("if !present_read(map, HANDOFF_VADDR, HANDOFF_BYTES) {",
          "let handoff_region = std.PhysRegion { addr: HANDOFF_VADDR"),
@@ -600,13 +610,13 @@ def check_early_sources(overlay, data):
         assert not RAW_API_RE.search(src), f"{name}: direct unsafe raw API"
     assert "early.live_probe()" in main
     assert "guest_memory_probe" not in main
-    pat = re.compile(r"return\s+(?:fail\([^,]+,\s*)?(\d+)u8")
+    pat = re.compile(r"return\s+(?:reject\([^,]+,\s*)?(\d+)u8")
     combined_codes = {int(x) for x in pat.findall(early + "\n" + main)}
     assert EXPECTED_LEGACY_CODES <= combined_codes, \
         f"missing legacy live codes: {sorted(EXPECTED_LEGACY_CODES - combined_codes)}"
     assert combined_codes - EXPECTED_LEGACY_CODES <= {74}, \
         f"unexpected live codes: {sorted(combined_codes - EXPECTED_LEGACY_CODES)}"
-    fail_pairs = set(re.findall(r"fail\(EarlyStatus\.(\w+), (\d+)u8\)", early))
+    fail_pairs = set(re.findall(r"reject\(EarlyStatus\.(\w+), (\d+)u8\)", early))
     required_pairs = {
         ("PresentMapInvalid", "74"), ("HandoffInvalid", "20"),
         ("ReservationFailed", "26"), ("ReservationFailed", "33"),
