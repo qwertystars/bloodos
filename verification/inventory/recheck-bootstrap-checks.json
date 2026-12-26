@@ -1,0 +1,71 @@
+{
+  "invalid_scope_missing_suite": {
+    "error": "RuntimeError: lock suite scope mismatch with expected baseline: expected ['resolute', 'resolute-updates', 'resolute-security', 'resolute-backports'], got ['resolute', 'resolute-updates', 'resolute-security']",
+    "events": [
+      "validate_scope"
+    ],
+    "expected_error": "lock suite scope mismatch",
+    "expected_error_matched": true,
+    "keyring_absent": true,
+    "missing_manifest_absent": true,
+    "no_writes": true,
+    "urlopen_calls": [],
+    "validate_before_urlopen": true
+  },
+  "invalid_scope_substituted_target_url": {
+    "error": "RuntimeError: lock target cdimage_url mismatch with expected baseline: 'https://attacker.invalid/ubuntu' != 'https://releases.ubuntu.com/26.04'",
+    "events": [
+      "validate_scope"
+    ],
+    "expected_error": "lock target cdimage_url mismatch",
+    "expected_error_matched": true,
+    "keyring_absent": true,
+    "missing_manifest_absent": true,
+    "no_writes": true,
+    "urlopen_calls": [],
+    "validate_before_urlopen": true
+  },
+  "valid_lock_missing_manifest_counterexample": {
+    "error": "AssertionError: network attempted",
+    "events": [
+      "validate_scope",
+      "urlopen"
+    ],
+    "missing_manifest_absent": true,
+    "no_writes": true,
+    "urlopen_attempted_after_preflight": true,
+    "urlopen_calls": [
+      "https://releases.ubuntu.com/26.04/ubuntu-26.04.1-wsl-amd64.manifest"
+    ],
+    "validate_before_urlopen_attempt": true
+  },
+  "valid_seed_cli_offline": {
+    "changed_paths": [
+      "sources.lock.json"
+    ],
+    "only_lock_changed": true,
+    "returncode": 0,
+    "stderr": "",
+    "stdout": "wrote sources.lock.json with 48 files",
+    "written_lock_byte_equal_to_repo_lock": true,
+    "written_lock_valid_scope": true
+  },
+  "valid_seed_offline_in_process": {
+    "bootstrap_error": null,
+    "events": [
+      "validate_scope",
+      "validate_scope",
+      "validate_scope"
+    ],
+    "make_spec_file_count": 48,
+    "make_spec_passes_scope": true,
+    "make_spec_scope_error": null,
+    "no_network": true,
+    "no_writes_tree_unchanged": true,
+    "rebuilt_all_files_have_sha_and_bytes": true,
+    "rebuilt_equals_pinned_sources_lock": true,
+    "rebuilt_file_count": 48,
+    "rebuilt_valid_scope": true,
+    "urlopen_calls": []
+  }
+}
