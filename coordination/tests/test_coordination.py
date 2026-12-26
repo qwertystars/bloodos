@@ -702,6 +702,91 @@ class RepositoryCoordinationTests(unittest.TestCase):
         ):
             self.assertTrue((ROOT / path).is_file(), path)
 
+    def test_ipc_journal_vm_components_published_at_e66dbc2_indexed(self) -> None:
+        status = v.load_json(ROOT, "coordination/status.json")
+        models = status["component_models"]
+        impl = {item["id"]: item for item in status["implementation"]}
+        expected = {
+            "ipc": ("ipc-component-prototype", "components/ipc", "RC-COMP-IPC-01", "components-ipc", "components-ipc-model"),
+            "journal": ("journal-component-prototype", "components/journal", "RC-COMP-JOURNAL-01", "components-journal", "components-journal-model"),
+            "vm": ("vm-mapping-plan-prototype", "components/vm", "RC-COMP-VM-01", "components-vm", "components-vm-model"),
+        }
+        for key, (node_id, source, rid, impl_id, repo_id) in expected.items():
+            self.assertIn(key, models)
+            model = models[key]
+            self.assertEqual(model["workstream_node"], node_id)
+            self.assertEqual(model["source_path"], source)
+            self.assertIn(rid, model["root_causes"])
+            self.assertTrue(model["implemented_scope"])
+            self.assertTrue(model["verification_scope"])
+            self.assertIn("independent", " ".join(model["remaining_verification_gaps"]).lower())
+            self.assertIn(rid, impl[impl_id]["known_root_causes"])
+            self.assertEqual(impl[impl_id]["workstream_node"], node_id)
+            self.assertTrue(any("evidence/" in ref.get("path", "") for ref in model["evidence"]))
+        ipc_key = " ".join(models["ipc"]["implemented_scope"]).lower()
+        journal_key = " ".join(models["journal"]["implemented_scope"]).lower()
+        vm_key = " ".join(models["vm"]["implemented_scope"]).lower()
+        self.assertIn("endpoint", ipc_key)
+        self.assertIn("capability", ipc_key)
+        self.assertIn("sequence", journal_key)
+        self.assertIn("recovery", journal_key)
+        self.assertIn("mapping-plan", vm_key)
+        self.assertIn("elf", vm_key)
+        self.assertIn("memory", vm_key)
+        gaps = " ".join(models["vm"]["remaining_verification_gaps"]).lower()
+        self.assertIn("page-table", gaps.lower())
+        register = v.load_json(ROOT, "coordination/root-causes.json")
+        by_id = {entry["id"]: entry for entry in register["entries"]}
+        for rid in ("RC-COMP-IPC-01", "RC-COMP-JOURNAL-01", "RC-COMP-VM-01"):
+            entry = by_id[rid]
+            self.assertEqual(entry["status"], "open")
+            self.assertEqual(entry["category"], "component_model_scope_gap")
+            self.assertTrue(any(test.get("state") == "required" for test in entry["tests"]))
+        self.assertIn("components/journal", by_id["RC-COMP-REC-01"]["summary"])
+        graph = v.load_json(ROOT, "coordination/dependency-graph.json")
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        for node_id, rid in (
+            ("ipc-component-prototype", "RC-COMP-IPC-01"),
+            ("journal-component-prototype", "RC-COMP-JOURNAL-01"),
+            ("vm-mapping-plan-prototype", "RC-COMP-VM-01"),
+        ):
+            self.assertEqual(nodes[node_id]["state"], "actual")
+            self.assertIn(rid, nodes[node_id]["root_causes"])
+        edges = {(edge["from"], edge["to"], edge["relation"]) for edge in graph["edges"]}
+        for required_edge in (
+            ("ipc-component-prototype", "os-kernel-core", "validates"),
+            ("recovery-component-prototype", "journal-component-prototype", "requires"),
+            ("journal-component-prototype", "os-kernel-core", "validates"),
+            ("elf-load-plan-prototype", "vm-mapping-plan-prototype", "requires"),
+            ("memory-component-prototype", "vm-mapping-plan-prototype", "requires"),
+            ("vm-mapping-plan-prototype", "os-kernel-core", "validates"),
+        ):
+            self.assertIn(required_edge, edges)
+        registry = v.load_json(ROOT, "coordination/repositories.json")
+        repo_ids = {entry["id"] for entry in registry["entries"]}
+        for repo_id in ("components-ipc-model", "components-journal-model", "components-vm-model"):
+            self.assertIn(repo_id, repo_ids)
+        criteria = v.load_json(ROOT, "coordination/release-criteria.json")
+        gates = {gate["id"]: gate for gate in criteria["gates"]}
+        for gate_id, rid in (
+            ("G-COMPAT", "RC-COMP-VM-01"),
+            ("G-AGENTS", "RC-COMP-IPC-01"),
+            ("G-UPDATES", "RC-COMP-JOURNAL-01"),
+            ("G-SECURITY", "RC-COMP-IPC-01"),
+            ("G-SECURITY", "RC-COMP-JOURNAL-01"),
+            ("G-SECURITY", "RC-COMP-VM-01"),
+            ("G-EVIDENCE", "RC-COMP-IPC-01"),
+            ("G-EVIDENCE", "RC-COMP-JOURNAL-01"),
+            ("G-EVIDENCE", "RC-COMP-VM-01"),
+        ):
+            self.assertIn(rid, gates[gate_id]["blocked_by_root_causes"])
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        for guide in ("components/ipc/AGENTS.md", "components/journal/AGENTS.md", "components/vm/AGENTS.md"):
+            self.assertIn(guide, agents)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for guide in ("components/ipc/README.md", "components/journal/README.md", "components/vm/README.md"):
+            self.assertIn(guide, readme)
+
     def test_boot_v2_and_introspection_scoped_status(self) -> None:
         register = v.load_json(ROOT, "coordination/root-causes.json")
         by_id = {entry["id"]: entry for entry in register["entries"]}

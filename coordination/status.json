@@ -326,7 +326,7 @@
       "workstream_node": "recovery-component-prototype",
       "status": "prototype",
       "maturity": "actual_recovery_record_model",
-      "summary": "Actual pure Blood deterministic 104-byte version-1 record model. Independent REPORT/RECHECK/D2-RECHECK confirm D1 and D2 fixed/closed at verified model scope with historical reports/probes preserved. Journal sequence ownership/superseded-transaction ordering remains unmodeled, and it is not durable storage/guest recovery/G4 evidence: no device/filesystem/journal/fsync/write ordering/power cut, guest/services/authority integration, full I3 migration/checkpoint engine, service handoff/stale-session checks, cryptographic tamper evidence, or multi-writer protocol.",
+      "summary": "Actual pure Blood deterministic 104-byte version-1 record model. Independent REPORT/RECHECK/D2-RECHECK confirm D1 and D2 fixed/closed at verified deterministic model scope with historical reports/probes preserved. D2-RECHECK recorded journal sequence ownership/superseded-transaction ordering unmodeled at that historical point; the separate components/journal model now covers sequence ownership over actual recovery frames at host byte-model scope with independent verification pending under RC-COMP-JOURNAL-01. Recovery itself remains non-durable and lacks device/filesystem/journal/fsync/power-cut, guest/services/authority integration, migration/checkpoint, service handoff/stale-session checks, cryptographic tamper evidence, multi-writer protocol, and G4/MGE-6 evidence.",
       "evidence": [
         {
           "path": "components/recovery/README.md",
@@ -1205,6 +1205,209 @@
           "state": "present"
         }
       ]
+    },
+    {
+      "id": "components-ipc",
+      "workstream_node": "ipc-component-prototype",
+      "status": "prototype",
+      "maturity": "actual_ipc_endpoint_message_policy_model_host_only",
+      "summary": "Actual pure Blood no-heap bounded endpoint/handle/message/wait capability model published in components/ipc at e66dbc2. Lane evidence records static hygiene checks, pinned Blood check/lint, host VM tests covering attenuation/revocation, generation reuse, FIFO ownership/quotas/backpressure, passive waits/cancel, teardown atomicity/fault injection and audit, plus standalone direct-x64 demo and binary checks. Independent verification is pending (RC-COMP-IPC-01). Model-only scope: no kernel/syscall/wire ABI, authenticated actor identity, scheduler/wait policy, real concurrency, booted guest, security proof, or I2/I5/G3/G6 claim.",
+      "evidence": [
+        {
+          "path": "components/ipc/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Scheduler and authority handoff"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Trusted assumptions and limits"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Gaps (explicit)"
+        },
+        {
+          "path": "components/ipc/evidence/static-check.txt"
+        },
+        {
+          "path": "components/ipc/evidence/test-run.txt"
+        },
+        {
+          "path": "components/ipc/ipc.blood"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood"
+        },
+        {
+          "path": "components/ipc/test.sh"
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-IPC-01",
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-VERIFY-01"
+      ],
+      "tests": [
+        {
+          "path": "components/ipc/ipc_tests.blood",
+          "contains": "bounded queue preserves FIFO copy ownership, attenuation and backpressure",
+          "state": "present"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood",
+          "contains": "stale endpoint and handle generations fail closed after slot reuse",
+          "state": "present"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood",
+          "contains": "teardown drops ownership, refunds quota, cancels waits and is failure-atomic",
+          "state": "present"
+        },
+        {
+          "path": "components/ipc/test.sh",
+          "contains": "ipc/test: all checks passed",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "components-journal",
+      "workstream_node": "journal-component-prototype",
+      "status": "prototype",
+      "maturity": "actual_journal_sequence_ownership_byte_model_host_only",
+      "summary": "Actual pure Blood journal sequence-ownership model published in components/journal at e66dbc2, layered over the real components/recovery package dependency without copying recovery code. Lane test.sh stages actual journal/recovery sources in isolated private .bloodos scratch and records pinned Blood check/lint, 12 host VM byte-model tests (bounded lifecycle, superseded-transaction refusal where recovery replay returns Fresh, stale writer conflicts, explicit verified-target rollback, failed/recovery-marker repair, and torn-write matrix), and demo. Independent verification is pending (RC-COMP-JOURNAL-01). Host byte-model only: no durable storage/block device/filesystem/journal/fsync ordering/atomic sector/real concurrency/power cut/guest boot/cryptographic tamper evidence/checkpoint restore/G4 or G3/G6 claim.",
+      "evidence": [
+        {
+          "path": "components/journal/README.md",
+          "heading": "Why this layer exists"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Package and integration"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Trust boundary and model/device limits"
+        },
+        {
+          "path": "components/journal/evidence/test-run.log"
+        },
+        {
+          "path": "components/journal/journal.blood"
+        },
+        {
+          "path": "components/journal/journal_tests.blood"
+        },
+        {
+          "path": "components/journal/package.blood"
+        },
+        {
+          "path": "components/journal/test.sh"
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-JOURNAL-01",
+        "RC-COMP-REC-01",
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-VERIFY-01"
+      ],
+      "tests": [
+        {
+          "path": "components/journal/journal_tests.blood",
+          "contains": "bounds one lifecycle through recovery frames and commits the verified pair",
+          "state": "present"
+        },
+        {
+          "path": "components/journal/journal_tests.blood",
+          "contains": "superseded transaction continuation is refused even when recovery replay says fresh",
+          "state": "present"
+        },
+        {
+          "path": "components/journal/journal_tests.blood",
+          "contains": "deterministic crash injection at every serialized journal transition boundary",
+          "state": "present"
+        },
+        {
+          "path": "components/journal/test.sh",
+          "contains": "journal_layer: sequence ownership",
+          "state": "present"
+        }
+      ]
+    },
+    {
+      "id": "components-vm",
+      "workstream_node": "vm-mapping-plan-prototype",
+      "status": "prototype",
+      "maturity": "actual_vm_user_mapping_plan_policy_model_host_only",
+      "summary": "Actual pure Blood no-heap user mapping-plan model published in components/vm at e66dbc2, consuming real components/elf validator/placement/fixtures and components/memory Allocator contracts staged byte-identically with no mirrored sources. Lane evidence records static source/interface/pin audit, pinned Blood check/lint, 6 host VM tests (real pinned Ubuntu metadata plan/guard allocation, BSS/partial-page zero-fill/permissions, W^X/PermissionDenied/ExecutableNotFileBacked, guards/budgets, forged plans/placements/overflow, atomic frame allocation/rollback), and a Clang-free standalone direct-x64 demo/binary check. Independent verification is pending (RC-COMP-VM-01). Static/host-plan only: no page-table installation, actual mapping, payload copy/zero-fill writes, relocation/linking, execution, isolation, booted guest, loader conformance, Ubuntu compatibility, or security claim.",
+      "evidence": [
+        {
+          "path": "components/vm/README.md",
+          "heading": "Consuming real existing interfaces (no replicas)"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Invariants implemented"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Tests and evidence"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/vm/HANDOFF.md",
+          "heading": "Owner gaps / follow-ups"
+        },
+        {
+          "path": "components/vm/evidence/static-contract-check.txt"
+        },
+        {
+          "path": "components/vm/evidence/test-run.txt"
+        },
+        {
+          "path": "components/vm/vm.blood"
+        },
+        {
+          "path": "components/vm/vm_tests.blood"
+        },
+        {
+          "path": "components/vm/test.sh"
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-VM-01",
+        "RC-COMP-ELF-01",
+        "RC-COMP-MEM-01",
+        "RC-CROSS-VERIFY-01"
+      ],
+      "tests": [
+        {
+          "path": "components/vm/vm_tests.blood",
+          "contains": "real pinned Ubuntu headers prepare page maps, guards, and allocate through memory",
+          "state": "present"
+        },
+        {
+          "path": "components/vm/vm_tests.blood",
+          "contains": "forged plans, placements, and overflowing layouts are refused atomically",
+          "state": "present"
+        },
+        {
+          "path": "components/vm/vm_tests.blood",
+          "contains": "physical frame allocation is atomic and rolls back a partial allocation",
+          "state": "present"
+        },
+        {
+          "path": "components/vm/test.sh",
+          "contains": "vm/test: all checks passed",
+          "state": "present"
+        }
+      ]
     }
   ],
   "compatibility": {
@@ -1345,13 +1548,16 @@
       "The independently verified boot fixture is a historical narrow QEMU milestone only; its verification findings belong to the next boot iteration and it is not kernel/OS or Ubuntu-equivalence evidence.",
       "The provisional architecture proposal under architecture/ is not a final architecture selection; components/sessions is a policy model and components/recovery is a byte/record model, neither being booted/integrated OS enforcement, durability, or independent verification evidence.",
       "Architecture selection remains owned by a separate lane and is not selected by this status file.",
-      "Pure Blood component models (sessions policy, recovery byte records, memory allocator) and their host VM/native/standalone tests are not enforcement, durability, booted-guest, OS-equivalence, all-Blood, or independent security evidence; pending findings remain tracked in the root cause register.",
+      "Pure Blood component models (sessions policy, recovery byte records, memory allocator, ELF static validator/placement, structured introspection, IPC endpoint/message mechanism policy, journal sequence ownership over recovery frames, and VM static mapping plan) and their host VM/native/standalone tests are not enforcement, durability, mapping, booted-guest, OS-equivalence, all-Blood, or independent security evidence; pending findings remain tracked in the root cause register.",
       "Session RECHECK closes Defect 1 and Limit 2 only at verified policy-model scope; original REPORT.md remains historical and all OS/kernel/compositor/enforcement gaps remain open.",
       "Compatibility independent RECHECK confirms RC-COMPAT-01..06 are closed at static metadata/schema scope; RC-COMPAT-07 behavioral criteria remain unexecuted static specifications, C-GAP-SCOPE-01 and runtime residuals remain open, and no runtime/ABI/behavior compatibility or Ubuntu-equivalence claim is made.",
       "Recovery D1/D2 closures are verified deterministic model-scope only; historical reports/probes are preserved and durability, guest power-cut, service handoff, cryptographic audit, and G4 gaps remain open.",
-      "Recovery D2-RECHECK closes D1/D2 at deterministic model scope only; journal sequence ownership/superseded-transaction ordering remains unmodeled and durability, guest power-cut, service handoff, cryptographic audit, and G4 gaps remain open. Historical reports/probes are preserved.",
+      "Recovery D2-RECHECK closed D1/D2 at deterministic model scope only and recorded journal sequence ownership/superseded-transaction ordering unmodeled at that historical point; components/journal now models sequence ownership over actual recovery frames at host byte-model scope with independent verification pending, while durability, guest power-cut, service handoff, cryptographic audit, and G4 gaps remain open. Historical reports/probes are preserved.",
       "components/elf is a static ELF64 load-plan metadata validator and placement policy only: independent verification/elf/REPORT.md, PLACEMENT-REPORT.md and RECHECK.md cover static validator/valid-plan conformance and close forged-plan invariance findings RC-COMP-ELF-02 at static policy scope; loader/mapping/execution/relocations/dynamic linking/symbol resolution/interpreter execution/syscalls/isolation and booted-guest/Ubuntu-equivalence/security evidence remain unverified/open (RC-COMP-ELF-01).",
-      "Structured introspection model is host user-space policy-query only: independent VERDICT confirms F1-F3 and R1-R4 closed at verified host policy-model scope (gated VM/native conformance/observation and negative compile probes); historical REPORT/RECHECK/old probes/evidence are preserved/superseded and not claimed green. No OS enforcement, authentication, secret broker, durable/tamper-evident audit, I5/I2/G3/G6 conformance, or booted-guest evidence is claimed."
+      "Structured introspection model is host user-space policy-query only: independent VERDICT confirms F1-F3 and R1-R4 closed at verified host policy-model scope (gated VM/native conformance/observation and negative compile probes); historical REPORT/RECHECK/old probes/evidence are preserved/superseded and not claimed green. No OS enforcement, authentication, secret broker, durable/tamper-evident audit, I5/I2/G3/G6 conformance, or booted-guest evidence is claimed.",
+      "components/ipc is a host-process capability-mediated endpoint/message-queue mechanism model published at e66dbc2 only: no kernel enforcement, syscall/wire ABI, scheduler/concurrency integration, security proof, or independent verification report exists yet.",
+      "components/journal is a host byte-model sequence-ownership layer over actual recovery frames published at e66dbc2 only: no block device/filesystem/journal/fsync ordering, real concurrency, cryptographic tamper evidence, checkpoint/data restore, guest boot, G4/G3/G6, or independent verification report exists yet.",
+      "components/vm is a host static mapping-plan policy model consuming real elf placement/memory allocator interfaces published at e66dbc2 only: no page-table installation, actual mapping, payload copy/zero-fill writes, relocation/execution, hardware isolation, loader/booted-guest, Ubuntu compatibility, security, or independent verification report exists yet."
     ]
   },
   "component_models": {
@@ -1464,7 +1670,7 @@
         "Evidence is host Blood VM/native model over serialized bytes only, not durable storage/guest/power-cut/G4 evidence."
       ],
       "remaining_verification_gaps": [
-        "D1 and D2 are closed at verified model scope (RC-COMP-REC-02/03); D2-RECHECK explicitly notes journal sequence ownership/superseded-transaction ordering remains unmodeled (older superseded Recovery marker can still permit continuation of its own transaction identity).",
+        "D1 and D2 are closed at verified model scope (RC-COMP-REC-02/03); D2-RECHECK recorded journal sequence ownership/superseded-transaction ordering unmodeled at that historical point, and the separate components/journal model now covers sequence ownership over actual recovery frames at host byte-model scope with independent verification pending under RC-COMP-JOURNAL-01.",
         "No real block device/filesystem/journal/fsync/write ordering/atomic sector/power-cut or QEMU/guest evidence (G4/MGE-6 open).",
         "No kernel/service/authority integration, full I3 transition/activation/migration/checkpoint engine, service handoff/stale-session checks, cryptographic tamper-evident audit, or multi-writer/crash-mid-recovery protocol."
       ],
@@ -1949,6 +2155,248 @@
         "RC-CROSS-VERIFY-01"
       ],
       "maturity": "actual_structured_query_policy_model_f1_f3_r1_r4_verified_host_scope"
+    },
+    "ipc": {
+      "status": "actual_model_prototype",
+      "maturity": "actual_ipc_capability_endpoint_message_model_host_only",
+      "workstream_node": "ipc-component-prototype",
+      "source_path": "components/ipc",
+      "implemented_scope": [
+        "Pure Blood no-heap bounded endpoint/handle/message/wait model with fixed arrays, validated config caps, and no std/heap/FFI/syscalls/writable static state.",
+        "Capability rights attenuation, grant/revoke lineage cascade, generation-guarded stale handle/slot reuse, inline payload ownership, FIFO queues, finite quotas/backpressure, and structural audit.",
+        "Passive wait/cancel tokens, deterministic failure-atomic operations, one-shot teardown fault injection with retry, and explicit scheduler/authority handoff obligations."
+      ],
+      "verification_scope": [
+        "Lane static hygiene check, pinned Blood check/lint, host VM model tests, and standalone direct-x64 demo build/run/static-binary checks are recorded in components/ipc/evidence/.",
+        "Independent verification is pending; host-process model/standalone evidence only, not kernel/syscall/wire ABI, scheduler, enforcement, security proof, or booted-OS evidence."
+      ],
+      "remaining_verification_gaps": [
+        "No independent verification/recheck report yet (RC-COMP-IPC-01); capability model IDs and from_parts constructors are not unforgeable production interfaces.",
+        "No kernel/process/user-mode enforcement, authenticated actor identity, serialized kernel IPC lock, scheduler wait dispatch/wakeup/priority policy, real blocking, or guest compatibility.",
+        "No synchronous reply protocol, handle transfer, shared-memory/zero-copy rings, peer-close notifications, timeouts/deadlines, real concurrency/atomic ordering, secret/auth/durable audit, or I2/I5/G3/G6 conformance."
+      ],
+      "evidence": [
+        {
+          "path": "components/ipc/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Scheduler and authority handoff"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Trusted assumptions and limits"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Gaps (explicit)"
+        },
+        {
+          "path": "components/ipc/evidence/static-check.txt"
+        },
+        {
+          "path": "components/ipc/evidence/test-run.txt"
+        },
+        {
+          "path": "components/ipc/ipc.blood"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood"
+        },
+        {
+          "path": "components/ipc/test.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/ipc/ipc_tests.blood",
+          "contains": "bounded queue preserves FIFO copy ownership, attenuation and backpressure",
+          "state": "present"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood",
+          "contains": "stale endpoint and handle generations fail closed after slot reuse",
+          "state": "present"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood",
+          "contains": "teardown drops ownership, refunds quota, cancels waits and is failure-atomic",
+          "state": "present"
+        },
+        {
+          "path": "components/ipc/test.sh",
+          "contains": "ipc/test: all checks passed",
+          "state": "present"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-IPC-01",
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    "journal": {
+      "status": "actual_model_prototype",
+      "maturity": "actual_journal_sequence_ownership_model_host_byte_only",
+      "workstream_node": "journal-component-prototype",
+      "source_path": "components/journal",
+      "implemented_scope": [
+        "Pure Blood sequence-ownership layer over actual components/recovery serialized frames using a local package dependency; recovery encode/decode/recover/check_replay remains the sole frame/selection/replay implementation.",
+        "Monotonic base-sequence claims/ownership, bounded transition graph, superseded-transaction refusal when generic recovery replay returns Fresh, optimistic concurrent-writer conflicts, and explicit rollback to an older verified terminal pair still in the other slot.",
+        "Failed/recovery-marker repair, deterministic torn-write injection across every serialized transition boundary, and host byte-model tests/demo."
+      ],
+      "verification_scope": [
+        "Lane test.sh stages journal and unchanged recovery package sources in private .bloodos scratch, checks pinned Blood check/lint, runs 12 host VM byte-model tests, and builds/runs journal demo; output is recorded in components/journal/evidence/test-run.log.",
+        "Independent verification is pending; host Blood VM/native byte-model evidence only, not block device/filesystem durability, fsync/ordering, power-cut, guest boot, or G4/G3/G6 evidence."
+      ],
+      "remaining_verification_gaps": [
+        "No independent verification/recheck report yet (RC-COMP-JOURNAL-01); no durable storage, filesystem/journal file, block device, fsync/barrier/ordering, atomic sector, write-cache/medium-error, or QEMU/booted-guest/power-cut/G4/MGE-6 evidence.",
+        "No real locking/atomic CAS/multi-process writer concurrency, lease timeout, authenticated writer identity, cryptographic tamper evidence, or unbounded transaction history; u64 identities and FNV checksums are model values only.",
+        "Rollback is record-level selection of a verified pair in the other slot; no data/filesystem restore, checkpoint/migration engine, full I3 transition/watch/action engine, service handoff/stale-session checks, or kernel/authority integration."
+      ],
+      "evidence": [
+        {
+          "path": "components/journal/README.md",
+          "heading": "Why this layer exists"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Package and integration"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Trust boundary and model/device limits"
+        },
+        {
+          "path": "components/journal/evidence/test-run.log"
+        },
+        {
+          "path": "components/journal/journal.blood"
+        },
+        {
+          "path": "components/journal/journal_tests.blood"
+        },
+        {
+          "path": "components/journal/package.blood"
+        },
+        {
+          "path": "components/journal/test.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/journal/journal_tests.blood",
+          "contains": "bounds one lifecycle through recovery frames and commits the verified pair",
+          "state": "present"
+        },
+        {
+          "path": "components/journal/journal_tests.blood",
+          "contains": "superseded transaction continuation is refused even when recovery replay says fresh",
+          "state": "present"
+        },
+        {
+          "path": "components/journal/journal_tests.blood",
+          "contains": "deterministic crash injection at every serialized journal transition boundary",
+          "state": "present"
+        },
+        {
+          "path": "components/journal/test.sh",
+          "contains": "journal_layer: sequence ownership",
+          "state": "present"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-JOURNAL-01",
+        "RC-COMP-REC-01",
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    "vm": {
+      "status": "actual_model_prototype",
+      "maturity": "actual_vm_mapping_plan_policy_model_host_static_only",
+      "workstream_node": "vm-mapping-plan-prototype",
+      "source_path": "components/vm",
+      "implemented_scope": [
+        "Pure Blood no-heap mapping-plan model consuming real components/elf LoadPlan/placement/fixtures and components/memory Allocator contracts without copying/reimplementing upstream sources.",
+        "Page-aligned MapPage/GuardRegion descriptors, placement/window/reservation validation, effective permission ceiling and W^X, BSS/partial-page zero-prefix/file/zero-suffix accounting, and deterministic checked failure order.",
+        "Atomic physical-frame allocation through memory.Allocator with rollback on partial failure, forged-plan/placement/bitmap-boundary adversarial tests, Clang-free standalone direct-x64 demo/static-binary checks, and upstream SHA-256 pins."
+      ],
+      "verification_scope": [
+        "Lane static source/interface audit and SHA-256 pins, byte-identical staged elf/memory source checks, pinned Blood check/lint, 6 host VM mapping-plan tests, and standalone direct-x64 demo/binary checks are recorded in components/vm/evidence/ and HANDOFF.md.",
+        "Independent verification is pending; host static policy/VM/standalone evidence only, not actual mapping, page-table installation, payload execution, hardware isolation, guest boot, Ubuntu compatibility, or security evidence."
+      ],
+      "remaining_verification_gaps": [
+        "No independent verification/recheck report yet (RC-COMP-VM-01); no page-table/PML4 entry synthesis, mapping installation, payload copy, BSS zero-fill writes, TLB/cache maintenance, relocation/linking, stack setup, teardown/unmap, or hardware W^X/guard enforcement.",
+        "memory.BitmapStorage writable backing/physical aliasing validation and boot guest-handoff integration remain memory/boot owner gaps (RC-COMP-MEM-01/RC-BOOT-02/RC-BOOT-03); this lane adds no hidden backing or guest execution.",
+        "No booted-guest/loader-conformance, Ubuntu binary/runtime compatibility, isolation/security proof, SMP/atomic page-table update, or post-allocation teardown rollback evidence."
+      ],
+      "evidence": [
+        {
+          "path": "components/vm/README.md",
+          "heading": "Consuming real existing interfaces (no replicas)"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Invariants implemented"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Tests and evidence"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/vm/HANDOFF.md",
+          "heading": "Owner gaps / follow-ups"
+        },
+        {
+          "path": "components/vm/evidence/static-contract-check.txt"
+        },
+        {
+          "path": "components/vm/evidence/test-run.txt"
+        },
+        {
+          "path": "components/vm/vm.blood"
+        },
+        {
+          "path": "components/vm/vm_tests.blood"
+        },
+        {
+          "path": "components/vm/test.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/vm/vm_tests.blood",
+          "contains": "real pinned Ubuntu headers prepare page maps, guards, and allocate through memory",
+          "state": "present"
+        },
+        {
+          "path": "components/vm/vm_tests.blood",
+          "contains": "forged plans, placements, and overflowing layouts are refused atomically",
+          "state": "present"
+        },
+        {
+          "path": "components/vm/vm_tests.blood",
+          "contains": "physical frame allocation is atomic and rolls back a partial allocation",
+          "state": "present"
+        },
+        {
+          "path": "components/vm/test.sh",
+          "contains": "vm/test: all checks passed",
+          "state": "present"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-VM-01",
+        "RC-COMP-ELF-01",
+        "RC-COMP-MEM-01",
+        "RC-CROSS-VERIFY-01"
+      ]
     }
   }
 }

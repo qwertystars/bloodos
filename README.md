@@ -49,7 +49,7 @@ residual trust-anchor and architectural gaps tracked in coordination.
 | [`research/t3os/`](research/t3os/REPORT.md) | Pinned T3OS modification and independent evaluation research |
 | [`research/systems/`](research/systems/README.md) | Ubuntu, Omarchy, NixOS, and OS-history research inputs |
 | [`architecture/`](architecture/README.md) | Provisional architecture synthesis and gates; not a selected architecture or implementation |
-| [`components/`](components/sessions/README.md) | Host-process Blood policy/component models; not booted or enforced OS |
+| [`components/`](components/sessions/README.md) | Host-process/static Blood component models, including published [IPC](components/ipc/README.md), [journal](components/journal/README.md), and [VM mapping plan](components/vm/README.md) prototypes at `e66dbc2`; scope, evidence, dependencies, and open integration/independent-testing gaps are indexed in coordination; not booted/enforced OS, durability, mapping, or independent verification |
 | [`boot/`](boot/README.md) and [`toolchain/`](toolchain/README.md) | Freestanding boot milestone, emitter, and pinned temporary toolchain |
 | [`compatibility/`](compatibility/README.md) | Package selection and static compatibility groundwork; no runtime/ABI claim yet |
 | [`evaluation/`](evaluation/README.md) ([agent guide](evaluation/AGENTS.md)) | Controlled evaluation framework, plans, and preserved evidence |

@@ -16,9 +16,12 @@ Nested guides: [coordination](coordination/AGENTS.md),
 [boot](boot/AGENTS.md), [toolchain](toolchain/AGENTS.md),
 [components/elf](components/elf/AGENTS.md),
 [components/introspection](components/introspection/AGENTS.md),
+[components/ipc](components/ipc/AGENTS.md),
+[components/journal](components/journal/AGENTS.md),
 [components/memory](components/memory/AGENTS.md),
 [components/recovery](components/recovery/AGENTS.md),
-[components/sessions](components/sessions/AGENTS.md), and
+[components/sessions](components/sessions/AGENTS.md),
+[components/vm](components/vm/AGENTS.md), and
 [evaluation](evaluation/AGENTS.md). Evaluation work starts with that guide and
 [`evaluation/README.md`](evaluation/README.md); other lanes follow their README,
 tests, and coordination registers.
@@ -102,6 +105,9 @@ python3 -B coordination/scripts/heavy_job.py run -- ./components/elf/test.sh
 python3 -B coordination/scripts/heavy_job.py run -- ./components/memory/test.sh
 python3 -B coordination/scripts/heavy_job.py run -- ./components/recovery/test.sh
 python3 -B coordination/scripts/heavy_job.py run -- ./components/introspection/test.sh
+python3 -B coordination/scripts/heavy_job.py run -- ./components/ipc/test.sh
+python3 -B coordination/scripts/heavy_job.py run -- ./components/journal/test.sh
+python3 -B coordination/scripts/heavy_job.py run -- ./components/vm/test.sh
 
 # Heavy boot acceptance self-gates through heavy_job.py:
 ./boot/test.sh

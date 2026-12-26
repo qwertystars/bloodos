@@ -221,7 +221,7 @@
       "status": "actual",
       "path": "components/recovery",
       "exists": true,
-      "scope": "Actual runnable pure Blood 104-byte recovery record model; independent D2-RECHECK.md closes D1/D2 at verified deterministic model scope with historical reports/probes preserved, while journal sequence ownership/superseded-transaction ordering and durability/guest/G4 gaps remain open (RC-COMP-REC-01).",
+      "scope": "Actual runnable pure Blood 104-byte recovery record model; independent D2-RECHECK.md closes D1/D2 at verified deterministic model scope with historical reports/probes preserved, while D2-RECHECK recorded journal sequence ownership unmodeled at that historical point, the separate components/journal model now covers sequence ownership at host byte-model scope pending independent verification (RC-COMP-JOURNAL-01), and durability/guest/G4 gaps remain open (RC-COMP-REC-01).",
       "evidence": [
         {
           "path": "components/recovery/README.md",
@@ -937,7 +937,7 @@
       "status": "actual",
       "path": "verification/recovery",
       "exists": true,
-      "scope": "Independent verification/recheck of components/recovery: D1 and D2 closed at verified model scope by REPORT/RECHECK/D2-RECHECK with preserved historical reports/probes; journal sequence ownership/superseded-transaction ordering and durability/guest/G4 gaps remain open. Host Blood VM model evidence only.",
+      "scope": "Independent verification/recheck of components/recovery: D1 and D2 closed at verified model scope by REPORT/RECHECK/D2-RECHECK with preserved historical reports/probes; D2-RECHECK recorded journal sequence ownership unmodeled at that historical point; the separate components/journal model now addresses it at host byte-model scope pending independent verification, while durability/guest/G4 gaps remain open. Host Blood VM model evidence only.",
       "evidence": [
         {
           "path": "verification/recovery/REPORT.md",
@@ -1267,6 +1267,132 @@
         },
         {
           "path": "verification/introspection/test_r2.sh"
+        }
+      ]
+    },
+    {
+      "id": "components-ipc-model",
+      "name": "Actual capability-mediated IPC endpoint/message-queue model (native Blood prototype)",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "components/ipc",
+      "exists": true,
+      "scope": "Actual pure Blood no-heap bounded endpoint/handle/message/wait mechanism model with rights attenuation/revocation, generation reuse, FIFO queues/quotas, passive waits/cancel, teardown fault atomicity, and audit. Lane evidence only; independent verification pending (RC-COMP-IPC-01). Not kernel/syscall ABI, scheduler enforcement, booted guest, or security evidence.",
+      "evidence": [
+        {
+          "path": "components/ipc/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Scheduler and authority handoff"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Trusted assumptions and limits"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Gaps (explicit)"
+        },
+        {
+          "path": "components/ipc/evidence/static-check.txt"
+        },
+        {
+          "path": "components/ipc/evidence/test-run.txt"
+        },
+        {
+          "path": "components/ipc/ipc.blood"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood"
+        },
+        {
+          "path": "components/ipc/test.sh"
+        }
+      ]
+    },
+    {
+      "id": "components-journal-model",
+      "name": "Actual journal sequence-ownership model over recovery frames (native Blood prototype)",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "components/journal",
+      "exists": true,
+      "scope": "Actual pure Blood sequence-ownership policy layer over actual components/recovery frames without duplicating recovery code; monotonic claims/ownership, bounded transitions, superseded-transaction refusal, optimistic conflicts, verified-target rollback, and torn-write byte tests. Host byte-model only; independent verification pending (RC-COMP-JOURNAL-01). No durable storage/power-cut/real concurrency/guest/G4 claim.",
+      "evidence": [
+        {
+          "path": "components/journal/README.md",
+          "heading": "Why this layer exists"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Package and integration"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Trust boundary and model/device limits"
+        },
+        {
+          "path": "components/journal/evidence/test-run.log"
+        },
+        {
+          "path": "components/journal/journal.blood"
+        },
+        {
+          "path": "components/journal/journal_tests.blood"
+        },
+        {
+          "path": "components/journal/package.blood"
+        },
+        {
+          "path": "components/journal/test.sh"
+        }
+      ]
+    },
+    {
+      "id": "components-vm-model",
+      "name": "Actual VM user mapping-plan component (native Blood static policy model)",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "components/vm",
+      "exists": true,
+      "scope": "Actual pure Blood no-heap mapping-plan model consuming real components/elf validator/placement/fixtures and components/memory Allocator contracts without mirroring sources; page/guard planning, W^X/zero-fill checks, atomic frame allocation/rollback, static audit and standalone evidence. Host static model only; independent verification pending (RC-COMP-VM-01). No mapping/page table/execution/loader/guest/Ubuntu compatibility claim.",
+      "evidence": [
+        {
+          "path": "components/vm/README.md",
+          "heading": "Consuming real existing interfaces (no replicas)"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Invariants implemented"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Tests and evidence"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/vm/HANDOFF.md",
+          "heading": "Owner gaps / follow-ups"
+        },
+        {
+          "path": "components/vm/evidence/static-contract-check.txt"
+        },
+        {
+          "path": "components/vm/evidence/test-run.txt"
+        },
+        {
+          "path": "components/vm/vm.blood"
+        },
+        {
+          "path": "components/vm/vm_tests.blood"
+        },
+        {
+          "path": "components/vm/test.sh"
         }
       ]
     }

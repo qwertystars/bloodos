@@ -1121,6 +1121,113 @@
         "RC-CROSS-AGENT-01",
         "RC-CROSS-VERIFY-01"
       ]
+    },
+    {
+      "id": "ipc-component-prototype",
+      "title": "Actual capability-mediated IPC endpoint/message-queue mechanism model (native Blood prototype)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Actual pure Blood no-heap bounded IPC mechanism-policy model published at e66dbc2 with lane static/host VM/standalone evidence; independent verification is pending and no kernel/syscall ABI, scheduler enforcement, real concurrency, booted-guest, security proof, or I2/I5/G3/G6 claim is made (RC-COMP-IPC-01).",
+      "evidence": [
+        {
+          "path": "components/ipc/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Scheduler and authority handoff"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Trusted assumptions and limits"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Gaps (explicit)"
+        },
+        {
+          "path": "components/ipc/evidence/static-check.txt"
+        },
+        {
+          "path": "components/ipc/evidence/test-run.txt"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-IPC-01",
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
+      "id": "journal-component-prototype",
+      "title": "Actual journal sequence-ownership policy model over recovery frames (native Blood prototype)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Actual pure Blood host byte-model sequence-ownership layer over actual components/recovery frames published at e66dbc2; superseded-transaction and torn-write tests recorded, independent verification pending; no durable storage/power-cut/real concurrency/guest/G4 claim (RC-COMP-JOURNAL-01, linked to RC-COMP-REC-01 durability gaps).",
+      "evidence": [
+        {
+          "path": "components/journal/README.md",
+          "heading": "Why this layer exists"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Package and integration"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Trust boundary and model/device limits"
+        },
+        {
+          "path": "components/journal/evidence/test-run.log"
+        },
+        {
+          "path": "components/journal/journal.blood"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-JOURNAL-01",
+        "RC-COMP-REC-01",
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
+      "id": "vm-mapping-plan-prototype",
+      "title": "Actual VM user mapping-plan static policy model consuming real elf/memory contracts (native Blood prototype)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Actual pure Blood no-heap user mapping-plan model published at e66dbc2 consuming real components/elf placement and components/memory Allocator interfaces; lane static/VM/standalone evidence recorded, independent verification pending; no page-table installation/mapping/execution/isolation/booted-guest/compatibility/security claim (RC-COMP-VM-01).",
+      "evidence": [
+        {
+          "path": "components/vm/README.md",
+          "heading": "Consuming real existing interfaces (no replicas)"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Invariants implemented"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Tests and evidence"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/vm/HANDOFF.md",
+          "heading": "Owner gaps / follow-ups"
+        },
+        {
+          "path": "components/vm/evidence/static-contract-check.txt"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-VM-01",
+        "RC-COMP-ELF-01",
+        "RC-COMP-MEM-01",
+        "RC-CROSS-VERIFY-01"
+      ]
     }
   ],
   "edges": [
@@ -1477,6 +1584,48 @@
       "to": "compatibility-validation",
       "relation": "validates",
       "reason": "Static ELF load-plan validation informs future confined Linux compatibility loader; mapping/execution and independent loader conformance remain absent."
+    },
+    {
+      "from": "ipc-component-prototype",
+      "to": "os-kernel-core",
+      "relation": "validates",
+      "reason": "IPC endpoint/handle/message/wait/teardown model validates kernel IPC mechanism assumptions; enforcement, authenticated actors, syscall ABI, and scheduler integration remain required."
+    },
+    {
+      "from": "ipc-component-prototype",
+      "to": "agent-runtime-control-plane",
+      "relation": "requires",
+      "reason": "Agent/kernel control plane needs capability-mediated IPC semantics; the host model alone is not enforcement or audit."
+    },
+    {
+      "from": "recovery-component-prototype",
+      "to": "journal-component-prototype",
+      "relation": "requires",
+      "reason": "Journal sequence ownership consumes actual recovery encode/decode/recover/check_replay frames and preserves shared slot selection without duplicating recovery code."
+    },
+    {
+      "from": "journal-component-prototype",
+      "to": "os-kernel-core",
+      "relation": "validates",
+      "reason": "Journal sequence-ownership model validates persistent transaction ownership assumptions; durable storage, power-loss fault injection, authenticated writes, and service integration remain required."
+    },
+    {
+      "from": "elf-load-plan-prototype",
+      "to": "vm-mapping-plan-prototype",
+      "relation": "requires",
+      "reason": "VM mapping plan consumes real ELF LoadPlan/placement/fixtures and must stay pinned to the owning elf interfaces."
+    },
+    {
+      "from": "memory-component-prototype",
+      "to": "vm-mapping-plan-prototype",
+      "relation": "requires",
+      "reason": "VM mapping plan allocates/rolls back through the real memory.Allocator contract; bitmap backing/aliasing validation and guest handoff remain memory/boot owner gaps."
+    },
+    {
+      "from": "vm-mapping-plan-prototype",
+      "to": "os-kernel-core",
+      "relation": "validates",
+      "reason": "VM mapping-plan descriptors validate user mapping/W^X/guard/zero-fill assumptions; page tables, hardware enforcement, loader execution, and booted-guest tests remain required."
     }
   ]
 }

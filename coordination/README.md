@@ -116,19 +116,39 @@ The validator is stdlib-only, offline, and read-only. It checks:
   enforcement or a booted OS),
   [`components/recovery/`](../components/recovery/README.md) is a runnable pure
   Blood deterministic 104-byte transactional recovery record model (not durable
-  storage, guest recovery, or G4 evidence), and
+  storage, guest recovery, or G4 evidence),
   [`components/memory/`](../components/memory/README.md) is a pure Blood no-heap
   physical-frame allocator model (host VM/native tests and standalone x64 probe
-  only; not a booted guest allocator), and
+  only; not a booted guest allocator),
   [`components/elf/`](../components/elf/README.md) is a pure Blood bounded static
   ELF64/amd64 load-plan metadata validator (hash-pinned Ubuntu metadata-prefix
   fixtures, VM/extractor tests, and host standalone demo only; no mapping,
   execution, dynamic linking, symbol resolution, syscalls, isolation, loader
-  conformance, or independent verification report yet). Their implemented scope,
-  test evidence, and remaining verification/integration gaps are indexed in
-  [`status.json`](status.json) `component_models`, `repositories.json`,
-  `dependency-graph.json`, and `RC-COMP-SESS-01` / `RC-COMP-REC-01` /
-  `RC-COMP-MEM-01` / `RC-COMP-ELF-01`.
+  conformance, or independent verification report yet),
+  [`components/ipc/`](../components/ipc/README.md) is a pure Blood no-heap
+  capability-mediated endpoint/message-queue mechanism policy model (host VM
+  tests and standalone direct-x64 demo only; no kernel/syscall/wire ABI,
+  scheduler, real concurrency, enforcement, or independent verification yet),
+  [`components/journal/`](../components/journal/README.md) is a pure Blood
+  sequence-ownership policy layer over actual `components/recovery` frames
+  staged unchanged by its harness (host byte-model/torn-write tests only; no
+  durable storage/filesystem/fsync/power-cut/real concurrency/guest or
+  independent verification yet), and
+  [`components/vm/`](../components/vm/README.md) is a pure Blood no-heap user
+  mapping-plan model consuming real `components/elf` validator/placement
+  fixtures and `components/memory` allocator interfaces without mirrored sources
+  (static audit, host VM tests, and standalone direct-x64 demo only; no page
+  tables, actual mapping, payload execution, isolation, loader/booted-guest, or
+  independent verification yet). The IPC, journal, and VM components published
+  at `e66dbc2` are indexed with their implementation scope, lane evidence,
+  dependencies, open integration gaps, and independent-testing needs in
+  [`status.json`](status.json) `component_models`,
+  [`repositories.json`](repositories.json), [`dependency-graph.json`](dependency-graph.json),
+  and `RC-COMP-IPC-01` / `RC-COMP-JOURNAL-01` / `RC-COMP-VM-01`.
+  Their implemented scope, test evidence, and remaining verification/integration
+  gaps are indexed in [`status.json`](status.json) `component_models`,
+  `repositories.json`, `dependency-graph.json`, and `RC-COMP-SESS-01` /
+  `RC-COMP-REC-01` / `RC-COMP-MEM-01` / `RC-COMP-ELF-01`.
   Independent verification of sessions is under
   [`verification/sessions/REPORT.md`](../verification/sessions/REPORT.md), and
   [`verification/sessions/RECHECK.md`](../verification/sessions/RECHECK.md)
@@ -143,9 +163,12 @@ The validator is stdlib-only, offline, and read-only. It checks:
   `RC-COMP-REC-02` (D1 equal-sequence replay ambiguity) and
   `RC-COMP-REC-03` (D2 explicit recovery marker gating) closed at verified
   deterministic model scope with historical reports/probes preserved.
-  `D2-RECHECK.md` explicitly leaves journal sequence ownership /
-  superseded-transaction ordering unmodeled and preserves durability/guest/G4
-  gaps under `RC-COMP-REC-01`. Independent memory verification
+  `D2-RECHECK.md` recorded journal sequence ownership /
+  superseded-transaction ordering unmodeled at that historical point; the
+  separate `components/journal/` model now addresses that ownership layer over
+  actual recovery frames at host byte-model scope with independent verification
+  pending (`RC-COMP-JOURNAL-01`), while durability/guest/G4 gaps remain under
+  `RC-COMP-REC-01`. Independent memory verification
   [`verification/memory/REPORT.md`](../verification/memory/REPORT.md) found no
   functional defect in the tested allocator API but records handoff risks under
   `RC-COMP-MEM-01` (bitmap workspace/stack mismatch, slice-length side effects,
@@ -160,8 +183,10 @@ The validator is stdlib-only, offline, and read-only. It checks:
   contains a provisional synthesis/gates/ADRs, not a final selected architecture or
   implementation claim.
 - [`components/`](../components/sessions/sessions.blood) contains pure Blood
-  prototype component models (sessions, recovery, memory); they are not
-  booted/integrated OS enforcement, durability, or guest-memory evidence.
+  prototype component models (sessions, recovery, memory, ELF static
+  validation/placement, introspection, IPC, journal, and VM mapping plan); they
+  are not booted/integrated OS enforcement, durability, mapping, or independent
+  verification evidence.
 - [`boot/`](../boot/test.sh) and [`toolchain/boot_emit/`](../toolchain/boot_emit/main.blood)
   contain the completed **v2 freestanding** boot milestone with separately
   preserved historical-v1 artifacts and reports. Independent static review
@@ -269,6 +294,9 @@ updated transition manifests; verification suites are still not claimed newly
 rerun here. Staged Git parity remains with the Git owner, and evaluation-lane
 follow-up changes are noted for a final minor profile refresh once settled.
 Out-of-lane architecture consumer pins remain their owner's responsibility.
+No orchestration suite or mutable profile entry is added yet for the published
+`e66dbc2` IPC/journal/VM model lanes; their lane evidence remains model scope and
+any future heavy check must route through the mandatory gate.
 
 ## Maintenance rules
 

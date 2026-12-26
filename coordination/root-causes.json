@@ -2018,7 +2018,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "components/recovery implements an actual pure Blood 104-byte version-1 record model (strict encode/decode, generation+mutable-state atomic pairing, two-slot terminal selection, replay/idempotency, deterministic torn-write simulation). Independent verification/recheck and D2-RECHECK.md confirm D1 and D2 fixed/closed at verified deterministic model scope with historical reports/probes preserved. Remaining explicit boundary: journal sequence ownership / superseded-transaction ordering is unmodeled (an older superseded Recovery marker can still permit continuation of its own transaction identity), and it is not durable storage or guest/OS recovery evidence: no block device/filesystem/journal/fsync/write-ordering/real power-cut, no kernel/services/authority integration, no full I3 transition/activation/migration/checkpoint engine, no service handoff/stale-session runtime checks, no cryptographic/tamper-evident audit, no multi-writer/crash-mid-recovery protocol; G4/MGE-6 remain open.",
+      "summary": "components/recovery implements an actual pure Blood 104-byte version-1 record model (strict encode/decode, generation+mutable-state atomic pairing, two-slot terminal selection, replay/idempotency, deterministic torn-write simulation). Independent verification/recheck and D2-RECHECK.md confirm D1 and D2 fixed/closed at verified deterministic model scope with historical reports/probes preserved. D2-RECHECK recorded journal sequence ownership / superseded-transaction ordering unmodeled at that point; the separate components/journal model now addresses sequence ownership over actual recovery frames at host byte-model scope (independent verification pending under RC-COMP-JOURNAL-01). Recovery remains not durable storage or guest/OS recovery evidence: no block device/filesystem/journal/fsync/write-ordering/real power-cut, kernel/services/authority integration, full I3 transition/activation/migration/checkpoint engine, service handoff/stale-session runtime checks, cryptographic/tamper-evident audit, or multi-writer/crash-mid-recovery protocol; G4/MGE-6 remain open.",
       "source_ids": [],
       "evidence": [
         {
@@ -2097,16 +2097,16 @@
         }
       ],
       "closure_criteria": [
-        "Independent verification/recheck and D2-RECHECK confirm model behavior/scope at model level; D1 and D2 are closed under RC-COMP-REC-02/03 with reports preserved.",
-        "Model or explicitly bound journal sequence ownership/superseded-transaction ordering, and add real booted-target storage/journal/update implementation verifying fsync/ordering, crash/power-loss, migration/checkpoint, service handoff, and recovery invariants under fault injection (G4/MGE-6).",
-        "Integrity/audit assumptions are strengthened beyond the non-cryptographic checksum, and multi-writer/recovery runtime gaps are closed or explicitly bounded."
+        "Integrate the components/journal sequence-ownership model and add a real booted-target storage/journal/update implementation verifying fsync/order, crash/power-loss, migration/checkpoint, service handoff, and recovery invariants under fault injection (G4/MGE-6).",
+        "Preserve verified deterministic recovery D1/D2 history and independent recheck boundaries while independently verifying journal/durable-storage integration; never report model/byte evidence as G4 or guest recovery."
       ],
       "related": [
         "RC-CROSS-UPDATE-01",
         "RC-CROSS-VERIFY-01",
         "RC-COMP-SESS-01",
         "RC-COMP-REC-02",
-        "RC-COMP-REC-03"
+        "RC-COMP-REC-03",
+        "RC-COMP-JOURNAL-01"
       ]
     },
     {
@@ -2399,7 +2399,8 @@
         "RC-COMP-REC-01",
         "RC-BOOT-02",
         "RC-BOOT-03",
-        "RC-BLOOD-03"
+        "RC-BLOOD-03",
+        "RC-COMP-VM-01"
       ],
       "closure_scope": "verified_host_model_storage_and_fixture_scope_only",
       "closure_note": "Closed at verified host Blood model/storage-contract/fixture scope by verification/memory/RECHECK-UPDATE.md. Current boot v2 artifact/docs remain stale/source-only and no booted-guest or guest-integration result is claimed; remaining boot-lane rebuild/handoff/stack-guard gaps stay tracked under RC-BOOT-02 and RC-BOOT-03."
@@ -3155,7 +3156,8 @@
         "RC-CROSS-COMPAT-01",
         "RC-GAP-INTERFACE",
         "RC-COMPAT-07",
-        "RC-COMP-ELF-02"
+        "RC-COMP-ELF-02",
+        "RC-COMP-VM-01"
       ]
     },
     {
@@ -3771,6 +3773,250 @@
       "maturity": "r1_r4_implementation_and_independent_r2_verdict_closed_host_policy_model_scope",
       "closure_scope": "verified_host_policy_model_f1_f3_r1_r4_scope_only",
       "closure_note": "Closed at verified host Blood VM/native structured-query policy-model scope by verification/introspection/VERDICT.md: R1-R4 fixes independently confirmed (5/5 conformance VM/native, 1/1 key-reuse observation VM/native, negative Caller compile probes, F1-F3 regression test), while historical REPORT.md/RECHECK.md/probes/evidence remain byte-preserved and superseded expectations are distinguished. No OS enforcement, authentication, secret broker, durable/tamper-evident audit, I5/I2/G3/G6, or booted-guest evidence is claimed."
+    },
+    {
+      "id": "RC-COMP-IPC-01",
+      "title": "IPC capability endpoint/message-queue model is host-process mechanism policy only with no kernel enforcement or independent verification",
+      "category": "component_model_scope_gap",
+      "layers": [
+        "L3",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "components/ipc implements an actual pure Blood no-heap bounded endpoint/handle/message/wait model with capability rights/attenuation/revocation lineage, generation-gated slot reuse, inline payload/FIFO ownership and quotas, passive wait/cancel tokens, failure-atomic teardown with one-shot injected fault, and structural audit. Lane evidence records static hygiene, pinned Blood check/lint, host VM tests, and standalone direct-x64 demo/static-binary checks. Independent verification is pending. It is mechanism-policy model evidence only: no kernel/syscall/wire ABI, authenticated actor identity, kernel serialization/locking, scheduler/wait policy, real blocking/concurrency, booted guest, performance/security proof, or I2/I5/G3/G6 conformance.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "components/ipc/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Scheduler and authority handoff"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Trusted assumptions and limits"
+        },
+        {
+          "path": "components/ipc/README.md",
+          "heading": "Gaps (explicit)"
+        },
+        {
+          "path": "components/ipc/evidence/static-check.txt"
+        },
+        {
+          "path": "components/ipc/evidence/test-run.txt"
+        },
+        {
+          "path": "components/ipc/ipc.blood"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood"
+        },
+        {
+          "path": "components/ipc/test.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/ipc/ipc_tests.blood",
+          "contains": "bounded queue preserves FIFO copy ownership, attenuation and backpressure",
+          "state": "present"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood",
+          "contains": "stale endpoint and handle generations fail closed after slot reuse",
+          "state": "present"
+        },
+        {
+          "path": "components/ipc/ipc_tests.blood",
+          "contains": "teardown drops ownership, refunds quota, cancels waits and is failure-atomic",
+          "state": "present"
+        },
+        {
+          "path": "verification/ipc/tests/independent_conformance_tests.blood",
+          "contains": "independent IPC conformance",
+          "state": "required",
+          "purpose": "Independent model verification still required: reproduce capability/authority, quota/atomicity, stale-generation, wait/cancel/teardown, and audit behavior under adversarial interleavings; then kernel/scheduler/syscall enforcement tests on booted targets."
+        }
+      ],
+      "closure_criteria": [
+        "Independent verification reproduces the IPC model and adversarially checks capability attenuation/revocation, stale generation reuse, payload/queue/quota atomicity, wait/cancel/teardown, injections, and audit behavior without claiming enforcement.",
+        "A kernel/scheduler integration serializes operations with authenticated actor identity, enforces handle provenance/lifetime outside the model, and implements wait dispatch and teardown without ambient authority bypass.",
+        "Wire/syscall ABI schema/version negotiation and confinement/security tests exist for any real IPC interface; measured integration and booted-target behavior replace model-only evidence."
+      ],
+      "related": [
+        "RC-CROSS-AGENT-01",
+        "RC-CROSS-VERIFY-01",
+        "RC-COMP-SESS-01"
+      ]
+    },
+    {
+      "id": "RC-COMP-JOURNAL-01",
+      "title": "Journal sequence-ownership model is host byte-model policy over recovery frames only with no durable storage or independent verification",
+      "category": "component_model_scope_gap",
+      "layers": [
+        "L3",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "components/journal implements a pure Blood no-std sequence-ownership layer over actual components/recovery frames via a local package dependency; it never duplicates recovery encode/decode/recover/check_replay. It models monotonic base-sequence claims/ownership, bounded status transitions, superseded-transaction refusal where generic recovery replay still returns Fresh, optimistic writer conflicts, explicit rollback to an older verified terminal pair, failed/recovery-marker repair, and deterministic simulated torn writes at every serialized transition boundary. Lane test.sh stages journal and unchanged recovery package sources in private .bloodos scratch and records pinned check/lint, 12 host VM byte-model tests, and journal demo. Independent verification is pending. No durable storage, block device/filesystem/journal file, fsync/write ordering, atomic sector, real concurrency/locking, power-cut, guest boot, cryptographic tamper evidence, unbounded history, checkpoint/data restore, or G4/G3/G6 evidence exists.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "components/journal/README.md",
+          "heading": "Why this layer exists"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Package and integration"
+        },
+        {
+          "path": "components/journal/README.md",
+          "heading": "Trust boundary and model/device limits"
+        },
+        {
+          "path": "components/journal/evidence/test-run.log"
+        },
+        {
+          "path": "components/journal/journal.blood"
+        },
+        {
+          "path": "components/journal/journal_tests.blood"
+        },
+        {
+          "path": "components/journal/package.blood"
+        },
+        {
+          "path": "components/journal/test.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/journal/journal_tests.blood",
+          "contains": "bounds one lifecycle through recovery frames and commits the verified pair",
+          "state": "present"
+        },
+        {
+          "path": "components/journal/journal_tests.blood",
+          "contains": "superseded transaction continuation is refused even when recovery replay says fresh",
+          "state": "present"
+        },
+        {
+          "path": "components/journal/journal_tests.blood",
+          "contains": "deterministic crash injection at every serialized journal transition boundary",
+          "state": "present"
+        },
+        {
+          "path": "verification/journal/tests/independent_conformance_tests.blood",
+          "contains": "independent journal conformance",
+          "state": "required",
+          "purpose": "Independent model verification still required: reproduce sequence ownership, superseded-marker refusal, optimistic conflict, rollback target validation, torn-write matrix, and explicit durable-storage non-claims; add booted storage/power-cut/fault-injection verification when a real journal target exists."
+        }
+      ],
+      "closure_criteria": [
+        "Independent verification reproduces the journal sequence-ownership model and adversarially checks recovery-layer reuse, superseded transactions, writer conflicts, rollback targets, and every serialized torn-write boundary while preserving recovery/source evidence.",
+        "A real durable storage/FS journal implementation integrates the ownership model with documented fsync/barrier/ordering and atomic-sector assumptions and passes interrupted-write, crash/power-loss, and restore/migration tests on booted targets.",
+        "Authenticated writer identity, multi-writer synchronization, tamper-evident/audit provenance, and bounded/checkpoint restore semantics are implemented and independently verified or explicitly remain unclaimed boundaries."
+      ],
+      "related": [
+        "RC-COMP-REC-01",
+        "RC-CROSS-UPDATE-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
+      "id": "RC-COMP-VM-01",
+      "title": "VM user mapping-plan model is host static policy consuming elf/memory contracts only with no page-table mapping or independent verification",
+      "category": "component_model_scope_gap",
+      "layers": [
+        "L3",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "components/vm implements an actual pure Blood no-heap user mapping-plan model consuming the real components/elf LoadPlan/placement/fixtures and components/memory Allocator contracts without copying or reimplementing upstream sources. It validates page-aligned map/guard descriptors, effective permission ceilings/W^X, BSS and partial-page zero-fill accounting, window/reservation/guard conflicts, and atomic physical-frame allocation with rollback under adversarial forged-plan and bitmap-boundary tests; test.sh verifies byte-identical upstream staging, pinned check/lint, host VM tests, and a Clang-free standalone direct-x64 demo/static-binary check. Independent verification is pending. No page-table/PML4 synthesis, actual mapping, payload copy, zero-fill writes, TLB/cache maintenance, relocation/linking, stack setup, teardown/unmap, hardware W^X/guard enforcement, isolation, booted-guest execution, Ubuntu compatibility, or security evidence exists.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "components/vm/README.md",
+          "heading": "Consuming real existing interfaces (no replicas)"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Invariants implemented"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Tests and evidence"
+        },
+        {
+          "path": "components/vm/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/vm/HANDOFF.md",
+          "heading": "Owner gaps / follow-ups"
+        },
+        {
+          "path": "components/vm/evidence/static-contract-check.txt"
+        },
+        {
+          "path": "components/vm/evidence/test-run.txt"
+        },
+        {
+          "path": "components/vm/vm.blood"
+        },
+        {
+          "path": "components/vm/vm_tests.blood"
+        },
+        {
+          "path": "components/vm/test.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/vm/vm_tests.blood",
+          "contains": "real pinned Ubuntu headers prepare page maps, guards, and allocate through memory",
+          "state": "present"
+        },
+        {
+          "path": "components/vm/vm_tests.blood",
+          "contains": "forged plans, placements, and overflowing layouts are refused atomically",
+          "state": "present"
+        },
+        {
+          "path": "components/vm/vm_tests.blood",
+          "contains": "physical frame allocation is atomic and rolls back a partial allocation",
+          "state": "present"
+        },
+        {
+          "path": "verification/vm/tests/independent_conformance_tests.blood",
+          "contains": "independent VM mapping-plan conformance",
+          "state": "required",
+          "purpose": "Independent model verification still required: reproduce real elf/memory interface consumption, byte-identical staging, W^X/zero-fill/guard checks, and allocation rollback; then a real loader/page-table consumer must enforce mappings and permissions on booted targets."
+        }
+      ],
+      "closure_criteria": [
+        "Independent verification reproduces the pure mapping-plan model and adversarially checks real upstream interface consumption, forged plans/placements, alignment, zero-fill accounting, guard/window/reservation rules, and atomic allocation rollback without claiming mapping.",
+        "A page-table/loader implementation consumes MappingPlan, resolves the memory BitmapStorage backing/aliasing contract, installs mappings/guards/W^X and zero-fill in hardware, and verifies teardown/rollback and structured failures on booted targets.",
+        "No compatibility/isolation/security claim relies on the model alone; runtime loader/guest/Ubuntu-compatibility and independent verification evidence are added separately."
+      ],
+      "related": [
+        "RC-COMP-ELF-01",
+        "RC-COMP-MEM-01",
+        "RC-CROSS-COMPAT-01",
+        "RC-CROSS-VERIFY-01"
+      ]
     }
   ]
 }
