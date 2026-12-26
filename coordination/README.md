@@ -149,9 +149,12 @@ The validator is stdlib-only, offline, and read-only. It checks:
   verification at `8ab3163` covers model scope only; standalone
   [`boot/serial-guest-v1/`](../boot/serial-guest-v1/README.md) overlay carries
   self-run warm-QEMU guest serial acceptance with preserved v3/v2 pins, not
-  independent review/hardware/cold; no model port I/O, IRQ/DMA, UART/baud, or
-  hardware qualification; slow-UART timeout and guest invalid-port fatal are
-  static-only), the additive opt-in
+  independent review/hardware/cold; its independent static recheck
+  ([`verification/boot/serial-guest-v1/REPORT.md`](../verification/boot/serial-guest-v1/REPORT.md),
+  126/0) verifies published bytes/evidence/source parity only, not a rebuild or
+  QEMU rerun; no model port I/O, IRQ/DMA, UART/baud, or hardware qualification;
+  slow-UART timeout and guest invalid-port fatal are static-only), the additive
+  opt-in
   [`toolchain/guest-decoder-v1/`](../toolchain/guest-decoder-v1/README.md)
   package (not applied; tracked v3/v2/legacy pins/artifacts unchanged) provides
   static/host-only package verification of the instruction-aware decoder, boot
@@ -250,7 +253,13 @@ The validator is stdlib-only, offline, and read-only. It checks:
   self-run warm-toolchain QEMU-emulator guest serial readiness (strict 91/0
   namespace run, 21/21 controls, exact 146-byte COM1 capture, preserved v3/v2
   pins; not independent review, hardware, cold-rebuild, or booted-OS evidence;
-  slow-UART timeout and guest invalid-port fatal static-only). The additive
+  slow-UART timeout and guest invalid-port fatal static-only). Its independent
+  static recheck
+  ([`verification/boot/serial-guest-v1/REPORT.md`](../verification/boot/serial-guest-v1/REPORT.md))
+  records 126 checks/0 failures over published bytes and preserved warm-runtime
+  evidence, source parity, COM1 bytes, mailbox arms, exit/RPC bounds and the
+  namespace guard; static-only, without rebuild, QEMU rerun, hardware or cold
+  scope, and preserving the original unexecuted limits. The additive
   opt-in [`toolchain/guest-decoder-v1/`](../toolchain/guest-decoder-v1/README.md)
   overlay (not applied; tracked v3/v2/legacy pins/artifacts/docs unchanged)
   records lightweight static/host-only package checks and exact source parity
@@ -350,7 +359,9 @@ shim; opt-in `evaluation-v3-current-source` uses the distinct
 `verification-vfs` suites preserve their scoped inputs and are not
 default-enabled; published `verification/serial` model evidence at `8ab3163` is
 outside orchestration preserve profiles and cold work is excluded. The
-standalone `boot/serial-guest-v1/` overlay adds no orchestration suite. The
+standalone `boot/serial-guest-v1/` overlay adds no orchestration suite, and its
+independent static recheck under `verification/boot/serial-guest-v1/` is
+likewise outside orchestration/profile coverage. The
 additive `toolchain/guest-decoder-v1/` static overlay also adds no orchestration
 suite; its deferred `gated_repro.sh` runner remains outside orchestration and
 heavy execution stays deferred. Structured introspection F1-F3/R1-R4
@@ -380,7 +391,8 @@ the mandatory gate (none were run for this update).
    verification is part of this frozen publication.
 2. Stage `coordination/` plus the root router docs (`README.md`, `AGENTS.md`)
    and the referenced frozen evidence (boot v2/v3 pins+review, serial component
-   lane, standalone `boot/serial-guest-v1/` overlay, additive
+   lane, standalone `boot/serial-guest-v1/` overlay, independent
+   `verification/boot/serial-guest-v1/` static recheck, additive
    `toolchain/guest-decoder-v1/` static overlay, frozen evaluation
    results/V2+V3 handoffs/schema, and manifests). Do not stage `.bloodos/`,
    unrelated concurrent untracked overlays, ongoing cold-provisioning work, or

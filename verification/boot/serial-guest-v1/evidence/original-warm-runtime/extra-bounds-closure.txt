@@ -1,0 +1,19 @@
+serial-guest-v1 extra boundary/timeout controls (team-only, 2026-12-27)
+Executed under fresh-preflight fixed heavy scope with warm pinned compiler and accepted emitter:
+- Emitter exact cap: seeded rpc_count=25800266; one request reaches 25800267 (exact MAX) and is
+  dispatched normally -> QEMU exit 97, zero serial bytes. One over cap (25800268) -> exit 251.
+  Combined with frozen neg-limit control, demonstrates exact <= MAX allowed / > MAX fatal.
+- Compiled production serial.Driver timeout loops in guest (LSR=0x00/0x01 synthetic reads):
+  * init: 9 writes + 2 scratch reads + 100000 LSR polls = 100011 total ops; ReadinessState.Timeout,
+    failure Timeout, polls_used=100000 -> exit 97.
+  * tx: 100000 LSR polls, no THR write, WriteOutcome.Failed(Timeout), polls=100000 -> exit 97.
+  * flush: 100000 LSR polls, FlushOutcome.Failed(Timeout), polls=100000 -> exit 97.
+- Production serial.guest.step() fixtures against real QEMU UART:
+  * ready file backend: timeout-tx accepts quickly (1 byte 'A', exit 101); flush drains (exit 99);
+    tx-cap fixture also accepts quickly (limit path not reached) -> exit 101.
+  * absent backend (-serial none): reads yield 0xff -> immediate FloatingBus failure (rpc_count=1,
+    exit 99), not a 100000-poll timeout. Therefore a live slow/stuck real-QEMU-UART timeout is not
+    reachable with fixed QEMU backends; production-step timeout remains static/driver-simulated.
+- Static-only gap still: guest invalid-port fatal is unreachable through fixed Config.com1() base
+  0x3f8 and driver offsets 0..7 (emitter authority itself is dynamically controlled).
+No hardware UART, real timing, baud, OS, or concurrency claim follows.

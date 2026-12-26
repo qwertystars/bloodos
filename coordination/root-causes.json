@@ -4679,7 +4679,7 @@
     },
     {
       "id": "RC-COMP-SERIAL-01",
-      "title": "PC16550D serial driver-logic model has independent host-model verification and a self-run warm-QEMU guest overlay, but no hardware/independent-guest/enforcement qualification",
+      "title": "PC16550D serial driver-logic model has independent host-model verification, a self-run warm-QEMU guest overlay, and an independent static recheck, but no hardware/independent-guest/enforcement qualification",
       "category": "component_model_scope_gap",
       "layers": [
         "L1",
@@ -4691,7 +4691,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "components/serial at published cec1ce7 implements a pure Blood no-heap deterministic PC16550D driver-logic model and TestUart fake: validated config (aligned port window/divisor/poll budget), bounded init/tx/rx/flush state machine over 12-access init/probe sequence/SCR patterns/DLAB divisor/LCR/FCR/MCR/LSR polling, typed absent/degraded/timeout outcomes, stable atomic readiness rendering, and test transport fault modes. Lane gated evidence records check/lint, 10/10 host VM tests, and stripped-PATH standalone direct-x64 demo/static-binary checks. Published independent host-model verification at commit 8ab3163 covers host-model scope only (not guest or hardware). Additive standalone boot/serial-guest-v1/ overlay (not auto-applied; tracked v3/v2/legacy pins/artifacts unchanged) records self-run 2026-12-27 warm-toolchain QEMU-emulator guest serial acceptance: strict 91/0 namespace run, 21/21 serial/QEMU controls, exact 146-byte CRLF COM1 capture, full 261-byte RPC loop/branch and Read/Write arm checks, using the byte-identical published driver through a bounded COM1-only RPC mailbox; this is self-run, not independent review. Remaining open gaps: physical hardware UART/baud/timing/line errors, IRQ/interrupt/FIFO/DMA/modem handling, booted OS/concurrency, cold toolchain rebuild, independent review of the overlay, kernel driver integration/enforcement, and hardware qualification. Guest-side COM1 invalid-port fatal remains statically unreachable via fixed Config.com1()/validated offsets with no dynamic guest injection; a live 100000-poll slow/stuck UART timeout was not executed (source/static bounded; exhaustion controls cover guest and emitter caps). No booted serial console, hardware, security proof, or Ubuntu compatibility is claimed.",
+      "summary": "components/serial at published cec1ce7 implements a pure Blood no-heap deterministic PC16550D driver-logic model and TestUart fake: validated config (aligned port window/divisor/poll budget), bounded init/tx/rx/flush state machine over 12-access init/probe sequence/SCR patterns/DLAB divisor/LCR/FCR/MCR/LSR polling, typed absent/degraded/timeout outcomes, stable atomic readiness rendering, and test transport fault modes. Lane gated evidence records check/lint, 10/10 host VM tests, and stripped-PATH standalone direct-x64 demo/static-binary checks. Published independent host-model verification at commit 8ab3163 covers host-model scope only (not guest or hardware). Additive standalone boot/serial-guest-v1/ overlay (not auto-applied; tracked v3/v2/legacy pins/artifacts unchanged) records self-run 2026-12-27 warm-toolchain QEMU-emulator guest serial acceptance: strict 91/0 namespace run, 21/21 serial/QEMU controls, exact 146-byte CRLF COM1 capture, full 261-byte RPC loop/branch and Read/Write arm checks, using the byte-identical published driver through a bounded COM1-only RPC mailbox; this is self-run, not independent review. Independent static recheck verification/boot/serial-guest-v1/REPORT.md (126 checks, 0 failures; static-only, no rebuild/QEMU rerun, preserving the original self-run warm-runtime scope distinction) verifies published serial-guest-v1 bytes/evidence hashes, 0f5708c source parity, privacy, 146-byte COM1 capture, mailbox arms, exit semantics/261-byte loop, poll/RPC bounds, and namespace guard on fresh scratch fixtures. Remaining open gaps: physical hardware UART/baud/timing/line errors, IRQ/interrupt/FIFO/DMA/modem handling, booted OS/concurrency, cold toolchain rebuild, independent review of the overlay, kernel driver integration/enforcement, and hardware qualification. Guest-side COM1 invalid-port fatal remains statically unreachable via fixed Config.com1()/validated offsets with no dynamic guest injection; a live 100000-poll slow/stuck UART timeout was not executed (source/static bounded; exhaustion controls cover guest and emitter caps). No booted serial console, hardware, security proof, or Ubuntu compatibility is claimed.",
       "source_ids": [],
       "evidence": [
         {
@@ -4754,6 +4754,27 @@
         },
         {
           "path": "boot/serial-guest-v1/expected-sha256sums.serial-guest-v1"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/REPORT.md",
+          "heading": "Scope distinction: original warm runtime vs this recheck"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/REPORT.md",
+          "heading": "Non-claims and remaining limits"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/evidence/static-recheck.log",
+          "contains": "STATIC RECHECK PASS: 126 checks; failures=0"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/evidence/historical-source-hashes.txt"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/evidence/original-warm-runtime/SHA256SUMS"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/verify.py"
         }
       ],
       "tests": [
@@ -4802,10 +4823,15 @@
           "path": "boot/serial-guest-v1/evidence/com1-capture.log",
           "contains": "BLOODOS_SERIAL v=1 state=ready",
           "state": "present"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/verify.py",
+          "contains": "STATIC RECHECK PASS",
+          "state": "present"
         }
       ],
       "closure_criteria": [
-        "Independent host-model verification published at commit 8ab3163 is preserved and scoped to the driver-logic model; independent review of the standalone boot/serial-guest-v1 overlay/artifacts and any future guest/hardware integration remains required without weakening tests or hiding failures.",
+        "Independent host-model verification published at commit 8ab3163 is preserved and scoped to the driver-logic model; independent review of the standalone boot/serial-guest-v1 overlay/artifacts and any future guest/hardware integration remains required at dynamic rebuild/QEMU/integration scope beyond the published static recheck, without weakening tests or hiding failures.",
         "Boot/toolchain owner reviews/integrates the standalone serial-guest-v1 overlay (validated port I/O executor, namespace/pin separation, capture, and interrupt/FIFO/error/clock-divisor policy) into tracked boot/kernel/toolchain; the overlay remains unapplied until then.",
         "Real hardware UART/baud/timing/line-error, live slow/stuck 100000-poll timeout, dynamic guest invalid-port enforcement where applicable, and OS serial-console behavior are qualified or explicitly bounded; guest invalid-port fatal remains static-only and host model/test transport/emulator overlay is never presented as hardware or independent-review evidence."
       ],

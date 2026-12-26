@@ -1,0 +1,127 @@
+PASS package contains no symlinks (bad=[])
+PASS package public-safety scan clean (bad=[])
+PASS historical warm-runtime manifest lists every preserved file (39 files)
+PASS preserved historical warm-runtime hashes exact (bad=[])
+PASS historical source parity manifest has 32 mapped source/fixture entries (got 32)
+PASS all tracked overlay/fixture sources match historical frozen source hashes (bad=[])
+PASS tracked serial-guest-v1 pin binds exact artifact hashes
+PASS tracked serial-guest-v1 pin hash exact
+PASS tracked artifacts/SHA256SUMS bytes equal pin file
+PASS tracked published serial-guest-v1 artifact bytes match pin
+PASS published serial driver and guest mirror share exact driver hash
+PASS guest and boot-emitter protocol sources byte-identical
+PASS overlay driver mirror byte-identical to published components/serial/serial.blood
+PASS negative fixture ack-guest mirrors protocol/driver/guest byte-identically
+PASS negative fixture budget-guest mirrors protocol/driver/guest byte-identically
+PASS tracked PROVENANCE binds artifact namespace, hashes, manifest and pin
+PASS overlay manifest lists exact 19 tracked overlay files
+PASS all 19 overlay source hashes match provenance manifest (bad=[])
+PASS all 47 tracked overlay input hashes match provenance manifest (bad=[])
+PASS PROVENANCE binds exact overlay and input manifests
+PASS PROVENANCE records published driver hash
+PASS PROVENANCE preserved v3/v2/legacy hashes exact
+PASS historical build-a-SHA256SUMS.txt byte-identical to tracked pin
+PASS historical build-b-SHA256SUMS.txt byte-identical to tracked pin
+PASS historical build-c-SHA256SUMS.txt byte-identical to tracked pin
+PASS historical build-c-published-SHA256SUMS.txt byte-identical to tracked pin
+PASS historical build exit codes A=1 B=1 C=0 (expected v3 namespace refusal, serial acceptance)
+PASS historical strict acceptance result exact
+PASS historical fresh-staging byte-identity result exact
+PASS historical pinning log binds exact serial manifest
+PASS historical stage-a.log records isolated staging
+PASS historical stage-b.log records isolated staging
+PASS historical stage-c.log records isolated staging
+PASS historical independent verifier log records INDEPENDENT OK with all PASS checks
+PASS historical artifact/evidence verifier log records VERIFY OK with all PASS checks
+PASS historical extra bounds verifier log records EXTRA_VERIFY OK with all PASS checks
+PASS historical source/static checker log exact PASS
+PASS historical QEMU version pinned at 10.2.1
+PASS historical toolchain provenance records warm cache exact, no cold build
+PASS independent expected COM1 line is 146 bytes
+PASS tracked COM1 capture is exact 146-byte CRLF readiness line
+PASS tracked and historical COM1 captures byte-identical
+PASS historical COM1 direct capture records QEMU exit 85 and 146 bytes
+PASS historical COM1 direct capture stdout/stderr empty
+PASS historical absent-UART (-serial none) direct boot exits 85
+PASS historical absent-UART direct boot stdout/stderr empty
+PASS negative fixture: LF-only COM1 capture rejected
+PASS negative fixture: altered ready flag rejected
+PASS negative fixture: truncated COM1 capture rejected
+PASS negative fixture: extra trailing line rejected
+PASS Read mailbox arm independently parsed in exact store order ([(8, 0), (16, 0), (24, 0), (40, 2), (0, 1)])
+PASS Write mailbox arm independently parsed in exact store order ([(8, 0), (16, 0), (24, 0), (40, 1), (0, 2)])
+PASS both arm extracts share fresh 0x2008000 re-entry prologue
+PASS Read arm publishes inflight=2/kind=1; Write arm inflight=1/kind=2
+PASS Read/Write arms distinct with return boundary after publication
+PASS tracked read/write arm extracts byte-identical to historical arm extracts
+PASS historical arm extractor log matches independent store tables
+PASS mailbox ABI fixture field offsets/kinds/inflight match independently checked layout
+PASS mailbox ABI fixture records RPC/poll bounds and 261/272-byte loop limits
+PASS negative fixture: altered re-entry prologue rejected
+PASS negative fixture: arm kind substitution rejected
+PASS protocol fatal isa-debug-exit values exact and distinct
+PASS QEMU exit semantics (value<<1)|1 map to 255/249/251/253
+PASS mailbox ABI fatal_exits agree with protocol constants and QEMU mapping
+PASS fatal exits distinct from normal boot success exit 85
+PASS boot main returns zero while guest publishes requests and 42 (exit 85) on completion
+PASS published image 261-byte RPC loop matches independent encoder/branch model
+PASS published RPC loop has exactly one in al,dx (EC) and one out dx,al (EE)
+PASS RPC loop fatal immediates follow limit/unknown/port/guest order ([125, 127, 126, 124])
+PASS success path exits via guest return value at 0x501; zero return routes fatal_guest
+PASS historical qemu controls log present
+PASS all 21 historical serial/QEMU control results exact and ordered
+PASS historical extra timeout/boundary results exact with exit semantics
+PASS historical negative fixture build/emit/run controls all succeeded
+PASS historical synthetic negative fixture generation recorded 15 controls
+PASS negative fixture: wrong port-window fatal exit rejected
+PASS negative fixture: cap-over accepted exit substitution rejected
+PASS preserved v3 pin/manifest/artifacts byte-exact
+PASS preserved v2 pin/manifest/artifacts byte-exact
+PASS preserved legacy-v1 manifest/artifacts byte-exact
+PASS serial-guest-v1 pin/artifact hashes distinct from v3/v2/legacy namespaces
+PASS historical version-substitution negative controls 8/8 PASS exact
+PASS scratch fixture: valid v3 namespace accepted by guard
+PASS scratch fixture: valid serial-guest-v1 namespace accepted by guard
+PASS scratch negative fixture: guard rejects v3-pin-replaced-by-serial
+PASS scratch negative fixture: guard rejects serial-pin-replaced-by-v3
+PASS scratch negative fixture: guard rejects serial-out-boot-replaced-by-v3
+PASS scratch negative fixture: guard rejects v3-boot-replaced-by-serial
+PASS scratch negative fixture: guard rejects serial-pin-missing
+PASS scratch negative fixture: guard rejects serial-pin-symlink
+PASS driver/protocol poll budget constants exact (100000 default, 1000000 max)
+PASS driver init has 11 fixed requests (9 writes) before bounded LSR polling
+PASS init/TX/flush worst-case RPC bounds align exactly with poll budget
+PASS global emitter RPC cap equals 100011 + 256*100001 + 100000 = 25800267
+PASS RPC loop length 261 <= declared 272-byte bound
+PASS driver poll timeout comparisons use exact >= poll_budget at 100000th LSR read
+PASS driver init request sequence exact (9 writes, 2 scratch reads, LSR polling)
+PASS TX polls LSR then writes THR; flush polls LSR until TEMT/timeout
+PASS guest enforces INIT limit and line-length-scaled remaining RPC budget
+PASS guest per-line RPC limit formula exact after normalization
+PASS guest checks rpc_count limit before both request publications
+PASS guest normal completion/fatal are exclusive; only request arms return false
+PASS emitter loads/increments rpc_count then strict-ja checks MAX_RPC_REQUESTS
+PASS driver TX/flush timeout and floating-bus branches present
+PASS bounds arithmetic helper accepts exact production bounds
+PASS negative fixture: 99999 poll budget rejected
+PASS negative fixture: off-by-one global cap rejected
+PASS negative fixture: wrong init fixed request count rejected
+PASS negative boundary fixture: emitter allows exact 25800267 and rejects 25800268
+PASS negative boundary fixture: guest publishes request at limit-1 and refuses at limit
+PASS ack-guest fixture statically triggers false-write acknowledgement guest fatal
+PASS budget-guest fixture statically triggers guest RPC-limit fatal before I/O
+PASS synthetic negative fixtures define 15 boundary/fatal cases with exact ports/returns
+PASS historical bounds analysis records: - Driver poll_budget per operation: 100000
+PASS historical bounds analysis records: - 256-byte worst line: 100011 + 256*100001 + 100000 = 25800267
+PASS historical bounds analysis records: - 146-byte actual-line worst case after max-cost init: 14800157 < 25800267
+PASS historical bounds analysis records: Timeout at 100000th LSR read: TX timeout consumes 100000 reads (<=100001 incl write)
+PASS historical bounds analysis records: A live 100000-poll slow-QEMU-UART timeout was not demonstrated
+PASS historical extra-bounds closure records: Emitter exact cap: seeded rpc_count=25800266; one request reaches 25800267 (exact MAX)
+PASS historical extra-bounds closure records: One over cap (25800268) -> exit 251
+PASS historical extra-bounds closure records: init: 9 writes + 2 scratch reads + 100000 LSR polls = 100011 total ops
+PASS historical extra-bounds closure records: tx: 100000 LSR polls, no THR write
+PASS historical extra-bounds closure records: flush: 100000 LSR polls
+PASS historical extra-bounds closure records: live slow/stuck real-QEMU-UART timeout is not reachable with fixed QEMU backends
+PASS historical extra-bounds closure records: guest invalid-port fatal is unreachable through fixed Config.com1() base
+PASS historical first-attempt timeout fixture failure preserved separately from passing rerun
+STATIC RECHECK PASS: 126 checks; failures=0

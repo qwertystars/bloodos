@@ -1861,8 +1861,8 @@
       "id": "components-serial",
       "workstream_node": "serial-component-prototype",
       "status": "prototype",
-      "maturity": "actual_pc16550d_driver_logic_model_lane_run_published_independent_model_verification_8ab3163_and_serial_guest_v1_selfrun_overlay_hardware_pending",
-      "summary": "Actual pure Blood no-heap early-boot PC16550D serial driver-logic model in components/serial at published cec1ce7: validated config, bounded Driver register transaction for IER/SCR probe/DLAB divisor/LCR/FCR/MCR/LSR polling, typed absent/degraded/timeout outcomes, bounded readiness renderer, and deterministic TestUart transport. Lane gated evidence records check/lint, 10/10 host VM tests, and stripped-PATH standalone direct-x64 demo/binary checks. Published independent host-model verification at commit 8ab3163 covers the driver-logic model scope only (not guest/hardware). Additive standalone boot/serial-guest-v1/ overlay carries self-run warm-toolchain QEMU-emulator guest serial acceptance using the unchanged published driver through a bounded COM1 RPC mailbox (not independent review of the overlay). Remaining open gaps under RC-COMP-SERIAL-01: no physical hardware UART/baud/timing/IRQ/interrupt/FIFO/DMA/modem handling, booted OS/concurrency, cold-toolchain rebuild, dynamic guest invalid-port injection (statically unreachable via fixed Config.com1()/offsets), or live 100000-poll slow/stuck UART timeout (source/static bounded; exhaustion controls only); kernel integration and hardware qualification remain pending.",
+      "maturity": "actual_pc16550d_driver_logic_model_lane_run_published_independent_model_verification_8ab3163_and_serial_guest_v1_selfrun_overlay_hardware_pending_and_independent_static_recheck_126",
+      "summary": "Actual pure Blood no-heap early-boot PC16550D serial driver-logic model in components/serial at published cec1ce7: validated config, bounded Driver register transaction for IER/SCR probe/DLAB divisor/LCR/FCR/MCR/LSR polling, typed absent/degraded/timeout outcomes, bounded readiness renderer, and deterministic TestUart transport. Lane gated evidence records check/lint, 10/10 host VM tests, and stripped-PATH standalone direct-x64 demo/binary checks. Published independent host-model verification at commit 8ab3163 covers the driver-logic model scope only (not guest/hardware). Additive standalone boot/serial-guest-v1/ overlay carries self-run warm-toolchain QEMU-emulator guest serial acceptance using the unchanged published driver through a bounded COM1 RPC mailbox (not independent review of the overlay). Independent static recheck verification/boot/serial-guest-v1/REPORT.md now verifies published serial-guest-v1 bytes, preserved warm-runtime evidence hashes, 0f5708c source parity, COM1 bytes, mailbox arms, 261-byte RPC loop/bounds, and namespace guard (126 checks, 0 failures); it is static-only, not an independent rebuild/QEMU rerun or hardware/cold review. Remaining open gaps under RC-COMP-SERIAL-01: no physical hardware UART/baud/timing/IRQ/interrupt/FIFO/DMA/modem handling, booted OS/concurrency, cold-toolchain rebuild, dynamic guest invalid-port injection (statically unreachable via fixed Config.com1()/offsets), or live 100000-poll slow/stuck UART timeout (source/static bounded; exhaustion controls only); kernel integration and hardware qualification remain pending.",
       "evidence": [
         {
           "path": "components/serial/README.md",
@@ -1917,6 +1917,24 @@
         },
         {
           "path": "boot/serial-guest-v1/expected-sha256sums.serial-guest-v1"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/REPORT.md",
+          "heading": "Independent checks performed (126 PASS / 0 FAIL)"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/REPORT.md",
+          "heading": "Non-claims and remaining limits"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/evidence/static-recheck.log",
+          "contains": "STATIC RECHECK PASS: 126 checks; failures=0"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/evidence/historical-source-hashes.txt"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/verify.py"
         }
       ],
       "known_root_causes": [
@@ -1957,6 +1975,11 @@
         {
           "path": "boot/serial-guest-v1/evidence/com1-capture.log",
           "contains": "BLOODOS_SERIAL v=1 state=ready",
+          "state": "present"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/verify.py",
+          "contains": "STATIC RECHECK PASS",
           "state": "present"
         }
       ]
@@ -3287,7 +3310,7 @@
     },
     "serial": {
       "status": "actual_model_prototype",
-      "maturity": "actual_pc16550d_driver_logic_model_verified_host_model_scope_and_serial_guest_v1_selfrun_qemu_overlay_hardware_pending",
+      "maturity": "actual_pc16550d_driver_logic_model_verified_host_model_scope_and_serial_guest_v1_selfrun_qemu_overlay_hardware_pending_and_independent_static_recheck_static_only",
       "workstream_node": "serial-component-prototype",
       "source_path": "components/serial",
       "implemented_scope": [
@@ -3299,10 +3322,11 @@
         "Lane gated evidence components/serial/evidence/test-run.txt records check/lint, 10/10 host VM tests, standalone stripped-PATH build/run and static binary checks.",
         "Published independent host-model verification at commit 8ab3163 covers the PC16550D driver-logic model scope only; it is not independent review of the standalone guest overlay or hardware.",
         "Standalone additive boot/serial-guest-v1/ overlay records self-run warm-toolchain QEMU-emulator guest serial readiness using the byte-identical published driver behind a bounded COM1-only RPC mailbox (host emitter owns validated port in/out; strict 91/0 namespace run, 21/21 controls, exact 146-byte COM1 capture, 261-byte loop/Read-Write arms); this is self-run, not independent review.",
-        "Host model/test-transport and warm-QEMU-emulator guest overlay evidence only; no physical UART/baud/timing, IRQ/interrupt, FIFO/DMA/modem, booted OS, concurrency/preemption, live slow-UART timeout, dynamic guest invalid-port injection, kernel integration, or hardware qualification."
+        "Host model/test-transport and warm-QEMU-emulator guest overlay evidence only; no physical UART/baud/timing, IRQ/interrupt, FIFO/DMA/modem, booted OS, concurrency/preemption, live slow-UART timeout, dynamic guest invalid-port injection, kernel integration, or hardware qualification.",
+        "Independent static recheck verification/boot/serial-guest-v1/REPORT.md independently verifies published bytes, preserved warm-runtime evidence hashes, historical source parity, 146-byte COM1 capture, mailbox arms, exit semantics/261-byte loop, poll/RPC bounds, and namespace guard with 126 checks and 0 failures; only lightweight namespace-substitution fixtures run fresh, with no rebuild or QEMU execution."
       ],
       "remaining_verification_gaps": [
-        "Independent review of the standalone serial-guest-v1 guest overlay/artifacts and guest/hardware integration remains open; physical UART/baud/timing/line-error, kernel driver integration/enforcement, cold provisioning, and QEMU/real-hardware qualification remain required (RC-COMP-SERIAL-01).",
+        "Independent review of the standalone serial-guest-v1 guest overlay/artifacts and guest/hardware integration remains open; the published independent static recheck is static-only and does not re-execute builds or QEMU. Physical UART/baud/timing/line-error, kernel driver integration/enforcement, cold provisioning, and QEMU/real-hardware qualification remain required (RC-COMP-SERIAL-01).",
         "Boot/toolchain owner must review, adopt, and integrate the standalone serial-guest-v1 overlay into tracked boot/kernel/toolchain (not auto-applied), define interrupt/FIFO/error/clock-divisor policy, and provide cold-reproducible qualification.",
         "No IRQ/ISR/interrupt-driven TX/RX, FIFO trigger/timeout, DMA, modem/flow control, loopback diagnostics, persistent RX buffering, PCI/USB enumeration, ACPI/firmware discovery, baud accuracy/crystal proof, SMP/concurrency, or booted OS/serial console claim; guest-side invalid-port fatal is static-only/unreachable via fixed Config.com1()/offsets and live 100000-poll slow/stuck UART timeout was not executed (source/static bounded; exhaustion controls only)."
       ],
@@ -3360,6 +3384,21 @@
         },
         {
           "path": "boot/serial-guest-v1/evidence/com1-capture.log"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/REPORT.md",
+          "heading": "Independent checks performed (126 PASS / 0 FAIL)"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/REPORT.md",
+          "heading": "Non-claims and remaining limits"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/evidence/static-recheck.log",
+          "contains": "STATIC RECHECK PASS: 126 checks; failures=0"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/evidence/historical-source-hashes.txt"
         }
       ],
       "tests": [
@@ -3401,6 +3440,11 @@
         {
           "path": "boot/serial-guest-v1/evidence/com1-capture.log",
           "contains": "BLOODOS_SERIAL v=1 state=ready",
+          "state": "present"
+        },
+        {
+          "path": "verification/boot/serial-guest-v1/verify.py",
+          "contains": "STATIC RECHECK PASS",
           "state": "present"
         }
       ],

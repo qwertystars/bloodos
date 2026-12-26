@@ -1,0 +1,21 @@
+serial-guest-v1 timeout vs RPC bounds analysis (independent)
+- Driver poll_budget per operation: 100000
+- Init: 11 fixed requests + <= 100000 LSR poll reads = 100011 max
+- TX: 100000 LSR poll reads + optional THR write = 100001 max per byte
+- Flush: 100000 LSR poll reads = 100000 max
+- 256-byte worst line: 100011 + 256*100001 + 100000 = 25800267
+- Guest check rpc_count >= rpc_limit before publishing allows exactly rpc_limit requests total
+  (request published when count == limit-1; emitter then increments to limit).
+- Init worst case aligns exactly with INIT_MAX=100011; after init, guest limit adds
+  actual consumed count + line_len*100001 + 100000, matching remaining worst case.
+- Emitter increments rpc_count before strict-unsigned-above cap compare, so exactly
+  MAX_RPC_REQUESTS=25800267 requests are allowed; request MAX+1 exits 251.
+- 146-byte actual-line worst case after max-cost init: 14800157 < 25800267.
+- Timeout at 100000th LSR read: TX timeout consumes 100000 reads (<=100001 incl write),
+  flush timeout consumes 100000 reads, init timeout consumes 11+100000=100011. The exact
+  boundary controls (neg-limit at cap+1, guest-budget at limit) pass; no off-by-one found.
+Static-only notes:
+- Guest invalid-port fatal is statically unreachable through fixed Config.com1() (base 0x3f8)
+  and driver offsets 0..7; emitter authority remains independently tested at 0x3f7/0x400/...
+- A live 100000-poll slow-QEMU-UART timeout was not demonstrated by the frozen publication;
+  synthetic/exhaustion controls and this source/disassembly bound proof cover the arithmetic.
