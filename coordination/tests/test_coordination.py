@@ -787,6 +787,147 @@ class RepositoryCoordinationTests(unittest.TestCase):
         for guide in ("components/ipc/README.md", "components/journal/README.md", "components/vm/README.md"):
             self.assertIn(guide, readme)
 
+    def test_scheduler_vfs_and_independent_verification_and_v3_boot_indexed(self) -> None:
+        status = v.load_json(ROOT, "coordination/status.json")
+        models = status["component_models"]
+        impl = {item["id"]: item for item in status["implementation"]}
+        for key, node_id, source, rid, impl_id in (
+            ("scheduler", "scheduler-component-prototype", "components/scheduler", "RC-COMP-SCHED-01", "components-scheduler"),
+            ("vfs", "vfs-component-prototype", "components/vfs", "RC-COMP-VFS-01", "components-vfs"),
+        ):
+            self.assertIn(key, models)
+            model = models[key]
+            self.assertEqual(model["workstream_node"], node_id)
+            self.assertEqual(model["source_path"], source)
+            self.assertIn(rid, model["root_causes"])
+            self.assertIn(rid, impl[impl_id]["known_root_causes"])
+            self.assertEqual(impl[impl_id]["workstream_node"], node_id)
+            self.assertIn("independent", " ".join(model["verification_scope"]).lower())
+            gaps = " ".join(model["remaining_verification_gaps"]).lower()
+            self.assertTrue("no kernel" in gaps or "no host" in gaps or "no persistent" in gaps, gaps)
+            self.assertTrue(any("verification/" in ref.get("path", "") for ref in model["evidence"]))
+            self.assertTrue(any(test.get("path", "").startswith("verification/") and test.get("state") == "present" for test in model["tests"]))
+        self.assertIn("scheduler", " ".join(models["scheduler"]["implemented_scope"]).lower())
+        self.assertIn("starvation", " ".join(models["scheduler"]["implemented_scope"]).lower())
+        self.assertIn("vfs", " ".join(models["vfs"]["implemented_scope"]).lower())
+        self.assertIn("path resolution", " ".join(models["vfs"]["implemented_scope"]).lower())
+
+        for key, marker in (("ipc", "7/7"), ("journal", "5/5"), ("vm", "46/46")):
+            model = models[key]
+            scope = " ".join(model["verification_scope"])
+            self.assertIn(marker, scope, key)
+            self.assertIn("independent", scope.lower(), key)
+            self.assertNotIn("independent verification is pending", " ".join(model["remaining_verification_gaps"]).lower(), key)
+            self.assertTrue(any("verification/" in ref.get("path", "") for ref in model["evidence"]), key)
+
+        register = v.load_json(ROOT, "coordination/root-causes.json")
+        by_id = {entry["id"]: entry for entry in register["entries"]}
+        for rid, category in (
+            ("RC-COMP-SCHED-01", "component_model_scope_gap"),
+            ("RC-COMP-VFS-01", "component_model_scope_gap"),
+            ("RC-BOOT-V3-01", "boot_verification_scope_finding"),
+        ):
+            entry = by_id[rid]
+            self.assertEqual(entry["status"], "open_next_iteration" if rid.startswith("RC-BOOT") else "open", rid)
+            self.assertEqual(entry["category"], category, rid)
+            self.assertTrue(any(test.get("state") == "required" for test in entry["tests"]), rid)
+        self.assertEqual(by_id["RC-BOOT-V2-01"]["status"], "open_next_iteration")
+        self.assertIn("preserved", by_id["RC-BOOT-V2-01"]["summary"].lower())
+        self.assertIn("self-run", by_id["RC-BOOT-V3-01"]["summary"].lower())
+        self.assertIn("pending", by_id["RC-BOOT-V3-01"]["summary"].lower())
+        self.assertIn("independent", by_id["RC-BOOT-V3-01"]["summary"].lower())
+        self.assertIn("95 pass / 0 fail", by_id["RC-BOOT-V3-01"]["summary"].lower())
+        self.assertIn("88 pass / 0 fail", by_id["RC-BOOT-V3-01"]["summary"].lower())
+        self.assertIn("synthetic", by_id["RC-BOOT-V3-01"]["summary"].lower())
+        self.assertFalse(any("cold-provision" in t.get("path", "") for t in by_id["RC-BOOT-V3-01"]["tests"]))
+        self.assertTrue(any("test_v3_guest_early_map_rejection" in t.get("path", "") for t in by_id["RC-BOOT-V3-01"]["tests"]))
+        for rid, marker in (
+            ("RC-COMP-IPC-01", "7/7"),
+            ("RC-COMP-JOURNAL-01", "5/5"),
+            ("RC-COMP-VM-01", "46/46"),
+        ):
+            summary = by_id[rid]["summary"]
+            self.assertIn(marker, summary, rid)
+            self.assertIn("open", by_id[rid]["status"], rid)
+            self.assertNotIn("Independent verification is pending", summary, rid)
+            self.assertTrue(any("verification/" in ref.get("path", "") for ref in by_id[rid]["evidence"]), rid)
+
+        boot = impl["boot-milestone"]
+        summary = boot["summary"]
+        for needle in ("bd5be4d7", "67550f54", "321f39c9", "809ddf3f", "fa6144fd", "7d0b9297", "56c97a2e"):
+            self.assertIn(needle, summary)
+        self.assertIn("pending", summary.lower())
+        self.assertIn("self-run", summary.lower())
+        self.assertIn("RC-BOOT-V2-01", boot["known_root_causes"])
+        self.assertIn("RC-BOOT-V3-01", boot["known_root_causes"])
+        self.assertIn("independent verification/boot/v3/report.md", summary.lower())
+        self.assertIn("synthetic", summary.lower())
+        self.assertTrue(any("verification/boot/v3/REPORT.md" == ref.get("path") for ref in boot["evidence"]))
+        boot_suite = next(s for s in v.load_json(ROOT, "coordination/orchestration.json")["suites"] if s["id"] == "boot-artifacts")
+        self.assertEqual(boot_suite["scope"], v.load_json(ROOT, "coordination/orchestration.json")["boot_artifacts"]["scope"])
+        self.assertIn("v3", boot_suite["title"].lower())
+        current_suite = next(s for s in v.load_json(ROOT, "coordination/orchestration.json")["suites"] if s["id"] == "boot-milestone-current")
+        self.assertIn("v3", current_suite["title"].lower())
+        self.assertIn("v3", current_suite["scope"].lower())
+
+        graph = v.load_json(ROOT, "coordination/dependency-graph.json")
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        edges = {(edge["from"], edge["to"], edge["relation"]) for edge in graph["edges"]}
+        for node_id, rid in (
+            ("scheduler-component-prototype", "RC-COMP-SCHED-01"),
+            ("vfs-component-prototype", "RC-COMP-VFS-01"),
+            ("boot-milestone", "RC-BOOT-V3-01"),
+        ):
+            self.assertEqual(nodes[node_id]["state"], "actual" if node_id != "boot-milestone" else "partial")
+            self.assertIn(rid, nodes[node_id]["root_causes"])
+        for required_edge in (
+            ("scheduler-component-prototype", "os-kernel-core", "validates"),
+            ("vfs-component-prototype", "os-kernel-core", "validates"),
+        ):
+            self.assertIn(required_edge, edges)
+
+        registry = v.load_json(ROOT, "coordination/repositories.json")
+        repo_ids = {entry["id"] for entry in registry["entries"]}
+        for repo_id in (
+            "components-scheduler-model",
+            "components-vfs-model",
+            "verification-ipc",
+            "verification-journal",
+            "verification-vm",
+            "verification-scheduler",
+            "verification-vfs",
+        ):
+            self.assertIn(repo_id, repo_ids)
+        criteria = v.load_json(ROOT, "coordination/release-criteria.json")
+        gates = {gate["id"]: gate for gate in criteria["gates"]}
+        for gate_id, rid in (
+            ("G-EVIDENCE", "RC-BOOT-V3-01"),
+            ("G-EVIDENCE", "RC-COMP-SCHED-01"),
+            ("G-EVIDENCE", "RC-COMP-VFS-01"),
+            ("G-SECURITY", "RC-COMP-SCHED-01"),
+            ("G-SECURITY", "RC-COMP-VFS-01"),
+            ("G-AGENTS", "RC-COMP-SCHED-01"),
+            ("G-COMPAT", "RC-COMP-VFS-01"),
+            ("G-UPDATES", "RC-COMP-VFS-01"),
+        ):
+            self.assertIn(rid, gates[gate_id]["blocked_by_root_causes"])
+
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        for guide in ("components/scheduler/AGENTS.md", "components/vfs/AGENTS.md", "boot/V3-INTEGRATION-HANDOFF.md"):
+            self.assertIn(guide, agents)
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for guide in (
+            "components/scheduler/README.md",
+            "components/vfs/README.md",
+            "verification/ipc/README.md",
+            "verification/journal/README.md",
+            "verification/vm/REPORT.md",
+            "verification/scheduler/README.md",
+            "verification/vfs/README.md",
+            "boot/V3-INTEGRATION-HANDOFF.md",
+        ):
+            self.assertIn(guide, readme)
+
     def test_boot_v2_and_introspection_scoped_status(self) -> None:
         register = v.load_json(ROOT, "coordination/root-causes.json")
         by_id = {entry["id"]: entry for entry in register["entries"]}
@@ -840,6 +981,110 @@ class RepositoryCoordinationTests(unittest.TestCase):
             "boot/expected-sha256sums",
         ):
             self.assertTrue((ROOT / path).is_file(), path)
+
+    def test_serial_model_frozen_evaluation_shim_and_final_profiles_indexed(self) -> None:
+        status = v.load_json(ROOT, "coordination/status.json")
+        models = status["component_models"]
+        impl = {item["id"]: item for item in status["implementation"]}
+        self.assertIn("serial", models)
+        serial = models["serial"]
+        self.assertEqual(serial["workstream_node"], "serial-component-prototype")
+        self.assertEqual(serial["source_path"], "components/serial")
+        self.assertIn("RC-COMP-SERIAL-01", serial["root_causes"])
+        self.assertIn("RC-COMP-SERIAL-01", impl["components-serial"]["known_root_causes"])
+        self.assertTrue(any("components/serial/" in ref.get("path", "") for ref in serial["evidence"]))
+        self.assertTrue(any(t.get("path", "").startswith("components/serial/") and t.get("state") == "present" for t in serial["tests"]))
+        self.assertFalse(any("verification/serial" in json.dumps(x) for x in (serial, impl["components-serial"])))
+
+        register = v.load_json(ROOT, "coordination/root-causes.json")
+        by_id = {entry["id"]: entry for entry in register["entries"]}
+        serial_rc = by_id["RC-COMP-SERIAL-01"]
+        self.assertEqual(serial_rc["status"], "open")
+        self.assertEqual(serial_rc["category"], "component_model_scope_gap")
+        self.assertFalse(any("verification/serial" in ref.get("path", "") for ref in serial_rc["evidence"]))
+        self.assertFalse(any("verification/serial" in t.get("path", "") for t in serial_rc["tests"]))
+        self.assertTrue(any(t.get("state") == "required" for t in serial_rc["tests"]))
+
+        graph = v.load_json(ROOT, "coordination/dependency-graph.json")
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        edges = {(edge["from"], edge["to"], edge["relation"]) for edge in graph["edges"]}
+        self.assertEqual(nodes["serial-component-prototype"]["state"], "actual")
+        self.assertIn("RC-COMP-SERIAL-01", nodes["serial-component-prototype"]["root_causes"])
+        self.assertIn(("serial-component-prototype", "os-kernel-core", "validates"), edges)
+
+        repositories = v.load_json(ROOT, "coordination/repositories.json")
+        repo_ids = {entry["id"] for entry in repositories["entries"]}
+        self.assertIn("components-serial-model", repo_ids)
+        self.assertNotIn("verification-serial", repo_ids)
+        self.assertIn("verification-boot-v3", repo_ids)
+        eval_repo = next(entry for entry in repositories["entries"] if entry["id"] == "evaluation")
+        eval_evidence = {(ref.get("path"), ref.get("contains")) for ref in eval_repo["evidence"]}
+        self.assertIn(("evaluation/results/blood-current-source-v2-archived-check/evidence.json", None), eval_evidence)
+        self.assertIn(("evaluation/results/blood-current-source-v3-check/evidence.json", None), eval_evidence)
+        self.assertIn(("evaluation/bloodos_eval/blood_smoke.py", "_apply_v2_checkout_cache_compat_shim"), eval_evidence)
+
+        ev_impl = impl["evaluation-framework"]
+        self.assertIn("current_source_v2_pass", ev_impl["summary"])
+        self.assertIn("current_source_v3_pass", ev_impl["summary"])
+        self.assertIn("compatibility shim", ev_impl["summary"].lower())
+        self.assertIn("warm-only", ev_impl["summary"].lower())
+        ev_evidence_paths = {ref.get("path") for ref in ev_impl["evidence"]}
+        self.assertIn("evaluation/results/blood-current-source-v2-archived-check/evidence.json", ev_evidence_paths)
+        self.assertIn("evaluation/results/blood-current-source-v3-check/evidence.json", ev_evidence_paths)
+        self.assertIn("evaluation/V3_HANDOFF.md", ev_evidence_paths)
+
+        eval_rc = by_id["RC-CROSS-EVAL-01"]
+        self.assertIn("compatibility shim", eval_rc["summary"].lower())
+        self.assertIn("current_source_v2_pass", eval_rc["summary"])
+        self.assertIn("current_source_v3_pass", eval_rc["summary"])
+        rc_paths = {ref.get("path") for ref in eval_rc["evidence"]}
+        self.assertIn("evaluation/results/blood-current-source-v2-archived-check/evidence.json", rc_paths)
+        self.assertIn("evaluation/results/blood-current-source-v3-check/evidence.json", rc_paths)
+        self.assertIn("evaluation/bloodos_eval/blood_smoke.py", rc_paths)
+
+        manifest = v.load_json(ROOT, "coordination/manifest.json")
+        root_paths = {entry["path"] for entry in manifest["authoritative_evidence_roots"]}
+        for path in (
+            "verification/boot/v3/REPORT.md",
+            "components/serial/README.md",
+            "components/serial/evidence/test-run.txt",
+            "evaluation/results/blood-current-source-v2-archived-check/evidence.json",
+            "evaluation/results/blood-current-source-v3-check/evidence.json",
+            "evaluation/V3_HANDOFF.md",
+            "evaluation/bloodos_eval/blood_smoke.py",
+        ):
+            self.assertIn(path, root_paths)
+        self.assertFalse(any("verification/serial" in path for path in root_paths))
+        self.assertFalse(any("COLD-PROVISION" in path or "cold-provision" in path for path in root_paths))
+
+        config = v.load_json(ROOT, "coordination/orchestration.json")
+        suites = {suite["id"]: suite for suite in config["suites"]}
+        self.assertIn("serial-model", suites)
+        self.assertNotIn("verification-serial", suites)
+        self.assertIn("evaluation-v3-current-source", suites)
+        v3 = suites["evaluation-v3-current-source"]
+        self.assertFalse(v3["default_enabled"])
+        self.assertIn("--v3-current-source-check", next(s for s in v3["steps"] if s["name"] == "v3-current-source-evaluation")["argv"])
+        all_preserve = sorted({p for suite in config["suites"] for p in suite.get("preserve_paths", [])})
+        self.assertIn("components/serial", all_preserve)
+        self.assertNotIn("verification/serial", all_preserve)
+
+        profiles = v.load_json(ROOT, "coordination/evidence/orchestration/input-profiles.json")
+        for name in ("public_checkout", "hydrated_inputs"):
+            self.assertEqual(sorted(profiles["profiles"][name]["inputs"]), all_preserve)
+        deferred = v.load_json(ROOT, "coordination/evidence/orchestration/freshness-deferred.json")
+        self.assertNotIn("profile_refresh_deferred", deferred)
+        self.assertEqual(deferred["profiles_source"], "input-profiles.json")
+
+        agents = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        coord_readme = (ROOT / "coordination/README.md").read_text(encoding="utf-8")
+        self.assertIn("components/serial/AGENTS.md", agents)
+        self.assertIn("components/serial/README.md", readme)
+        self.assertIn("verification/boot/v3/REPORT.md", readme)
+        self.assertIn("## Publication instructions", coord_readme)
+        self.assertIn("verification/serial", coord_readme)
+        self.assertNotIn("verification/serial/README.md", readme)
 
     def test_inventory_recheck_residual_external_anchor_tests_present(self) -> None:
         register = v.load_json(ROOT, "coordination/root-causes.json")

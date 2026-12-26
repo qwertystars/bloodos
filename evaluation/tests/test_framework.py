@@ -1005,6 +1005,163 @@ class WorkspaceScratchTests(unittest.TestCase):
             _cleanup_dir(copied_root)
 
 
+class ArchivedV2AndTrackedV3Tests(unittest.TestCase):
+    def test_v2_archived_snapshot_pin_and_restore(self) -> None:
+        snap = blood_smoke._validate_v2_archived_snapshot(REPO_ROOT)
+        self.assertTrue(snap["all_verified"], msg=json.dumps(snap.get("failure_reason"), sort_keys=True))
+        self.assertEqual(snap["manifest_sha256"], blood_smoke.V2_ARCHIVE_MANIFEST_SHA256)
+        self.assertEqual(snap["files"]["boot/test.sh"], blood_smoke.V2_BOOT_TEST_SH_SHA256)
+        self.assertEqual(snap["files"]["boot/expected-sha256sums"], blood_smoke.V2_EXPECTED_SHA256SUMS_SHA256)
+        self.assertNotEqual(util.sha256_file(REPO_ROOT / "boot/test.sh"), blood_smoke.V2_BOOT_TEST_SH_SHA256)
+        self.assertEqual(util.sha256_file(REPO_ROOT / "boot/test.sh"), blood_smoke.V3_BOOT_TEST_SH_SHA256)
+        dest = _scratch_path("v2-archive-restore")
+        _cleanup_dir(dest)
+        dest.mkdir(parents=True)
+        try:
+            restored = blood_smoke._restore_v2_archived_sources(REPO_ROOT, dest)
+            self.assertEqual(util.sha256_file(dest / "boot/test.sh"), blood_smoke.V2_BOOT_TEST_SH_SHA256)
+            self.assertEqual(util.sha256_file(dest / "boot/expected-sha256sums"), blood_smoke.V2_EXPECTED_SHA256SUMS_SHA256)
+            self.assertEqual(util.sha256_file(dest / "components/memory/memory.blood"), blood_smoke.V2_MEMORY_SOURCE_SHA256)
+            self.assertEqual(util.sha256_file(dest / "toolchain/patches/blood-freestanding.patch"), blood_smoke.V2_PATCH_SHA256)
+            self.assertEqual(util.sha256_file(dest / "toolchain/scripts/provision_patched_toolchain.sh"), blood_smoke.V2_PROVISION_SCRIPT_EVIDENCE_SHA256)
+            self.assertTrue(os.access(dest / "toolchain/scripts/provision_patched_toolchain.sh", os.X_OK))
+            self.assertTrue(os.access(dest / "boot/test.sh", os.X_OK))
+            self.assertEqual(restored["snapshot"]["manifest_sha256"], blood_smoke.V2_ARCHIVE_MANIFEST_SHA256)
+            self.assertGreaterEqual(restored["copied_file_count"], len(blood_smoke.V2_ARCHIVED_CLOSURE_FILES))
+            shim = blood_smoke._apply_v2_checkout_cache_compat_shim(dest)
+            self.assertTrue(shim["applied"])
+            self.assertTrue(shim["archive_bytes_preserved_pinned"])
+            self.assertEqual(shim["archived_boot_test_sh_sha256"], blood_smoke.V2_BOOT_TEST_SH_SHA256)
+            self.assertNotEqual(shim["runtime_boot_test_sh_sha256"], blood_smoke.V2_BOOT_TEST_SH_SHA256)
+            patched_text = (dest / "boot/test.sh").read_text(encoding="utf-8")
+            self.assertNotIn('export BLOOD_CACHE_DIR="$S/cache"', patched_text)
+            self.assertIn('export XDG_CACHE_HOME="$S/cache"', patched_text)
+        finally:
+            _cleanup_scratch(dest)
+        # Tampered synthetic archive fails closed without touching repo files.
+        fake = _scratch_path("fake-archive")
+        _cleanup_dir(fake)
+        fake.mkdir(parents=True)
+        try:
+            (fake / "README.md").write_text("x\n", encoding="utf-8")
+            (fake / "SHA256SUMS").write_text("0" * 64 + "  README.md\n", encoding="utf-8")
+            bad = blood_smoke._validate_sha256_manifest_snapshot(
+                fake,
+                manifest_rel="SHA256SUMS",
+                manifest_pin=blood_smoke.V2_ARCHIVE_MANIFEST_SHA256,
+                required_rel=["README.md"],
+            )
+            self.assertFalse(bad["all_verified"])
+            self.assertFalse(bad["manifest_pin_matches"])
+        finally:
+            _cleanup_scratch(fake)
+
+    def test_v3_tracked_source_artifacts_pins_and_exact_parser(self) -> None:
+        src = blood_smoke._validate_v3_tracked_source(REPO_ROOT)
+        self.assertTrue(src["all_verified"], msg=json.dumps(src.get("failure_reason"), sort_keys=True))
+        self.assertEqual(src["closure"]["tree_sha256"], blood_smoke.V3_TRACKED_SOURCE_CLOSURE_SHA256)
+        self.assertEqual(src["expected_pins"]["boot_test_sh"][0], blood_smoke.V3_BOOT_TEST_SH_SHA256)
+        self.assertEqual(src["expected_pins"]["expected_sha256sums_v3"][0], blood_smoke.V3_EXPECTED_SHA256SUMS_SHA256)
+        self.assertEqual(src["expected_pins"]["memory_source"][0], blood_smoke.V3_MEMORY_SOURCE_SHA256)
+        art = blood_smoke._validate_v3_tracked_artifacts(REPO_ROOT)
+        self.assertTrue(art["all_verified"], msg=json.dumps(art, sort_keys=True))
+        structure = blood_smoke.parse_blood_multiboot_structure_v3((REPO_ROOT / "boot/out/v3/boot-image.elf").read_bytes())
+        self.assertTrue(structure["valid_header_v3"], msg=json.dumps(structure.get("issues"), sort_keys=True))
+        self.assertEqual(len(structure["segments"]), 6)
+        payload = (REPO_ROOT / "boot/out/v3/kernel-payload.elf").read_bytes()
+        pay_struct = blood_smoke.parse_blood_payload_structure_v3(payload, payload_image_bytes=(REPO_ROOT / "boot/out/v3/boot-image.elf").read_bytes(), image_segments=structure["segments"])
+        self.assertTrue(pay_struct["valid_header_v3"], msg=json.dumps(pay_struct.get("issues"), sort_keys=True))
+        # Synthetic exact-control log: 16 markers + 8 QEMU + 30 probes + 34 filler = 88 PASS.
+        marker_lines = [
+            "PASS QEMU version pinned (QEMU emulator version 10.2.1 test)",
+            "PASS provisioned patched freestanding compiler and std-store",
+            "PASS hardening fixtures static validation",
+            "PASS early-map offline synthetic reference cases (fixed maps/bytes; not booted guest)",
+            "PASS QEMU subprocess status regression (exit/signal/timeout distinct)",
+            "PASS guest memory.blood matches pinned component source (exit 8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125)",
+            "PASS guest memory.blood is byte-identical to components/memory/memory.blood",
+            "PASS guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present",
+            "PASS host Linux standalone negative control return (exit 41)",
+            "PASS static full-W^X/page-table/GDT-TSS-IDT/handoff fixture check",
+            "PASS generated fixed hardening probe payloads",
+            "PASS raw ELF64 rejection diagnostic matches QEMU loader",
+            "PASS image multiboot header/checksum, PT_LOAD alignment and payload byte-copy verified",
+            "PASS image is ELF32",
+            "PASS artifact hashes match pinned boot/expected-sha256sums.v3",
+            "PASS published boot/out/v3/boot-image.elf, kernel-payload.elf and SHA256SUMS",
+            "PASS positive memory-handoff QEMU boot (-m 64M) (exit 85)",
+            "PASS positive memory-handoff QEMU boot (-m 96M) (exit 85)",
+            "PASS positive memory-handoff QEMU boot (-m 128M) (exit 85)",
+            "PASS negative Blood payload QEMU boot (exit 83)",
+            "PASS overflow trap IDT handler QEMU boot (integer_overflow=1 -> exit 3) (exit 3)",
+            "PASS skip-call control QEMU boot (exit 1)",
+            "PASS emitter --hang control bounded timeout (timeout)",
+            "PASS QEMU rejects raw ELF64 payload (exit 1)",
+        ]
+        marker_lines += [f"PASS synthetic guest hardening control {pid} (exit {ex})" for pid, ex in sorted(blood_smoke.V3_EXPECTED_PROBE_EXITS.items())]
+        filler = blood_smoke.V3_EXPECTED_CHECK_COUNT - len(marker_lines)
+        self.assertGreater(filler, 0)
+        marker_lines += [f"PASS synthetic filler control {i}" for i in range(filler)]
+        log = "\n".join(marker_lines + [f"boot/test: {blood_smoke.V3_EXPECTED_CHECK_COUNT} passed, 0 failed"]) + "\n"
+        parsed = blood_smoke._parse_boot_test_log_v3(log)
+        self.assertTrue(parsed["all_controls_pass"], msg=json.dumps(parsed, sort_keys=True))
+        self.assertTrue(parsed["exact_check_count_matches"])
+        self.assertTrue(parsed["all_probe_outcomes_pass"])
+        self.assertEqual(len(parsed["probe_outcomes"]), 30)
+        broken_probe = log.replace("PASS synthetic guest hardening control WX-TEXT-WRITE (exit 131)", "PASS synthetic guest hardening control WX-TEXT-WRITE (exit 255)")
+        self.assertFalse(blood_smoke._parse_boot_test_log_v3(broken_probe)["all_probe_outcomes_pass"])
+        broken_summary = log.replace("boot/test: 88 passed, 0 failed", "boot/test: 87 passed, 1 failed")
+        self.assertFalse(blood_smoke._parse_boot_test_log_v3(broken_summary)["all_controls_pass"])
+
+    def test_v3_process_status_classifier_signal_safe(self) -> None:
+        signaled = blood_smoke._classify_process_status(-15, expected_exit=41, timed_out=False)
+        self.assertEqual(signaled["status"], "signaled")
+        self.assertEqual(signaled["signal_number"], 15)
+        self.assertIsNone(signaled["classified_positive_exit"])
+        self.assertFalse(signaled["pass"])
+        positive = blood_smoke._classify_process_status(41, expected_exit=41, timed_out=False)
+        self.assertTrue(positive["pass"])
+        self.assertEqual(positive["classified_positive_exit"], 41)
+        wrong = blood_smoke._classify_process_status(0, expected_exit=41, timed_out=False)
+        self.assertFalse(wrong["pass"])
+        timeout = blood_smoke._classify_process_status(None, expected_exit=41, timed_out=True)
+        self.assertEqual(timeout["status"], "timeout")
+        self.assertFalse(timeout["pass"])
+        self.assertIsNone(timeout["classified_exit"] if "classified_exit" in timeout else None)
+
+    def test_v3_gate_required_fail_closed_no_heavy(self) -> None:
+        out = _scratch_path("v3-gate-required")
+        _cleanup_dir(out)
+        gate = {
+            "verified": False,
+            "expected_scope": "bloodos-heavy-test.scope",
+            "nested_scope_launched": False,
+            "reasons": ["synthetic_not_in_verified_scope"],
+            "limits_observed": {},
+            "gate_requirement": "synthetic test gate refusal",
+        }
+        try:
+            with mock.patch.object(blood_smoke, "_v2_heavy_gate_snapshot", return_value=gate), \
+                 mock.patch.object(blood_smoke, "_qemu_version", return_value=None), \
+                 mock.patch.object(blood_smoke, "sandbox_availability", return_value={"usable": False, "reason": "synthetic"}), \
+                 mock.patch.object(blood_smoke, "approved_scratch_base", return_value=SCRATCH_TEST_ROOT):
+                result = blood_smoke.run_blood_current_source_v3_check(eval_dir=EVAL_DIR, out_dir=out)
+            self.assertEqual(result["kind"], blood_smoke.V3_CURRENT_SOURCE_KIND)
+            self.assertEqual(result["status"], "current_source_v3_gate_required")
+            self.assertTrue(result["failure_closed"])
+            self.assertEqual(result["labels"]["evidence_scope"], blood_smoke.V3_CURRENT_SOURCE_EVIDENCE_SCOPE)
+            self.assertEqual(result["labels"]["current_source_version"], "v3")
+            self.assertFalse(result["labels"]["heavy_gate_verified"])
+            self.assertFalse(result["labels"]["nested_scope_launched"])
+            self.assertEqual(result["commands_executed"], [])
+            self.assertEqual(result["independent_sandboxed_qemu_outcomes"], [])
+            self.assertEqual(result["independent_process_controls"], [])
+            self.assertEqual(result["independent_offline_controls"], [])
+            self.assertEqual(result["dependencies"]["source_origin"], "tracked_v3_source")
+        finally:
+            _cleanup_scratch(out)
+
+
 class BloodPayloadSmokeTests(unittest.TestCase):
     def setUp(self):
         self.root = _scratch_path("blood-smoke-tests")
@@ -1033,7 +1190,10 @@ class BloodPayloadSmokeTests(unittest.TestCase):
         self.assertTrue(all(e["verified"] for e in entries.values()))
         self.assertEqual(entries["boot_image"]["expected_sha256"], blood_smoke.EXPECTED_BLOOD_IMAGE_SHA256)
         self.assertEqual(entries["kernel_payload"]["expected_sha256"], blood_smoke.EXPECTED_BLOOD_PAYLOAD_SHA256)
-        self.assertEqual(util.sha256_file(repo / "boot/test.sh"), blood_smoke.V2_BOOT_TEST_SH_SHA256)
+        snap = blood_smoke._validate_v2_archived_snapshot(repo)
+        self.assertTrue(snap["all_verified"])
+        self.assertEqual(snap["files"]["boot/test.sh"], blood_smoke.V2_BOOT_TEST_SH_SHA256)
+        self.assertEqual(util.sha256_file(repo / "boot/test.sh"), blood_smoke.V3_BOOT_TEST_SH_SHA256)
         self.assertEqual(util.sha256_file(repo / "toolchain/scripts/provision_patched_toolchain.sh"), blood_smoke.V2_PROVISION_SCRIPT_EVIDENCE_SHA256)
         self.assertEqual(util.sha256_file(repo / "boot/expected-sha256sums"), blood_smoke.V2_EXPECTED_SHA256SUMS_SHA256)
         self.assertEqual(util.sha256_file(repo / "boot/kernel/memory.blood"), blood_smoke.V2_MEMORY_SOURCE_SHA256)

@@ -5,19 +5,23 @@ needed for guest-clean direct x64 payloads and boot memory slices.
 
 ## Exact paths
 
-- `toolchain/boot_emit/main.blood` — Blood v2 emitter: hardened ELF64 parser, freestanding
-  stub/trap validation, W^X/NX page tables, IDT `#UD` handler, stack guard page, dedicated
-  bitmap backing pages, reserved-range handoff page, ELF32 writer.
+- `toolchain/boot_emit/main.blood` — current v3 Blood emitter: hardened ELF64 parser,
+  freestanding stub/trap validation, full supervisor no-W+X 2 MiB/4 KiB page tables,
+  TSS64/IST1 IDT gates, `#PF`/`#NP`/`#GP`/`#DF` safe-fault handlers, fixture modes, and
+  reserved-range handoff page.
 - `toolchain/boot_emit/package.blood` — standalone Blood package `boot.emit`.
 - `toolchain/patches/blood-freestanding.patch` — single patch against the pinned Blood
   source snapshot (`blood-main-full.tar.gz` SHA-256
   `18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178`).
 - `toolchain/scripts/provision_patched_toolchain.sh` — verifies the pinned tarball/seed,
-  extracts into private scratch, applies the patch, builds `blood.drive.main`, seals the
-  matching `std-store`, and stamps the cache with patch/source/seed/compiler hashes.
+  extracts into checkout private scratch, applies the patch, builds `blood.drive.main`, seals
+  the matching `std-store`, and stamps the cache with patch/source/seed/compiler hashes.
 - `toolchain/PROVENANCE.md` — patch summary, fixed pins/cache validation, invocation,
   removal and dependency boundaries (full diff lives in `toolchain/patches/blood-freestanding.patch`).
 - `toolchain/LICENSE.blood` — upstream Blood MIT license.
+- Preserved v2 emitter/scripts/patch source is frozen at `boot/evidence/v2-source/`;
+  v2 artifacts/pins/evidence remain at `boot/out/` and `boot/expected-sha256sums`.
+  See `boot/V3-INTEGRATION-HANDOFF.md`.
 
 ## Guest-clean emission
 
@@ -35,23 +39,27 @@ direct intrinsic bindings because the direct standalone backend does not link pr
 the internal read-only 64-byte-aligned `__blood_buf_empty` sentinel, so no runtime prelude
 import is needed.
 
-## Emitter contract (v2)
+## Emitter contract (v3 candidate)
 
 Input is an ELF64 little-endian `ET_EXEC` x86-64 payload from the patched freestanding
 backend: 1–4 non-overlapping `PT_LOAD` segments, `R` or `RX` flags only, `memsz == filesz`,
 `paddr == vaddr`, 4 KiB alignment, within the `0x400000..0x600000` window, exact pinned
 freestanding start stub and tail, executable aligned `main` at the call target after the
-stub, and no `0f 05` in executable segments. Input cap is 16 MiB enforced after reading the input into memory (a pre-allocation read
-bound remains a tracked hardening item); malformed or oversized inputs are rejected before
-any output write; input == output is refused; output is written atomically; existing
-outputs are preserved on rejected input.
+stub, and no `0f 05` in executable segments. Input cap is 16 MiB enforced after reading the
+input into memory (a pre-allocation read bound remains a tracked hardening item); malformed
+or oversized inputs are rejected before any output write; input == output is refused; output
+is written atomically; existing outputs are preserved on rejected input.
 
 Output is a deterministic ELF32 multiboot1 `ET_EXEC` with multiboot flags 2 (memory info),
-boot segment `0x100000..0x102000` (IDT at `0x101000`), page tables
-`0x1000000..0x1005000`, stack/handoff/bitmap segment `0x2001000..0x2008000`, guard page
-`0x2000000` absent, handoff page `0x2005000`, bitmap pages `0x2006000..0x2008000`, and
-payload segments copied verbatim. Full layout and handoff ABI are in
-`boot/MEMORY-HANDOFF.md`.
+boot segment `0x100000..0x103000` (RX code page, RW+NX GDT/TSS page, R+NX IDT page), page
+tables `0x1000000..0x1007000`, stack/handoff/bitmap segment `0x2001000..0x2008000`, normal
+guard page `0x2000000` absent, handoff page `0x2005000`, bitmap pages
+`0x2006000..0x2008000`, exception guard `0x200f000` absent, exception IST1 stack segment
+`0x2010000..0x2014000`, and payload segments copied verbatim with exact R+NX/RX mappings.
+Full layout, TSS/IDT gates, safe-fault ABI, and handoff ABI are in
+`boot/MEMORY-HANDOFF.md` and `boot/hardening-specs/`. Fixture emitter modes `--fixture-df`
+(clears present bit of IDT[11] so #NP delivery fails as #DF) and `--fixture-rsvd` (sets
+reserved PTE bit 40 at 0x500000) generate fixed synthetic QEMU fault controls.
 
 ## Host build dependencies and removal
 
@@ -64,8 +72,10 @@ payload segments copied verbatim. Full layout and handoff ABI are in
   checkout `.bloodos/` without symlink, traversal, or external paths. They use
   `.bloodos/tmp`/`.bloodos/cache` per job with `TMPDIR`/`TMP`/`TEMP` set before work;
   direct `blood` commands must source `.bloodos/toolchains/bloodos-toolchain/env.sh` or
-  set `BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`.
-  Nothing is installed system-wide.
+  set `BLOODOS_TOOLCHAIN` and `TMPDIR` under `.bloodos/` and avoid explicit
+  `BLOOD_CACHE_DIR` inside the git worktree (the pinned compiler rejects it; use
+  `XDG_CACHE_HOME` inside the allowed scratch or the checkout env). Nothing is installed
+  system-wide.
 - Provisioning verifies fixed hashes for the patch, source tarball, seed archive/extracted
   compiler, temporary Clang/LLD binaries and debs, built compiler, and sealed
   `std-store/sysroot.k2` before cache reuse or build output commitment. Provisioning output
@@ -88,8 +98,10 @@ cd <checkout>
 ```
 
 `boot/test.sh` pins QEMU 10.2.1, requires the byte-identical pinned
-`components/memory/memory.blood` mirror, and checks the artifact hashes in
-`boot/expected-sha256sums` before staged checked publication. Legacy `boot/out/legacy-v1/`
-and `boot/evidence/legacy-v1/` artifacts intentionally contain v1 syscall tails and are
-historical evidence only. See `boot/README.md`, `boot/V2-RUNTIME-FOLLOWUP.md`,
+`components/memory/memory.blood` mirror, checks v3 artifact hashes in
+`boot/expected-sha256sums.v3`, and publishes only to `boot/out/v3/`. Preserved
+`boot/out/` v2 artifacts/pins, `boot/evidence/v2-*`, and `boot/evidence/v2-source/` remain
+unchanged. Legacy `boot/out/legacy-v1/` and `boot/evidence/legacy-v1/` artifacts
+intentionally contain v1 syscall tails and are historical evidence only. See
+`boot/README.md`, `boot/V3-INTEGRATION-HANDOFF.md`, `boot/V2-RUNTIME-FOLLOWUP.md`,
 `toolchain/PROVENANCE.md`, and `toolchain/AGENTS.md` for remaining issues and ownership rules.

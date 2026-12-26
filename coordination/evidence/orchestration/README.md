@@ -30,7 +30,7 @@ python3 -B coordination/scripts/orchestrate.py self-test \
   --out coordination/evidence/orchestration/fault-injection.json \
   --log coordination/evidence/orchestration/fault-injection.log
 
-# Fail-closed pinned artifact check: v2 top-level + separate historical v1 archive
+# Fail-closed pinned artifact check: preserved v2 archive + current local v3 candidate + separate historical v1 archive
 python3 -B coordination/scripts/orchestrate.py verify-boot --json
 
 # Opt-in suites (each runs in its own private scratch copy under .bloodos/work).
@@ -50,23 +50,35 @@ The default stable subset is `sessions-model`, `recovery-model`,
 `introspection-model` also runs `components/introspection/conformance-probes.sh`
 against the copied probes under the final sanitized `verification/introspection`
 tree (which also carries its privacy checker and pinned transition manifest).
-Validation,
-verification, current-boot-v2-rebuild, and explicit warm-v2-evaluation suites
-remain opt-in; the opt-in `boot-milestone-current` suite copies `boot`,
-`toolchain`, `coordination/scripts/heavy_job.py` (self-gating dependency) and
+Validation, verification, current-boot-candidate, and explicit warm
+archived-v2/tracked-v3 evaluation suites remain opt-in; the opt-in
+`boot-milestone-current` suite copies `boot`, `toolchain`,
+`coordination/scripts/heavy_job.py` (self-gating dependency) and
 `components/memory` (required byte-checked mirror dependency), and child-suite
 environment propagates verified heavy-scope markers/serial settings without
-trusting them until `boot/test.sh` checks its own cgroup limits. The explicit
-opt-in `evaluation-v2-current-source` suite copies `evaluation`, `boot`,
-`toolchain`, `components/memory`, and `heavy_job.py`; it runs the fail-closed
-`bloodos_eval.cli blood-smoke --current-source-check` command in a single
-verified heavy-job child (preflight then `heavy_job.py run -- ...`, no nested
-scope), with a 180 s bound and warm provisioned toolchain only. The lightweight
-`evaluation-tests` suite copies `components/memory` for input-closure tests but
-does not invoke the heavy current-source run. Suites requiring downloaded `.deb`
-payloads (`elf-model`, `compatibility-tests`, `verification-compatibility`)
-require `hydrated:compatibility/debs.lock.json`; on a public checkout without
-hydrated payloads they are `blocked`, never passed or silently skipped.
+trusting them until `boot/test.sh` checks its own cgroup limits. Current tracked
+boot source covers the verified v3 candidate; independent static/warm-runtime
+review is recorded in `verification/boot/v3/REPORT.md` (warm toolchain only;
+fixed synthetic probes/offline early-map reference; owner doc correction and
+ongoing cold work excluded from this frozen publication). The explicit opt-in
+`evaluation-v2-current-source` suite runs the fail-closed warm v2
+archived-source check (`--current-source-check`) with isolated shim and no
+tracked-v3 substitution; the distinct opt-in `evaluation-v3-current-source`
+suite runs `--v3-current-source-check` against current tracked v3 closure/
+artifacts with output under `.bloodos/tmp/evaluation/evaluation-v3-current-source`
+and no v2/legacy substitution. Both copy `evaluation`, `boot`, `toolchain`,
+`components/memory`, and `heavy_job.py`, run as a single verified heavy-job child
+(preflight then `heavy_job.py run -- ...`, no nested scope), use warm toolchain
+only and have a 180 s bound; neither cold-provisions. The lightweight
+`evaluation-tests` suite remains artifact-only/lightweight. Opt-in
+`serial-model`, `scheduler-model`, `vfs-model`, `verification-ipc`,
+`verification-journal`, `verification-vm`, `verification-scheduler`, and
+`verification-vfs` suites preserve their scoped inputs and remain disabled by
+default; ongoing `verification/serial` and cold-provisioning work are excluded.
+Suites requiring downloaded `.deb` payloads (`elf-model`, `compatibility-tests`,
+`verification-compatibility`) require `hydrated:compatibility/debs.lock.json`;
+on a public checkout without hydrated payloads they are `blocked`, never passed
+or silently skipped.
 
 ## Evidence and immutable identities
 
@@ -119,14 +131,17 @@ hydrated payloads they are `blocked`, never passed or silently skipped.
   coordination evidence private home-path text (`/home/<actual-user>` ->
   `/home/<user>`) in logs/JSON excerpts, preserving statuses, source/hash
   identities, and historical claims; verification evidence uses its documented
-  placeholders (`<user>`, `<uid>`, etc.). Evaluation-lane follow-up changes are
-  noted for a final minor profile refresh after owner settlement.
-- `freshness-deferred.json` — explicit deferral marker: recorded orchestration
-  evidence is validated strictly against its immutable snapshot provenance;
-  current source identities are validated strictly against the selected
-  reproducible profile, not mutable per-path live hashes. External warm v2
-  evaluation/boot rerun evidence is indexed separately, while orchestration
-  heavy-suite reruns remain deferred under memory-safe policy.
+  placeholders (`<user>`, `<uid>`, etc.). Final profiles were generated after
+  evaluation freeze and cover all configured preserve paths for the published
+  scheduler/VFS/serial and verification lanes; ongoing `verification/serial`
+  and cold work are excluded from the profile/preserve set.
+- `freshness-deferred.json` — explicit heavy-validation deferral marker:
+  recorded orchestration evidence is validated strictly against its immutable
+  snapshot provenance; current source identities are validated strictly against
+  the selected reproducible profile, not mutable per-path live hashes. Final
+  profiles now match the frozen config and include frozen archived-v2/tracked-v3
+  evaluation evidence; orchestration heavy-suite reruns remain deferred under
+  memory-safe policy. Ongoing `verification/serial` and cold work are excluded.
 - `historical-opt-in-diagnostics.json` / `.log` — preserved earlier v1.1.0
   snapshot (`2026-12-26T09:26:53Z`, 5 failures), kept only as historical
   evidence. Updated ELF `RECHECK.md` attributes the old `elf-model` failure to
@@ -138,15 +153,27 @@ The summaries record bounded tails/diagnostic excerpts and hashes rather than
 copying large logs or live inventory counts. A run that detects any protected
 source-tree mutation fails closed (`source_tree_preserved=false`).
 
-## Boot v2 artifacts vs historical v1 archive
+## Boot v2 archive, current local v3 candidate, and historical v1 archive
 
-- `boot-artifacts` verifies **exact pinned v2 artifacts** at top level:
-  `boot-image.elf` SHA-256
+- `boot-artifacts` verifies **exact pinned preserved v2 artifacts** at top
+  level: `boot/out/boot-image.elf` SHA-256
   `809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340`,
-  `kernel-payload.elf`
+  `boot/out/kernel-payload.elf`
   `fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a`,
-  `SHA256SUMS`
+  `boot/out/SHA256SUMS` and `boot/expected-sha256sums` file SHA-256
   `101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6`.
+- The additive current local v3 candidate under `boot/out/v3/` must exactly
+  match its separate pins: `boot/out/v3/boot-image.elf`
+  `bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988`,
+  `boot/out/v3/kernel-payload.elf`
+  `67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6`,
+  `boot/out/v3/SHA256SUMS` and `boot/expected-sha256sums.v3` file SHA-256
+  `321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790`.
+  The v3 candidate has independent static/warm-runtime review recorded at
+  `verification/boot/v3/REPORT.md` (static 95/0; warm gated runtime 88/0 +
+  81/81 runtime/GDB checks; fixed synthetic probes and offline early-map cases;
+  no cold provisioning); the pin check itself makes no current-source/OS/cold
+  claim.
 - The separate `legacy-v1/` directory must exactly match historical v1 pins:
   `boot-image.elf`
   `7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c`,
@@ -154,16 +181,19 @@ source-tree mutation fails closed (`source_tree_preserved=false`).
   `56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea`,
   `SHA256SUMS`
   `256035dab7cb90b61c3c1b737889ca8ea66822187672cee11cfe79fc111474db`.
-  Historical v1 files are never accepted as substitutions for v2 top-level
-  artifacts and v2 files are never accepted inside `legacy-v1`; missing, extra/
+  Preserved v2, current v3, and legacy-v1 roles never substitute across one
+  another; cross-role manifest/artifact/expected-pin collisions, missing, extra/
   unlisted, symlink, duplicate, malformed, stale, changed, or mismatched entries
   fail closed. This verifies pinned artifacts only and makes no current-source
   rebuild claim.
-- `boot-milestone-current` is opt-in for the completed v2 freestanding rebuild
-  (patched Blood toolchain/std-store, QEMU required, private patched/boot work
-  dirs) and copies `coordination/scripts/heavy_job.py` plus the required
-  `components/memory` mirror. Boot lane evidence records 53/53 checks and
-  historical v1 evidence is preserved under `boot/evidence/legacy-v1`;
+- `boot-milestone-current` is opt-in for the current local v3 candidate
+  freestanding check (patched Blood toolchain/std-store, QEMU required, private
+  patched/boot work dirs) and copies `coordination/scripts/heavy_job.py` plus the
+  required `components/memory` mirror. Historical v2 evidence records 53/53
+  checks; preserved v3 acceptance self-run own checks record 87/0 and the
+  independent warm static/runtime report records static 95/0 and runtime 88/0 +
+  81/81 with fixed synthetic/offline fixture boundaries; ongoing cold work is
+  excluded and historical v1 evidence is preserved under `boot/evidence/legacy-v1`;
   independent static review `verification/boot/V2-STATIC-REVIEW.md` confirms
   artifact/structure/handoff/provenance static claims. The static-hardening
   pass (`boot/V2-RUNTIME-FOLLOWUP.md`, `boot/evidence/v2-static-hardening.txt`)
@@ -182,23 +212,33 @@ source-tree mutation fails closed (`source_tree_preserved=false`).
   multi-page probe coverage, emitter input/duplicate-page/alias/OSABI details,
   unhandled guard #PF handler) stay open under `RC-BOOT-V2-01`.
 
-## Explicit warm v2 evaluation integration
+## Frozen warm v2 archived-source and v3 tracked-source evaluation evidence
 
-`evaluation/README.md`, `evaluation/V2_HANDOFF.md`, and
-`evaluation/results/blood-current-source-v2-check/evidence.json` record the
-explicit fail-closed warm v2 current-source evaluation: status
-`current_source_v2_pass` under a verified heavy-job scope, warm provisioned
-toolchain only (no cold provisioning), source closure 27 files unchanged,
-`boot/test.sh` 53/53, exact parsed and 8 independent sandboxed QEMU outcomes,
-rebuilt artifacts matching v2 pins, legacy-v1 substitution checks false, and
-scratch removed. `current_source_v2_gate_required` refuses execution outside a
-verified scope and never launches a nested scope. Cold provisioning/build
-reproducibility and the remaining hardening/runtime limits in
-`boot/V2-RUNTIME-FOLLOWUP.md` remain pending. Frozen evaluation results are
-publication-sanitized and hash-pinned under
-`evaluation/results/PUBLICATION_SANITIZATION.md` and
-`evaluation/results/FROZEN_MANIFEST.json`; they remain a warm integration check,
-not a booted-OS/serial claim.
+Historical `evaluation/results/blood-current-source-v2-check/evidence.json`
+remains preserved as the earlier warm v2 current-source pass (53/53; 27-file
+source closure; no cold provisioning). After tracked source moved to v3,
+`evaluation/results/blood-current-source-v2-archived-check/evidence.json`
+records a distinct `current_source_v2_pass` restoring only the pinned v2 archive
+`boot/evidence/v2-source/SHA256SUMS` (never tracked v3 as v2): warm toolchain
+only, 53/53 copied archived `boot/test.sh` and exact sandboxed QEMU outcomes,
+rebuilt v2 pins, legacy substitution false. Because the archived v2 script's
+cache-env line conflicts with the newer pinned compiler checkout guard, a
+documented one-line isolated-scratch compatibility shim
+(`_apply_v2_checkout_cache_compat_shim`, `unset BLOOD_CACHE_DIR; export
+XDG_CACHE_HOME="$S/cache"`) is applied only after verifying the archived
+`boot/test.sh` pin; archived bytes remain pinned and shim/runtime hashes/reason
+are recorded in evidence.
+
+`evaluation/results/blood-current-source-v3-check/evidence.json` records the
+distinct `current_source_v3_pass`: tracked v3 closure/artifacts only, warm
+toolchain only, copied `boot/test.sh` 88/88, 38 independent sandboxed QEMU
+outcomes (including 30 fixed synthetic probes), signal-safe process controls and
+offline early-map reference checks, rebuilt artifacts matching v3 pins, no
+v2/legacy substitution. Both frozen warm checks refuse execution outside a
+verified scope and never launch a nested heavy scope; they are integration
+checks only, not cold provisioning, OS/guest hardware, independent GDB replay or
+equivalence claims. Ongoing cold-provisioning work is excluded from this
+publication.
 
 ## Verification evidence sanitization and final sanitized trees
 

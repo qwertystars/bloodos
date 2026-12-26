@@ -42,5 +42,7 @@ Explicit refresh set when boot/toolchain/workspace sources change: v2 artifact p
 `V2_SOURCE_TARBALL_SHA256`, `V2_SEED_ARCHIVE_SHA256`, `V2_SEED_COMPILER_SHA256`,
 `V2_COMPILER_SHA256`, `V2_STD_STORE_SHA256`, `V2_PROVISIONED_KEY`,
 `V2_PROVISION_SCRIPT_EVIDENCE_SHA256`, and the legacy-v1 manifest pins (only for a
-new dated migration, never by rewriting frozen results). Workspace path/env
-migration itself changes no artifact hashes; update `V2_HANDOFF.md` copy/env lists.
+new dated migration, never by rewriting frozen results), plus `V2_ARCHIVE_MANIFEST_SHA256`
+and the v3 tracked-source closure/artifact/control pins in `V3_HANDOFF.md`. Workspace
+path/env migration itself changes no artifact hashes; update `V2_HANDOFF.md` /
+`V3_HANDOFF.md` copy/env lists. Frozen `evaluation/results/` stays immutable.

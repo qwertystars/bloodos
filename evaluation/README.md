@@ -135,11 +135,12 @@ No BloodOS/T3OS/Ubuntu image is bundled or measured; configured OS image boot st
 needs a real image and explicit guest readiness marker, plus the full workload runner
 wiring described in `ADAPTERS.md`.
 
-## Blood payload smoke modes (historical artifact-only vs explicit current-source check)
+## Blood payload smoke modes (legacy-v1 artifact-only, archived v2, tracked v3)
 
-The smoke path is **decoupled** into two explicit modes. Historical legacy-v1
+The smoke path is **decoupled** into three explicit modes. Historical legacy-v1
 artifact-only QEMU evaluation does not invoke the Blood compiler or rebuild current
-sources; current-source integration is an explicit fail-closed check.
+sources; v2 and v3 current-source integration are explicit fail-closed checks with
+distinct source origins and evidence labels.
 
 ### 1. Historical legacy-v1 artifact-only QEMU mode (default / `--artifact-only`)
 
@@ -164,30 +165,56 @@ Missing or hash-mismatched historical artifacts fail closed with explicit
 dependency errors and nonzero exit; current code is never substituted for missing
 legacy source, and nothing is silently skipped.
 
-### 2. Explicit fail-closed v2 current-source evaluation (`--current-source-check`)
+### 2. Explicit fail-closed v2 archived-source evaluation (`--current-source-check`)
 
 `PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli blood-smoke --current-source-check --out DIR`
 must run as the verified child of the default heavy gate
 (`python3 -B coordination/scripts/heavy_job.py run -- …` after preflight). Outside a
 verified `bloodos-heavy-<uid>.scope` it fails closed with
-`current_source_v2_gate_required` and never launches a nested scope. Inside the
-scope it validates and copies the warm provisioned freestanding compiler/std-store
-(`freestanding-toolchain/c2db3cd7…`), hashes the v2 pins (`809ddf3f…`/`fa6144fd…`,
-`boot/test.sh`, memory mirror `8ec4dc1f…`, patch `c2db3cd7…`, external tarball/seed/
-temp-deps), copies the complete v2 source closure into isolated scratch, runs the
-copied `boot/test.sh` (no repo `boot/out` writes, no cold provisioning, no legacy
+`current_source_v2_gate_required` and never launches a nested scope. Tracked source
+is now v3, so v2 validates the pinned archived v2 snapshot
+`boot/evidence/v2-source/SHA256SUMS` (SHA-256 `bc5ec93e…`) and all manifest file
+hashes, restores only v2 archived source into isolated scratch (with archived
+`boot/kernel/memory.blood` copied as the required `components/memory/memory.blood`
+mirror), and never reads tracked v3 source as v2. It validates the warm provisioned
+freestanding compiler/std-store (`freestanding-toolchain/c2db3cd7…`), hashes the v2
+pins (`809ddf3f…`/`fa6144fd…`, archived `boot/test.sh`/expected sums, memory mirror
+`8ec4dc1f…`, patch `c2db3cd7…`, external tarball/seed/temp-deps), runs the copied v2
+`boot/test.sh` (no repo `boot/out` writes, no cold provisioning, no legacy
 fallback/substitution), then independently runs sandboxed QEMU outcomes: positive
 `-m 64M/96M/128M` → **85**, negative 41 → **83**, overflow trap → **3**, skip-call
 → **1**, hang bounded timeout, raw ELF64 rejection → **1** + PVH diagnostic.
-It records exact dependencies, source/external hashes before/after, and all
-artifacts. Output directories must stay inside `evaluation/` or approved repo-local
-evaluation scratch (for the orchestrated suite:
+It records exact dependencies, archived-snapshot/source/external hashes before/after,
+and all artifacts. Output directories must stay inside `evaluation/` or approved
+repo-local evaluation scratch (for the orchestrated suite:
 `{repo}/.bloodos/tmp/evaluation/evaluation-v2-current-source`). See `V2_HANDOFF.md`
-for the required owner profile refresh and copy list. The old v1 current-source failure evidence under
-`evaluation/results/blood-current-source-check/` is preserved as historical; new
-v2 evidence is under `evaluation/results/blood-current-source-v2-check/`.
+for the required owner profile refresh and copy list. The old v1 current-source
+failure evidence under `evaluation/results/blood-current-source-check/` is preserved
+as historical; new v2 evidence is under `evaluation/results/blood-current-source-v2-check/`.
 
-Both modes keep `evidence_scope=blood-payload-smoke-not-os` and labels
+### 3. Explicit fail-closed v3 tracked-source evaluation (`--v3-current-source-check`)
+
+`PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli blood-smoke --v3-current-source-check --out DIR`
+is a distinct, explicitly scoped mode using the current tracked v3 source closure
+(pinned tree SHA-256 `e7ba82c1…`, including static-correction `qemu_status.py`),
+never the archived v2 snapshot or legacy-v1. It requires an already-verified heavy
+scope (`current_source_v3_gate_required` otherwise), checks pinned tracked v3
+scripts/artifacts (`boot/test.sh` `70dcd9f5…`, expected v3 sums `321f39c9…`, v3
+images `bd5be4d7…`/`67550f54…`), copies the tracked hardening/source closure into
+isolated scratch, runs copied v3 `boot/test.sh` and requires exact **88 PASS / 0
+FAIL** (prior acceptance 87 predates static correction), all required markers
+including QEMU subprocess status regression, exact QEMU status tokens (`exit:<N>` /
+`timeout`, signals distinct), and 30 fixed synthetic probe lines. Independently it reruns sandboxed QEMU
+positive/negative/overflow/skip/hang/raw-ELF64 outcomes plus 30 fixed probes,
+signal-safe host-process classification (negative return codes remain signal numbers,
+signal calibration expects `-15`, host standalone negative positive exit `41`), and
+offline fixture/early-map reference checks (15 cases). It rejects v2/legacy artifact
+substitution and records tracked-source/artifact/external hashes before/after. Output
+stays inside `evaluation/` or approved scratch (orchestration destination:
+`{repo}/.bloodos/tmp/evaluation/evaluation-v3-current-source`). See `V3_HANDOFF.md`.
+Prior independent GDB checks are not replayed by this evaluation mode.
+
+All modes keep `evidence_scope=blood-payload-smoke-not-os` and labels
 `serial_readiness_verified=false`, `os_boot_measured=false`,
 `os_image_booted=false`, `host_process_baseline=false`,
 `guest_os_claim=false`; neither is a fixture, serial-readiness, or OS claim.
@@ -263,8 +290,10 @@ evidence (never rewrite frozen `evaluation/results/`): `V2_BOOT_IMAGE_SHA256`,
 `V2_MEMORY_SOURCE_SHA256`, `V2_PATCH_SHA256`, `V2_SOURCE_TARBALL_SHA256`,
 `V2_SEED_ARCHIVE_SHA256`, `V2_SEED_COMPILER_SHA256`, `V2_COMPILER_SHA256`,
 `V2_STD_STORE_SHA256`, `V2_PROVISIONED_KEY`, `V2_PROVISION_SCRIPT_EVIDENCE_SHA256`,
-and legacy-v1 manifest/tool pins only via a new migration. Update `V2_HANDOFF.md`
-copy/environment lists and refresh/sanitize/freeze new evidence. See
+`V2_ARCHIVE_MANIFEST_SHA256`, v3 tracked closure/pins in `V3_HANDOFF.md` and
+`V3_*` constants, and legacy-v1 manifest/tool pins only via a new migration. Update
+`V2_HANDOFF.md`/`V3_HANDOFF.md` copy/environment lists and refresh/sanitize/freeze
+new evidence. See
 `RECONCILIATION-20261226.md` for the dated workspace-root/pin/output
 reconciliation and exact orchestration config change.
 

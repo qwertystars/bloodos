@@ -1,10 +1,11 @@
 #!/bin/bash
-# Reproducible freestanding boot milestone verification (v2).
+# Reproducible freestanding boot milestone verification (v3 candidate).
+# v2 artifacts/pins/evidence remain preserved unchanged at boot/out and expected-sha256sums.
 #
 # Provisions the patched freestanding Blood compiler + matching sealed std-store from the
 # pinned source tarball and toolchain/patches/blood-freestanding.patch, then builds the Blood
 # payloads and host emitter, runs QEMU positive/memory/trap/negative controls, hardens emitter
-# negative controls, compares pinned hashes, and publishes boot/out/ artifacts.
+# negative controls, compares pinned hashes, and publishes boot/out/v3/ artifacts.
 set -u
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
@@ -85,8 +86,8 @@ TOOL="$(bloodos_resolve_override BLOODOS_TOOLCHAIN "${BLOODOS_TOOLCHAIN:-$ROOT/.
 export TMPDIR="$TMP_BASE" TMP="$TMP_BASE" TEMP="$TMP_BASE"
 QEMU="${QEMU:-qemu-system-x86_64}"
 WORK="$(bloodos_resolve_override BLOODOS_BOOT_WORK "${BLOODOS_BOOT_WORK:-$TMP_BASE/boot-test-$$}" "$BLOODOS_CHECKOUT_ROOT")"
-OUT="$ROOT/boot/out"
-EXPECTED_HASHES="$ROOT/boot/expected-sha256sums"
+OUT="$ROOT/boot/out/v3"
+EXPECTED_HASHES="$ROOT/boot/expected-sha256sums.v3"
 MEMORY_COMPONENT="$ROOT/components/memory/memory.blood"
 EXPECTED_MEMORY_SHA="8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125"
 # Direct invocation must run under the user-wide heavy-job gate. When already inside the
@@ -136,7 +137,8 @@ cleanup() {
     fi
 }
 trap cleanup EXIT
-export BLOOD_CACHE_DIR="$S/cache"
+unset BLOOD_CACHE_DIR
+export XDG_CACHE_HOME="$S/cache"
 export PATH="$TOOL/temp-deps/root/usr/lib/llvm-21/bin:$PATH"
 
 pass=0
@@ -149,20 +151,41 @@ expect_eq() {
     if [ "$got" = "$want" ]; then ok "$label (exit $got)"; else bad "$label (got $got, want $want)"; fi
 }
 
+expect_status() {
+    label="$1"; got="$2"; want="$3"
+    if [ "$got" = "exit:$want" ]; then
+        ok "$label (exit $want)"
+    else
+        bad "$label (status $got, want exit:$want)"
+    fi
+}
+
 run_qemu() {
     image="$1"; shift
-    timeout 8 "$QEMU" "$@" -kernel "$image" -display none -serial none \
-        -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot >/dev/null 2>&1
-    rc=$?
-    printf '%s' "$rc"
+    python3 -B "$ROOT/boot/tests/hardening/qemu_status.py" 8 - "$QEMU" "$@" \
+        -kernel "$image" -display none -serial none \
+        -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot
 }
 
 run_qemu_mem() {
     image="$1"; mem="$2"
-    timeout 8 "$QEMU" -m "$mem" -kernel "$image" -display none -serial none \
-        -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot >/dev/null 2>&1
-    rc=$?
-    printf '%s' "$rc"
+    python3 -B "$ROOT/boot/tests/hardening/qemu_status.py" 8 - "$QEMU" -m "$mem" \
+        -kernel "$image" -display none -serial none \
+        -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot
+}
+
+# Host-process controls use subprocess return codes where a signal is reported as a
+# negative status (never aliased to a QEMU/isa-debug-exit 0..255 exit code).
+run_host_status() {
+    python3 - "$1" <<'HOSTPY'
+import subprocess, sys
+try:
+    result = subprocess.run([sys.argv[1]], timeout=8)
+except subprocess.TimeoutExpired:
+    print(124)
+else:
+    print(result.returncode)
+HOSTPY
 }
 
 if [ ! -x "$QEMU" ] && ! command -v "$QEMU" >/dev/null 2>&1; then
@@ -194,6 +217,26 @@ else
     exit 2
 fi
 export BLOOD_STD_STORE="$PATCHED_STD_STORE"
+
+# 2b. Validate independent-of-live-inputs hardening fixtures statically.
+if python3 -B "$ROOT/boot/hardening-fixtures/validate_fixtures.py" >"$S/fixtures.log" 2>&1; then
+    ok "hardening fixtures static validation"
+else
+    bad "hardening fixtures static validation"
+    cat "$S/fixtures.log" >&2
+fi
+if python3 -B "$ROOT/boot/tests/hardening/early_map_fixture_tests.py" "$ROOT/boot/hardening-fixtures" >"$S/early-fixtures.log" 2>&1; then
+    ok "early-map offline synthetic reference cases (fixed maps/bytes; not booted guest)"
+else
+    bad "early-map offline synthetic reference cases"
+    cat "$S/early-fixtures.log" >&2
+fi
+if ( cd "$S/tmp" && python3 -B "$ROOT/boot/tests/hardening/qemu_status_regression.py" >"$S/qemu-status-regression.log" 2>&1 ); then
+    ok "QEMU subprocess status regression (exit/signal/timeout distinct)"
+else
+    bad "QEMU subprocess status regression"
+    cat "$S/qemu-status-regression.log" >&2
+fi
 
 # 3. The guest memory copy must exist, match the pinned hash, and be byte-identical to
 # the required components/memory source mirror.
@@ -268,8 +311,7 @@ if (
     BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1 \
         "$PATCHED_BLOOD" build --dev boot.negative.main -o "$S/negative-host.elf" >"$S/build-negative-host.log" 2>&1
 ); then
-    "$S/negative-host.elf"
-    got=$?
+    got="$(run_host_status "$S/negative-host.elf")"
     expect_eq "host Linux standalone negative control return" "$got" 41
 else
     bad "build host Linux standalone negative control"
@@ -298,6 +340,15 @@ if "$S/boot-emit" "$S/kernel-payload.elf" "$S/boot-image-2.elf" >/dev/null 2>&1 
     ok "image emitter is deterministic"
 else
     bad "image emitter determinism"
+fi
+
+# 8b. Fixed synthetic payload static W^X/page-table/GDT-TSS-IDT/handoff check.
+if "$S/boot-emit" "$ROOT/boot/hardening-fixtures/synthetic_payload.elf" "$S/wx-fixture-image.elf" >"$S/wx-fixture-emit.log" 2>&1 \
+    && python3 -B "$ROOT/boot/tests/hardening/check_emitted_wx.py" "$S/wx-fixture-image.elf" --fixture-payload >"$S/wx-fixture-check.log" 2>&1; then
+    ok "static full-W^X/page-table/GDT-TSS-IDT/handoff fixture check"
+else
+    bad "static full-W^X/table/handoff fixture check"
+    cat "$S/wx-fixture-emit.log" "$S/wx-fixture-check.log" >&2 2>/dev/null || true
 fi
 
 # 9. Emitter refusals, atomicity and input/output hardening.
@@ -385,24 +436,53 @@ if grep -q "startup tail" "$S/bad-tail.out"; then ok "emitter rejects non-freest
 # and returns 42 -> isa-debug-exit 85; test the same image at varying RAM sizes.
 for mem in 64M 96M 128M; do
     got="$(run_qemu_mem "$S/boot-image.elf" "$mem")"
-    expect_eq "positive memory-handoff QEMU boot (-m $mem)" "$got" 85
+    expect_status "positive memory-handoff QEMU boot (-m $mem)" "$got" 85
 done
 got="$(run_qemu "$S/negative-image.elf")"
-expect_eq "negative Blood payload QEMU boot" "$got" 83
+expect_status "negative Blood payload QEMU boot" "$got" 83
 got="$(run_qemu "$S/overflow-image.elf")"
-expect_eq "overflow trap IDT handler QEMU boot (integer_overflow=1 -> exit 3)" "$got" 3
+expect_status "overflow trap IDT handler QEMU boot (integer_overflow=1 -> exit 3)" "$got" 3
 got="$(run_qemu "$S/skip-image.elf")"
-expect_eq "skip-call control QEMU boot" "$got" 1
-timeout 2 "$QEMU" -kernel "$S/hang-image.elf" -display none -serial none \
-    -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot >/dev/null 2>&1
-hang_rc=$?
-expect_eq "emitter --hang control is bounded by timeout" "$hang_rc" 124
+expect_status "skip-call control QEMU boot" "$got" 1
+
+# 10b. Fixed synthetic W^X and safe-fault controls (independent of compiler/live inputs).
+PROBES="$S/probes"
+mkdir -p "$PROBES"
+if python3 -B "$ROOT/boot/tests/hardening/make_probe_fixtures.py" "$ROOT/boot/hardening-fixtures" "$PROBES" >"$S/probes.log" 2>&1; then
+    ok "generated fixed hardening probe payloads"
+    while IFS=$'\t' read -r probe_id expected_exit probe_opt; do
+        [ -n "$probe_id" ] || continue
+        probe_image="$PROBES/$probe_id-image.elf"
+        if [ "$probe_opt" = "-" ]; then
+            "$S/boot-emit" "$PROBES/$probe_id.elf" "$probe_image" >"$PROBES/$probe_id.emit.log" 2>&1
+        else
+            "$S/boot-emit" "$PROBES/$probe_id.elf" "$probe_image" "$probe_opt" >"$PROBES/$probe_id.emit.log" 2>&1
+        fi
+        if [ ! -f "$probe_image" ]; then
+            bad "emit hardening control $probe_id"
+        else
+            got="$(run_qemu_mem "$probe_image" 64M)"
+            expect_status "synthetic guest hardening control $probe_id" "$got" "$expected_exit"
+        fi
+    done < "$PROBES/manifest.tsv"
+else
+    bad "generate fixed hardening probe payloads"
+    cat "$S/probes.log" >&2
+fi
+hang_status="$(python3 -B "$ROOT/boot/tests/hardening/qemu_status.py" 2 - "$QEMU" \
+    -kernel "$S/hang-image.elf" -display none -serial none \
+    -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot)"
+if [ "$hang_status" = "timeout" ]; then
+    ok "emitter --hang control bounded timeout (timeout)"
+else
+    bad "emitter --hang control bounded timeout (status $hang_status, want timeout)"
+fi
 
 # 11. QEMU rejects raw ELF64 payload with exact status 1 and diagnostic.
-timeout 8 "$QEMU" -kernel "$S/kernel-payload.elf" -display none -serial none \
-    -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot >/dev/null 2>"$S/raw-qemu.err"
-raw_rc=$?
-expect_eq "QEMU rejects raw ELF64 payload" "$raw_rc" 1
+raw_status="$(python3 -B "$ROOT/boot/tests/hardening/qemu_status.py" 8 "$S/raw-qemu.err" \
+    "$QEMU" -kernel "$S/kernel-payload.elf" -display none -serial none \
+    -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot)"
+expect_status "QEMU rejects raw ELF64 payload" "$raw_status" 1
 if grep -q "Error loading uncompressed kernel without PVH ELF Note" "$S/raw-qemu.err"; then
     ok "raw ELF64 rejection diagnostic matches QEMU loader"
 else
@@ -456,16 +536,16 @@ if ! strings -a "$S/boot-image.elf" 2>/dev/null | grep -Eiq 'libc\.so|ld-linux|g
 # 13. Pinned artifact hashes (drift must not pass just because QEMU exits 85).
 if [ -r "$EXPECTED_HASHES" ]; then
     if ( cd "$S" && sha256sum -c "$EXPECTED_HASHES" >"$S/hash-check.log" 2>&1 ); then
-        ok "artifact hashes match pinned boot/expected-sha256sums"
+        ok "artifact hashes match pinned boot/expected-sha256sums.v3"
     else
-        bad "artifact hashes differ from pinned boot/expected-sha256sums"
+        bad "artifact hashes differ from pinned boot/expected-sha256sums.v3"
         cat "$S/hash-check.log" >&2
     fi
 else
-    bad "missing pinned hash file boot/expected-sha256sums"
+    bad "missing pinned hash file boot/expected-sha256sums.v3"
 fi
 
-# 14. Checked, staged publication: stage into boot/out, verify pinned hashes and manifest,
+# 14. Checked, staged publication: stage into boot/out/v3, verify pinned hashes and manifest,
 # then move into place only if every publication step succeeds. Never claim success on a
 # copy/chmod/hash/move failure.
 if [ "$fail" -eq 0 ]; then
@@ -501,14 +581,14 @@ if [ "$fail" -eq 0 ]; then
         if ! mv -f "$STAGE/boot-image.elf" "$OUT/boot-image.elf" \
             || ! mv -f "$STAGE/kernel-payload.elf" "$OUT/kernel-payload.elf" \
             || ! mv -f "$STAGE/SHA256SUMS" "$OUT/SHA256SUMS"; then
-            bad "commit staged publication into boot/out"
+            bad "commit staged publication into boot/out/v3"
             publish_ok=0
         fi
     fi
     rm -rf "$STAGE"
     STAGE=""
     if [ "$publish_ok" -eq 1 ]; then
-        ok "published boot/out/boot-image.elf, kernel-payload.elf and SHA256SUMS"
+        ok "published boot/out/v3/boot-image.elf, kernel-payload.elf and SHA256SUMS"
     fi
 fi
 

@@ -1,0 +1,724 @@
+{
+  "base": {
+    "addresses": {
+      "bootloader": "0x2102040",
+      "cmd": "0x2102000",
+      "cmd_cross": "0x2102ff8",
+      "cmd_no_nul": "0x2103ff0",
+      "info": "0x2100000",
+      "info_cross": "0x2100fe0",
+      "map": "0x2101000",
+      "map_cross": "0x2101fe0",
+      "mods": "0x2104ff0",
+      "module_image": "0x2106000",
+      "module_strings": "0x2107000"
+    },
+    "fixture_base": "0x2100000",
+    "identity_limit": "0x40000000",
+    "page_size": 4096,
+    "window_base": "0x0",
+    "window_frames": 32768
+  },
+  "cases": [
+    {
+      "expected": {
+        "accept": true,
+        "exit": 97,
+        "id": "SUCCESS",
+        "reserved_pages": [
+          "0x2100000..0x2101000",
+          "0x2101000..0x2102000",
+          "0x2102000..0x2103000"
+        ]
+      },
+      "id": "valid_minimal",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x244",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x100000",
+            "kind": 1,
+            "length": "0x300000",
+            "size": 20
+          },
+          {
+            "base": "0x400000",
+            "kind": 2,
+            "length": "0x100000",
+            "size": 20
+          }
+        ],
+        "length": 48
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2103000"
+        ]
+      ],
+      "strings": [
+        {
+          "addr": "0x2102000",
+          "bytes_hex": "6669787475726500"
+        },
+        {
+          "addr": "0x2102040",
+          "bytes_hex": "6c6f6164657200"
+        }
+      ]
+    },
+    {
+      "expected": {
+        "accept": false,
+        "exit": 167,
+        "id": "EARLY_NO_MMAP"
+      },
+      "id": "missing_mmap_flag",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x0",
+        "cmdline": "0x0",
+        "flags": "0x0",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [],
+        "length": 48
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2101000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": false,
+        "exit": 161,
+        "id": "EARLY_INFO_UNMAPPED"
+      },
+      "id": "info_crosses_absent",
+      "info": {
+        "addr": "0x2100fe0",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x40",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [],
+        "length": 48
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2101000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": false,
+        "exit": 163,
+        "id": "EARLY_MMAP_UNMAPPED"
+      },
+      "id": "mmap_crosses_absent",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x40",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101fe0",
+        "entries": [],
+        "length": 64
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2102000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": false,
+        "exit": 165,
+        "id": "EARLY_MMAP_LIMIT"
+      },
+      "id": "mmap_limit_end",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x40",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x3ffffff0",
+        "entries": [],
+        "length": 32
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2101000"
+        ],
+        [
+          "0x3ffff000",
+          "0x40000000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": false,
+        "exit": 169,
+        "id": "EARLY_MAP_MALFORMED"
+      },
+      "id": "mmap_malformed_entry",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x40",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x100000",
+            "kind": 1,
+            "length": "0x100000",
+            "size": 19
+          }
+        ],
+        "length": 24
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2102000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": false,
+        "exit": 171,
+        "id": "EARLY_MAP_OVERFLOW"
+      },
+      "id": "mmap_range_overflow",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x40",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0xfffffffffffff000",
+            "kind": 1,
+            "length": "0x2000",
+            "size": 20
+          }
+        ],
+        "length": 24
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2102000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": false,
+        "exit": 173,
+        "id": "EARLY_NO_FREE_FRAMES"
+      },
+      "id": "zero_free_frames",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x40",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x0",
+            "kind": 2,
+            "length": "0x8000000",
+            "size": 20
+          }
+        ],
+        "length": 24
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2102000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": true,
+        "exit": 97,
+        "id": "SUCCESS",
+        "reserved_pages": [
+          "0x2100000..0x2101000",
+          "0x2101000..0x2102000",
+          "0x2102000..0x2103000",
+          "0x2103000..0x2104000"
+        ]
+      },
+      "id": "cstring_cross_page",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102ff8",
+        "flags": "0x244",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x100000",
+            "kind": 1,
+            "length": "0x300000",
+            "size": 20
+          },
+          {
+            "base": "0x400000",
+            "kind": 2,
+            "length": "0x100000",
+            "size": 20
+          }
+        ],
+        "length": 48
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2104000"
+        ]
+      ],
+      "strings": [
+        {
+          "addr": "0x2102ff8",
+          "bytes_hex": "63726f7373696e672d70616765212100"
+        },
+        {
+          "addr": "0x2102040",
+          "bytes_hex": "6c6f6164657200"
+        }
+      ]
+    },
+    {
+      "expected": {
+        "accept": false,
+        "exit": 175,
+        "id": "EARLY_STRING_UNMAPPED"
+      },
+      "id": "cstring_no_nul_unmapped",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x0",
+        "cmdline": "0x2103ff0",
+        "flags": "0x44",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x100000",
+            "kind": 1,
+            "length": "0x300000",
+            "size": 20
+          },
+          {
+            "base": "0x400000",
+            "kind": 2,
+            "length": "0x100000",
+            "size": 20
+          }
+        ],
+        "length": 48
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2104000"
+        ]
+      ],
+      "strings": [
+        {
+          "addr": "0x2103ff0",
+          "bytes_hex": "41414141414141414141414141414141"
+        }
+      ]
+    },
+    {
+      "expected": {
+        "accept": true,
+        "exit": 97,
+        "id": "SUCCESS",
+        "reserved_pages": [
+          "0x2100000..0x2101000",
+          "0x2101000..0x2102000",
+          "0x2102000..0x2103000",
+          "0x2104000..0x2105000",
+          "0x2105000..0x2106000",
+          "0x2106000..0x2107000",
+          "0x2107000..0x2108000"
+        ]
+      },
+      "id": "modules_cross_page",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x24c",
+        "mods_addr": "0x2104ff0",
+        "mods_count": 2
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x100000",
+            "kind": 1,
+            "length": "0x300000",
+            "size": 20
+          },
+          {
+            "base": "0x400000",
+            "kind": 2,
+            "length": "0x100000",
+            "size": 20
+          }
+        ],
+        "length": 48
+      },
+      "module_entries": [
+        {
+          "cmd": "0x2107000",
+          "cmd_bytes_hex": "6d3000",
+          "end": "0x2106800",
+          "start": "0x2106000"
+        },
+        {
+          "cmd": "0x2107010",
+          "cmd_bytes_hex": "6d3100",
+          "end": "0x2107000",
+          "start": "0x2106800"
+        }
+      ],
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2108000"
+        ]
+      ],
+      "strings": [
+        {
+          "addr": "0x2102000",
+          "bytes_hex": "6669787475726500"
+        },
+        {
+          "addr": "0x2102040",
+          "bytes_hex": "6c6f6164657200"
+        }
+      ]
+    },
+    {
+      "expected": {
+        "accept": false,
+        "exit": 177,
+        "id": "EARLY_MODULE_RANGE"
+      },
+      "id": "module_bad_range",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x0",
+        "cmdline": "0x0",
+        "flags": "0x48",
+        "mods_addr": "0x2104ff0",
+        "mods_count": 1
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x100000",
+            "kind": 1,
+            "length": "0x300000",
+            "size": 20
+          },
+          {
+            "base": "0x400000",
+            "kind": 2,
+            "length": "0x100000",
+            "size": 20
+          }
+        ],
+        "length": 48
+      },
+      "module_entries": [
+        {
+          "cmd": "0x0",
+          "end": "0x2105000",
+          "start": "0x2106000"
+        }
+      ],
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2107000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": true,
+        "exit": 97,
+        "expected_free_frame": "0x300000",
+        "expected_gap_frame": "0xa0000",
+        "expected_hole_frame": "0x200000",
+        "expected_unavailable_range": [
+          "0x180000",
+          "0x280000"
+        ],
+        "id": "SUCCESS"
+      },
+      "id": "non_type1_hole",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x40",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x100000",
+            "kind": 1,
+            "length": "0x400000",
+            "size": 20
+          },
+          {
+            "base": "0x180000",
+            "kind": 2,
+            "length": "0x100000",
+            "size": 20
+          }
+        ],
+        "length": 48
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2102000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": true,
+        "exit": 97,
+        "frame_states": {
+          "0x3000000": "unavailable",
+          "0x3001000": "free",
+          "0x3002000": "unavailable"
+        },
+        "id": "SUCCESS"
+      },
+      "id": "partial_edges",
+      "info": {
+        "addr": "0x2100000",
+        "bootloader": "0x2102040",
+        "cmdline": "0x2102000",
+        "flags": "0x40",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x3000800",
+            "kind": 1,
+            "length": "0x2400",
+            "size": 20
+          }
+        ],
+        "length": 24
+      },
+      "present_ranges": [
+        [
+          "0x2100000",
+          "0x2102000"
+        ]
+      ]
+    },
+    {
+      "expected": {
+        "accept": true,
+        "exit": 97,
+        "id": "SUCCESS",
+        "outside_window_pages": [
+          "0x30000000..0x30001000"
+        ],
+        "reserved_pages": [
+          "0x2101000..0x2102000"
+        ]
+      },
+      "id": "info_above_window_but_mapped",
+      "info": {
+        "addr": "0x30000000",
+        "bootloader": "0x0",
+        "cmdline": "0x0",
+        "flags": "0x40",
+        "mods_addr": 0,
+        "mods_count": 0
+      },
+      "mmap": {
+        "addr": "0x2101000",
+        "entries": [
+          {
+            "base": "0x100000",
+            "kind": 1,
+            "length": "0x300000",
+            "size": 20
+          },
+          {
+            "base": "0x400000",
+            "kind": 2,
+            "length": "0x100000",
+            "size": 20
+          }
+        ],
+        "length": 48
+      },
+      "present_ranges": [
+        [
+          "0x2101000",
+          "0x2102000"
+        ],
+        [
+          "0x30000000",
+          "0x30001000"
+        ]
+      ],
+      "qemu_fixture": false
+    }
+  ],
+  "fixture_magic": "0x42484447",
+  "schema": 1,
+  "values": {
+    "EARLY_HANDOFF_INVALID": {
+      "exit": 183,
+      "value": 91
+    },
+    "EARLY_INFO_INVALID": {
+      "exit": 181,
+      "value": 90
+    },
+    "EARLY_INFO_UNMAPPED": {
+      "exit": 161,
+      "value": 80
+    },
+    "EARLY_MAP_MALFORMED": {
+      "exit": 169,
+      "value": 84
+    },
+    "EARLY_MAP_OVERFLOW": {
+      "exit": 171,
+      "value": 85
+    },
+    "EARLY_MMAP_LIMIT": {
+      "exit": 165,
+      "value": 82
+    },
+    "EARLY_MMAP_UNMAPPED": {
+      "exit": 163,
+      "value": 81
+    },
+    "EARLY_MODULE_RANGE": {
+      "exit": 177,
+      "value": 88
+    },
+    "EARLY_MODULE_UNMAPPED": {
+      "exit": 179,
+      "value": 89
+    },
+    "EARLY_NO_FREE_FRAMES": {
+      "exit": 173,
+      "value": 86
+    },
+    "EARLY_NO_MMAP": {
+      "exit": 167,
+      "value": 83
+    },
+    "EARLY_PRESENT_MAP_INVALID": {
+      "exit": 189,
+      "value": 94
+    },
+    "EARLY_RESERVATION_COVERAGE": {
+      "exit": 187,
+      "value": 93
+    },
+    "EARLY_RESERVATION_FAILED": {
+      "exit": 185,
+      "value": 92
+    },
+    "EARLY_STRING_TOO_LONG": {
+      "exit": 191,
+      "value": 95
+    },
+    "EARLY_STRING_UNMAPPED": {
+      "exit": 175,
+      "value": 87
+    },
+    "SUCCESS": {
+      "exit": 97,
+      "value": 48
+    }
+  }
+}

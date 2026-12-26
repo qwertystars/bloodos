@@ -1,0 +1,90 @@
+PASS QEMU version pinned (QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4))
+PASS provisioned patched freestanding compiler and std-store
+PASS hardening fixtures static validation
+PASS early-map offline synthetic reference cases (fixed maps/bytes; not booted guest)
+PASS QEMU subprocess status regression (exit/signal/timeout distinct)
+PASS guest memory.blood matches pinned component source (exit 8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125)
+PASS guest memory.blood is byte-identical to components/memory/memory.blood
+PASS blood check boot/kernel
+PASS blood check boot/tests/negative
+PASS blood check boot/tests/overflow
+PASS blood check toolchain/boot_emit
+PASS build freestanding Blood kernel payload
+PASS build freestanding negative Blood payload
+PASS build freestanding overflow Blood payload
+PASS build Blood image emitter
+PASS guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present
+PASS guest payload has no dynamic section
+PASS guest payload has no foreign libc strings
+PASS host Linux standalone negative control return (exit 41)
+PASS emitted positive, negative, overflow, skip-call and hang images
+PASS image emitter is deterministic
+PASS static full-W^X/page-table/GDT-TSS-IDT/handoff fixture check
+PASS emitter rejects short non-ELF input (exit 1)
+PASS short rejected input creates no image
+PASS emitter rejects >64-byte non-ELF input (exit 1)
+PASS long rejected input creates no image
+PASS long non-ELF rejection names ELF magic
+PASS emitter rejects invalid input over existing output (exit 1)
+PASS rejected emission preserves pre-existing output (exit 60d8b5ad876211494154448e80a187a80db2bfc9a5b608fce966dfb286d9ec77)
+PASS emitter rejects input path == output path (exit 1)
+PASS same-path rejection leaves input unchanged (exit 67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6)
+PASS emitter rejects unknown option (exit 2)
+PASS emitter rejects crafted malformed ELF (dyn) (exit 1)
+PASS crafted malformed ELF (dyn) creates no image
+PASS emitter rejects crafted malformed ELF (writable) (exit 1)
+PASS crafted malformed ELF (writable) creates no image
+PASS emitter rejects crafted malformed ELF (syscall) (exit 1)
+PASS crafted malformed ELF (syscall) creates no image
+PASS emitter rejects crafted malformed ELF (tail) (exit 1)
+PASS crafted malformed ELF (tail) creates no image
+PASS emitter rejects syscall opcode with explicit diagnostic
+PASS emitter rejects non-freestanding startup tail
+PASS positive memory-handoff QEMU boot (-m 64M) (exit 85)
+PASS positive memory-handoff QEMU boot (-m 96M) (exit 85)
+PASS positive memory-handoff QEMU boot (-m 128M) (exit 85)
+PASS negative Blood payload QEMU boot (exit 83)
+PASS overflow trap IDT handler QEMU boot (integer_overflow=1 -> exit 3) (exit 3)
+PASS skip-call control QEMU boot (exit 1)
+PASS generated fixed hardening probe payloads
+PASS synthetic guest hardening control FAULT-DF (exit 147)
+PASS synthetic guest hardening control FAULT-EXC-GUARD (exit 135)
+PASS synthetic guest hardening control FAULT-GP (exit 145)
+PASS synthetic guest hardening control FAULT-NP (exit 141)
+PASS synthetic guest hardening control FAULT-PF-EXEC (exit 133)
+PASS synthetic guest hardening control FAULT-PF-NOTPRESENT (exit 129)
+PASS synthetic guest hardening control FAULT-PF-WRITE (exit 131)
+PASS synthetic guest hardening control FAULT-RESERVED-PTE (exit 137)
+PASS synthetic guest hardening control FAULT-STACK-OVERFLOW (exit 135)
+PASS synthetic guest hardening control FAULT-UD-UNEXPECTED (exit 255)
+PASS synthetic guest hardening control WX-ALLOWED-SMOKE (exit 97)
+PASS synthetic guest hardening control WX-BITMAP-EXEC (exit 133)
+PASS synthetic guest hardening control WX-BOOT-WRITE (exit 131)
+PASS synthetic guest hardening control WX-EXCSTACK-EXEC (exit 133)
+PASS synthetic guest hardening control WX-GDT-EXEC (exit 133)
+PASS synthetic guest hardening control WX-GUARD-EXC-READ (exit 135)
+PASS synthetic guest hardening control WX-GUARD-NORMAL-READ (exit 135)
+PASS synthetic guest hardening control WX-HANDOFF-EXEC (exit 133)
+PASS synthetic guest hardening control WX-HIGH-DATA-EXEC (exit 133)
+PASS synthetic guest hardening control WX-IDT-EXEC (exit 133)
+PASS synthetic guest hardening control WX-IDT-WRITE (exit 131)
+PASS synthetic guest hardening control WX-LOW-EXEC (exit 133)
+PASS synthetic guest hardening control WX-LOW-WRITE (exit 131)
+PASS synthetic guest hardening control WX-PAYLOAD-HOLE-READ (exit 129)
+PASS synthetic guest hardening control WX-PT-EXEC (exit 133)
+PASS synthetic guest hardening control WX-RODATA-EXEC (exit 133)
+PASS synthetic guest hardening control WX-RODATA-WRITE (exit 131)
+PASS synthetic guest hardening control WX-STACK-EXEC (exit 133)
+PASS synthetic guest hardening control WX-STACK-WRITE (exit 97)
+PASS synthetic guest hardening control WX-TEXT-WRITE (exit 131)
+PASS emitter --hang control bounded timeout (timeout)
+PASS QEMU rejects raw ELF64 payload (exit 1)
+PASS raw ELF64 rejection diagnostic matches QEMU loader
+PASS image multiboot header/checksum, PT_LOAD alignment and payload byte-copy verified
+PASS image is ELF32
+PASS image has no dynamic section
+PASS image has no foreign libc strings
+PASS artifact hashes match pinned boot/expected-sha256sums.v3
+PASS published boot/out/v3/boot-image.elf, kernel-payload.elf and SHA256SUMS
+boot/test: 88 passed, 0 failed
+boot/test: kept scratch at <repo>/.bloodos/work/evaluation/blood-current-source-v3-20261226T165354Z-7f37ed/repo/.bloodos/tmp/boot-work/run-384534

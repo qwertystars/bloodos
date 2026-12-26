@@ -1,4 +1,4 @@
-# v2 current-source evaluation handoff and required owner profile refresh
+# v2 archived-source evaluation handoff and required owner profile refresh
 
 This document is **evaluation-owned** documentation only. It does not modify
 `coordination/` or any other lane. It lists the exact copy list, environment, heavy
@@ -10,12 +10,17 @@ gate, and pins required for v2 current-source evaluation.
   `PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli blood-smoke --artifact-only --out DIR`
   Uses only `evaluation/historical/legacy-v1-manifest.json`; no Blood compiler or
   current-source rebuild; legacy evidence is preserved.
-- v2 current-source evaluation (heavy, explicit, fail-closed gate):
+- v2 archived-source evaluation (heavy, explicit, fail-closed gate):
   after `python3 -B coordination/scripts/heavy_job.py preflight`,
   `PYTHONPATH=evaluation python3 -B coordination/scripts/heavy_job.py run -- python3 -B -m bloodos_eval.cli blood-smoke --current-source-check --out DIR`
   The evaluation process must already be the verified child of the default
   `bloodos-heavy-<uid>.scope`. If not, it writes a `current_source_v2_gate_required`
-  result and returns nonzero; it **never launches a nested scope**.
+  result and returns nonzero; it **never launches a nested scope**. Tracked source is
+  now v3, so v2 reads only the pinned archived v2 snapshot
+  `boot/evidence/v2-source/SHA256SUMS` (SHA-256
+  `bc5ec93e59e546adcf2ea72ace4c3cf00b262ef98757e2a07dfc8436468f642e`);
+  it never reads tracked v3 source as v2. The v3 tracked-source mode is distinct:
+  `--v3-current-source-check` (`V3_HANDOFF.md`).
 
 ## v2 pins and warm provisioned toolchain
 
@@ -50,11 +55,15 @@ gate, and pins required for v2 current-source evaluation.
 An evaluation worker copies only these relative paths from the repository into an
 isolated scratch root and builds/runs the copied `boot/test.sh` there:
 
-- dirs: `boot/kernel`, `boot/tests/negative`, `boot/tests/overflow`,
-  `toolchain/boot_emit`, `toolchain/patches`, `toolchain/scripts`,
-  `components/memory`
-- files: `boot/test.sh`, `boot/expected-sha256sums`, `boot/MEMORY-HANDOFF.md`,
-  `boot/README.md`, `toolchain/README.md`, `toolchain/PROVENANCE.md`
+- restored from pinned archived `boot/evidence/v2-source/` (manifest pin + all
+  manifest file hashes verified; symlinks/traversal/mismatch fail closed):
+  `boot/test.sh`, `boot/expected-sha256sums`, `boot/kernel/*`,
+  `boot/tests/{negative,overflow}/*`, `toolchain/boot_emit/*`,
+  `toolchain/patches/blood-freestanding.patch`,
+  `toolchain/scripts/provision_patched_toolchain.sh`, v2 docs, and
+  `components/memory/memory.blood` copied from archived `boot/kernel/memory.blood`
+- current tracked v3 `boot/`/`toolchain/` files are never used as v2 source;
+  archive manifest/hashes are checked unchanged before/after.
 - warm provisioned toolchain copied into isolated scratch
   `.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/<key>/`
   under the copied checkout root
@@ -76,15 +85,20 @@ pins as pass criteria, manifest, and emitter fallback are excluded and checked.
 
 ## Handoff evidence produced
 
-`evaluation/results/blood-current-source-v2-check/` was generated as a single
-serial verified heavy-job child after `heavy_job.py preflight` passed
-(MemAvailable ~12.0 GiB). Result: `current_source_v2_pass` (heavy gate verified,
-nested scope launched=false, warm compiler copied/validated, source closure
-27 files unchanged, 53/53 boot/test.sh checks, all parsed QEMU outcomes exact,
-all 8 independent sandboxed QEMU outcomes exact, rebuilt artifacts match v2 pins
-`809ddf3f…`/`fa6144fd…`, legacy substitution checks false, scratch removed).
-The v2 provenance script hash drift is recorded in evidence. Historical v1
-evidence directories were not modified.
+Historical `evaluation/results/blood-current-source-v2-check/` remains frozen
+(original 27-file source closure and 53/53 checks). New archived-source evidence is
+separate at `evaluation/results/blood-current-source-v2-archived-check/`, generated
+as a single serial verified heavy-job child after preflight in the sole heavy slot:
+`current_source_v2_pass` (heavy gate verified, nested scope launched=false, warm
+compiler copied/validated, pinned archive manifest `bc5ec93e…` and 21 files
+verified unchanged, `current_tracked_source_used=false`, 53/53 boot/test.sh checks,
+all parsed/independent QEMU exact, rebuilt artifacts match v2 pins `809ddf3f…`/
+`fa6144fd…`, legacy substitution false, scratch removed). The restored pinned v2
+`boot/test.sh` needed a one-line isolated-scratch compatibility shim for the new
+pinned-compiler checkout cache guard (`unset BLOOD_CACHE_DIR; export
+XDG_CACHE_HOME="$S/cache"`); archived bytes remain pinned and the shim hash/reason
+are recorded in evidence. Two superseded failed-attempt evidence dirs are retained
+separately from the pass dir. Historical frozen evidence was not modified.
 
 ## Required owner profile refresh (`coordination/`, owned by coordinator — NOT edited here)
 
@@ -144,6 +158,8 @@ all of: `V2_BOOT_IMAGE_SHA256`, `V2_KERNEL_PAYLOAD_SHA256`,
 `V2_EXPECTED_SHA256SUMS_SHA256`, `V2_BOOT_TEST_SH_SHA256`, `V2_MEMORY_SOURCE_SHA256`,
 `V2_PATCH_SHA256`, `V2_SOURCE_TARBALL_SHA256`, `V2_SEED_ARCHIVE_SHA256`,
 `V2_SEED_COMPILER_SHA256`, `V2_COMPILER_SHA256`, `V2_STD_STORE_SHA256`,
-`V2_PROVISIONED_KEY`, `V2_PROVISION_SCRIPT_EVIDENCE_SHA256`, plus this handoff's
-copy/env list. Do not rewrite frozen `evaluation/results/`; add new dated heavy-gated
-evidence, sanitize via `publicize.py`, and extend freeze documentation.
+`V2_PROVISIONED_KEY`, `V2_PROVISION_SCRIPT_EVIDENCE_SHA256`,
+`V2_ARCHIVE_MANIFEST_SHA256`, plus this handoff's copy/env list. V3 tracked source
+has its own pins in `V3_HANDOFF.md`. Do not rewrite frozen `evaluation/results/`; add
+new dated heavy-gated evidence, sanitize via `publicize.py`, and extend freeze
+documentation.

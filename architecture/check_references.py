@@ -17,9 +17,10 @@ hash sweep, and inventory-index selection resolution scan. It still validates li
 tracked metadata locks, the privacy-redaction manifest public hashes for exact affected evidence
 files (with historical claims preserved) plus separately pinned authorized path-migration
 manifests (exact enumerated paths, no directory bypass, exact old/new hashes, overlap
-cross-checked), boot v2 hashes/static review + independent warm rerun
-evidence (with cold provisioning pending), memory/introspection/recovery/sessions evidence,
-compatibility metadata (and payloads in hydrated mode), and stable status links.
+cross-checked), preserved v2 archival artifacts/source-snapshot pins vs current v3 candidate
+pins/W^X/self-run labels, recently verified host-model IPC/journal/scheduler/VFS/VM reports,
+memory/introspection/recovery/sessions evidence, compatibility metadata (and payloads in
+hydrated mode), and stable status links.
 """
 from __future__ import annotations
 
@@ -484,16 +485,23 @@ def check_boot() -> None:
             return
     published = parse_sums(sums_path)
     expected = parse_sums(expected_path)
-    if published != expected or not published:
-        fail("boot/out/SHA256SUMS does not match boot/expected-sha256sums")
+    expected_v2 = {
+        "boot-image.elf": "809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340",
+        "kernel-payload.elf": "fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a",
+    }
+    v2_manifest_pin = "101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6"
+    if sha256_file(expected_path) != v2_manifest_pin or sha256_file(sums_path) != v2_manifest_pin:
+        fail("preserved v2 expected manifest/SHA256SUMS pin changed")
+    if published != expected or published != expected_v2:
+        fail("preserved v2 boot/out/SHA256SUMS does not match pinned archival artifacts")
     for name, digest in published.items():
         path = boot_out / name
         if not path.is_file():
-            fail(f"missing current boot artifact {path.relative_to(ROOT)}")
+            fail(f"missing preserved v2 archival artifact {path.relative_to(ROOT)}")
         elif sha256_file(path) != digest:
-            fail(f"current boot hash mismatch for {name}")
+            fail(f"preserved v2 archival hash mismatch for {name}")
     if not FAILURES or all("boot" not in f for f in FAILURES):
-        ok("v2 boot artifacts match boot/out/SHA256SUMS and expected-sha256sums")
+        ok("preserved v2 archival artifacts match pinned boot/out/SHA256SUMS and expected-sha256sums")
 
     # Historical v1 preserved separately and never substituted.
     legacy = boot_out / "legacy-v1"
@@ -507,7 +515,7 @@ def check_boot() -> None:
             if not path.is_file() or sha256_file(path) != digest:
                 fail(f"legacy-v1 artifact missing/mismatched: {name}")
         if legacy_sums.get("boot-image.elf") == published.get("boot-image.elf"):
-            fail("legacy-v1 artifact equals current v2 artifact")
+            fail("legacy-v1 artifact equals preserved v2 archival artifact")
         else:
             ok("legacy v1 artifacts preserved separately and hash-verified")
 
@@ -517,28 +525,28 @@ def check_boot() -> None:
         data = image.read_bytes()
         pdata = payload.read_bytes()
         if len(data) < 64 or data[:4] != b"\x7fELF" or (data[4], data[5]) != (1, 1):
-            fail("current boot-image.elf is not ELF32 little-endian")
+            fail("preserved v2 boot-image.elf is not ELF32 little-endian")
         else:
             e_type, e_machine = struct.unpack_from("<HH", data, 16)
             if (e_type, e_machine) != (2, 3):
-                fail("current boot-image.elf is not ET_EXEC i386")
+                fail("preserved v2 boot-image.elf is not ET_EXEC i386")
             else:
-                ok("current boot-image.elf is ELF32 ET_EXEC i386")
+                ok("preserved v2 boot-image.elf is ELF32 ET_EXEC i386")
         if len(pdata) < 64 or pdata[:4] != b"\x7fELF" or (pdata[4], pdata[5]) != (2, 1):
-            fail("current kernel-payload.elf is not ELF64 little-endian")
+            fail("preserved v2 kernel-payload.elf is not ELF64 little-endian")
         else:
             ptype, pmachine = struct.unpack_from("<HH", pdata, 16)
             if (ptype, pmachine) != (2, 62):
-                fail("current kernel-payload.elf is not ET_EXEC x86-64")
+                fail("preserved v2 kernel-payload.elf is not ET_EXEC x86-64")
             else:
-                ok("current kernel-payload.elf is ELF64 ET_EXEC x86-64")
+                ok("preserved v2 kernel-payload.elf is ELF64 ET_EXEC x86-64")
         for name, blob in (("boot-image.elf", data), ("kernel-payload.elf", pdata)):
             if any(tok in blob.lower() for tok in (b"libc.so", b"ld-linux", b"glibc")):
-                fail(f"current {name} contains forbidden libc/loader strings")
+                fail(f"preserved v2 {name} contains forbidden libc/loader strings")
         if b"\x0f\x05" in pdata or b"\x0f\x05" in data:
-            fail("current v2 boot artifacts contain literal 0f 05 syscall opcode bytes")
+            fail("preserved v2 boot artifacts contain literal 0f 05 syscall opcode bytes")
         else:
-            ok("current v2 boot artifacts contain zero literal 0f 05 syscall opcode bytes")
+            ok("preserved v2 boot artifacts contain zero literal 0f 05 syscall opcode bytes")
         # Check PT_DYNAMIC absence on image.
         phoff = struct.unpack_from("<I", data, 28)[0]
         phentsize, phnum = struct.unpack_from("<HH", data, 42)
@@ -548,9 +556,9 @@ def check_boot() -> None:
             if off + 4 <= len(data) and struct.unpack_from("<I", data, off)[0] == 2:
                 dynamic = True
         if dynamic:
-            fail("current boot-image.elf has PT_DYNAMIC")
+            fail("preserved v2 boot-image.elf has PT_DYNAMIC")
         else:
-            ok("current boot-image.elf has no PT_DYNAMIC segment")
+            ok("preserved v2 boot-image.elf has no PT_DYNAMIC segment")
 
     legacy_payload = legacy / "kernel-payload.elf"
     if legacy_payload.is_file():
@@ -588,9 +596,9 @@ def check_boot() -> None:
         (followup, ("Remaining hardening/runtime issues",), "v2 runtime follow-up"),
     ):
         if path.is_file():
-            text = path.read_text(encoding="utf-8")
+            text = " ".join(path.read_text(encoding="utf-8").lower().split())
             for phrase in phrases:
-                if phrase.lower() not in text.lower():
+                if " ".join(phrase.lower().split()) not in text:
                     fail(f"{label} missing anchor: {phrase}")
     for name in ("v2-test-run.txt", "v2-static-hardening.txt", "v2-provenance.txt", "v2-artifacts.txt", "v2-qemu-manual.txt"):
         if not (ROOT / "boot" / "evidence" / name).is_file():
@@ -622,6 +630,205 @@ def check_boot() -> None:
         if p.is_file() and p.stat().st_size != 0:
             fail(f"v2 heavy rerun {drift} is non-empty")
     ok("v2 static review, independent warm rerun (cold provisioning pending), runtime-followup, handoff, and preserved historical v1/prior-heavy evidence present")
+
+    # Preserved v2 source snapshot (archival reproduction input, distinct from v3 source).
+    v2_source = ROOT / "boot" / "evidence" / "v2-source"
+    v2_source_sums = v2_source / "SHA256SUMS"
+    v2_source_pin = "bc5ec93e59e546adcf2ea72ace4c3cf00b262ef98757e2a07dfc8436468f642e"
+    if not v2_source_sums.is_file():
+        fail("missing boot/evidence/v2-source/SHA256SUMS")
+    elif sha256_file(v2_source_sums) != v2_source_pin:
+        fail("preserved v2 source snapshot manifest pin changed/tampered")
+    else:
+        source_entries = parse_sums(v2_source_sums)
+        required_source = {
+            "boot/kernel/main.blood",
+            "boot/kernel/memory.blood",
+            "boot/test.sh",
+            "boot/expected-sha256sums",
+            "toolchain/boot_emit/main.blood",
+            "toolchain/scripts/provision_patched_toolchain.sh",
+            "toolchain/patches/blood-freestanding.patch",
+        }
+        if not required_source.issubset(source_entries):
+            fail(f"preserved v2 source snapshot missing required entries: {sorted(required_source - set(source_entries))}")
+        bad_src = []
+        for rel, digest in source_entries.items():
+            p = v2_source / rel
+            if not rel or rel.startswith("/") or ".." in Path(rel).parts or not p.is_file() or sha256_file(p) != digest:
+                bad_src.append(rel)
+        if bad_src:
+            fail(f"preserved v2 source snapshot hashes mismatch/tamper: {bad_src[:3]}")
+        else:
+            ok(f"preserved v2 archival source snapshot hashes verified ({len(source_entries)} files)")
+
+    # Current local v3 candidate: separate pins/paths from preserved v2 archive.
+    v3_out = boot_out / "v3"
+    v3_expected_path = ROOT / "boot" / "expected-sha256sums.v3"
+    v3_sums_path = v3_out / "SHA256SUMS"
+    v3_manifest_pin = "321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790"
+    expected_v3 = {
+        "boot-image.elf": "bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988",
+        "kernel-payload.elf": "67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6",
+    }
+    for path in (v3_expected_path, v3_sums_path):
+        if not path.is_file():
+            fail(f"missing v3 candidate pin artifact {path.relative_to(ROOT)}")
+        elif sha256_file(path) != v3_manifest_pin:
+            fail(f"v3 candidate manifest pin changed/tampered: {path.relative_to(ROOT)}")
+    if v3_expected_path.is_file() and v3_sums_path.is_file():
+        v3_published = parse_sums(v3_sums_path)
+        v3_expected = parse_sums(v3_expected_path)
+        if v3_published != v3_expected or v3_published != expected_v3:
+            fail("v3 candidate boot/out/v3/SHA256SUMS does not match expected-sha256sums.v3 pins")
+        for name, digest in expected_v3.items():
+            path = v3_out / name
+            if not path.is_file():
+                fail(f"missing v3 candidate artifact boot/out/v3/{name}")
+            elif sha256_file(path) != digest:
+                fail(f"v3 candidate artifact hash mismatch: {name}")
+        if v3_published.get("boot-image.elf") == published.get("boot-image.elf"):
+            fail("v3 candidate artifact equals preserved v2 archival artifact")
+        else:
+            ok("v3 candidate artifacts match expected-sha256sums.v3, separate from preserved v2 archive")
+        v3_image = v3_out / "boot-image.elf"
+        v3_payload = v3_out / "kernel-payload.elf"
+        if v3_image.is_file() and v3_payload.is_file():
+            data = v3_image.read_bytes()
+            pdata = v3_payload.read_bytes()
+            if len(data) < 64 or data[:4] != b"\x7fELF" or (data[4], data[5]) != (1, 1):
+                fail("v3 boot-image.elf is not ELF32 little-endian")
+            else:
+                e_type, e_machine = struct.unpack_from("<HH", data, 16)
+                if (e_type, e_machine) != (2, 3):
+                    fail("v3 boot-image.elf is not ET_EXEC i386")
+                else:
+                    ok("v3 candidate boot-image.elf is ELF32 ET_EXEC i386")
+            if len(pdata) < 64 or pdata[:4] != b"\x7fELF" or (pdata[4], pdata[5]) != (2, 1):
+                fail("v3 kernel-payload.elf is not ELF64 little-endian")
+            else:
+                ptype, pmachine = struct.unpack_from("<HH", pdata, 16)
+                if (ptype, pmachine) != (2, 62):
+                    fail("v3 kernel-payload.elf is not ET_EXEC x86-64")
+                else:
+                    ok("v3 candidate kernel-payload.elf is ELF64 ET_EXEC x86-64")
+            for name, blob in (("boot-image.elf", data), ("kernel-payload.elf", pdata)):
+                if any(tok in blob.lower() for tok in (b"libc.so", b"ld-linux", b"glibc")):
+                    fail(f"v3 candidate {name} contains forbidden libc/loader strings")
+            if b"\x0f\x05" in pdata or b"\x0f\x05" in data:
+                fail("v3 candidate artifacts contain literal 0f 05 syscall opcode bytes")
+            else:
+                ok("v3 candidate artifacts contain zero literal 0f 05 syscall opcode bytes")
+            phoff = struct.unpack_from("<I", data, 28)[0]
+            phentsize, phnum = struct.unpack_from("<HH", data, 42)
+            dynamic = any(
+                phoff + i * phentsize + 4 <= len(data)
+                and struct.unpack_from("<I", data, phoff + i * phentsize)[0] == 2
+                for i in range(phnum)
+            )
+            if dynamic:
+                fail("v3 boot-image.elf has PT_DYNAMIC")
+            else:
+                ok("v3 candidate boot-image.elf has no PT_DYNAMIC segment")
+
+    # Handoff, W^X spec, self-run own-check labels, and static-review-only correction record.
+    v3_handoff = ROOT / "boot" / "V3-INTEGRATION-HANDOFF.md"
+    v3_summary = ROOT / "boot" / "evidence" / "v3-acceptance" / "SUMMARY.md"
+    v3_review = ROOT / "verification" / "boot" / "v3" / "REPORT.md"
+    v3_wx_spec = ROOT / "boot" / "hardening-specs" / "01-full-wx-page-permissions.md"
+    for path, phrases, label in (
+        (
+            v3_handoff,
+            (
+                "Preserved v2 (evaluation paths unchanged)",
+                "Integrated v3 candidate paths/pins",
+                "Static correction pass after independent v3 review",
+                "heavy rerun remains deferred",
+                "independent v3 review remains pending",
+            ),
+            "v3 integration handoff",
+        ),
+        (
+            v3_wx_spec,
+            ("Full W^X page permissions", "effective RW", "RW+NX", "IDT page is R+NX", "no-W+X invariant"),
+            "v3 W^X hardening spec",
+        ),
+        (
+            v3_summary,
+            ("not an independent review", "87 PASS / 0 FAIL", "53 PASS / 0 FAIL", "offline synthetic early-map"),
+            "v3 self-run acceptance summary",
+        ),
+        (
+            v3_review,
+            (
+                "95 PASS / 0 FAIL",
+                "no effective W+X anywhere",
+                "Gated runtime result (sole heavy slot, isolated copy, warm toolchain)",
+                "88 PASS / 0 FAIL",
+                "81/81 PASS",
+                "no cold provisioning",
+                "offline early-map reference model 15/15 pass",
+                "offline model only, not a booted early-map guest harness",
+                "Remaining actionable correction",
+            ),
+            "v3 independent static+warm review",
+        ),
+    ):
+        if not path.is_file():
+            fail(f"missing {path.relative_to(ROOT)}")
+        else:
+            text = " ".join(path.read_text(encoding="utf-8").lower().split())
+            for phrase in phrases:
+                if " ".join(phrase.lower().split()) not in text:
+                    fail(f"{label} missing anchor: {phrase}")
+    correction_pins = {
+        "boot/test.sh": "70dcd9f53b467179e51875d44bc136769932f2a6c51dd41d316bbdec67bf6f6e",
+        "boot/tests/hardening/qemu_status.py": "89a082187721598602eebae3b87a85a68716d71d2858078bd364051644bdb5a5",
+        "boot/tests/hardening/qemu_status_regression.py": "5cf33f0afaee0534c8a0273ffca4f289a21e201a769ab61419652e202dd0926a",
+        "boot/tests/hardening/check_emitted_wx.py": "ce382c6a3ec546bdab01b8bb26444b463779d7b9ab3705ff8ba0586d02438ac0",
+        "boot/hardening-specs/01-full-wx-page-permissions.md": "a03d9d2f71f28d862b3b2e99a0a3524ad93ccf8c2d64602591bc575afe7d2eab",
+        "boot/evidence/v3-acceptance/SUMMARY.md": "4499245a29347e2ee6169a8b09f446d1fb69ddb9e89ba6b5c932d9a15fff26f2",
+    }
+    for rel, pin in correction_pins.items():
+        p = ROOT / rel
+        if not p.is_file() or sha256_file(p) != pin:
+            fail(f"v3 static correction pin mismatch/tamper: {rel}")
+    v3_evidence = ROOT / "verification" / "boot" / "v3" / "evidence"
+    v3_static_log = v3_evidence / "static-checks.log"
+    v3_runtime_log = v3_evidence / "gated-runtime.log"
+    for path, phrases, label in (
+        (
+            v3_static_log,
+            ("independent_v3_static: 0 failure(s)", "early_map_fixture_tests_ok: 15 cases"),
+            "v3 independent static evidence log",
+        ),
+        (
+            v3_runtime_log,
+            (
+                "boot/test: 88 passed, 0 failed",
+                "independent_v3_runtime: 81/81 checks passed; failures=0",
+                "early-map offline synthetic reference cases",
+            ),
+            "v3 independent gated warm runtime evidence log",
+        ),
+    ):
+        if not path.is_file():
+            fail(f"missing {path.relative_to(ROOT)}")
+        else:
+            text = " ".join(path.read_text(encoding="utf-8").lower().split())
+            for phrase in phrases:
+                if " ".join(phrase.lower().split()) not in text:
+                    fail(f"{label} missing anchor: {phrase}")
+    ok(
+        "v3 independent static/warm report and evidence logs verified; warm toolchain only, "
+        "no cold provisioning, offline 15/15 early-map model distinct from booted guest harness"
+    )
+    boot_test_text = (ROOT / "boot" / "test.sh").read_text(encoding="utf-8") if (ROOT / "boot" / "test.sh").is_file() else ""
+    for marker in ('OUT="$ROOT/boot/out/v3"', 'EXPECTED_HASHES="$ROOT/boot/expected-sha256sums.v3"', "v2 artifacts/pins/evidence remain preserved unchanged"):
+        if marker not in boot_test_text:
+            fail(f"boot/test.sh missing v2/v3 version-separation marker: {marker}")
+    if not FAILURES or all("v3" not in f for f in FAILURES):
+        ok("v3 handoff, W^X spec, self-run own-check labels, static-review corrections, and v2/v3 separation verified")
 
     mem_a = ROOT / "components" / "memory" / "memory.blood"
     mem_b = ROOT / "boot" / "kernel" / "memory.blood"
@@ -1149,6 +1356,62 @@ def check_verification_reports() -> None:
     ok("introspection REPORT/RECHECK/VERDICT chain and preserved/current evidence hashes present")
 
 
+def check_recent_models() -> None:
+    """Verify recently recorded independent host-model component evidence scopes."""
+    model_specs = (
+        (
+            "IPC host-model verification",
+            ROOT / "verification" / "ipc" / "README.md",
+            ("7/7 vm tests passed", "host-process model evidence only", "not kernel/syscall/wire abi"),
+            (ROOT / "verification" / "ipc" / "evidence" / "test-run.log",),
+        ),
+        (
+            "journal host-model verification",
+            ROOT / "verification" / "journal" / "README.md",
+            ("5/5 vm tests passed", "host byte-model evidence only", "not a block device"),
+            (ROOT / "verification" / "journal" / "evidence" / "test-run.log",),
+        ),
+        (
+            "scheduler host-model verification",
+            ROOT / "verification" / "scheduler" / "README.md",
+            ("5/5", "host blood vm", "logical-clock model", "no kernel/preemption"),
+            (ROOT / "verification" / "scheduler" / "evidence" / "test-run.log",),
+        ),
+        (
+            "VFS host-model verification",
+            ROOT / "verification" / "vfs" / "README.md",
+            ("8/8", "host-process model tests only", "not kernel/vfs conformance"),
+            (ROOT / "verification" / "vfs" / "evidence" / "test-run.log",),
+        ),
+        (
+            "VM mapping-plan host-model verification",
+            ROOT / "verification" / "vm" / "REPORT.md",
+            ("46/46 tests", "host-process mapping-plan model evidence only", "not mapping/page-table"),
+            (
+                ROOT / "verification" / "vm" / "evidence" / "summary.txt",
+                ROOT / "verification" / "vm" / "evidence" / "independent-vm.log",
+                ROOT / "verification" / "vm" / "evidence" / "inputs-unchanged.log",
+            ),
+        ),
+    )
+    bad = []
+    for label, report, phrases, evidence in model_specs:
+        if not report.is_file():
+            bad.append(f"missing {report.relative_to(ROOT)}")
+            continue
+        text = " ".join(report.read_text(encoding="utf-8").lower().split())
+        for phrase in phrases:
+            if " ".join(phrase.lower().split()) not in text:
+                bad.append(f"{label} missing anchor: {phrase}")
+        for p in evidence:
+            if not p.is_file():
+                bad.append(f"{label} missing evidence {p.relative_to(ROOT)}")
+    if bad:
+        fail(f"recent host-model evidence checks failed: {bad[:4]}")
+    else:
+        ok("recent IPC/journal/scheduler/VFS/VM independent host-model reports, scope limits, and evidence verified")
+
+
 def check_status_links_and_wording() -> None:
     status = ROOT / "coordination" / "status.json"
     roots = ROOT / "coordination" / "root-causes.json"
@@ -1180,6 +1443,19 @@ def check_status_links_and_wording() -> None:
         for token in (
             "V2-STATIC-REVIEW.md",
             "V2-HEAVY-RERUN.md",
+            "V3-INTEGRATION-HANDOFF.md",
+            "v3-acceptance/SUMMARY.md",
+            "verification/boot/v3/REPORT.md",
+            "88 PASS",
+            "81/81",
+            "offline early-map",
+            "boot/evidence/v2-source/SHA256SUMS",
+            "expected-sha256sums.v3",
+            "verification/ipc/README.md",
+            "verification/journal/README.md",
+            "verification/scheduler/README.md",
+            "verification/vfs/README.md",
+            "verification/vm/REPORT.md",
             "VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json",
             "privacy-redaction-transitions.json",
             "components/introspection/README.md",
@@ -1192,9 +1468,9 @@ def check_status_links_and_wording() -> None:
                 fail(f"{doc} missing current evidence/checker token: {token}")
     for doc in ("README.md", "REFERENCES.md", "GATES.md", "PROPOSAL.md"):
         text = (ARCH / doc).read_text(encoding="utf-8")
-        if "V2-HEAVY-RERUN.md" not in text or "cold provisioning" not in text.lower():
-            fail(f"{doc} missing current warm-rerun vs pending cold-provisioning distinction")
-    ok("architecture docs reference v2 boot static/warm-rerun + pending cold provisioning, privacy redaction manifest, memory/introspection evidence, and public/hydrated checker modes")
+        if "V3-INTEGRATION-HANDOFF.md" not in text or "expected-sha256sums.v3" not in text or "v3-acceptance/SUMMARY.md" not in text:
+            fail(f"{doc} missing preserved-v2 archive vs current-v3 candidate separation tokens")
+    ok("architecture docs reference v2 archive/warm-rerun vs v3 candidate/self-run labels, privacy redaction manifest, recent host-model evidence, memory/introspection evidence, and public/hydrated checker modes")
 
     forbidden = (
         "unreachable linux",
@@ -1220,6 +1496,19 @@ def check_status_links_and_wording() -> None:
         "9014af678ac21416",
         "e81d92681efa5a77",
         "46562edcacaeec72",
+        "current v2 artifacts",
+        "current boot artifacts are a blood-emitted v2",
+        "independently verified v3 runtime",
+        "independent v3 runtime verification passed",
+        "independent v3 runtime rerun passed",
+        "v3 runtime independently verified",
+        "no independent v3 runtime",
+        "independent v3 runtime success/rerun",
+        "independent v3 runtime rerun are pending",
+        "post-correction review pending",
+        "post-correction review also pending",
+        "heavy rerun after corrections",
+        "offline early-map fixtures booted",
     )
     docs = sorted((ARCH / "adr").glob("*.md")) + sorted(ARCH.glob("*.md"))
     hits = []
@@ -1231,7 +1520,7 @@ def check_status_links_and_wording() -> None:
     if hits:
         fail(f"stale/incorrect verdict or boot wording in architecture docs: {hits[:5]}")
     else:
-        ok("architecture docs avoid legacy boot wording, stale deferred-runtime claims, and superseded open-defect verdicts")
+        ok("architecture docs avoid legacy wording, stale v2-as-current/deferred-runtime claims, unsupported v3 runtime claims, and superseded open-defect verdicts")
 
 
 def check_evaluation() -> None:
@@ -1293,6 +1582,7 @@ def main(argv=None) -> int:
     check_inventory()
     check_compatibility()
     check_verification_reports()
+    check_recent_models()
     check_status_links_and_wording()
     check_evaluation()
     if ACTIVE_MODE == "public-metadata-only":

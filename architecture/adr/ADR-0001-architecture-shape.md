@@ -18,10 +18,15 @@ promises ignore CAP/FLP. Pain points PP-1–PP-18 in
 [research/systems/pain-points.md](../../research/systems/pain-points.md) attach failures to
 specific layers. Blood is pre-alpha with known ownership-checker gaps, LLVM/Clang/libc build
 dependencies, Wasm-only freestanding, and no OS stack
-([research/blood/REPORT.md](../../research/blood/REPORT.md)). The current boot artifact is only a
-QEMU boot probe (v2 static-reviewed, historical v1 preserved separately); the memory, recovery,
-sessions, introspection, and compatibility evidence establishes narrow host model/fixture/static
-results with latest rechecks/verdicts and residual scope limits. Current mutable finding/fix
+([research/blood/REPORT.md](../../research/blood/REPORT.md)). Boot evidence separates preserved v2
+archive/source pins from current v3 candidate artifacts ([boot/V3-INTEGRATION-HANDOFF.md](../../boot/V3-INTEGRATION-HANDOFF.md)):
+v3 adds W^X spec/TSS-IST handlers with independent static 95/0 and gated warm runtime 88/0+81/81
+results on warm toolchain only; offline early-map 15/15 remains synthetic reference, not guest
+harness; cold provisioning and booted-guest early-map rejection harness remain pending, and
+historical v1 stays separate. Memory, recovery, journal, sessions, introspection, recently
+verified IPC/VM/scheduler/VFS host models, and compatibility evidence establish narrow host
+model/fixture/static/probe results with latest rechecks/verdicts and residual scope limits.
+Current mutable finding/fix
 dispositions are linked from
 [coordination/status.json](../../coordination/status.json) and
 [coordination/root-causes.json](../../coordination/root-causes.json); historical reports are

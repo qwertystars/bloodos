@@ -1538,7 +1538,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "Reference performance claims lack published harness/data/model/hardware/error taxonomy, and the current BloodOS evaluation framework records host-process baseline results, a bounded QEMU fixture, and an explicit gated warm v2 current-source integration check (current_source_v2_pass) but still lacks real OS-image VM/SSH target adapters, sealed holdout/multi-model/human protocol, booted-target evidence, and cold provisioning; frozen evaluation/results metadata is publication-sanitized and hash-pinned.",
+      "summary": "Reference performance claims lack published harness/data/model/hardware/error taxonomy, and the current frozen BloodOS evaluation framework records host-process baseline results, a bounded QEMU fixture, preserved historical legacy-v1 artifact-only mode, explicit warm v2 archived-source mode restoring only boot/evidence/v2-source/SHA256SUMS (with a one-line isolated-scratch checkout-cache compatibility shim applied only after validating the archived boot/test.sh pin; archived bytes remain pinned and shim/runtime hashes are recorded), and distinct warm v3 tracked-source mode over current tracked closure/artifacts with exact 88 controls, signal-safe QEMU/process classification, 30 fixed synthetic probes and offline early-map reference checks. Frozen results now include current_source_v2_pass and current_source_v3_pass warm integration evidence; ongoing cold provisioning/work is excluded. It still lacks real OS-image VM/SSH target adapters, sealed holdout/multi-model/human protocol, booted-target comparison and hardware qualification; warm/synthetic checks are not OS/image or equivalence results.",
       "source_ids": [],
       "evidence": [
         {
@@ -1546,27 +1546,58 @@
           "heading": "4. Published eval vs independent verification"
         },
         {
-          "path": "evaluation/README.md",
-          "heading": "Evidence labels and non-claims"
+          "path": "evaluation/README.md"
         },
         {
-          "path": "evaluation/README.md",
-          "heading": "Known gaps (see each run's report for current set)"
-        },
-        {
-          "path": "evaluation/tests/test_framework.py",
-          "symbol": "test_matched_host_baseline_comparison_and_refusals"
-        },
-        {
-          "path": "evaluation/README.md",
-          "heading": "Blood payload smoke modes (historical artifact-only vs explicit current-source check)"
+          "path": "evaluation/V2_HANDOFF.md",
+          "heading": "Evaluation entry points"
         },
         {
           "path": "evaluation/V2_HANDOFF.md",
           "heading": "Handoff evidence produced"
         },
         {
-          "path": "evaluation/results/blood-current-source-v2-check/evidence.json"
+          "path": "evaluation/V3_HANDOFF.md",
+          "heading": "Entry point and scope"
+        },
+        {
+          "path": "evaluation/V3_HANDOFF.md",
+          "heading": "Tracked source and exact pins"
+        },
+        {
+          "path": "evaluation/V3_HANDOFF.md",
+          "heading": "Heavy evidence produced"
+        },
+        {
+          "path": "evaluation/tests/test_framework.py",
+          "symbol": "test_matched_host_baseline_comparison_and_refusals"
+        },
+        {
+          "path": "evaluation/tests/test_framework.py",
+          "symbol": "test_v2_archived_snapshot_pin_and_restore"
+        },
+        {
+          "path": "evaluation/tests/test_framework.py",
+          "symbol": "test_v3_gate_required_fail_closed_no_heavy"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v2-archived-check/evidence.json"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v2-archived-check/report.md"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v2-archived-check/artifacts/isolated-boot-test.log"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v3-check/evidence.json"
+        },
+        {
+          "path": "evaluation/results/blood-current-source-v3-check/report.md"
+        },
+        {
+          "path": "evaluation/bloodos_eval/blood_smoke.py",
+          "contains": "_apply_v2_checkout_cache_compat_shim"
         }
       ],
       "tests": [
@@ -2018,7 +2049,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "components/recovery implements an actual pure Blood 104-byte version-1 record model (strict encode/decode, generation+mutable-state atomic pairing, two-slot terminal selection, replay/idempotency, deterministic torn-write simulation). Independent verification/recheck and D2-RECHECK.md confirm D1 and D2 fixed/closed at verified deterministic model scope with historical reports/probes preserved. D2-RECHECK recorded journal sequence ownership / superseded-transaction ordering unmodeled at that point; the separate components/journal model now addresses sequence ownership over actual recovery frames at host byte-model scope (independent verification pending under RC-COMP-JOURNAL-01). Recovery remains not durable storage or guest/OS recovery evidence: no block device/filesystem/journal/fsync/write-ordering/real power-cut, kernel/services/authority integration, full I3 transition/activation/migration/checkpoint engine, service handoff/stale-session runtime checks, cryptographic/tamper-evident audit, or multi-writer/crash-mid-recovery protocol; G4/MGE-6 remain open.",
+      "summary": "components/recovery implements an actual pure Blood 104-byte version-1 record model (strict encode/decode, generation+mutable-state atomic pairing, two-slot terminal selection, replay/idempotency, deterministic torn-write simulation). Independent verification/recheck and D2-RECHECK.md confirm D1 and D2 fixed/closed at verified deterministic model scope with historical reports/probes preserved. D2-RECHECK recorded journal sequence ownership / superseded-transaction ordering unmodeled at that point; the separate components/journal model now addresses sequence ownership over actual recovery frames at host byte-model scope with independent host-model verification recorded under RC-COMP-JOURNAL-01. Recovery remains not durable storage or guest/OS recovery evidence: no block device/filesystem/journal/fsync/write-ordering/real power-cut, kernel/services/authority integration, full I3 transition/activation/migration/checkpoint engine, service handoff/stale-session runtime checks, cryptographic/tamper-evident audit, or multi-writer/crash-mid-recovery protocol; G4/MGE-6 remain open.",
       "source_ids": [],
       "evidence": [
         {
@@ -3384,7 +3415,7 @@
     },
     {
       "id": "RC-BOOT-V2-01",
-      "title": "Boot v2 static/hardening findings with independent warm heavy rerun verified; cold provisioning and remaining hardening/runtime limits open",
+      "title": "Preserved boot v2 archive/pins and warm heavy rerun verified; cold provisioning and remaining hardening/runtime limits open",
       "category": "boot_verification_scope_finding",
       "layers": [
         "L1",
@@ -3394,7 +3425,7 @@
       ],
       "status": "open_next_iteration",
       "severity": "medium",
-      "summary": "boot/ publishes completed v2 freestanding milestone with exact v2 pins (809ddf3f.../fa6144fd..., SHA256SUMS/expected 101e3b3b...) and separate preserved historical v1 archive/evidence (7d0b9297..., 56c97a2e..., manifest 256035da...; no substitution). Static review confirms artifact/structure/handoff/page-table/provenance claims; static-hardening pass fixes provisioning full hash checks, self-gated boot/test.sh via heavy_job without nested scope, required memory mirror, staged/verified publication and legacy/guard docs. Independent warm heavy rerun verification/boot/V2-HEAVY-RERUN.md now records actual verified scope: heavy_job wrapper exit 0, full boot/test.sh 53/53 in 33s under the verified scope with no nested scope, source inputs byte-unchanged, warm provisioned toolchain validated unchanged with no cold provisioning invocation, rebuilt v2 artifacts matching pins and separate from legacy v1, all independent QEMU outcomes exact (positive 64/96/128M=85, negative 83, overflow trap 3, skip-call 1, hang 124, raw ELF64 rejection 1+PVH), plus GDB-confirmed handoff magic/count/EBX, bitmap before/after words, trap handler and page-table permissions. Still pending: cold provisioning/build from tarball+patch reproducibility, and remaining hardening/runtime limits (boot/IDT RWX huge page, MAPPED_LIMIT/raw-pointer trust, partial multi-page probe coverage, emitter details, unhandled guard #PF handler) in boot/V2-RUNTIME-FOLLOWUP.md. No general OS/kernel/userland/hardware/serial claim.",
+      "summary": "Preserved v2 archive remains unchanged at top-level boot/out/boot-image.elf, boot/out/kernel-payload.elf, boot/out/SHA256SUMS and boot/expected-sha256sums (809ddf3f..., fa6144fd..., SHA256SUMS/expected 101e3b3b...) with frozen v2 source snapshot boot/evidence/v2-source/ (manifest bc5ec93e...) and separate historical v1 archive (7d0b9297..., 56c97a2e..., manifest 256035da...; no substitution). Static review confirms v2 artifact/structure/handoff/page-table/provenance claims; static-hardening pass fixes provisioning full hash checks, self-gated boot/test.sh via heavy_job without nested scope, required memory mirror, staged/verified publication and docs. Independent warm heavy rerun verification/boot/V2-HEAVY-RERUN.md records verified scope against v2 pins: heavy_job exit 0, boot/test.sh 53/53 in 33s, source unchanged, warm toolchain unchanged (no cold provisioning), all independent QEMU outcomes exact and GDB handoff/bitmap/trap/page-table checks. Current tracked boot source/artifacts are now the additive local v3 candidate at boot/out/v3 (RC-BOOT-V3-01); v2 evaluation paths remain preserved. Still pending: cold provisioning/build from tarball+patch reproducibility and remaining v2 hardening/runtime limits in boot/V2-RUNTIME-FOLLOWUP.md. No general OS/kernel/userland/hardware/serial claim.",
       "source_ids": [],
       "evidence": [
         {
@@ -3502,6 +3533,17 @@
         },
         {
           "path": "verification/boot/v2-heavy-rerun-evidence/warm-drift.diff"
+        },
+        {
+          "path": "boot/V3-INTEGRATION-HANDOFF.md",
+          "heading": "Preserved v2 (evaluation paths unchanged)"
+        },
+        {
+          "path": "boot/V3-INTEGRATION-HANDOFF.md",
+          "heading": "Integrated v3 candidate paths/pins"
+        },
+        {
+          "path": "boot/evidence/v2-source/SHA256SUMS"
         }
       ],
       "tests": [
@@ -3534,7 +3576,8 @@
       "closure_criteria": [
         "Independent verifier re-runs boot/test.sh and v2 artifact/QEMU controls against pinned inputs, preserves historical v1 reports/evidence, and updates verification/boot evidence without claiming general OS/kernel/hardware behavior (warm heavy rerun is recorded in verification/boot/V2-HEAVY-RERUN.md).",
         "v2 and legacy-v1 exact artifact pins stay separate in orchestration/validation; neither substitutes for the other.",
-        "Cold provisioning/build from pinned tarball+patch is reproducibly verified under the memory-safe heavy gate, and remaining hardening/runtime items listed in boot/V2-RUNTIME-FOLLOWUP.md are resolved or explicitly bounded before any next kernel/OS/hardware claim."
+        "Cold provisioning/build from pinned tarball+patch is reproducibly verified under the memory-safe heavy gate, and remaining hardening/runtime items listed in boot/V2-RUNTIME-FOLLOWUP.md are resolved or explicitly bounded before any next kernel/OS/hardware claim.",
+        "Preserved v2 archive, pins, frozen source snapshot and historical evidence remain byte-preserved and distinct from the additive v3 candidate and legacy-v1 archive; current v3 work is tracked separately under RC-BOOT-V3-01."
       ],
       "related": [
         "RC-BOOT-01",
@@ -3542,7 +3585,8 @@
         "RC-BOOT-03",
         "RC-BOOT-04",
         "RC-BLOOD-03",
-        "RC-BLOOD-04"
+        "RC-BLOOD-04",
+        "RC-BOOT-V3-01"
       ]
     },
     {
@@ -3776,7 +3820,7 @@
     },
     {
       "id": "RC-COMP-IPC-01",
-      "title": "IPC capability endpoint/message-queue model is host-process mechanism policy only with no kernel enforcement or independent verification",
+      "title": "IPC capability endpoint/message-queue model is host-process mechanism policy only with no kernel enforcement despite independent model verification",
       "category": "component_model_scope_gap",
       "layers": [
         "L3",
@@ -3786,7 +3830,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "components/ipc implements an actual pure Blood no-heap bounded endpoint/handle/message/wait model with capability rights/attenuation/revocation lineage, generation-gated slot reuse, inline payload/FIFO ownership and quotas, passive wait/cancel tokens, failure-atomic teardown with one-shot injected fault, and structural audit. Lane evidence records static hygiene, pinned Blood check/lint, host VM tests, and standalone direct-x64 demo/static-binary checks. Independent verification is pending. It is mechanism-policy model evidence only: no kernel/syscall/wire ABI, authenticated actor identity, kernel serialization/locking, scheduler/wait policy, real blocking/concurrency, booted guest, performance/security proof, or I2/I5/G3/G6 conformance.",
+      "summary": "components/ipc implements an actual pure Blood no-heap bounded endpoint/handle/message/wait model with capability rights/attenuation/revocation lineage, generation-gated slot reuse, inline payload/FIFO ownership and quotas, passive wait/cancel tokens, failure-atomic teardown with one-shot injected fault, and structural audit. Lane evidence records static hygiene, pinned Blood check/lint, host VM tests, and standalone direct-x64 demo/static-binary checks. Independent verification verification/ipc/README.md records a gated 7/7 host Blood VM suite (attenuated handles/holder isolation, cross-endpoint stale reuse, quotas/table limits atomicity, revoked blocked waits, cancellation interleavings, and authorized endpoint-qualified one-shot teardown fault) and keeps one low-severity model observation explicit; no component logic was changed for it. The model-verification gap is closed at host-process scope, but RC-COMP-IPC-01 stays open for enforcement: no kernel/syscall/wire ABI, authenticated actor identity, kernel serialization/locking, scheduler/wait dispatch, real blocking/concurrency, booted guest, performance/security proof, or I2/I5/G3/G6 conformance.",
       "source_ids": [],
       "evidence": [
         {
@@ -3819,6 +3863,23 @@
         },
         {
           "path": "components/ipc/test.sh"
+        },
+        {
+          "path": "verification/ipc/README.md"
+        },
+        {
+          "path": "verification/ipc/README.md",
+          "heading": "Independent static review notes"
+        },
+        {
+          "path": "verification/ipc/evidence/test-run.log",
+          "contains": "passed=7 failed=0"
+        },
+        {
+          "path": "verification/ipc/tests/independent_tests.blood"
+        },
+        {
+          "path": "verification/ipc/evidence/README.md"
         }
       ],
       "tests": [
@@ -3838,16 +3899,41 @@
           "state": "present"
         },
         {
-          "path": "verification/ipc/tests/independent_conformance_tests.blood",
-          "contains": "independent IPC conformance",
+          "path": "components/ipc/test.sh",
+          "contains": "ipc/test: all checks passed",
+          "state": "present"
+        },
+        {
+          "path": "verification/ipc/tests/independent_tests.blood",
+          "contains": "independent attenuated handles enforce subset rights and holder isolation",
+          "state": "present"
+        },
+        {
+          "path": "verification/ipc/tests/independent_tests.blood",
+          "contains": "independent bounded message, word, and queue quotas fail atomically",
+          "state": "present"
+        },
+        {
+          "path": "verification/ipc/tests/independent_tests.blood",
+          "contains": "independent teardown fault is one-shot, authorized, and endpoint-qualified",
+          "state": "present"
+        },
+        {
+          "path": "verification/ipc/evidence/test-run.log",
+          "contains": "passed=7 failed=0",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_ipc_enforcement.py",
+          "symbol": "test_ipc_enforcement_authenticated_kernel_and_guest_conformance",
           "state": "required",
-          "purpose": "Independent model verification still required: reproduce capability/authority, quota/atomicity, stale-generation, wait/cancel/teardown, and audit behavior under adversarial interleavings; then kernel/scheduler/syscall enforcement tests on booted targets."
+          "purpose": "Enforcement still required: authenticated actors, kernel serialization/enforcement, scheduler wait dispatch, syscall/wire ABI and real concurrent/guest tests on booted targets; host model verification cannot establish security or kernel behavior."
         }
       ],
       "closure_criteria": [
-        "Independent verification reproduces the IPC model and adversarially checks capability attenuation/revocation, stale generation reuse, payload/queue/quota atomicity, wait/cancel/teardown, injections, and audit behavior without claiming enforcement.",
-        "A kernel/scheduler integration serializes operations with authenticated actor identity, enforces handle provenance/lifetime outside the model, and implements wait dispatch and teardown without ambient authority bypass.",
-        "Wire/syscall ABI schema/version negotiation and confinement/security tests exist for any real IPC interface; measured integration and booted-target behavior replace model-only evidence."
+        "Independent host-process model verification is recorded (7/7) and preserves its low-severity fault-injection model observation; it does not establish enforcement.",
+        "A kernel/scheduler integration serializes operations with authenticated actor identity, enforces handle provenance/lifetime outside the model, and implements wait dispatch/teardown without ambient authority bypass.",
+        "Wire/syscall ABI version negotiation and confinement/security tests exist for any real IPC interface; measured integration and booted-target behavior replace model-only evidence."
       ],
       "related": [
         "RC-CROSS-AGENT-01",
@@ -3857,7 +3943,7 @@
     },
     {
       "id": "RC-COMP-JOURNAL-01",
-      "title": "Journal sequence-ownership model is host byte-model policy over recovery frames only with no durable storage or independent verification",
+      "title": "Journal sequence-ownership model is host byte-model policy over recovery frames with independent model verification but no durable storage or enforcement",
       "category": "component_model_scope_gap",
       "layers": [
         "L3",
@@ -3867,7 +3953,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "components/journal implements a pure Blood no-std sequence-ownership layer over actual components/recovery frames via a local package dependency; it never duplicates recovery encode/decode/recover/check_replay. It models monotonic base-sequence claims/ownership, bounded status transitions, superseded-transaction refusal where generic recovery replay still returns Fresh, optimistic writer conflicts, explicit rollback to an older verified terminal pair, failed/recovery-marker repair, and deterministic simulated torn writes at every serialized transition boundary. Lane test.sh stages journal and unchanged recovery package sources in private .bloodos scratch and records pinned check/lint, 12 host VM byte-model tests, and journal demo. Independent verification is pending. No durable storage, block device/filesystem/journal file, fsync/write ordering, atomic sector, real concurrency/locking, power-cut, guest boot, cryptographic tamper evidence, unbounded history, checkpoint/data restore, or G4/G3/G6 evidence exists.",
+      "summary": "components/journal implements a pure Blood no-std sequence-ownership layer over actual components/recovery frames via a local package dependency; it never duplicates recovery encode/decode/recover/check_replay. It models monotonic base-sequence claims/ownership, bounded status transitions, superseded-transaction refusal where generic recovery replay still returns Fresh, optimistic writer conflicts, explicit rollback to an older verified terminal pair, failed/recovery-marker repair, and deterministic simulated torn writes. Lane test.sh stages journal and unchanged recovery package sources in private .bloodos scratch and records pinned check/lint, 12 host VM byte-model tests, and demo. Independent verification verification/journal/README.md records a gated 5/5 host Blood VM conformance suite over actual recovery slots (stale writers, u64 exhaustion, verified-target rollback, two-slot history eviction, and consecutive interrupted updates tested at every byte tear); a verification-test annotation defect was fixed without component changes. Model-verification gap is closed at host byte-model scope, but RC-COMP-JOURNAL-01 stays open: no durable storage, block device/filesystem/journal file, fsync/write ordering, atomic sector, real concurrency/locking, power-cut, guest boot, cryptographic tamper evidence, unbounded history, checkpoint/data restore, enforcement, or G4/G3/G6 evidence exists.",
       "source_ids": [],
       "evidence": [
         {
@@ -3896,6 +3982,23 @@
         },
         {
           "path": "components/journal/test.sh"
+        },
+        {
+          "path": "verification/journal/README.md"
+        },
+        {
+          "path": "verification/journal/README.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "verification/journal/evidence/test-run.log",
+          "contains": "passed=5 failed=0"
+        },
+        {
+          "path": "verification/journal/tests/conformance_tests.blood"
+        },
+        {
+          "path": "verification/journal/evidence/README.md"
         }
       ],
       "tests": [
@@ -3915,14 +4018,39 @@
           "state": "present"
         },
         {
-          "path": "verification/journal/tests/independent_conformance_tests.blood",
-          "contains": "independent journal conformance",
+          "path": "components/journal/test.sh",
+          "contains": "journal_layer: sequence ownership",
+          "state": "present"
+        },
+        {
+          "path": "verification/journal/tests/conformance_tests.blood",
+          "contains": "conformance: concurrent stale writers lose on new, continuation, and rollback bases",
+          "state": "present"
+        },
+        {
+          "path": "verification/journal/tests/conformance_tests.blood",
+          "contains": "conformance: sequence exhaustion at u64 max never wraps for claim, append, advance, or rollback",
+          "state": "present"
+        },
+        {
+          "path": "verification/journal/tests/conformance_tests.blood",
+          "contains": "conformance: consecutive interrupted updates repaired by rollback preserve baseline at every byte tear",
+          "state": "present"
+        },
+        {
+          "path": "verification/journal/evidence/test-run.log",
+          "contains": "passed=5 failed=0",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_journal_durability.py",
+          "symbol": "test_journal_durable_storage_power_loss_and_enforcement",
           "state": "required",
-          "purpose": "Independent model verification still required: reproduce sequence ownership, superseded-marker refusal, optimistic conflict, rollback target validation, torn-write matrix, and explicit durable-storage non-claims; add booted storage/power-cut/fault-injection verification when a real journal target exists."
+          "purpose": "Durability/integration still required: real persistent storage/FS journal with fsync/barrier/atomic-sector assumptions, interrupted-write/crash/power-loss recovery, authenticated multi-writer locking, tamper-evident provenance, and booted-target tests (G4/G3/G6)."
         }
       ],
       "closure_criteria": [
-        "Independent verification reproduces the journal sequence-ownership model and adversarially checks recovery-layer reuse, superseded transactions, writer conflicts, rollback targets, and every serialized torn-write boundary while preserving recovery/source evidence.",
+        "Independent host byte-model verification is recorded (5/5) and preserves the explicit two-slot history/replay and non-durability boundaries.",
         "A real durable storage/FS journal implementation integrates the ownership model with documented fsync/barrier/ordering and atomic-sector assumptions and passes interrupted-write, crash/power-loss, and restore/migration tests on booted targets.",
         "Authenticated writer identity, multi-writer synchronization, tamper-evident/audit provenance, and bounded/checkpoint restore semantics are implemented and independently verified or explicitly remain unclaimed boundaries."
       ],
@@ -3934,7 +4062,7 @@
     },
     {
       "id": "RC-COMP-VM-01",
-      "title": "VM user mapping-plan model is host static policy consuming elf/memory contracts only with no page-table mapping or independent verification",
+      "title": "VM user mapping-plan model is host static policy consuming elf/memory contracts with independent model verification but no page-table mapping or enforcement",
       "category": "component_model_scope_gap",
       "layers": [
         "L3",
@@ -3944,7 +4072,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "components/vm implements an actual pure Blood no-heap user mapping-plan model consuming the real components/elf LoadPlan/placement/fixtures and components/memory Allocator contracts without copying or reimplementing upstream sources. It validates page-aligned map/guard descriptors, effective permission ceilings/W^X, BSS and partial-page zero-fill accounting, window/reservation/guard conflicts, and atomic physical-frame allocation with rollback under adversarial forged-plan and bitmap-boundary tests; test.sh verifies byte-identical upstream staging, pinned check/lint, host VM tests, and a Clang-free standalone direct-x64 demo/static-binary check. Independent verification is pending. No page-table/PML4 synthesis, actual mapping, payload copy, zero-fill writes, TLB/cache maintenance, relocation/linking, stack setup, teardown/unmap, hardware W^X/guard enforcement, isolation, booted-guest execution, Ubuntu compatibility, or security evidence exists.",
+      "summary": "components/vm implements an actual pure Blood no-heap user mapping-plan model consuming the real components/elf LoadPlan/placement/fixtures and components/memory Allocator contracts without copying or reimplementing upstream sources. It validates page-aligned map/guard descriptors, effective permission ceilings/W^X, BSS and partial-page zero-fill accounting, window/reservation/guard conflicts, and atomic physical-frame allocation with rollback under adversarial forged-plan and bitmap-boundary tests; test.sh verifies byte-identical upstream staging, pinned check/lint, host VM tests, and a Clang-free standalone direct-x64 demo/static-binary check. Independent verification verification/vm/REPORT.md records gated 46/46 independent VM tests (43 generated + 3 adversarial), Python oracle/static self-checks, 6/6 baseline component tests, and unchanged component/upstream inputs, with no counterexamples. Model-verification gap is closed at host mapping-plan scope, but RC-COMP-VM-01 stays open: no page-table/PML4 synthesis, actual mapping, payload copy, zero-fill writes, TLB/cache maintenance, relocation/linking, stack setup, teardown/unmap, hardware W^X/guard enforcement, isolation, booted-guest execution, loader conformance, Ubuntu compatibility, or security evidence exists.",
       "source_ids": [],
       "evidence": [
         {
@@ -3981,6 +4109,36 @@
         },
         {
           "path": "components/vm/test.sh"
+        },
+        {
+          "path": "verification/vm/REPORT.md",
+          "heading": "Prepared artifacts"
+        },
+        {
+          "path": "verification/vm/REPORT.md",
+          "heading": "Static review outcome"
+        },
+        {
+          "path": "verification/vm/REPORT.md",
+          "heading": "Authorized execution recorded"
+        },
+        {
+          "path": "verification/vm/evidence/summary.txt",
+          "contains": "RESULT: PASS"
+        },
+        {
+          "path": "verification/vm/evidence/independent-vm.log",
+          "contains": "passed=46 failed=0"
+        },
+        {
+          "path": "verification/vm/evidence/baseline-test-run.log",
+          "contains": "passed=6 failed=0"
+        },
+        {
+          "path": "verification/vm/evidence/inputs-unchanged.log"
+        },
+        {
+          "path": "verification/vm/tests/vm_adversarial_tests.blood"
         }
       ],
       "tests": [
@@ -4000,14 +4158,44 @@
           "state": "present"
         },
         {
-          "path": "verification/vm/tests/independent_conformance_tests.blood",
-          "contains": "independent VM mapping-plan conformance",
+          "path": "components/vm/test.sh",
+          "contains": "vm/test: all checks passed",
+          "state": "present"
+        },
+        {
+          "path": "verification/vm/tests/vm_adversarial_tests.blood",
+          "contains": "synthetic ELF unaligned file/BSS goes through validate, place, and prepare",
+          "state": "present"
+        },
+        {
+          "path": "verification/vm/tests/vm_adversarial_tests.blood",
+          "contains": "permissions helper rejects unsupported flags and W^X without dropping bits",
+          "state": "present"
+        },
+        {
+          "path": "verification/vm/evidence/summary.txt",
+          "contains": "RESULT: PASS",
+          "state": "present"
+        },
+        {
+          "path": "verification/vm/evidence/independent-vm.log",
+          "contains": "passed=46 failed=0",
+          "state": "present"
+        },
+        {
+          "path": "verification/vm/evidence/baseline-test-run.log",
+          "contains": "passed=6 failed=0",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_vm_mapping_enforcement.py",
+          "symbol": "test_vm_mapping_page_tables_enforced_in_guest",
           "state": "required",
-          "purpose": "Independent model verification still required: reproduce real elf/memory interface consumption, byte-identical staging, W^X/zero-fill/guard checks, and allocation rollback; then a real loader/page-table consumer must enforce mappings and permissions on booted targets."
+          "purpose": "Hardware/loader integration still required: page-table synthesis/installation, payload copy/zero-fill, W^X/guard/NX enforcement, TLB/cache maintenance, teardown/rollback, and confined booted-guest loader conformance."
         }
       ],
       "closure_criteria": [
-        "Independent verification reproduces the pure mapping-plan model and adversarially checks real upstream interface consumption, forged plans/placements, alignment, zero-fill accounting, guard/window/reservation rules, and atomic allocation rollback without claiming mapping.",
+        "Independent host mapping-plan model verification is recorded (46/46 plus 6/6 baseline) and preserves its non-mapping/non-guest scope.",
         "A page-table/loader implementation consumes MappingPlan, resolves the memory BitmapStorage backing/aliasing contract, installs mappings/guards/W^X and zero-fill in hardware, and verifies teardown/rollback and structured failures on booted targets.",
         "No compatibility/isolation/security claim relies on the model alone; runtime loader/guest/Ubuntu-compatibility and independent verification evidence are added separately."
       ],
@@ -4016,6 +4204,563 @@
         "RC-COMP-MEM-01",
         "RC-CROSS-COMPAT-01",
         "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
+      "id": "RC-BOOT-V3-01",
+      "title": "Boot v3 independent static/warm-runtime review recorded; cold provisioning, guest early-map rejection fixtures, and owner doc correction remain pending",
+      "category": "boot_verification_scope_finding",
+      "layers": [
+        "L1",
+        "L2",
+        "L3",
+        "L5",
+        "L7"
+      ],
+      "status": "open_next_iteration",
+      "severity": "high",
+      "summary": "Current tracked boot source and additive artifacts are v3 at boot/out/v3/boot-image.elf (bd5be4d7...), kernel-payload.elf (67550f54...) and SHA256SUMS pinned by boot/expected-sha256sums.v3 (321f39c9...), while preserved v2 top-level archive/pins/source snapshot (809ddf3f..., fa6144fd..., 101e3b3b...; boot/evidence/v2-source/ bc5ec93e...) and historical v1 artifacts/evidence remain separate and unchanged. Independent verification/boot/v3/REPORT.md now records: static review 95 PASS / 0 FAIL (separate ELF/page-table/GDT/TSS/IDT/handoff/probe parser and oracle), and gated runtime review under the sole heavy slot with fresh preflight and isolated snapshot using ONLY the warm provisioned toolchain (no cold provisioning): copied boot/test.sh 88 PASS / 0 FAIL, independent runtime_check.py 81/81 PASS (positive/negative/overflow/skip/hang/raw-ELF64 and signal-safe statuses), 30 fixed synthetic WX/fault probes booted in QEMU, GDB stack/trap/IST1/CR2 checks, and 15/15 offline synthetic early-map reference cases. Cold provisioning/work is excluded from this frozen publication and not claimed; no boot code/artifact defect was found; the remaining owner correction is updating hardening-spec 04 prose and adding the independent v3 report reference. Important boundaries: synthetic probes are fixed fixtures, offline early-map cases are not a booted guest early-map rejection fixture harness, prior independent GDB replay is not part of the v3 evaluation mode, and cold provisioning/build reproducibility plus hardware/serial/OS/general-kernel claims remain pending. Earlier self-run boot/evidence/v3-acceptance/ remains preserved as own-check evidence only.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "verification/boot/v3/REPORT.md",
+          "heading": "Static result"
+        },
+        {
+          "path": "verification/boot/v3/REPORT.md",
+          "heading": "Gated runtime result (sole heavy slot, isolated copy, warm toolchain)"
+        },
+        {
+          "path": "verification/boot/v3/REPORT.md",
+          "heading": "Remaining actionable correction"
+        },
+        {
+          "path": "verification/boot/v3/evidence/static-checks.log",
+          "contains": "independent_v3_static: 0 failure(s)"
+        },
+        {
+          "path": "verification/boot/v3/evidence/static-checks.log",
+          "contains": "early_map_fixture_tests_ok: 15 cases, 17 status classes"
+        },
+        {
+          "path": "verification/boot/v3/evidence/gated-runtime.log",
+          "contains": "boot/test: 88 passed, 0 failed"
+        },
+        {
+          "path": "verification/boot/v3/evidence/gated-runtime.log",
+          "contains": "independent_v3_runtime: 81/81 checks passed; failures=0"
+        },
+        {
+          "path": "verification/boot/v3/evidence/gated-runtime.log",
+          "contains": "PASS all 30 fixed synthetic probe controls ran: count=30"
+        },
+        {
+          "path": "boot/V3-INTEGRATION-HANDOFF.md",
+          "heading": "Preserved v2 (evaluation paths unchanged)"
+        },
+        {
+          "path": "boot/V3-INTEGRATION-HANDOFF.md",
+          "heading": "Integrated v3 candidate paths/pins"
+        },
+        {
+          "path": "boot/V3-INTEGRATION-HANDOFF.md",
+          "heading": "Evidence labeling"
+        },
+        {
+          "path": "boot/evidence/v3-acceptance/SUMMARY.md",
+          "heading": "Results"
+        },
+        {
+          "path": "boot/evidence/v3-acceptance/boot-test.log",
+          "contains": "boot/test: 87 passed, 0 failed"
+        },
+        {
+          "path": "boot/out/v3/SHA256SUMS"
+        },
+        {
+          "path": "boot/expected-sha256sums.v3"
+        },
+        {
+          "path": "boot/evidence/v2-source/SHA256SUMS"
+        },
+        {
+          "path": "boot/README.md",
+          "heading": "Known limits"
+        }
+      ],
+      "tests": [
+        {
+          "path": "boot/evidence/v3-acceptance/boot-test.log",
+          "contains": "boot/test: 87 passed, 0 failed",
+          "state": "present"
+        },
+        {
+          "path": "verification/boot/v3/evidence/static-checks.log",
+          "contains": "independent_v3_static: 0 failure(s)",
+          "state": "present"
+        },
+        {
+          "path": "verification/boot/v3/evidence/static-checks.log",
+          "contains": "early_map_fixture_tests_ok: 15 cases, 17 status classes",
+          "state": "present"
+        },
+        {
+          "path": "verification/boot/v3/evidence/gated-runtime.log",
+          "contains": "boot/test: 88 passed, 0 failed",
+          "state": "present"
+        },
+        {
+          "path": "verification/boot/v3/evidence/gated-runtime.log",
+          "contains": "independent_v3_runtime: 81/81 checks passed; failures=0",
+          "state": "present"
+        },
+        {
+          "path": "verification/boot/tests/test_v3_guest_early_map_rejection.py",
+          "symbol": "test_v3_guest_early_map_rejection_fixtures_booted",
+          "state": "required",
+          "purpose": "Guest fixture still deferred: compile/boot negative early-map payloads in QEMU to exercise rejection paths rather than only offline synthetic reference cases and positive guest acceptance. Fixed synthetic probe fixtures and offline early-map reference cases are distinct from this harness."
+        }
+      ],
+      "closure_criteria": [
+        "Independent static/warm-runtime review is recorded in verification/boot/v3/REPORT.md with warm-toolchain and synthetic/offline fixture boundaries distinguished; no boot code/artifact defect was found and the owner spec-04 doc correction/report reference is applied without altering preserved evidence/artifacts.",
+        "Guest QEMU early-map rejection fixtures cover the deferred rejection paths distinctly from fixed synthetic QEMU probes and offline synthetic early-map reference cases; test/control oracles reject signal/timeout false passes.",
+        "Cold provisioning/build reproducibility from pinned source/tarball+patch and remaining v3 hardening/runtime limits are resolved or explicitly bounded before any general kernel/OS/hardware/serial/equivalence claim; v2 archive and legacy-v1 evidence stay byte-preserved."
+      ],
+      "related": [
+        "RC-BOOT-01",
+        "RC-BOOT-02",
+        "RC-BOOT-03",
+        "RC-BOOT-04",
+        "RC-BOOT-V2-01",
+        "RC-BLOOD-03",
+        "RC-BLOOD-04"
+      ]
+    },
+    {
+      "id": "RC-COMP-SCHED-01",
+      "title": "Fair scheduler policy model is a host logical-clock single-runqueue model only with no kernel/preemption integration or live latency verification",
+      "category": "component_model_scope_gap",
+      "layers": [
+        "L2",
+        "L3",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "components/scheduler implements a pure Blood no-heap fixed-capacity single-runqueue policy model with fixed-point weighted vruntime, exact Linux nice weight table, monotonic min_vruntime, bounded wakeup credit, finite slice preemption, waiting-tick starvation override, generation-qualified handle staleness, atomic typed failures and audit; lane test.sh records static/check/lint, 12 host VM tests and standalone direct-x64 checks. Independent verification/scheduler/README.md records a gated 5/5 host Blood VM conformance suite over P1-P5 with no counterexamples, while generation/order exhaustion at u64::MAX remains static-review-only. Host logical-clock policy-model evidence only: no kernel/runqueue, timer/interrupt/context-switch/preemption-trap integration, SMP load balancing, cgroups/autogroups, real-time/deadline classes, wait queues/timeouts, priority inheritance, hardware enforcement, live latency, schedule enforcement, security proof, Ubuntu compatibility, or booted-guest evidence.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "components/scheduler/README.md",
+          "heading": "Model semantics"
+        },
+        {
+          "path": "components/scheduler/README.md",
+          "heading": "Explicit integration contract (future kernel/runqueue owner)"
+        },
+        {
+          "path": "components/scheduler/README.md",
+          "heading": "Build, tests, and demo"
+        },
+        {
+          "path": "components/scheduler/README.md",
+          "heading": "Limits / next work"
+        },
+        {
+          "path": "components/scheduler/HANDOFF.md",
+          "heading": "Current status (serial heavy run passed)"
+        },
+        {
+          "path": "components/scheduler/HANDOFF.md",
+          "heading": "Remaining boundaries"
+        },
+        {
+          "path": "components/scheduler/evidence/test-run.txt"
+        },
+        {
+          "path": "verification/scheduler/README.md",
+          "heading": "Derived testable properties and assumptions"
+        },
+        {
+          "path": "verification/scheduler/README.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "verification/scheduler/evidence/test-run.log",
+          "contains": "passed=5 failed=0"
+        },
+        {
+          "path": "components/scheduler/scheduler.blood"
+        },
+        {
+          "path": "components/scheduler/scheduler_tests.blood"
+        },
+        {
+          "path": "verification/scheduler/tests/conformance_tests.blood"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/scheduler/scheduler_tests.blood",
+          "contains": "config validation, nice weights, and deterministic capacity exhaustion",
+          "state": "present"
+        },
+        {
+          "path": "components/scheduler/scheduler_tests.blood",
+          "contains": "lifecycle spawn, pick, charge, yield, block, wake, exit, and explicit errors",
+          "state": "present"
+        },
+        {
+          "path": "components/scheduler/scheduler_tests.blood",
+          "contains": "equal nice tasks round-robin and weighted nice receives proportional CPU",
+          "state": "present"
+        },
+        {
+          "path": "components/scheduler/scheduler_tests.blood",
+          "contains": "starvation threshold overrides ordinary vruntime selection deterministically",
+          "state": "present"
+        },
+        {
+          "path": "components/scheduler/scheduler_tests.blood",
+          "contains": "stale handles fail closed across slot reuse and cancellation retires any state",
+          "state": "present"
+        },
+        {
+          "path": "components/scheduler/scheduler_tests.blood",
+          "contains": "randomized scheduler operations preserve invariants and stale-handle isolation",
+          "state": "present"
+        },
+        {
+          "path": "components/scheduler/test.sh",
+          "contains": "scheduler/test: all checks passed",
+          "state": "present"
+        },
+        {
+          "path": "verification/scheduler/tests/conformance_tests.blood",
+          "contains": "blocking wakeup credit is bounded, ordered, and never lowers existing vruntime",
+          "state": "present"
+        },
+        {
+          "path": "verification/scheduler/tests/conformance_tests.blood",
+          "contains": "cancellation reuse retires handles and never aliases blocked wakeups",
+          "state": "present"
+        },
+        {
+          "path": "verification/scheduler/tests/conformance_tests.blood",
+          "contains": "prolonged CPU skew is bounded by the starvation override",
+          "state": "present"
+        },
+        {
+          "path": "verification/scheduler/tests/conformance_tests.blood",
+          "contains": "finite bounds and accessible counters fail closed",
+          "state": "present"
+        },
+        {
+          "path": "verification/scheduler/tests/conformance_tests.blood",
+          "contains": "continuously runnable tasks make bounded progress under mixed weights",
+          "state": "present"
+        },
+        {
+          "path": "verification/scheduler/evidence/test-run.log",
+          "contains": "passed=5 failed=0",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_scheduler_enforcement.py",
+          "symbol": "test_scheduler_policy_enforced_with_preemption_and_guest_timing",
+          "state": "required",
+          "purpose": "Enforcement/runtime verification still required: kernel runqueue locking/timer interrupt/context-switch and preemption integration, SMP/cgroup/priority policy, and measured guest latency/starvation bounds on booted targets; caller-owned handles/wait keys must be mediated by the kernel."
+        }
+      ],
+      "closure_criteria": [
+        "Independent host model verification is recorded (5/5) with its static-only u64 counter-exhaustion caveat and no live latency/kernel claim.",
+        "A kernel/runqueue implementation integrates the model with interrupt/timer/context-switch/preemption enforcement, kernel-owned task table/handles and wait queues, locking and SMP policy, and passes booted-target scheduling/latency/starvation tests.",
+        "No OS/security/performance claim relies on the policy model alone; real workload measurements and independent verification cover preemption, fairness, isolation, and failure paths."
+      ],
+      "related": [
+        "RC-CROSS-VERIFY-01",
+        "RC-COMP-IPC-01"
+      ]
+    },
+    {
+      "id": "RC-COMP-VFS-01",
+      "title": "VFS traversal and object-handle model is bounded in-memory host policy only with no kernel VFS, persistence, concurrency, or enforcement verification",
+      "category": "component_model_scope_gap",
+      "layers": [
+        "L2",
+        "L3",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "components/vfs implements a pure Blood no-heap bounded in-memory directory traversal and object-handle model with fixed tables, generation-stale handles, rights attenuation/holder checks, Normal/Beneath/InRoot confinement, trailing-slash/final-link rules, 40-link budgets, explicit mount crossings/no_xdev, policy flags, atomic typed failures and audit; lane test.sh records static checks, 0-finding pinned Blood check/lint, 10 host VM tests, and Clang-free standalone direct-x64 checks. Independent verification/vfs/README.md records static review plus a gated 8/8 host Blood VM suite over root modes, symlink budgets, nested mounts, trailing separators, handle reuse, denial atomicity, typed errors, and policy flags; no confirmed behavioral defect was found, while observations about unreachable StaleObject/GenerationExhausted paths, nested magic-link behavior/final no-follow/no_magic corner, and create_magic_link target-right granularity remain explicit. Host in-memory model only: no kernel VFS, syscall/ABI, persistent filesystem/backing store/page cache/fsync/power-cut, unlink/rename/link, DAC/ACL/ownership enforcement, locking/concurrency/race handling, procfs/device/network objects, real inode/authority, booted guest, security proof, or Ubuntu compatibility.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "components/vfs/README.md",
+          "heading": "What is modeled"
+        },
+        {
+          "path": "components/vfs/README.md",
+          "heading": "Trusted assumptions, authority handoff, and gaps"
+        },
+        {
+          "path": "components/vfs/README.md",
+          "heading": "Files and verification"
+        },
+        {
+          "path": "components/vfs/HANDOFF.md",
+          "heading": "Current state (this task)"
+        },
+        {
+          "path": "components/vfs/HANDOFF.md",
+          "heading": "Single-slot verification (completed; rerun only with a new slot)"
+        },
+        {
+          "path": "components/vfs/HANDOFF.md",
+          "heading": "Owner gaps / follow-ups"
+        },
+        {
+          "path": "components/vfs/evidence/static-check.txt"
+        },
+        {
+          "path": "components/vfs/evidence/test-run.txt"
+        },
+        {
+          "path": "verification/vfs/README.md"
+        },
+        {
+          "path": "verification/vfs/README.md",
+          "heading": "Independent static review findings"
+        },
+        {
+          "path": "verification/vfs/evidence/test-run.log",
+          "contains": "passed=8 failed=0"
+        },
+        {
+          "path": "components/vfs/vfs.blood"
+        },
+        {
+          "path": "components/vfs/vfs_tests.blood"
+        },
+        {
+          "path": "verification/vfs/tests/independent_tests.blood"
+        },
+        {
+          "path": "verification/vfs/scripts/check_suite.py"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/vfs/vfs_tests.blood",
+          "contains": "normal traversal: dot, dotdot, repeated slashes, root clamp, trailing slash, empty",
+          "state": "present"
+        },
+        {
+          "path": "components/vfs/vfs_tests.blood",
+          "contains": "Beneath rejects absolute paths and parent escape while Normal permits escape",
+          "state": "present"
+        },
+        {
+          "path": "components/vfs/vfs_tests.blood",
+          "contains": "InRoot anchors absolute paths, absolute symlinks, and dotdot at dirfd",
+          "state": "present"
+        },
+        {
+          "path": "components/vfs/vfs_tests.blood",
+          "contains": "symlink budget bounds exact follow count, loops, and invalid policies",
+          "state": "present"
+        },
+        {
+          "path": "components/vfs/vfs_tests.blood",
+          "contains": "explicit mount boundaries, crossing counts, dotdot exit, and no_xdev",
+          "state": "present"
+        },
+        {
+          "path": "components/vfs/vfs_tests.blood",
+          "contains": "handle authority: holder checks, attenuation, grants, close, and stale reuse",
+          "state": "present"
+        },
+        {
+          "path": "components/vfs/vfs_tests.blood",
+          "contains": "creation and opening limits plus typed errors leave counts unchanged",
+          "state": "present"
+        },
+        {
+          "path": "components/vfs/vfs_tests.blood",
+          "contains": "path construction bounds and node-limit prechecks are typed and atomic",
+          "state": "present"
+        },
+        {
+          "path": "components/vfs/test.sh",
+          "contains": "vfs/test: all checks passed",
+          "state": "present"
+        },
+        {
+          "path": "verification/vfs/tests/independent_tests.blood",
+          "contains": "root boundary: Normal, Beneath, and InRoot anchoring and clamping",
+          "state": "present"
+        },
+        {
+          "path": "verification/vfs/tests/independent_tests.blood",
+          "contains": "symlink budgets: default 40 boundary, cross mode boundaries, magic sharing",
+          "state": "present"
+        },
+        {
+          "path": "verification/vfs/tests/independent_tests.blood",
+          "contains": "nested mounts: crossing counts, exits, NO_XDEV, and IN_ROOT clamp",
+          "state": "present"
+        },
+        {
+          "path": "verification/vfs/tests/independent_tests.blood",
+          "contains": "trailing separators: directory forcing and final link follow rules",
+          "state": "present"
+        },
+        {
+          "path": "verification/vfs/tests/independent_tests.blood",
+          "contains": "handle reuse: generation staleness, revocation, forging, and attenuation",
+          "state": "present"
+        },
+        {
+          "path": "verification/vfs/tests/independent_tests.blood",
+          "contains": "denial atomicity: failed mutations preserve counts, tables, and audit",
+          "state": "present"
+        },
+        {
+          "path": "verification/vfs/tests/independent_tests.blood",
+          "contains": "typed errors: configuration, path, name, policy, and right failures",
+          "state": "present"
+        },
+        {
+          "path": "verification/vfs/tests/independent_tests.blood",
+          "contains": "policy flags: symlink and magic-link denial plus final no-follow objects",
+          "state": "present"
+        },
+        {
+          "path": "verification/vfs/evidence/test-run.log",
+          "contains": "passed=8 failed=0",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_vfs_enforcement.py",
+          "symbol": "test_vfs_path_resolution_enforcement_and_persistence_on_guest",
+          "state": "required",
+          "purpose": "Kernel/persistence verification still required: kernel-protected tables/authority, authenticated principals, locking/concurrent rename/mount races, syscall/ABI policy, persistent filesystem/backing/inode operations and booted-guest enforcement tests; clarify nested magic-link/final no-follow/link-target rights semantics."
+        }
+      ],
+      "closure_criteria": [
+        "Independent host model verification is recorded (8/8 static review + tests) with model observations/unreachable-path limits explicitly preserved and no enforcement/persistence claim.",
+        "A kernel VFS implementation stores tables/authority in kernel-protected memory, mediates handles/rights with authenticated principals and locking/concurrency rules, adds persistence/unlink/rename/mount namespaces and syscall/ABI interfaces, and resolves documented model observations.",
+        "Booted-guest path-resolution, stale-handle/right/conflict race, persistence/crash, and security tests verify the integrated VFS; no OS/security/equivalence claim rests on the in-memory model."
+      ],
+      "related": [
+        "RC-CROSS-VERIFY-01",
+        "RC-CROSS-COMPAT-01"
+      ]
+    },
+    {
+      "id": "RC-COMP-SERIAL-01",
+      "title": "PC16550D serial driver-logic model is host model-only with no port I/O, guest/hardware integration, or executed independent verification",
+      "category": "component_model_scope_gap",
+      "layers": [
+        "L1",
+        "L2",
+        "L3",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "components/serial at published cec1ce7 implements a pure Blood no-heap deterministic PC16550D driver-logic model and TestUart fake: validated config (aligned port window/divisor/poll budget), bounded init/tx/rx/flush state machine over 12-access init/probe sequence/SCR patterns/DLAB divisor/LCR/FCR/MCR/LSR polling, typed absent/degraded/timeout outcomes, stable atomic readiness rendering, and test transport fault modes. Lane gated evidence records check/lint, 10/10 host VM tests, and stripped-PATH standalone direct-x64 demo/static-binary checks. It performs no real port I/O/in/out, interrupt, FIFO/DMA/modem or QEMU/guest/hardware operation; boot owner must add minimal volatile ring-0 port_in_u8/port_out_u8 operations and integrate the executor. Ongoing independent serial verification is excluded from this frozen publication; no independent serial pass count or evidence log is indexed or claimed. No booted serial console, baud accuracy, kernel driver integration, hardware qualification, security proof, or Ubuntu compatibility is claimed.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "components/serial/README.md",
+          "heading": "Model"
+        },
+        {
+          "path": "components/serial/README.md",
+          "heading": "Minimal hardware binding handoff to the boot owner"
+        },
+        {
+          "path": "components/serial/README.md",
+          "heading": "Limits and non-claims"
+        },
+        {
+          "path": "components/serial/README.md",
+          "heading": "Test transport and tests"
+        },
+        {
+          "path": "components/serial/REFERENCES.md"
+        },
+        {
+          "path": "components/serial/evidence/test-run.txt",
+          "contains": "serial/test: all checks passed"
+        },
+        {
+          "path": "components/serial/serial.blood"
+        },
+        {
+          "path": "components/serial/serial_tests.blood"
+        },
+        {
+          "path": "components/serial/test_transport.blood"
+        },
+        {
+          "path": "components/serial/test.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/serial/serial_tests.blood",
+          "contains": "configuration validates aligned port window, nonzero divisor and bounded poll budget",
+          "state": "present"
+        },
+        {
+          "path": "components/serial/serial_tests.blood",
+          "contains": "initialization programs PC16550D registers in exact bounded order",
+          "state": "present"
+        },
+        {
+          "path": "components/serial/serial_tests.blood",
+          "contains": "driver protocol is idempotent until acknowledged and rejects wrong acknowledgements",
+          "state": "present"
+        },
+        {
+          "path": "components/serial/serial_tests.blood",
+          "contains": "absent floating, stuck-low and non-scratchpad buses fail closed without further writes",
+          "state": "present"
+        },
+        {
+          "path": "components/serial/serial_tests.blood",
+          "contains": "readiness renders a stable key=value line atomically into a caller buffer",
+          "state": "present"
+        },
+        {
+          "path": "components/serial/test.sh",
+          "contains": "serial/test: all checks passed",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_serial_kernel_guest.py",
+          "symbol": "test_serial_port_io_kernel_guest_enforcement",
+          "state": "required",
+          "purpose": "Kernel/boot integration still required: implement/verify volatile ring-0 port_in_u8/port_out_u8 binding, bounded Driver executor in boot kernel, QEMU serial capture, interrupt/error handling policy and real UART/baud/hardware qualification."
+        }
+      ],
+      "closure_criteria": [
+        "The prepared independent serial model suite runs only in the authorized serialized heavy slot and records sanitized real evidence without weakening tests or hiding failures.",
+        "Boot/toolchain owner adds minimal verified volatile port I/O operations, commits/configures the executor handoff in boot/kernel, provides QEMU serial capture evidence, and defines interrupt/FIFO/error/clock-divisor policy.",
+        "Real hardware UART/baud/timing/line-error and OS serial-console behavior are qualified or explicitly bounded; host model/test transport is never presented as booted serial/hardware evidence."
+      ],
+      "related": [
+        "RC-CROSS-VERIFY-01",
+        "RC-BOOT-V3-01"
       ]
     }
   ]

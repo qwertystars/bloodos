@@ -77,26 +77,28 @@ supervisor while preserving generation selection, integrity, bounded boot attemp
   root capability is implied by succeeding at boot.
 - Boot records identify exact artifacts/hashes and are usable by evaluation boot measurement.
 
-**Current evidence status (not conformance).** Current v2 boot artifacts are a static-reviewed and
-independently warm-rerun freestanding QEMU probe
-([verification/boot/V2-STATIC-REVIEW.md](../verification/boot/V2-STATIC-REVIEW.md),
-[verification/boot/V2-HEAVY-RERUN.md](../verification/boot/V2-HEAVY-RERUN.md),
-[boot/README.md](../boot/README.md), [boot/V2-RUNTIME-FOLLOWUP.md](../boot/V2-RUNTIME-FOLLOWUP.md)):
-syscall-clean payload (`0f 05` absent) with `ud2`/IDT `#UD` trap, multiboot `EAX`/`EBX` handoff,
-memory-map/allocator probe, and W^X/NX payload/table/stack/handoff/bitmap claims. The warm rerun
-verifies `boot/test.sh` 53/53, artifact byte equality, QEMU exits, runtime handoff magic/count 7,
-bitmap before/after samples, and `#UD` trap state; it used the validated warm toolchain only, so
-cold provisioning from source/patch remains pending. Remaining static findings: boot/IDT RWX under
-`PD[0]`, guard unhandled `#PF`, trusted multiboot pointer/RAM validation, partial reserved-range
-coverage, emitter/provisioning details. Historical v1 artifacts/report are preserved separately
-(v1 trap-helper Linux syscalls reachable on overflow paths, unexecuted on successful trace). No
-kernel/init/user mode/boot-state persistence/I1 implementation is verified.
-[verification/memory/RECHECK.md](../verification/memory/RECHECK.md) and
-[RECHECK-UPDATE.md](../verification/memory/RECHECK-UPDATE.md) verify the updated dedicated storage
-contract, two-page bitmap backing, corrected overflow boundary, and legacy-v1/provisional-v2 source
-fixtures in host tests; v2 static review confirms the mirror/layout and the warm rerun observes the
-guest probe/handoff/bitmap samples, while full booted-guest kernel memory remains unverified and
-`BitmapStorage` requires boot-owner mapping/alias validation. See G2/G4.
+**Current evidence status (not conformance).** Preserved **v2 archival** artifacts/source remain at
+original `boot/out/`/`boot/expected-sha256sums` paths and `boot/evidence/v2-source/SHA256SUMS`
+(`bc5ec93e…`), with v2 static review/warm rerun and historical v1 evidence preserved. **Current
+tracked source/artifacts are a local v3 candidate** at `boot/out/v3/`
+([boot/V3-INTEGRATION-HANDOFF.md](../boot/V3-INTEGRATION-HANDOFF.md),
+[boot/expected-sha256sums.v3](../boot/expected-sha256sums.v3),
+[boot/evidence/v3-acceptance/SUMMARY.md](../boot/evidence/v3-acceptance/SUMMARY.md),
+[verification/boot/v3/REPORT.md](../verification/boot/v3/REPORT.md)): syscall-clean ELF32/ELF64
+probe with supervisor-only W^X spec (effective no-W+X; GDT/TSS/tables RW+NX, IDT R+NX, guards/holes
+absent), TSS/IST `#UD/#GP/#NP/#PF/#DF` handlers, handoff v2 and 30 fixed W^X/fault probes. Initial
+v3 isolated self-run own checks recorded 87/0 `boot/test.sh` + 53/0 checks (not independent;
+predates static control edits). Independent [verification/boot/v3/REPORT.md](../verification/boot/v3/REPORT.md)
+now records **static 95/0** and **gated warm runtime** (`boot/test.sh` **88 PASS/0 FAIL**,
+independent `runtime_check.py` **81/81 PASS**, QEMU/GDB stack/IST/CR2/error-code checks; sole
+heavy slot, isolated copy, warm toolchain only, no cold provisioning). Offline early-map **15/15**
+remains offline synthetic reference only, not a booted-guest early-map rejection harness.
+Cold provisioning, booted-guest early-map rejection harness, and kernel/init/user mode/boot-state
+persistence/I1 implementation remain unverified. [verification/memory/RECHECK.md](../verification/memory/RECHECK.md) and
+[RECHECK-UPDATE.md](../verification/memory/RECHECK-UPDATE.md) verify dedicated storage contract/
+fixtures in host tests; independent v2/v3 probes observe memory/handoff/bitmap/guard/fault
+controls, while full booted-guest kernel memory remains unverified and `BitmapStorage` requires
+boot-owner mapping/alias validation. See G2/G4.
 
 **Versioning/failure notes:** bootloader/kernel/init message/format details are not fixed here.
 `ERR_INTEGRITY`, `ERR_UNSUPPORTED_PROFILE`, `ERR_ATTEMPTS_EXHAUSTED`, `ERR_NO_VALID_SLOT`, and
@@ -255,15 +257,19 @@ refusable, and safe across crashes without assuming atomic live activation.
 [verification/recovery/REPORT.md](../verification/recovery/REPORT.md),
 [verification/recovery/RECHECK.md](../verification/recovery/RECHECK.md), and current
 [verification/recovery/D2-RECHECK.md](../verification/recovery/D2-RECHECK.md) preserve the evidence
-chain and unchanged probe hashes while exercising only serialized frame/checksum validation,
+chain and unchanged probe hashes while exercising serialized frame/checksum validation,
 interrupted-transition fallback, rollback/re-upgrade record selection, torn/non-prefix write
-behavior, replay identity, and explicit-recovery gating on host VM/native model runs. Current mutable
-finding disposition is linked from [coordination/status.json](../coordination/status.json) and
-[coordination/root-causes.json](../coordination/root-causes.json). Missing: durable journal/storage/
-fsync/atomic-sector/guest power-cut proof, most I3 operations, migration receipts, checkpoints,
-state-schema data migration/invariant checks, service/session handoff, structured recovery actions/
-reports, recovery context, and journal sequence ownership/superseded-transaction ordering. FNV-1a
-checksum is non-cryptographic. This is not G4/G3/G6 evidence.
+behavior, replay identity, and explicit-recovery gating on host VM/native model runs. Independent
+[verification/journal/README.md](../verification/journal/README.md) adds **5/5** gated host Blood
+VM byte-model tests for journal sequence ownership over actual recovery frames: stale writers,
+sequence exhaustion, verified-target rollback, bounded two-slot eviction, and every-byte tear
+checks. Missing: durable device/filesystem/journal-file/storage/fsync/atomic-sector/real
+concurrency/guest power-cut proof, most I3 operations, migration receipts, checkpoints, state-schema
+data migration/invariant checks, service/session handoff, structured recovery actions/reports,
+recovery context, journal cryptographic tamper evidence, unbounded identity-reuse protection, and
+kernel integration. FNV-1a checksum is non-cryptographic. Current mutable finding disposition is
+linked from [coordination/status.json](../coordination/status.json) and
+[coordination/root-causes.json](../coordination/root-causes.json). This is not G4/G3/G6 evidence.
 
 **Versioning/failure notes:** filesystem/checkpoint/journal implementation, copy-on-write/snapshot
 mechanism, and generation ID encoding are open. Mandatory failures: `PRECONDITION_FAILED`,

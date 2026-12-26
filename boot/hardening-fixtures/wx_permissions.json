@@ -1,0 +1,221 @@
+{
+  "boot_layout": [
+    {
+      "end": "0x100000",
+      "exec": false,
+      "name": "low_memory",
+      "nx": true,
+      "present": true,
+      "rw": false,
+      "sample_pte": "0x8000000000009001",
+      "start": "0x0"
+    },
+    {
+      "end": "0x101000",
+      "exec": true,
+      "name": "boot_code",
+      "nx": false,
+      "present": true,
+      "rw": false,
+      "sample_pte": "0x0000000000100001",
+      "start": "0x100000"
+    },
+    {
+      "end": "0x102000",
+      "exec": false,
+      "name": "gdt_tss",
+      "nx": true,
+      "present": true,
+      "rw": true,
+      "sample_pte": "0x8000000000101003",
+      "start": "0x101000"
+    },
+    {
+      "end": "0x103000",
+      "exec": false,
+      "name": "idt",
+      "nx": true,
+      "present": true,
+      "rw": false,
+      "sample_pte": "0x8000000000102001",
+      "start": "0x102000"
+    },
+    {
+      "end": "0x200000",
+      "exec": false,
+      "name": "boot_data",
+      "nx": true,
+      "present": true,
+      "rw": true,
+      "sample_pte": "0x8000000000103003",
+      "start": "0x103000"
+    }
+  ],
+  "fixture": "synthetic_payload.elf",
+  "fixture_segments": [
+    {
+      "expected_exec": false,
+      "expected_rw": false,
+      "flags": "R",
+      "pte": "0x8000000000400001",
+      "size": "0x100",
+      "vaddr": "0x400000"
+    },
+    {
+      "expected_exec": true,
+      "expected_rw": false,
+      "flags": "RX",
+      "pte": "0x0000000000402001",
+      "size": "0x100",
+      "vaddr": "0x402000"
+    }
+  ],
+  "fixture_sha256": "84bdfe264ea11f31d1e6926049efa63984a44115267a3583a69612586c4c7693",
+  "identity_limit": "0x40000000",
+  "invariants": {
+    "absent_pages": [
+      "0x2000000",
+      "0x200f000",
+      "0x500000"
+    ],
+    "all_supervisor": true,
+    "no_present_wx_anywhere": true,
+    "only_executable_ranges": [
+      [
+        "0x100000",
+        "0x101000"
+      ],
+      [
+        "0x402000",
+        "0x403000"
+      ]
+    ]
+  },
+  "page_size": 4096,
+  "page_table_pages": {
+    "pd": "0x1002000",
+    "pdpt": "0x1001000",
+    "pml4": "0x1000000",
+    "pt_boot": "0x1005000",
+    "pt_payload": "0x1004000",
+    "pt_stack": "0x1003000",
+    "pt_tables": "0x1006000"
+  },
+  "page_table_size": "0x7000",
+  "reserved_ranges": [
+    [
+      "0x100000",
+      "0x103000"
+    ],
+    [
+      "0x1000000",
+      "0x1007000"
+    ],
+    [
+      "0x2000000",
+      "0x2008000"
+    ],
+    [
+      "0x200f000",
+      "0x2014000"
+    ]
+  ],
+  "schema": 1,
+  "selected_entries": {
+    "pd": {
+      "0": "0x0000000001005003",
+      "1": "0x8000000000200083",
+      "16": "0x0000000001003003",
+      "2": "0x0000000001004003",
+      "511": "0x800000003fe00083",
+      "8": "0x0000000001006003"
+    },
+    "pdpt": {
+      "0": "0x0000000001002003"
+    },
+    "pml4": {
+      "0": "0x0000000001001003"
+    },
+    "pt_boot": {
+      "0": "0x8000000000000001",
+      "256": "0x0000000000100001",
+      "257": "0x8000000000101003",
+      "258": "0x8000000000102001",
+      "259": "0x8000000000103003",
+      "511": "0x80000000001ff003"
+    },
+    "pt_payload": {
+      "0x400000": "0x8000000000400001",
+      "0x402000": "0x0000000000402001",
+      "0x500000": "0x0"
+    },
+    "pt_stack": {
+      "0": "0x0",
+      "1": "0x8000000002001003",
+      "15": "0x0",
+      "16": "0x8000000002010003",
+      "20": "0x8000000002014003"
+    },
+    "pt_tables": {
+      "0": "0x8000000001000003",
+      "6": "0x8000000001006003",
+      "7": "0x8000000001007003"
+    }
+  },
+  "stack_layout": [
+    {
+      "name": "normal_guard",
+      "page": "0x2000000",
+      "present": false,
+      "pte": "0x0"
+    },
+    {
+      "end": "0x2005000",
+      "exec": false,
+      "name": "normal_stack",
+      "nx": true,
+      "present": true,
+      "rw": true,
+      "start": "0x2001000"
+    },
+    {
+      "end": "0x2006000",
+      "exec": false,
+      "name": "handoff",
+      "nx": true,
+      "present": true,
+      "rw": true,
+      "start": "0x2005000"
+    },
+    {
+      "end": "0x2008000",
+      "exec": false,
+      "name": "bitmap",
+      "nx": true,
+      "present": true,
+      "rw": true,
+      "start": "0x2006000"
+    },
+    {
+      "name": "exc_guard",
+      "page": "0x200f000",
+      "present": false,
+      "pte": "0x0"
+    },
+    {
+      "end": "0x2014000",
+      "exec": false,
+      "ist_top": "0x2013ff0",
+      "name": "exc_stack",
+      "nx": true,
+      "present": true,
+      "rw": true,
+      "start": "0x2010000"
+    }
+  ],
+  "table_page_policy": {
+    "gdt_tss_page": "RW+NX (CPU accessed-bit and LTR busy-bit descriptor writes; ltr before paging)",
+    "idt_page": "R+NX (hardware reads only)",
+    "page_table_pages": "RW+NX (hardware A/D updates and future mapping; never executable)"
+  }
+}

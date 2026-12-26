@@ -75,13 +75,13 @@
       "id": "orchestration_config",
       "path": "coordination/orchestration.json",
       "type": "orchestration_config",
-      "role": "Bounded isolated build/test orchestration suites, prerequisites (including hydrated inputs), public/hydrated profiles, explicit warm v2 current-source evaluation suite, pinned boot v2 + separate historical v1 archive expectations, and settled default component subset"
+      "role": "Bounded isolated build/test orchestration suites, prerequisites, public/hydrated profiles, distinct explicit warm v2 archived-source and v3 tracked-source evaluation opt-in suites, pinned preserved v2/v3/legacy-v1 boot expectations, and opt-in scheduler/VFS/serial model/verification suites; ongoing verification/serial and cold work excluded from profiles"
     },
     {
       "id": "orchestrator",
       "path": "coordination/scripts/orchestrate.py",
       "type": "orchestration_script",
-      "role": "Stdlib-only isolated build/test orchestration engine with fail-closed boot checks and fault-injection self-test"
+      "role": "Stdlib-only isolated build/test orchestration engine with fail-closed preserved-v2/current-v3/legacy-v1 role and pin anti-substitution checks and fault-injection self-test"
     },
     {
       "id": "orchestration_tests",
@@ -93,7 +93,7 @@
       "id": "orchestration_evidence_readme",
       "path": "coordination/evidence/orchestration/README.md",
       "type": "orchestration_evidence_guide",
-      "role": "Orchestration reproduction commands, evidence layout, isolation, and temporary host tooling removal"
+      "role": "Orchestration reproduction commands, evidence layout, v2/v3/serial opt-in scope, isolation, profile deferral, and temporary host tooling removal"
     },
     {
       "id": "orchestration_stable_summary",
@@ -165,13 +165,13 @@
       "id": "orchestration_freshness_deferred",
       "path": "coordination/evidence/orchestration/freshness-deferred.json",
       "type": "orchestration_freshness_deferred",
-      "role": "Explicit deferred heavy-validation marker: immutable snapshot evidence is validated against snapshot provenance while current sources are strictly validated against selected public_checkout/hydrated_inputs profile; external warm v2 eval/boot rerun evidence is separately indexed"
+      "role": "Explicit deferred heavy-validation and profile-generator refresh marker: immutable snapshot evidence validated against snapshot provenance while current sources are validated against selected profiles; pending scheduler/VFS/independent verification preserve paths and moving evaluation/boot inputs are recorded until final generator refresh"
     },
     {
       "id": "orchestration_input_profiles",
       "path": "coordination/evidence/orchestration/input-profiles.json",
       "type": "orchestration_input_profiles",
-      "role": "Refreshed reproducible public_checkout (no hydrated debs) and hydrated_inputs profile source identity matrices for all configured preserve paths including sanitized frozen evaluation/ and final sanitized verification/ trees (compatibility/introspection privacy checkers and pinned transition manifests), coordination hashes, and hydration metadata"
+      "role": "Last generated reproducible public_checkout/hydrated_inputs source-identity matrices (preserved while evaluation lane is still moving; pending preserve paths and final generator refresh recorded in freshness-deferred.json)"
     }
   ],
   "authoritative_evidence_roots": [
@@ -370,6 +370,218 @@
     {
       "path": "components/vm/evidence/test-run.txt",
       "role": "Sanitized gated lane evidence for VM mapping-plan static audit, check/lint, host VM tests, and standalone direct-x64 binary checks"
+    },
+    {
+      "path": "boot/V3-INTEGRATION-HANDOFF.md",
+      "role": "v3 integration/evaluation pin/path handoff: preserved v2 evaluation paths, additive local v3 candidate paths/pins, checkout-local guards, and own-check vs independent-review labels"
+    },
+    {
+      "path": "boot/evidence/v3-acceptance/SUMMARY.md",
+      "role": "Sanitized self-run heavy-gate v3 acceptance own checks (87/0 boot/test plus 53/0 separate QEMU/GDB/process/early-map checks) explicitly not independent review"
+    },
+    {
+      "path": "boot/evidence/v3-acceptance/boot-test.log",
+      "role": "Self-run sanitized v3 boot/test log containing 87 passed / 0 failed"
+    },
+    {
+      "path": "boot/evidence/v3-acceptance/independent-checks.log",
+      "role": "Self-run sanitized independent-harness checks for real/synthetic guest and host/offline controls; not independent review"
+    },
+    {
+      "path": "boot/out/v3/SHA256SUMS",
+      "role": "Generated manifest for local v3 candidate boot artifacts under boot/out/v3"
+    },
+    {
+      "path": "boot/expected-sha256sums.v3",
+      "role": "Pin for local v3 candidate artifacts checked before publication"
+    },
+    {
+      "path": "boot/evidence/v2-source/SHA256SUMS",
+      "role": "Frozen v2 source snapshot restore manifest preserving evaluation archive outside current v3 source"
+    },
+    {
+      "path": "verification/boot/V2-STATIC-REVIEW.md",
+      "role": "Historical independent static review of preserved v2 boot artifacts/source; v2 scope only, not independent v3 review"
+    },
+    {
+      "path": "components/scheduler/README.md",
+      "role": "Actual bounded no-heap fair scheduler policy model scope, research baseline, API, integration contract, tests, and non-claims"
+    },
+    {
+      "path": "components/scheduler/HANDOFF.md",
+      "role": "Scheduler lane handoff: design summary, serial fix history, evidence, remaining boundaries"
+    },
+    {
+      "path": "components/scheduler/evidence/test-run.txt",
+      "role": "Sanitized gated scheduler lane evidence: static/check/lint, 12 host VM tests, standalone direct-x64 demo/binary checks"
+    },
+    {
+      "path": "components/vfs/README.md",
+      "role": "Actual bounded in-memory VFS traversal/handle model scope, behavioral differences, trusted assumptions, authority handoff, gaps, and files"
+    },
+    {
+      "path": "components/vfs/HANDOFF.md",
+      "role": "VFS lane handoff: implemented model, verification stages/results, coverage, independent-review falsifiers, and owner gaps"
+    },
+    {
+      "path": "components/vfs/evidence/static-check.txt",
+      "role": "Lightweight VFS source-hygiene audit output"
+    },
+    {
+      "path": "components/vfs/evidence/test-run.txt",
+      "role": "Sanitized gated VFS lane evidence: check/lint, 10 host VM tests, standalone direct-x64 demo/binary checks"
+    },
+    {
+      "path": "verification/scheduler/README.md",
+      "role": "Independent scheduler fairness/starvation model verification P1-P5 properties, 5/5 gated host VM results, and non-claims"
+    },
+    {
+      "path": "verification/scheduler/evidence/test-run.log",
+      "role": "Sanitized gated independent scheduler conformance log (5/5 host VM tests)"
+    },
+    {
+      "path": "verification/scheduler/tests/conformance_tests.blood",
+      "role": "Independent scheduler conformance tests over public API"
+    },
+    {
+      "path": "verification/vfs/README.md",
+      "role": "Independent VFS static review and 8/8 host VM verification scope, findings/observations, and non-claims"
+    },
+    {
+      "path": "verification/vfs/evidence/test-run.log",
+      "role": "Sanitized gated independent VFS verification log (8/8 host VM tests)"
+    },
+    {
+      "path": "verification/vfs/tests/independent_tests.blood",
+      "role": "Independent VFS traversal/handle/authority conformance tests"
+    },
+    {
+      "path": "verification/vfs/scripts/check_suite.py",
+      "role": "Read-only static audit for independent VFS suite and harness"
+    },
+    {
+      "path": "verification/ipc/README.md",
+      "role": "Independent IPC model verification: 7/7 gated host VM tests, test scope, static review notes, and non-claims"
+    },
+    {
+      "path": "verification/ipc/evidence/test-run.log",
+      "role": "Sanitized gated independent IPC verification log (7/7 host VM tests)"
+    },
+    {
+      "path": "verification/ipc/tests/independent_tests.blood",
+      "role": "Independent IPC capability/instance/queue/wait/teardown conformance tests"
+    },
+    {
+      "path": "verification/journal/README.md",
+      "role": "Independent journal model verification over actual recovery frames: 5/5 gated host VM tests and non-durability boundaries"
+    },
+    {
+      "path": "verification/journal/evidence/test-run.log",
+      "role": "Sanitized gated independent journal conformance log (5/5 host VM tests)"
+    },
+    {
+      "path": "verification/journal/tests/conformance_tests.blood",
+      "role": "Independent journal sequence-ownership/rollback/torn-write conformance tests"
+    },
+    {
+      "path": "verification/vm/REPORT.md",
+      "role": "Independent VM mapping-plan verification report: prepared tools/tests, static review, and authorized execution 46/46 plus baseline 6/6"
+    },
+    {
+      "path": "verification/vm/evidence/summary.txt",
+      "role": "Independent VM verification summary with exact pass categories and host-model scope"
+    },
+    {
+      "path": "verification/vm/evidence/independent-vm.log",
+      "role": "Independent VM suite gated VM run log (46 passed, 0 failed)"
+    },
+    {
+      "path": "verification/vm/evidence/baseline-test-run.log",
+      "role": "Gated baseline components/vm harness log (6 passed, 0 failed) plus standalone checks"
+    },
+    {
+      "path": "verification/vm/tests/vm_adversarial_tests.blood",
+      "role": "Hand-written independent VM mapping-plan adversarial tests"
+    },
+    {
+      "path": "verification/boot/v3/REPORT.md",
+      "role": "Independent boot v3 static 95/0 and gated warm-runtime 88/0+81/81 verdict: warm toolchain only, fixed synthetic probes/offline early-map reference, no boot defect, spec-04 doc note and cold/guest rejection fixtures pending"
+    },
+    {
+      "path": "verification/boot/v3/evidence/static-checks.log",
+      "role": "Independent v3 static parser/oracle and offline fixture/early-map reference evidence (95 checks, 0 failures; 15/15 offline cases)"
+    },
+    {
+      "path": "verification/boot/v3/evidence/gated-runtime.log",
+      "role": "Independent v3 gated warm-runtime evidence: boot/test.sh 88/0, independent runtime 81/81, 30 fixed synthetic QEMU probes and GDB stack/trap checks"
+    },
+    {
+      "path": "verification/boot/v3/verify_static.py",
+      "role": "Independent v3 static artifact/page-table/IDT/handoff/probe verifier"
+    },
+    {
+      "path": "verification/boot/v3/runtime_check.py",
+      "role": "Independent v3 runtime control harness with signal-safe QEMU/process status checks"
+    },
+    {
+      "path": "verification/boot/v3/run_gated_runtime.sh",
+      "role": "Self-gating isolated warm-toolchain v3 runtime review runner"
+    },
+    {
+      "path": "components/serial/README.md",
+      "role": "Published cec1ce7 PC16550D serial driver-logic model scope, register semantics, test transport, boot-owner port-I/O handoff, limits/non-claims"
+    },
+    {
+      "path": "components/serial/REFERENCES.md",
+      "role": "Pinned PC16550D primary datasheet and inspected boot/toolchain interfaces"
+    },
+    {
+      "path": "components/serial/evidence/test-run.txt",
+      "role": "Sanitized gated serial lane evidence: check/lint, 10 host VM tests, stripped-PATH standalone direct-x64 demo and static binary checks"
+    },
+    {
+      "path": "components/serial/serial.blood",
+      "role": "Pure Blood no-heap bounded PC16550D driver-logic model source"
+    },
+    {
+      "path": "components/serial/serial_tests.blood",
+      "role": "Serial lane host VM tests for config/protocol/absence/timeout/error/readiness cases"
+    },
+    {
+      "path": "components/serial/test.sh",
+      "role": "Serial lane gated check/lint/VM/standalone harness"
+    },
+    {
+      "path": "evaluation/V3_HANDOFF.md",
+      "role": "Evaluation-owned v3 tracked-source mode handoff: distinct from archived v2, warm scope, exact controls/pins, copy closure and pending profile refresh"
+    },
+    {
+      "path": "evaluation/schemas/blood_current_source_v3_check.schema.json",
+      "role": "Schema for v3 tracked-source evaluation evidence"
+    },
+    {
+      "path": "evaluation/results/blood-current-source-v3-check/evidence.json",
+      "role": "Recorded warm v3 tracked-source integration-check evidence (not cold provisioning, OS/guest hardware, independent GDB replay or equivalence)"
+    },
+    {
+      "path": "evaluation/results/blood-current-source-v3-check/report.md",
+      "role": "Human-readable v3 tracked-source evaluation report with explicit warm/synthetic/non-cold/non-OS boundaries"
+    },
+    {
+      "path": "evaluation/results/blood-current-source-v2-archived-check/evidence.json",
+      "role": "Frozen warm v2 archived-source evaluation evidence current_source_v2_pass: restored pinned v2 archive, one-line isolated-scratch checkout-cache compatibility shim preserving archived bytes/pin, 53/53 controls, rebuilt v2 pins, exact QEMU outcomes"
+    },
+    {
+      "path": "evaluation/results/blood-current-source-v2-archived-check/report.md",
+      "role": "Frozen v2 archived-source evaluation report with shim hash/reason and warm-only/non-OS boundaries"
+    },
+    {
+      "path": "evaluation/results/blood-current-source-v2-archived-check/artifacts/isolated-boot-test.log",
+      "role": "Sanitized frozen v2 archived-source isolated boot/test.sh log (53/53)"
+    },
+    {
+      "path": "evaluation/bloodos_eval/blood_smoke.py",
+      "role": "Evaluation implementation with distinct v2 archived-source/v3 tracked-source modes and _apply_v2_checkout_cache_compat_shim isolated-scratch cache shim"
     }
   ]
 }

@@ -38,8 +38,8 @@ ALLOWED_KINDS = {"isolated_copy_commands", "boot_artifact_integrity"}
 BANNED_COPY_SUFFIXES = {".pyc", ".pyo"}
 HEX64_RE = re.compile(r"[0-9a-f]{64}")
 HYDRATED_PREFIX = "hydrated:"
-BOOT_SCOPE = "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"
-CURRENT_BOOT_SCOPE = "current_v2_source_rebuild_not_historical_v1_artifact_proof"
+BOOT_SCOPE = "preserved_v2_archive_plus_current_local_v3_warm_reviewed_candidate_and_legacy_v1_pin_check_not_os_or_cold_repro"
+CURRENT_BOOT_SCOPE = "current_v3_candidate_warm_self_run_boot_checks_not_preserved_artifacts_or_cold_repro"
 INPUT_PROFILES = ("public_checkout", "hydrated_inputs")
 
 BLOODOS_DIRNAME = ".bloodos"
@@ -233,6 +233,58 @@ def _validate_manifest_spec(spec: Any, where: str) -> None:
             raise OrchestrationError(f"{where}.files[{name!r}] must be 64 lowercase hex")
 
 
+def _validate_pin_file_field(root: Path, spec: dict[str, Any], where: str) -> None:
+    pin = spec.get("expected_pin_file")
+    if pin is None:
+        return
+    if not isinstance(pin, str) or not pin.strip():
+        raise OrchestrationError(f"{where}.expected_pin_file must be nonempty string")
+    _safe_relative(root, pin, f"{where}.expected_pin_file")
+
+
+def _boot_role_pin_collision_errors(spec: dict[str, Any]) -> list[str]:
+    """Reject cross-role pin/file/manifest collisions that could hide substitution."""
+    roles: list[tuple[str, dict[str, Any]]] = [("preserved_v2_archive", spec)]
+    for name, arch in sorted(spec.get("archives", {}).items()):
+        roles.append((f"archive:{name}", arch))
+    current = spec.get("current")
+    if isinstance(current, dict):
+        roles.append((f"current:{current.get('dir', '?')}", current))
+    errors: list[str] = []
+    seen_manifests: dict[str, str] = {}
+    seen_pins: dict[str, str] = {}
+    seen_digests: dict[str, tuple[str, str]] = {}
+    for role, role_spec in roles:
+        manifest_hash = role_spec.get("manifest_sha256")
+        if isinstance(manifest_hash, str):
+            if manifest_hash in seen_manifests:
+                errors.append(
+                    f"boot_role_pin_collision:manifest:{role}:matches:{seen_manifests[manifest_hash]}"
+                )
+            else:
+                seen_manifests[manifest_hash] = role
+        pin = role_spec.get("expected_pin_file")
+        if isinstance(pin, str) and pin:
+            normalized_pin = os.path.normpath(pin)
+            if normalized_pin in seen_pins:
+                errors.append(f"boot_role_pin_collision:expected_pin_file:{role}:matches:{seen_pins[normalized_pin]}")
+            else:
+                seen_pins[normalized_pin] = role
+        files = role_spec.get("files")
+        if isinstance(files, dict):
+            for fname, digest in sorted(files.items()):
+                if not isinstance(digest, str):
+                    continue
+                if digest in seen_digests:
+                    prior_role, prior_name = seen_digests[digest]
+                    errors.append(
+                        f"boot_role_pin_collision:artifact:{role}/{fname}:matches:{prior_role}/{prior_name}"
+                    )
+                else:
+                    seen_digests[digest] = (role, str(fname))
+    return errors
+
+
 def load_config(root: Path, config_path: Path | None = None) -> dict[str, Any]:
     path = config_path or (root / "coordination" / "orchestration.json")
     if not path.is_absolute():
@@ -281,6 +333,7 @@ def load_config(root: Path, config_path: Path | None = None) -> dict[str, Any]:
     _resolve_scratch_root(root, data, None)
     boot = data.get("boot_artifacts")
     _validate_manifest_spec(boot, "boot_artifacts")
+    _validate_pin_file_field(root, boot, "boot_artifacts")
     if not isinstance(boot.get("out_dir"), str) or not boot["out_dir"].strip():
         raise OrchestrationError("boot_artifacts.out_dir missing")
     _safe_relative(root, boot["out_dir"], "boot_artifacts.out_dir")
@@ -292,8 +345,24 @@ def load_config(root: Path, config_path: Path | None = None) -> dict[str, Any]:
         if not _is_safe_basename(arch_name) or arch_name in reserved:
             raise OrchestrationError(f"boot_artifacts.archives bad/colliding name: {arch_name!r}")
         _validate_manifest_spec(arch_spec, f"boot_artifacts.archives[{arch_name!r}]")
+        _validate_pin_file_field(root, arch_spec, f"boot_artifacts.archives[{arch_name!r}]")
         if arch_spec["manifest"] in arch_spec["files"]:
             raise OrchestrationError(f"boot_artifacts archive {arch_name!r} manifest collides with file")
+        reserved.add(arch_name)
+    if "current" in boot:
+        current = boot["current"]
+        if not isinstance(current, dict):
+            raise OrchestrationError("boot_artifacts.current must be object")
+        _validate_manifest_spec(current, "boot_artifacts.current")
+        _validate_pin_file_field(root, current, "boot_artifacts.current")
+        cur_dir = current.get("dir")
+        if not _is_safe_basename(cur_dir) or cur_dir in reserved:
+            raise OrchestrationError(f"boot_artifacts.current.dir bad/colliding name: {cur_dir!r}")
+        if current["manifest"] in current["files"]:
+            raise OrchestrationError(f"boot_artifacts current {cur_dir!r} manifest collides with file")
+    collisions = _boot_role_pin_collision_errors(boot)
+    if collisions:
+        raise OrchestrationError("boot_artifacts cross-role pin collision: " + ";".join(collisions))
     suites = data.get("suites")
     if not isinstance(suites, list) or not suites:
         raise OrchestrationError("config suites must be nonempty list")
@@ -1055,7 +1124,7 @@ def _calculate_manifest_tree(
                 if actual != manifest_digest:
                     errors.append(f"{label}:artifact_manifest_mismatch:{name}")
             checks.append(check)
-    return {
+    result = {
         "label": label,
         "manifest": manifest_name,
         "manifest_sha256": manifest_hash,
@@ -1063,29 +1132,85 @@ def _calculate_manifest_tree(
         "status": "pass" if len(errors) == before_errors else "failure",
         "files": [c for c in checks if c["label"] == label],
     }
+    if isinstance(spec.get("role"), str):
+        result["role"] = spec["role"]
+    if isinstance(spec.get("scope"), str):
+        result["scope"] = spec["scope"]
+    return result
+
+
+def _verify_expected_pin_file(
+    root: Path,
+    spec: dict[str, Any],
+    label: str,
+    errors: list[str],
+) -> dict[str, Any] | None:
+    raw = spec.get("expected_pin_file")
+    if raw is None:
+        return None
+    result: dict[str, Any] = {
+        "label": label,
+        "path": raw,
+        "expected_sha256": spec["manifest_sha256"],
+        "actual_sha256": None,
+        "ok": False,
+    }
+    try:
+        pin_path = _safe_relative(root, raw, f"boot_artifacts {label} expected_pin_file")
+    except OrchestrationError:
+        errors.append(f"expected_pin:{label}:unsafe_path")
+        return result
+    if pin_path.is_symlink() or not pin_path.is_file():
+        errors.append(f"expected_pin:{label}:missing_or_symlink")
+        return result
+    actual = _file_sha256(pin_path)
+    result["actual_sha256"] = actual
+    if actual != spec["manifest_sha256"]:
+        errors.append(f"expected_pin:{label}:manifest_pin_mismatch")
+        return result
+    result["ok"] = True
+    return result
+
+
+def _boot_preserve_paths(spec: dict[str, Any]) -> list[str]:
+    paths = [spec["out_dir"]]
+    for role_spec in [spec, *spec.get("archives", {}).values()]:
+        if isinstance(role_spec, dict) and isinstance(role_spec.get("expected_pin_file"), str):
+            paths.append(role_spec["expected_pin_file"])
+    current = spec.get("current")
+    if isinstance(current, dict) and isinstance(current.get("expected_pin_file"), str):
+        paths.append(current["expected_pin_file"])
+    return sorted(set(paths))
 
 
 def verify_boot_artifacts(root: Path, config: dict[str, Any]) -> dict[str, Any]:
-    """Fail-closed validation of pinned historical boot/out tree and archives."""
+    """Fail-closed validation of pinned preserved/current boot/out artifacts and archives."""
     spec = config["boot_artifacts"]
     out_dir = _safe_relative(root, spec["out_dir"], "boot_artifacts.out_dir")
     if not _is_safe_basename(spec["manifest"]):
         return {
             "status": "failure",
             "reason": "unsafe_manifest_name",
-            "scope": spec.get("scope", "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"),
+            "scope": spec.get("scope", BOOT_SCOPE),
             "current_source_rebuild": False,
             "files": [],
             "errors": ["unsafe_manifest_name"],
         }
     archives = spec.get("archives", {})
-    errors: list[str] = []
+    current = spec.get("current")
+    errors: list[str] = _boot_role_pin_collision_errors(spec)
     checks: list[dict[str, Any]] = []
     expected_entries: set[str] = {spec["manifest"]} | set(spec["files"]) | set(archives)
     for arch_name, arch_spec in archives.items():
         expected_entries.add(f"{arch_name}/{arch_spec['manifest']}")
         for fname in arch_spec["files"]:
             expected_entries.add(f"{arch_name}/{fname}")
+    if current is not None:
+        current_dir = current["dir"]
+        expected_entries.add(current_dir)
+        expected_entries.add(f"{current_dir}/{current['manifest']}")
+        for fname in current["files"]:
+            expected_entries.add(f"{current_dir}/{fname}")
     actual_entries: list[str] = []
     if not out_dir.is_dir() or out_dir.is_symlink():
         errors.append("missing_or_symlink_boot_out_dir")
@@ -1114,6 +1239,31 @@ def verify_boot_artifacts(root: Path, config: dict[str, Any]) -> dict[str, Any]:
                 if "/" not in expected and expected in archives:
                     errors.append(f"missing_archive_dir:{expected}")
     top_result = _calculate_manifest_tree(out_dir, spec, "boot/out", errors, checks)
+    expected_pin_files: list[dict[str, Any]] = []
+    top_pin = _verify_expected_pin_file(root, spec, "boot/out", errors)
+    if top_pin is not None:
+        expected_pin_files.append(top_pin)
+    current_result = None
+    if current is not None:
+        current_dir = current["dir"]
+        current_path = out_dir / current_dir
+        if current_path.is_symlink() or not current_path.is_dir():
+            errors.append(f"current:{current_dir}:missing_or_symlink_directory")
+            current_result = {
+                "label": current_dir,
+                "manifest": current["manifest"],
+                "manifest_sha256": None,
+                "expected_manifest_sha256": current["manifest_sha256"],
+                "status": "failure",
+                "files": [],
+            }
+        else:
+            current_result = _calculate_manifest_tree(
+                current_path, current, current_dir, errors, checks
+            )
+        current_pin = _verify_expected_pin_file(root, current, current_dir, errors)
+        if current_pin is not None:
+            expected_pin_files.append(current_pin)
     archive_results = []
     for arch_name, arch_spec in sorted(archives.items()):
         arch_dir = out_dir / arch_name
@@ -1129,21 +1279,28 @@ def verify_boot_artifacts(root: Path, config: dict[str, Any]) -> dict[str, Any]:
         archive_results.append(
             _calculate_manifest_tree(arch_dir, arch_spec, arch_name, errors, checks)
         )
+        arch_pin = _verify_expected_pin_file(root, arch_spec, arch_name, errors)
+        if arch_pin is not None:
+            expected_pin_files.append(arch_pin)
     result = {
         "status": "pass" if not errors else "failure",
         "reason": "verified" if not errors else ";".join(errors),
-        "scope": spec.get("scope", "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"),
+        "scope": spec.get("scope", BOOT_SCOPE),
         "current_source_rebuild": False,
-        "historical_artifacts_only": True,
+        "historical_artifacts_only": False,
         "out_dir": str(out_dir),
         "manifest": spec["manifest"],
         "manifest_sha256": top_result["manifest_sha256"],
         "expected_manifest_sha256": spec["manifest_sha256"],
         "verified_entries": sorted(actual_entries),
         "files": checks,
+        "current": current_result,
         "archives": archive_results,
+        "expected_pin_files": expected_pin_files,
         "errors": errors,
     }
+    if isinstance(spec.get("preserved_role"), str):
+        result["preserved_role"] = spec["preserved_role"]
     return result
 
 
@@ -1740,40 +1897,68 @@ def _write_fixture_boot(
     files: dict[str, bytes] | None = None,
     *,
     include_archive: bool = False,
+    include_current: bool = False,
+    include_pin_files: bool = False,
 ) -> dict[str, Any]:
     out = fixture_root / "boot/out"
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
     files = files or {"boot-image.elf": b"boot-image-payload", "kernel-payload.elf": b"kernel-payload"}
-    lines = []
-    pins = {}
-    for name, data in sorted(files.items()):
-        (out / name).write_bytes(data)
-        digest = _bytes_sha256(data)
-        pins[name] = digest
-        lines.append(f"{digest}  {name}")
-    manifest_bytes = ("\n".join(lines) + "\n").encode("utf-8")
-    (out / "SHA256SUMS").write_bytes(manifest_bytes)
-    archives = {}
+
+    def write_tree(tree_dir: Path, payloads: dict[str, bytes]) -> tuple[bytes, dict[str, str]]:
+        tree_dir.mkdir(parents=True, exist_ok=True)
+        lines = []
+        pins: dict[str, str] = {}
+        for name, data in sorted(payloads.items()):
+            (tree_dir / name).write_bytes(data)
+            digest = _bytes_sha256(data)
+            pins[name] = digest
+            lines.append(f"{digest}  {name}")
+        manifest = ("\n".join(lines) + "\n").encode("utf-8")
+        (tree_dir / "SHA256SUMS").write_bytes(manifest)
+        return manifest, pins
+
+    top_manifest, top_pins = write_tree(out, dict(files))
+    boot_cfg: dict[str, Any] = {
+        "out_dir": "boot/out",
+        "manifest": "SHA256SUMS",
+        "manifest_sha256": _bytes_sha256(top_manifest),
+        "files": top_pins,
+        "archives": {},
+        "scope": BOOT_SCOPE,
+        "preserved_role": "preserved_fixture_role",
+    }
+    if include_pin_files:
+        pin_path = fixture_root / "boot/expected-sha256sums"
+        pin_path.write_bytes(top_manifest)
+        boot_cfg["expected_pin_file"] = "boot/expected-sha256sums"
     if include_archive:
         archive_name = "legacy-v1"
-        archive_dir = out / archive_name
-        archive_dir.mkdir()
-        archive_lines = []
-        archive_pins = {}
-        for name, data in sorted(files.items()):
-            (archive_dir / name).write_bytes(data)
-            digest = _bytes_sha256(data)
-            archive_pins[name] = digest
-            archive_lines.append(f"{digest}  {name}")
-        archive_manifest = ("\n".join(archive_lines) + "\n").encode("utf-8")
-        (archive_dir / "SHA256SUMS").write_bytes(archive_manifest)
-        archives[archive_name] = {
+        archive_payloads = {name: b"legacy-v1:" + data for name, data in files.items()}
+        archive_manifest, archive_pins = write_tree(out / archive_name, archive_payloads)
+        boot_cfg["archives"][archive_name] = {
             "manifest": "SHA256SUMS",
             "manifest_sha256": _bytes_sha256(archive_manifest),
             "files": archive_pins,
         }
+    if include_current:
+        current_dir = "v3"
+        current_payloads = {name: b"v3-current:" + data for name, data in files.items()}
+        current_manifest, current_pins = write_tree(out / current_dir, current_payloads)
+        current_cfg: dict[str, Any] = {
+            "dir": current_dir,
+            "role": "fixture_current_candidate_not_independently_verified",
+            "scope": "fixture_local_candidate_artifacts_only",
+            "manifest": "SHA256SUMS",
+            "manifest_sha256": _bytes_sha256(current_manifest),
+            "files": current_pins,
+        }
+        if include_pin_files:
+            current_pin = fixture_root / "boot/expected-sha256sums.v3"
+            current_pin.write_bytes(current_manifest)
+            current_cfg["expected_pin_file"] = "boot/expected-sha256sums.v3"
+        boot_cfg["current"] = current_cfg
     return {
         "schema": 1,
         "type": "orchestration_config",
@@ -1784,14 +1969,7 @@ def _write_fixture_boot(
             "max_output_bytes": 100000,
             "max_log_tail_chars": 4000,
         },
-        "boot_artifacts": {
-            "out_dir": "boot/out",
-            "manifest": "SHA256SUMS",
-            "manifest_sha256": _bytes_sha256(manifest_bytes),
-            "files": pins,
-            "archives": archives,
-            "scope": "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild",
-        },
+        "boot_artifacts": boot_cfg,
     }
 
 
@@ -1819,7 +1997,7 @@ def run_self_test(
     results: list[dict[str, Any]] = []
     started = time.monotonic()
     max_tail_chars = int(bounds.get("max_log_tail_chars", 8000))
-    self_test_paths = [config["boot_artifacts"]["out_dir"]]
+    self_test_paths = _boot_preserve_paths(config["boot_artifacts"])
     source_before = _source_identities(root, self_test_paths)
     try:
         fixture_root = run_dir / "fixture"
@@ -2089,7 +2267,7 @@ def run_self_test(
         })
 
         # Boot artifact fail-closed cases on synthetic fixtures (including archive/extra entries).
-        boot_cfg = _write_fixture_boot(fixture_root, include_archive=True)
+        boot_cfg = _write_fixture_boot(fixture_root, include_archive=True, include_current=True, include_pin_files=True)
         valid = verify_boot_artifacts(fixture_root, boot_cfg)
         checks.append({
             "name": "boot-fixture-valid-pass",
@@ -2106,7 +2284,7 @@ def run_self_test(
             "observed_reason": tampered["reason"],
             "passed": tampered["status"] == "failure" and "artifact_pin_mismatch" in tampered["reason"],
         })
-        good_cfg = _write_fixture_boot(fixture_root, include_archive=True)
+        good_cfg = _write_fixture_boot(fixture_root, include_archive=True, include_current=True, include_pin_files=True)
         cfg_stale = json.loads(json.dumps(good_cfg))
         cfg_stale["boot_artifacts"]["files"]["boot-image.elf"] = "0" * 64
         stale = verify_boot_artifacts(fixture_root, cfg_stale)
@@ -2117,7 +2295,7 @@ def run_self_test(
             "observed_reason": stale["reason"],
             "passed": stale["status"] == "failure" and "pin_mismatch" in stale["reason"],
         })
-        good_cfg = _write_fixture_boot(fixture_root, include_archive=True)
+        good_cfg = _write_fixture_boot(fixture_root, include_archive=True, include_current=True, include_pin_files=True)
         manifest = fixture_root / "boot/out/SHA256SUMS"
         manifest.write_bytes(manifest.read_bytes() + b"\n")
         bad_manifest = verify_boot_artifacts(fixture_root, good_cfg)
@@ -2128,7 +2306,7 @@ def run_self_test(
             "observed_reason": bad_manifest["reason"],
             "passed": bad_manifest["status"] == "failure" and "manifest_sha256_mismatch" in bad_manifest["reason"],
         })
-        good_cfg = _write_fixture_boot(fixture_root, include_archive=True)
+        good_cfg = _write_fixture_boot(fixture_root, include_archive=True, include_current=True, include_pin_files=True)
         (fixture_root / "boot/out/extra-unlisted.elf").write_bytes(b"extra")
         extra_res = verify_boot_artifacts(fixture_root, good_cfg)
         checks.append({
@@ -2138,7 +2316,7 @@ def run_self_test(
             "observed_reason": extra_res["reason"],
             "passed": extra_res["status"] == "failure" and "unexpected_boot_entry:extra-unlisted.elf" in extra_res["reason"],
         })
-        good_cfg = _write_fixture_boot(fixture_root, include_archive=True)
+        good_cfg = _write_fixture_boot(fixture_root, include_archive=True, include_current=True, include_pin_files=True)
         (fixture_root / "boot/out/legacy-v1/kernel-payload.elf").write_bytes(b"legacy-tampered")
         legacy_res = verify_boot_artifacts(fixture_root, good_cfg)
         checks.append({
@@ -2148,7 +2326,7 @@ def run_self_test(
             "observed_reason": legacy_res["reason"],
             "passed": legacy_res["status"] == "failure" and "legacy-v1:artifact_pin_mismatch" in legacy_res["reason"],
         })
-        good_cfg = _write_fixture_boot(fixture_root, include_archive=True)
+        good_cfg = _write_fixture_boot(fixture_root, include_archive=True, include_current=True, include_pin_files=True)
         (fixture_root / "boot/out/kernel-payload.elf").unlink()
         missing_res = verify_boot_artifacts(fixture_root, good_cfg)
         checks.append({
@@ -2158,6 +2336,60 @@ def run_self_test(
             "observed_reason": missing_res["reason"],
             "passed": missing_res["status"] == "failure" and "missing_or_symlink_artifact" in missing_res["reason"],
         })
+        good_cfg = _write_fixture_boot(
+            fixture_root,
+            include_archive=True,
+            include_current=True,
+            include_pin_files=True,
+        )
+        shutil.copy2(
+            fixture_root / "boot/out/v3/boot-image.elf",
+            fixture_root / "boot/out/boot-image.elf",
+        )
+        substituted_v2 = verify_boot_artifacts(fixture_root, good_cfg)
+        checks.append({
+            "name": "boot-v3-into-v2-substitution-fail-closed",
+            "expected_status": "failure",
+            "observed_status": substituted_v2["status"],
+            "observed_reason": substituted_v2["reason"],
+            "passed": substituted_v2["status"] == "failure"
+            and "boot/out:artifact_pin_mismatch:boot-image.elf" in substituted_v2["reason"],
+        })
+        good_cfg = _write_fixture_boot(
+            fixture_root,
+            include_archive=True,
+            include_current=True,
+            include_pin_files=True,
+        )
+        shutil.copy2(
+            fixture_root / "boot/expected-sha256sums.v3",
+            fixture_root / "boot/expected-sha256sums",
+        )
+        substituted_pin = verify_boot_artifacts(fixture_root, good_cfg)
+        checks.append({
+            "name": "boot-v3-pin-substitution-fail-closed",
+            "expected_status": "failure",
+            "observed_status": substituted_pin["status"],
+            "observed_reason": substituted_pin["reason"],
+            "passed": substituted_pin["status"] == "failure"
+            and "expected_pin:boot/out:manifest_pin_mismatch" in substituted_pin["reason"],
+        })
+        good_cfg = _write_fixture_boot(
+            fixture_root,
+            include_archive=True,
+            include_current=True,
+            include_pin_files=True,
+        )
+        shutil.rmtree(fixture_root / "boot/out/v3")
+        missing_current = verify_boot_artifacts(fixture_root, good_cfg)
+        checks.append({
+            "name": "boot-current-v3-missing-fail-closed",
+            "expected_status": "failure",
+            "observed_status": missing_current["status"],
+            "observed_reason": missing_current["reason"],
+            "passed": missing_current["status"] == "failure"
+            and "current:v3:missing_or_symlink_directory" in missing_current["reason"],
+        })
         current = verify_boot_artifacts(root, config)
         checks.append({
             "name": "current-historical-boot-artifacts-pinned-pass",
@@ -2165,8 +2397,15 @@ def run_self_test(
             "observed_status": current["status"],
             "observed_reason": current["reason"],
             "passed": current["status"] == "pass"
-            and current.get("scope") == "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"
-            and current.get("current_source_rebuild") is False,
+            and current.get("scope") == BOOT_SCOPE
+            and current.get("current_source_rebuild") is False
+            and isinstance(current.get("current"), dict)
+            and current["current"].get("status") == "pass"
+            and isinstance(current.get("archives"), list)
+            and len(current["archives"]) == 1
+            and current["archives"][0].get("status") == "pass"
+            and len(current.get("expected_pin_files", [])) == 2
+            and all(pin.get("ok") is True for pin in current.get("expected_pin_files", [])),
         })
         boot_suite = next((s for s in config["suites"] if s["id"] == "boot-artifacts"), None)
         rebuild_suite = next((s for s in config["suites"] if s["id"] == "boot-milestone-current"), None)
@@ -2181,8 +2420,8 @@ def run_self_test(
             "passed": bool(
                 boot_suite
                 and rebuild_suite
-                and boot_suite.get("scope") == "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"
-                and rebuild_suite.get("scope") == "current_v2_source_rebuild_not_historical_v1_artifact_proof"
+                and boot_suite.get("scope") == BOOT_SCOPE
+                and rebuild_suite.get("scope") == CURRENT_BOOT_SCOPE
                 and rebuild_suite.get("default_enabled") is False
             ),
         })
@@ -2402,7 +2641,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "verify-boot":
-            boot_paths = [config["boot_artifacts"]["out_dir"]]
+            boot_paths = _boot_preserve_paths(config["boot_artifacts"])
             source_before = _source_identities(root, boot_paths)
             result = verify_boot_artifacts(root, config)
             source_after = _source_identities(root, boot_paths)

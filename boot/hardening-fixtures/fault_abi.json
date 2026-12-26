@@ -1,0 +1,358 @@
+{
+  "fault_handler_contract": {
+    "cr2_guard_pages": [
+      "0x2000",
+      "0x200f"
+    ],
+    "exception_guard": [
+      "0x200f000",
+      "0x2010000"
+    ],
+    "exception_stack_range": [
+      "0x2010000",
+      "0x2014000"
+    ],
+    "exception_stack_top": "0x2013ff0",
+    "gate_type": "64-bit interrupt gate 0x8E, DPL0",
+    "gates": [
+      {
+        "entry_abi": "existing EDI compiler trap code forwarded to port 0x501",
+        "ist": 1,
+        "name": "ud",
+        "vector": 6
+      },
+      {
+        "ist": 1,
+        "name": "df",
+        "vector": 8
+      },
+      {
+        "ist": 1,
+        "name": "np",
+        "vector": 11
+      },
+      {
+        "ist": 1,
+        "name": "gp",
+        "vector": 13
+      },
+      {
+        "ist": 1,
+        "name": "pf",
+        "vector": 14
+      }
+    ],
+    "guard_compare_width_bits": 64,
+    "handler_exit": "out 0x501, value; hlt; jmp $",
+    "normal_guard": [
+      "0x2000000",
+      "0x2001000"
+    ],
+    "pf_check_order": [
+      "P=0 check before I/D (guard/not-present data path)",
+      "P=1 I/D executable protection",
+      "P=1 W/R write protection",
+      "RSVD=1 reserved-bit fault on P=0 or P=1 before guard/I-D/W",
+      "P=1 other protection"
+    ],
+    "reserved_fixture": {
+      "note": "above QEMU 10.2.1 default CPU 40-bit physical width; QEMU reports PF error code RSVD=1 with P=0",
+      "pte_reserved_bit": 40
+    },
+    "tss_iomap_base_offset": 102,
+    "tss_ist1_field_offset": 36,
+    "tss_size": 104
+  },
+  "faults": [
+    {
+      "detection": "compiler trap code EDI=1",
+      "existing": true,
+      "exit": 3,
+      "id": "UD-OVERFLOW",
+      "probe": "existing overflow ud2",
+      "value": 1,
+      "vector": 6
+    },
+    {
+      "detection": "fixture ud2 with EDI=0x7f",
+      "existing_handler": true,
+      "exit": 255,
+      "id": "UD-UNEXPECTED",
+      "probe": "fixture fixed EDI=0x7f",
+      "value": 127,
+      "vector": 6
+    },
+    {
+      "detection": "RSVD=1 (QEMU reserved-bit fault may have P=0 or P=1)",
+      "exit": 137,
+      "id": "PF-RSVD",
+      "probe": "fixture PTE reserved bit 40 at 0x500000",
+      "value": 68,
+      "vector": 14
+    },
+    {
+      "detection": "P=0 CR2 not in guard ranges",
+      "exit": 129,
+      "id": "PF-NOTPRESENT",
+      "probe": "read 0x500000",
+      "value": 64,
+      "vector": 14
+    },
+    {
+      "detection": "P=0 CR2 in [0x2000000,0x2001000) or [0x200f000,0x2010000)",
+      "exit": 135,
+      "id": "PF-GUARD-READ",
+      "probe": "read 0x2000000/0x200f000 or stack overflow write at CR2=0x2000fe8",
+      "value": 67,
+      "vector": 14
+    },
+    {
+      "detection": "P=1 I/D=1",
+      "exit": 133,
+      "id": "PF-EXEC",
+      "probe": "jump 0x400000",
+      "value": 66,
+      "vector": 14
+    },
+    {
+      "detection": "P=1 W=1",
+      "exit": 131,
+      "id": "PF-WRITE",
+      "probe": "write 0x402000",
+      "value": 65,
+      "vector": 14
+    },
+    {
+      "detection": "P=1 no W/I/D/RSVD match",
+      "exit": 139,
+      "id": "PF-PROT-OTHER",
+      "probe": "no concrete probe; classifier path only",
+      "value": 69,
+      "vector": 14
+    },
+    {
+      "detection": "vector 11 handler; INT n with absent IDT gate raises #NP per Intel SDM",
+      "exit": 141,
+      "id": "NP",
+      "probe": "int 0x81 (absent gate within IDTR limit 0x1000)",
+      "value": 70,
+      "vector": 11
+    },
+    {
+      "detection": "vector 13 handler constant; out-of-limit DS selector exceeds GDTR limit 0x27",
+      "exit": 145,
+      "id": "GP",
+      "probe": "load out-of-limit DS selector 0x28 (mov ax,0x28; mov ds,ax)",
+      "value": 72,
+      "vector": 13
+    },
+    {
+      "detection": "vector 8 handler constant",
+      "exit": 147,
+      "id": "DF",
+      "probe": "fixture omits IDT[11]; int 0x81 -> #NP, delivery failure #NP -> #DF",
+      "value": 73,
+      "vector": 8
+    }
+  ],
+  "qemu_controls": [
+    {
+      "action": "write byte 0x100000",
+      "exit": 131,
+      "expected_id": "PF-WRITE",
+      "id": "WX-BOOT-WRITE"
+    },
+    {
+      "action": "write byte 0x102000",
+      "exit": 131,
+      "expected_id": "PF-WRITE",
+      "id": "WX-IDT-WRITE"
+    },
+    {
+      "action": "jump 0x102000",
+      "exit": 133,
+      "expected_id": "PF-EXEC",
+      "id": "WX-IDT-EXEC"
+    },
+    {
+      "action": "write byte 0x9000",
+      "exit": 131,
+      "expected_id": "PF-WRITE",
+      "id": "WX-LOW-WRITE"
+    },
+    {
+      "action": "jump 0x9000",
+      "exit": 133,
+      "expected_id": "PF-EXEC",
+      "id": "WX-LOW-EXEC"
+    },
+    {
+      "action": "write byte 0x400000",
+      "exit": 131,
+      "expected_id": "PF-WRITE",
+      "id": "WX-RODATA-WRITE"
+    },
+    {
+      "action": "jump 0x400000",
+      "exit": 133,
+      "expected_cr2": "0x400000",
+      "expected_id": "PF-EXEC",
+      "id": "WX-RODATA-EXEC"
+    },
+    {
+      "action": "write byte 0x402000",
+      "exit": 131,
+      "expected_id": "PF-WRITE",
+      "id": "WX-TEXT-WRITE"
+    },
+    {
+      "action": "write byte 0x2001000",
+      "exit": 97,
+      "expected_id": "success",
+      "id": "WX-STACK-WRITE"
+    },
+    {
+      "action": "jump 0x2001000",
+      "exit": 133,
+      "expected_id": "PF-EXEC",
+      "id": "WX-STACK-EXEC"
+    },
+    {
+      "action": "jump 0x2005000",
+      "exit": 133,
+      "expected_id": "PF-EXEC",
+      "id": "WX-HANDOFF-EXEC"
+    },
+    {
+      "action": "jump 0x2006000",
+      "exit": 133,
+      "expected_id": "PF-EXEC",
+      "id": "WX-BITMAP-EXEC"
+    },
+    {
+      "action": "jump 0x2010000",
+      "exit": 133,
+      "expected_id": "PF-EXEC",
+      "id": "WX-EXCSTACK-EXEC"
+    },
+    {
+      "action": "jump 0x300000",
+      "exit": 133,
+      "expected_id": "PF-EXEC",
+      "id": "WX-HIGH-DATA-EXEC"
+    },
+    {
+      "action": "read 0x500000",
+      "exit": 129,
+      "expected_cr2": "0x500000",
+      "expected_id": "PF-NOTPRESENT",
+      "id": "WX-PAYLOAD-HOLE-READ"
+    },
+    {
+      "action": "read 0x2000000",
+      "exit": 135,
+      "expected_cr2": "0x2000000",
+      "expected_id": "PF-GUARD-READ",
+      "id": "WX-GUARD-NORMAL-READ"
+    },
+    {
+      "action": "read 0x200f000",
+      "exit": 135,
+      "expected_cr2": "0x200f000",
+      "expected_id": "PF-GUARD-READ",
+      "id": "WX-GUARD-EXC-READ"
+    },
+    {
+      "action": "checked overflow",
+      "exit": 3,
+      "expected_id": "UD-OVERFLOW",
+      "id": "FAULT-UD-OVERFLOW"
+    },
+    {
+      "action": "fixture ud2 EDI=0x7f",
+      "exit": 255,
+      "expected_id": "UD-UNEXPECTED",
+      "id": "FAULT-UD-UNEXPECTED"
+    },
+    {
+      "action": "read 0x500000",
+      "exit": 129,
+      "expected_cr2": "0x500000",
+      "expected_id": "PF-NOTPRESENT",
+      "id": "FAULT-PF-NOTPRESENT"
+    },
+    {
+      "action": "write 0x402000",
+      "exit": 131,
+      "expected_id": "PF-WRITE",
+      "id": "FAULT-PF-WRITE"
+    },
+    {
+      "action": "jump 0x400000",
+      "exit": 133,
+      "expected_cr2": "0x400000",
+      "expected_id": "PF-EXEC",
+      "id": "FAULT-PF-EXEC"
+    },
+    {
+      "action": "recurse down normal stack; write faults at 0x2000fe8 inside absent normal guard page",
+      "exit": 135,
+      "expected_cr2": "0x2000fe8",
+      "expected_id": "PF-GUARD-READ",
+      "id": "FAULT-STACK-OVERFLOW"
+    },
+    {
+      "action": "read 0x200f000",
+      "exit": 135,
+      "expected_cr2": "0x200f000",
+      "expected_id": "PF-GUARD-READ",
+      "id": "FAULT-EXC-GUARD"
+    },
+    {
+      "action": "mov ax,0x28; mov ds,ax (out-of-limit DS selector)",
+      "exit": 145,
+      "expected_id": "GP",
+      "id": "FAULT-GP"
+    },
+    {
+      "action": "fixture omits IDT[11]; int 0x81 -> #NP then delivery failure #NP -> #DF",
+      "exit": 147,
+      "expected_id": "DF",
+      "id": "FAULT-DF"
+    },
+    {
+      "action": "fixture PTE reserved bit 40 at 0x500000 read (QEMU PF error code RSVD=1 P=0)",
+      "exit": 137,
+      "expected_cr2": "0x500000",
+      "expected_id": "PF-RSVD",
+      "id": "FAULT-RESERVED-PTE"
+    },
+    {
+      "action": "read 0x9000, write 0x2001000, read 0x101000/0x400000",
+      "exit": 97,
+      "expected_id": "success",
+      "id": "WX-ALLOWED-SMOKE"
+    },
+    {
+      "action": "jump 0x101000",
+      "exit": 133,
+      "expected_id": "PF-EXEC",
+      "id": "WX-GDT-EXEC"
+    },
+    {
+      "action": "jump 0x1000000",
+      "exit": 133,
+      "expected_id": "PF-EXEC",
+      "id": "WX-PT-EXEC"
+    },
+    {
+      "action": "int 0x81 with absent gate within IDTR limit",
+      "exit": 141,
+      "expected_id": "NP",
+      "id": "FAULT-NP"
+    }
+  ],
+  "schema": 1,
+  "success_exit": 97,
+  "success_value": 48
+}

@@ -1,0 +1,103 @@
+== verified heavy scope context ==
+2026-12-26T15:51:56Z
+cgroup=0::/user.slice/user-<uid>.slice/user@<uid>.service/app.slice/bloodos-heavy-<uid>.scope
+memory.max=4294967296
+memory.high=3221225472
+memory.swap.max=0
+pids.max=256
+scope_base=bloodos-heavy-<uid>.scope
+MAKEFLAGS=-j1
+MFLAGS=-j1
+CMAKE_BUILD_PARALLEL_LEVEL=1
+CARGO_BUILD_JOBS=1
+GOMAXPROCS=1
+BLOODOS_BUILD_JOBS=1
+BLOODOS_HEAVY_SERIAL=1
+qemu=QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4)
+gdb=GNU gdb (Ubuntu 17.1-2ubuntu1) 17.1
+CHECK PASS memory.max (4294967296)
+CHECK PASS memory.high (3221225472)
+CHECK PASS memory.swap.max (0)
+CHECK PASS pids.max (256)
+CHECK PASS BLOODOS_HEAVY_SERIAL (1)
+CHECK PASS BLOODOS_BUILD_JOBS (1)
+== full isolated v3 boot/test.sh under verified gate ==
+boot_test_rc=0 elapsed_s=36
+boot_test_pass=87 fail=0
+boot/test: 87 passed, 0 failed
+boot/test: kept scratch at <isolated-scratch>/boot-test-349826/run-349826
+CHECK PASS boot/test.sh rc (0)
+CHECK PASS boot/test.sh zero FAIL (0)
+CHECK PASS boot/test.sh summary zero failed
+kept_work=<isolated-scratch>/boot-test-349826/run-349826
+== published v3 artifacts and preserved v2 ==
+bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988  <isolated-snapshot>/boot/out/boot-image.elf
+67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6  <isolated-snapshot>/boot/out/kernel-payload.elf
+321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790  <isolated-snapshot>/boot/out/SHA256SUMS
+boot-image.elf: OK
+kernel-payload.elf: OK
+SHA256SUMS == expected-sha256sums
+published boot-image == kept build
+published kernel-payload == kept build
+CHECK PASS published v3 artifacts and expected hashes
+== independent QEMU/GDB/process-status/early-map checks ==
+CHECK PASS [real-guest] real-guest positive -m 64M: returncode=85 timeout=False want=85
+CHECK PASS [real-guest] real-guest positive -m 96M: returncode=85 timeout=False want=85
+CHECK PASS [real-guest] real-guest positive -m 128M: returncode=85 timeout=False want=85
+CHECK PASS [real-guest] real-guest negative Blood payload: returncode=83 timeout=False want=83
+CHECK PASS [real-guest] real-guest overflow trap #UD: returncode=3 timeout=False want=3
+CHECK PASS [real-guest] real-guest --skip-call: returncode=1 timeout=False want=1
+CHECK PASS [host-process] host Linux standalone negative control: returncode=41 timeout=False want=41 (positive exit, not signal)
+CHECK PASS [process-status] signaled subprocess reports negative status: returncode=-15 (negative = signal; distinct from QEMU/isa-debug-exit 0..255)
+CHECK PASS [real-guest] hang image bounded timeout (not an exit status): timed_out=True returncode=None
+CHECK PASS [real-guest] raw ELF64 QEMU rejection: returncode=1 diagnostic=True
+CHECK PASS [synthetic-guest-fixture] all fixed W^X/fault probe QEMU controls: controls=30 failures=0 (fixed synthetic ELF64 payloads in real QEMU)
+CHECK PASS [synthetic-offline-early-map] 15 fixed early-map reference cases: returncode=0 stdout='early_map_fixture_tests_ok: 15 cases, 17 status classes' (offline model, not booted guest)
+CHECK PASS [gdb-real-guest] positive GDB run rc: gdb_rc=0 timeout=False
+CHECK PASS [gdb-real-guest] hit main and out breakpoints: 
+CHECK PASS [gdb-real-guest] runtime multiboot magic: 732803074
+CHECK PASS [gdb-real-guest] handoff version/magic v2: version=2 magic=1146047554
+CHECK PASS [gdb-real-guest] handoff reserved range count 8: 8
+CHECK PASS [gdb-real-guest] bitmap zero before probe: 
+CHECK PASS [gdb-real-guest] bitmap word 8 boot frames 0x100000..0x102fff reserved: got=0x5555555555555540 want=0x5555555555555540
+CHECK PASS [gdb-real-guest] bitmap word 16 low 2MiB window free after aligned probe: got=0x5555555555555555 want=0x5555555555555555
+CHECK PASS [gdb-real-guest] bitmap word 128 seven page-table frames reserved: got=0x5555555555554000 want=0x5555555555554000
+CHECK PASS [gdb-real-guest] out state rax=42 rdx=0x501 rsp=0x2004ff0: rip=0x100320 rax=0x2a rdx=0x501 rsp=0x2004ff0
+CHECK PASS [gdb-real-guest] CR0 WP/PG/PE enabled: CR0=0x80010011
+CHECK PASS [gdb-real-guest] CR3 page-table base 0x1000000: CR3=0x1000000
+CHECK PASS [gdb-real-guest] CR4 PAE enabled: CR4=0x220
+CHECK PASS [gdb-real-guest] EFER.NXE enabled: EFER=0xd00
+CHECK PASS [gdb-real-guest] TSS loaded (TR=0018 busy): from monitor info registers
+CHECK PASS [gdb-real-guest] TSS IST1 top 0x2013ff0: 33636336
+CHECK PASS [gdb-real-guest] GDTR limit 0x27 base 0x101000: limit=39 base=1052672
+CHECK PASS [gdb-real-guest] IDTR limit 0xfff base 0x102000: limit=4095 base=1056768
+CHECK PASS [gdb-real-guest] TSS descriptor limit and CPU busy bit 0x8b: limit=103 access=139
+CHECK PASS [gdb-real-guest] IDT #PF gate selector8 IST1 type0x8e: sel=8 ist=1 type=142
+CHECK PASS [gdb-real-guest] both guard pages absent in live page tables: 
+CHECK PASS [gdb-real-guest] live boot code PTE RX supervisor: PTE=0x100021
+CHECK PASS [gdb-real-guest] live payload hole PTE absent: 0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-STACK-OVERFLOW GDB run: gdb_rc=0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-STACK-OVERFLOW stack guard write CR2=0x2000fe8: rip=0x100380 rsp=0x2013fc0 cr2=0x2000fe8 eflags=0x6 ecode=2 tss_ist1=33636336 cr0=2147549201
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-EXC-GUARD GDB run: gdb_rc=0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-EXC-GUARD exception guard CR2=0x200f000: rip=0x100380 rsp=0x2013fc0 cr2=0x200f000 eflags=0x86 ecode=0 tss_ist1=33636336 cr0=2147549201
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-PF-NOTPRESENT GDB run: gdb_rc=0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-PF-NOTPRESENT not-present CR2=0x500000: rip=0x100380 rsp=0x2013fc0 cr2=0x500000 eflags=0x86 ecode=0 tss_ist1=33636336 cr0=2147549201
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-PF-WRITE GDB run: gdb_rc=0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-PF-WRITE write-protect CR2=0x402000: rip=0x100380 rsp=0x2013fc0 cr2=0x402000 eflags=0x86 ecode=3 tss_ist1=33636336 cr0=2147549201
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-PF-EXEC GDB run: gdb_rc=0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-PF-EXEC NX execute CR2=0x400000: rip=0x100380 rsp=0x2013fc0 cr2=0x400000 eflags=0x86 ecode=17 tss_ist1=33636336 cr0=2147549201
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-RESERVED-PTE GDB run: gdb_rc=0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-RESERVED-PTE reserved PTE CR2=0x500000 RSVD=1: rip=0x100380 rsp=0x2013fc0 cr2=0x500000 eflags=0x86 ecode=8 tss_ist1=33636336 cr0=2147549201
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-GP GDB run: gdb_rc=0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-GP out-of-limit DS #GP handler error code 0x28: rip=0x100420 rsp=0x2013fc0 cr2=0x0 eflags=0x86 ecode=40 tss_ist1=33636336 cr0=2147549201
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-NP GDB run: gdb_rc=0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-NP absent IDT gate INT 0x81 #NP handler error code 0x40a: rip=0x100450 rsp=0x2013fc0 cr2=0x0 eflags=0x86 ecode=1034 tss_ist1=33636336 cr0=2147549201
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-DF GDB run: gdb_rc=0
+CHECK PASS [gdb-synthetic-guest-fixture] FAULT-DF contributory #NP delivery failure #DF handler error code 0: rip=0x100480 rsp=0x2013fc0 cr2=0x0 eflags=0x86 ecode=0 tss_ist1=33636336 cr0=2147549201
+independent_acceptance failures=0 checks=53
+CHECK PASS independent checks rc (0)
+CHECK PASS public v2 artifacts preserved unchanged
+CHECK PASS warm pinned toolchain unchanged (no cold provisioning)
+CHECK PASS isolated snapshot source unchanged during job
+== summary ==
+fail=0

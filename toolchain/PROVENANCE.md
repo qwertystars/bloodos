@@ -77,9 +77,18 @@ The temporary host Clang/LLD extraction under `$TOOL/temp-deps/` is still needed
 the host `boot-emit` program and build the source compiler; the guest payload and image
 contain no Clang, LLVM, libc, or foreign bootloader code.
 
-Static hardening after the v2 runtime evidence changed this script/test and docs but
-preserved `boot/out/*.elf`, `boot/expected-sha256sums`, legacy-v1 files, and all existing
-`boot/evidence/v2-*` evidence unchanged. The next heavy iteration must re-run the full
-gate/controls; remaining runtime issues are listed in `boot/V2-RUNTIME-FOLLOWUP.md`.
-Historical v2 provenance records the pre-hardening script hash; the new static-check record
-is in `boot/evidence/v2-static-hardening.txt`.
+Integration status: v3 candidate source is now tracked in `boot/` and `toolchain/`; the
+provision script and compiler/std patch pins above are unchanged. v3 `boot/test.sh` keeps
+the checkout-local migration guards, unsets explicit `BLOOD_CACHE_DIR` inside the git
+checkout (the pinned compiler rejects it) and uses `XDG_CACHE_HOME="$S/cache"` in the
+allowed scratch, checks `boot/expected-sha256sums.v3`, and publishes only to
+`boot/out/v3/`. Preserved v2 artifacts/pins stay unchanged at `boot/out/`,
+`boot/expected-sha256sums`, and `boot/evidence/v2-*`; frozen v2 source/docs are at
+`boot/evidence/v2-source/`. Historical v2 provenance records pre-hardening hashes and is
+unchanged; `boot/evidence/v2-static-hardening.txt` remains the v2 static-hardening record.
+The v3 isolated heavy acceptance recorded in `boot/evidence/v3-acceptance/` was self-run
+(own checks) under the verified gate with the warm toolchain, not independent review and
+not a cold provisioning run; offline early-map tests there are synthetic reference harness
+results, not booted guest fixtures. No heavy work ran during repository integration
+(static checks only). See `boot/V3-INTEGRATION-HANDOFF.md` for exact v2/v3 pin/path
+migration and `boot/V2-RUNTIME-FOLLOWUP.md` for historical v2 follow-up items.

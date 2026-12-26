@@ -124,27 +124,43 @@ The validator is stdlib-only, offline, and read-only. It checks:
   ELF64/amd64 load-plan metadata validator (hash-pinned Ubuntu metadata-prefix
   fixtures, VM/extractor tests, and host standalone demo only; no mapping,
   execution, dynamic linking, symbol resolution, syscalls, isolation, loader
-  conformance, or independent verification report yet),
+  conformance, or independent loader verification report yet),
   [`components/ipc/`](../components/ipc/README.md) is a pure Blood no-heap
   capability-mediated endpoint/message-queue mechanism policy model (host VM
-  tests and standalone direct-x64 demo only; no kernel/syscall/wire ABI,
-  scheduler, real concurrency, enforcement, or independent verification yet),
+  tests, standalone direct-x64 demo, and independent 7/7 host-model conformance
+  verification; no kernel/syscall/wire ABI, scheduler, real concurrency, or
+  enforcement),
   [`components/journal/`](../components/journal/README.md) is a pure Blood
   sequence-ownership policy layer over actual `components/recovery` frames
-  staged unchanged by its harness (host byte-model/torn-write tests only; no
-  durable storage/filesystem/fsync/power-cut/real concurrency/guest or
-  independent verification yet), and
+  staged unchanged by its harness (host byte-model/torn-write tests plus
+  independent 5/5 host-model conformance over recovery slots; no durable
+  storage/filesystem/fsync/power-cut/real concurrency/guest),
+  [`components/scheduler/`](../components/scheduler/README.md) is a bounded
+  no-heap single-runqueue fair-scheduler policy model (host logical-clock VM/
+  standalone tests plus independent 5/5 host-model conformance; no kernel
+  runqueue, timer/preemption/context-switch, SMP/cgroups/RT, or live latency),
+  [`components/vfs/`](../components/vfs/README.md) is a bounded in-memory
+  directory-traversal/object-handle core (host VM/standalone tests plus
+  independent static review and 8/8 host-model conformance; no kernel VFS,
+  persistence, locking/races, DAC, procfs, or guest enforcement),
+  [`components/serial/`](../components/serial/README.md) is a bounded no-heap
+  PC16550D serial driver-logic/test-transport model published at `cec1ce7`
+  (lane 10/10 host VM and standalone evidence; ongoing independent serial
+  verification and cold work are excluded from this frozen publication; no port
+  I/O, QEMU/guest serial, IRQ/DMA, UART/baud, or hardware qualification), and
   [`components/vm/`](../components/vm/README.md) is a pure Blood no-heap user
   mapping-plan model consuming real `components/elf` validator/placement
   fixtures and `components/memory` allocator interfaces without mirrored sources
-  (static audit, host VM tests, and standalone direct-x64 demo only; no page
-  tables, actual mapping, payload execution, isolation, loader/booted-guest, or
-  independent verification yet). The IPC, journal, and VM components published
-  at `e66dbc2` are indexed with their implementation scope, lane evidence,
-  dependencies, open integration gaps, and independent-testing needs in
+  (static audit, host VM tests, standalone direct-x64 demo, and independent 46/46
+  host-model verification plus 6/6 baseline tests; no page tables, actual
+  mapping, payload execution, isolation, or loader/booted-guest). The IPC,
+  journal, VM, scheduler, VFS, and serial components and their evidence or
+  explicit gaps are indexed with implementation scope, lane evidence,
+  dependencies, and open integration/enforcement gaps in
   [`status.json`](status.json) `component_models`,
   [`repositories.json`](repositories.json), [`dependency-graph.json`](dependency-graph.json),
-  and `RC-COMP-IPC-01` / `RC-COMP-JOURNAL-01` / `RC-COMP-VM-01`.
+  and `RC-COMP-IPC-01` / `RC-COMP-JOURNAL-01` / `RC-COMP-VM-01` /
+  `RC-COMP-SCHED-01` / `RC-COMP-VFS-01` / `RC-COMP-SERIAL-01`.
   Their implemented scope, test evidence, and remaining verification/integration
   gaps are indexed in [`status.json`](status.json) `component_models`,
   `repositories.json`, `dependency-graph.json`, and `RC-COMP-SESS-01` /
@@ -166,9 +182,9 @@ The validator is stdlib-only, offline, and read-only. It checks:
   `D2-RECHECK.md` recorded journal sequence ownership /
   superseded-transaction ordering unmodeled at that historical point; the
   separate `components/journal/` model now addresses that ownership layer over
-  actual recovery frames at host byte-model scope with independent verification
-  pending (`RC-COMP-JOURNAL-01`), while durability/guest/G4 gaps remain under
-  `RC-COMP-REC-01`. Independent memory verification
+  actual recovery frames at host byte-model scope with independent 5/5 host-model
+  verification recorded while durability/guest/G4/kernel enforcement gaps remain
+  under `RC-COMP-JOURNAL-01` / `RC-COMP-REC-01`. Independent memory verification
   [`verification/memory/REPORT.md`](../verification/memory/REPORT.md) found no
   functional defect in the tested allocator API but records handoff risks under
   `RC-COMP-MEM-01` (bitmap workspace/stack mismatch, slice-length side effects,
@@ -184,32 +200,52 @@ The validator is stdlib-only, offline, and read-only. It checks:
   implementation claim.
 - [`components/`](../components/sessions/sessions.blood) contains pure Blood
   prototype component models (sessions, recovery, memory, ELF static
-  validation/placement, introspection, IPC, journal, and VM mapping plan); they
-  are not booted/integrated OS enforcement, durability, mapping, or independent
-  verification evidence.
+  validation/placement, introspection, IPC, journal, scheduler, VFS, serial
+  PC16550D driver logic, and VM mapping plan); independent verification in these
+  lanes is host-model evidence only and does not make them booted/integrated OS
+  enforcement, durability, mapping, serial/hardware support, or release
+  acceptance. Ongoing `verification/serial/` and cold-provisioning work are
+  excluded from this frozen publication.
 - [`boot/`](../boot/test.sh) and [`toolchain/boot_emit/`](../toolchain/boot_emit/main.blood)
-  contain the completed **v2 freestanding** boot milestone with separately
-  preserved historical-v1 artifacts and reports. Independent static review
+  preserve historical-v1 artifacts/evidence and the **v2 archive** (top-level
+  `boot/out/` files, `boot/expected-sha256sums`, frozen v2 source at
+  [`boot/evidence/v2-source/`](../boot/evidence/v2-source/README.md)) unchanged
+  for evaluation. Independent static review
   ([`V2-STATIC-REVIEW.md`](../verification/boot/V2-STATIC-REVIEW.md)), the
   static-hardening pass, and the independent warm heavy rerun
-  ([`V2-HEAVY-RERUN.md`](../verification/boot/V2-HEAVY-RERUN.md)) verify the
-  documented static scope, `boot/test.sh` 53/53 under a verified heavy-job
-  scope, rebuilt v2 artifact pins, QEMU controls, and GDB handoff/bitmap/trap
-  checks. Cold provisioning/build reproducibility and remaining hardening/
-  runtime limits in [`boot/V2-RUNTIME-FOLLOWUP.md`](../boot/V2-RUNTIME-FOLLOWUP.md)
-  stay open under `RC-BOOT-V2-01`; historical findings `RC-BOOT-01` through
-  `RC-BOOT-04` remain tracked for `boot-next-iteration`. This is not a general
-  kernel/userland desktop, hardware, or serial-readiness claim, and it relies on
-  the temporary Blood seed/host toolchain tracked in
-  [`temporary-dependencies.json`](temporary-dependencies.json).
+  ([`V2-HEAVY-RERUN.md`](../verification/boot/V2-HEAVY-RERUN.md)) verify the v2
+  scope: `boot/test.sh` 53/53, rebuilt v2 pins, QEMU controls, and GDB handoff/
+  bitmap/trap checks. Current tracked source and additive artifacts are the
+  **local v3 candidate** at `boot/out/v3/` with `boot/expected-sha256sums.v3`;
+  independent [`verification/boot/v3/REPORT.md`](../verification/boot/v3/REPORT.md)
+  records static 95/0 and gated warm-runtime review (warm toolchain only,
+  `boot/test.sh` 88/0, independent runtime 81/81 plus GDB stack/trap checks,
+  30 fixed synthetic QEMU probes and 15/15 offline synthetic early-map reference
+  cases, no boot defect). Earlier [`boot/evidence/v3-acceptance/SUMMARY.md`](../boot/evidence/v3-acceptance/SUMMARY.md)
+  self-run checks remain preserved own-check evidence. Owner spec-04 doc
+  correction, guest early-map rejection fixtures and general hardware/serial/OS
+  claims remain open under `RC-BOOT-V2-01` / `RC-BOOT-V3-01`; ongoing cold work
+  is excluded from this frozen publication. Historical findings `RC-BOOT-01`
+  through `RC-BOOT-04` remain tracked; no general kernel/userland desktop,
+  hardware, or serial-readiness claim is made; temporary Blood seed/host
+  toolchain remains tracked in [`temporary-dependencies.json`](temporary-dependencies.json).
 - [`evaluation/`](../evaluation/README.md) is a validated host-process
   framework with a bounded QEMU boot-fixture adapter, preserved historical
-  legacy-v1 artifact-only smoke mode, and an explicit fail-closed warm v2
-  current-source evaluation. The recorded `current_source_v2_pass`
-  ([`evidence.json`](../evaluation/results/blood-current-source-v2-check/evidence.json))
-  verifies warm toolchain/source closure, 53/53 boot checks, exact QEMU outcomes,
-  and rebuilt v2 pins under a verified heavy gate; cold provisioning remains
-  pending and no booted BloodOS/T3OS/Ubuntu OS-image comparison exists yet.
+  legacy-v1 artifact-only smoke mode, and frozen distinct fail-closed warm
+  archived-v2 and tracked-v3 evaluation checks. Historical warm
+  `current_source_v2_pass` evidence
+  ([`blood-current-source-v2-check`](../evaluation/results/blood-current-source-v2-check/evidence.json))
+  is preserved separately. New frozen
+  [`blood-current-source-v2-archived-check`](../evaluation/results/blood-current-source-v2-archived-check/evidence.json)
+  records `current_source_v2_pass` (53/53; restored pinned v2 archive only, one-line
+  isolated-scratch checkout-cache compatibility shim preserving archived bytes/pin,
+  rebuilt v2 pins, exact QEMU outcomes). Frozen
+  [`blood-current-source-v3-check`](../evaluation/results/blood-current-source-v3-check/evidence.json)
+  records `current_source_v3_pass` (88/88 tracked-v3 controls, signal-safe
+  38 sandboxed QEMU outcomes incl. 30 fixed synthetic probes, offline early-map
+  cases, rebuilt v3 pins, no v2/legacy substitution). Both are warm-toolchain
+  integration checks only; ongoing cold work is excluded and no booted
+  BloodOS/T3OS/Ubuntu OS-image or hardware claim exists.
   Frozen `evaluation/results/` is publication-sanitized and hash-pinned under
   [`PUBLICATION_SANITIZATION.md`](../evaluation/results/PUBLICATION_SANITIZATION.md)
   and `FROZEN_MANIFEST.json`. `verification/` evidence was likewise host-path
@@ -265,19 +301,23 @@ scratch cleanup. The shared default toolchain is
 Preexisting scratch roots are preserved unchanged (never chmodded/deleted).
 Statuses distinguish `pass`, `failure`, `blocked` (required prerequisite
 missing), and `skipped` (optional prerequisite missing). History is precise:
-`boot-artifacts` verifies exact pinned artifacts separately: top-level v2 pins
-(`boot-image.elf` 809ddf3f..., `kernel-payload.elf` fa6144fd..., `SHA256SUMS`
-101e3b3b...) and the historical v1 `legacy-v1` archive (7d0b9297..., 56c97a2e...,
-manifest 256035da...), rejecting substitution either way and extra/unlisted
-entries recursively. Opt-in `boot-milestone-current` copies the v2
-boot/toolchain source rebuild plus the self-gating `heavy_job.py` and required
-`components/memory` mirror; static-hardening, independent warm heavy rerun, and
-remaining cold/hardening limits are tracked under `RC-BOOT-V2-01` and do not
-turn lane evidence into an OS claim. Opt-in
-`evaluation-v2-current-source` copies `evaluation`, `boot`, `toolchain`,
-`components/memory`, and `heavy_job.py`, then runs the fail-closed warm
-current-source evaluation under the verified heavy gate without nested scopes;
-cold provisioning remains out of scope. Structured introspection F1-F3/R1-R4
+`boot-artifacts` verifies exact pinned artifacts and role separation: preserved
+v2 top-level files/pin (`boot-image.elf` 809ddf3f..., `kernel-payload.elf`
+fa6144fd..., `SHA256SUMS`/`boot/expected-sha256sums` 101e3b3b...), current local
+v3 candidate under `boot/out/v3/`/`boot/expected-sha256sums.v3` (bd5be4d7...,
+67550f54..., manifest/pin 321f39c9...), and historical v1 `legacy-v1` archive
+(7d0b9297..., 56c97a2e..., manifest 256035da...). Cross-role manifest/artifact/
+expected-pin collisions and substitutions fail closed, as do missing/symlink/
+extra/unlisted entries recursively. Opt-in `boot-milestone-current` runs the
+current v3 self-gated boot check plus required mirror/gate copies; independent
+v3 review is recorded separately at verification/boot/v3/REPORT.md (warm scope).
+Opt-in `evaluation-v2-current-source` runs the archived-v2 check with isolated
+shim; opt-in `evaluation-v3-current-source` uses the distinct
+`--v3-current-source-check` interface/output path and warm-only scope. Opt-in
+`serial-model`, `scheduler-model`, `vfs-model`, `verification-ipc`,
+`verification-journal`, `verification-vm`, `verification-scheduler`, and
+`verification-vfs` suites preserve their scoped inputs and are not
+default-enabled; ongoing `verification/serial` and cold work are excluded. Structured introspection F1-F3/R1-R4
 implementation and scope rechecks are independently verified closed at host
 policy-model scope under `RC-COMP-INTRO-01`, while historical probes/reports
 remain preserved and superseded expectations are not claimed green. Evidence,
@@ -288,15 +328,29 @@ are documented in
 Public/hydrated profiles are generated by
 [`scripts/generate_profiles.py`](scripts/generate_profiles.py) for the live
 hydrated checkout and clean public candidate excluding ignored `.bloodos` and
-debs, and hash the current sanitized `evaluation/` and final `verification/`
-preserved trees, including the compatibility/introspection privacy checkers and
-updated transition manifests; verification suites are still not claimed newly
-rerun here. Staged Git parity remains with the Git owner, and evaluation-lane
-follow-up changes are noted for a final minor profile refresh once settled.
-Out-of-lane architecture consumer pins remain their owner's responsibility.
-No orchestration suite or mutable profile entry is added yet for the published
-`e66dbc2` IPC/journal/VM model lanes; their lane evidence remains model scope and
-any future heavy check must route through the mandatory gate.
+debs; final profiles now cover all configured preserve paths for the frozen
+evaluation and published lanes, while excluding ongoing `verification/serial`
+and cold work. Staged Git parity remains with the Git owner; do not hand-edit
+generated evidence or frozen historical results. The published IPC/journal/VM,
+scheduler/VFS, and serial component lanes have opt-in configuration where
+applicable and host-model evidence only; future heavy checks must route through
+the mandatory gate (none were run for this update).
+
+## Publication instructions
+
+1. Re-run `python3 -B coordination/scripts/generate_profiles.py --check`,
+   `python3 -B coordination/scripts/validate.py`, and the lightweight
+   coordination test suite before staging; no heavy/live evaluation or serial
+   verification is part of this frozen publication.
+2. Stage `coordination/` plus the root router docs (`README.md`, `AGENTS.md`)
+   and the referenced frozen evidence (boot v2/v3 pins+review, serial component
+   lane, frozen evaluation results/V2+V3 handoffs/schema, and manifests). Do
+   not stage `.bloodos/`, ongoing `verification/serial/`, ongoing cold-provisioning
+   work, or superseded failed evaluation attempt directories.
+3. Preserve historical frozen `evaluation/results/` and version archives
+   byte-for-byte; do not rewrite files to force new provenance. If the Git owner
+   requires `published_git_head` to equal the publication commit, regenerate
+   profiles in a separate follow-up metadata commit after review.
 
 ## Maintenance rules
 

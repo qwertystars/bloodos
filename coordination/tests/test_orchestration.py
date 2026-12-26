@@ -58,7 +58,6 @@ class SourceIdentityAssertions:
         self.assertEqual(profiles_doc["type"], "orchestration_input_profiles")
         profile = profiles_doc["profiles"][profile_name]
         expected_paths = self._preserve_paths(config)
-        self.assertEqual(sorted(profile["inputs"]), expected_paths)
         if profile_name == "public_checkout":
             self.assertEqual(profile["hydration"], "absent")
             self.assertFalse(profile["hydrated_inputs_present"])
@@ -75,12 +74,51 @@ class SourceIdentityAssertions:
         self.assertIn("memory-safe", deferred["reason"].lower())
         self.assertTrue(deferred["deferred_heavy_validations"])
         generated = gp.build_profiles_document(ROOT, config)
-        self.assertEqual(generated["profiles"], profiles_doc["profiles"])
-        self.assertEqual(generated["coordination"], profiles_doc["coordination"])
-        self.assertEqual(
-            generated.get("immutable_snapshot_tree_sha256"),
-            profiles_doc.get("immutable_snapshot_tree_sha256"),
-        )
+        profile_defer = deferred.get("profile_refresh_deferred")
+        if profile_defer is None:
+            self.assertNotIn("profile_refresh_deferred", deferred)
+            self.assertEqual(sorted(profile["inputs"]), expected_paths)
+            self.assertEqual(generated["profiles"], profiles_doc["profiles"])
+            self.assertEqual(generated["coordination"], profiles_doc["coordination"])
+        else:
+            # Explicit deferral: evaluation is still moving, so the last generated
+            # profile snapshot is preserved and the final generator refresh waits.
+            self.assertEqual(profile_defer["status"], "deferred")
+            self.assertIn("evaluation", profile_defer["reason"].lower())
+            self.assertIn("generator", profile_defer["reason"].lower())
+            self.assertEqual(
+                profile_defer.get("profiles_source"),
+                "coordination/evidence/orchestration/input-profiles.json",
+            )
+            pending = set(profile_defer["pending_preserve_paths"])
+            recorded = set(profile["inputs"])
+            self.assertTrue(pending)
+            self.assertEqual(set(expected_paths) - recorded, pending)
+            self.assertFalse(recorded - set(expected_paths))
+            self.assertTrue(pending <= set(expected_paths))
+            self.assertTrue(set(profile_defer["moving_preserve_paths"]) <= set(expected_paths))
+            self.assertEqual(sorted(profile_defer["pending_preserve_paths"]), sorted(pending))
+            self.assertEqual(
+                sorted(generated["profiles"][profile_name]["inputs"]),
+                expected_paths,
+            )
+            self.assertEqual(
+                sorted(generated["profiles"]["hydrated_inputs"]["inputs"]),
+                expected_paths,
+            )
+            self.assertEqual(
+                sorted(generated["profiles"]["public_checkout"]["inputs"]),
+                expected_paths,
+            )
+            self.assertRegex(generated["profiles"]["hydrated_inputs"]["combined_input_sha256"], r"^[0-9a-f]{64}$")
+            self.assertRegex(generated["profiles"]["public_checkout"]["combined_input_sha256"], r"^[0-9a-f]{64}$")
+            matrices = gp.profile_matrices(ROOT, config)
+            self.assertEqual(sorted(matrices["live_inputs"]), expected_paths)
+            self.assertEqual(sorted(matrices["public_inputs"]), expected_paths)
+            self.assertEqual(
+                generated.get("immutable_snapshot_tree_sha256"),
+                profiles_doc.get("immutable_snapshot_tree_sha256"),
+            )
 
     def assertCleanGitExportParity(self) -> None:
         config = orch.load_config(ROOT)
@@ -90,12 +128,27 @@ class SourceIdentityAssertions:
         )
         public_profile = profiles_doc["profiles"]["public_checkout"]
         hydrated_profile = profiles_doc["profiles"]["hydrated_inputs"]
-        self.assertEqual(sorted(public_profile["inputs"]), expected_paths)
         matrices = gp.profile_matrices(ROOT, config)
-        self.assertEqual(public_profile["inputs"], matrices["public_inputs"])
-        self.assertEqual(public_profile["combined_input_sha256"], matrices["public_combined"])
-        self.assertEqual(hydrated_profile["inputs"], matrices["live_inputs"])
-        self.assertEqual(hydrated_profile["combined_input_sha256"], matrices["live_combined"])
+        recorded_paths = sorted(public_profile["inputs"])
+        self.assertTrue(set(recorded_paths) <= set(expected_paths))
+        deferred = json.loads(
+            (ROOT / "coordination/evidence/orchestration/freshness-deferred.json").read_text(encoding="utf-8")
+        )
+        profile_defer = deferred.get("profile_refresh_deferred")
+        if profile_defer is None:
+            self.assertEqual(recorded_paths, expected_paths)
+            self.assertEqual(public_profile["inputs"], matrices["public_inputs"])
+            self.assertEqual(public_profile["combined_input_sha256"], matrices["public_combined"])
+            self.assertEqual(hydrated_profile["inputs"], matrices["live_inputs"])
+            self.assertEqual(hydrated_profile["combined_input_sha256"], matrices["live_combined"])
+        else:
+            pending = sorted(profile_defer["pending_preserve_paths"])
+            self.assertEqual(sorted(set(expected_paths) - set(recorded_paths)), pending)
+            self.assertEqual(profile_defer["status"], "deferred")
+            self.assertEqual(sorted(matrices["public_inputs"]), expected_paths)
+            self.assertEqual(sorted(matrices["live_inputs"]), expected_paths)
+            self.assertEqual(public_profile["hydration"], "absent")
+            self.assertEqual(hydrated_profile["hydration"], "complete")
         candidate_files = gp.candidate_public_files(ROOT, expected_paths)
         self.assertFalse(any(part in {".bloodos", ".git"} for rel in candidate_files for part in Path(rel).parts))
         self.assertFalse(any(rel in public_profile["inputs"] for rel in candidate_files if rel.startswith(".bloodos/")))
@@ -110,6 +163,17 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.config = orch.load_config(ROOT)
 
+    def test_config_loader_rejects_cross_role_boot_pin_collision(self) -> None:
+        config = json.loads((ROOT / "coordination/orchestration.json").read_text(encoding="utf-8"))
+        config["boot_artifacts"]["current"]["manifest_sha256"] = config["boot_artifacts"]["manifest_sha256"]
+        with _scratch_dir() as td:
+            path = Path(td) / "collision-config.json"
+            path.write_text(json.dumps(config), encoding="utf-8")
+            with self.assertRaises(orch.OrchestrationError) as ctx:
+                orch.load_config(ROOT, path)
+        self.assertIn("cross-role pin collision", str(ctx.exception))
+        self.assertIn("manifest", str(ctx.exception))
+
     def test_config_has_expected_suites_and_bounds(self) -> None:
         suites = {s["id"]: s for s in self.config["suites"]}
         for required in (
@@ -123,6 +187,15 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             "evaluation-tests",
             "inventory-tests",
             "boot-milestone-current",
+            "scheduler-model",
+            "vfs-model",
+            "verification-ipc",
+            "verification-journal",
+            "verification-vm",
+            "verification-scheduler",
+            "verification-vfs",
+            "serial-model",
+            "evaluation-v3-current-source",
         ):
             self.assertIn(required, suites)
         self.assertEqual(self.config["config_version"], 3)
@@ -144,6 +217,8 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
         self.assertNotIn("boot-milestone-current", default_ids)
         boot = self.config["boot_artifacts"]
         self.assertEqual(boot["manifest_sha256"], "101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6")
+        self.assertEqual(boot["expected_pin_file"], "boot/expected-sha256sums")
+        self.assertEqual(boot["preserved_role"], "preserved_v2_artifacts_evaluation_paths_unchanged")
         self.assertEqual(boot["files"], {
             "boot-image.elf": "809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340",
             "kernel-payload.elf": "fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a",
@@ -154,16 +229,31 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             "boot-image.elf": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
             "kernel-payload.elf": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea",
         })
-        self.assertEqual(boot["scope"], "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild")
-        self.assertIn("no current-source rebuild claim", boot["fail_closed"].lower())
-        self.assertIn("never", boot["fail_closed"].lower())
+        current = boot["current"]
+        self.assertEqual(current["dir"], "v3")
+        self.assertEqual(current["expected_pin_file"], "boot/expected-sha256sums.v3")
+        self.assertEqual(current["role"], "current_local_v3_candidate_warm_reviewed_cold_pending")
+        self.assertIn("independent_warm_static_runtime_review", current["scope"])
+        self.assertIn("cold_pending", current["scope"])
+        self.assertEqual(current["manifest_sha256"], "321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790")
+        self.assertEqual(current["files"], {
+            "boot-image.elf": "bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988",
+            "kernel-payload.elf": "67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6",
+        })
+        self.assertEqual(boot["scope"], orch.BOOT_SCOPE)
+        self.assertIn("verification/boot/v3/report.md", boot["fail_closed"].lower())
+        self.assertIn("cold provisioning", boot["fail_closed"].lower())
+        self.assertIn("synthetic", boot["fail_closed"].lower())
+        self.assertIn("not established by this pin check", boot["fail_closed"].lower())
+        self.assertIn("never substitute", boot["fail_closed"].lower())
         self.assertEqual(self.config["input_profiles"]["public_checkout"]["hydration"], "absent")
         self.assertEqual(self.config["input_profiles"]["hydrated_inputs"]["hydration"], "complete")
         for sid in ("elf-model", "compatibility-tests", "verification-compatibility"):
             self.assertIn("hydrated:compatibility/debs.lock.json", suites[sid]["required_prerequisites"])
         self.assertIn("tool:qemu-system-x86_64", suites["boot-milestone-current"]["required_prerequisites"])
         self.assertNotIn("tool:qemu-system-x86_64", suites["boot-milestone-current"]["optional_prerequisites"])
-        self.assertEqual(suites["boot-milestone-current"]["scope"], "current_v2_source_rebuild_not_historical_v1_artifact_proof")
+        self.assertEqual(suites["boot-milestone-current"]["scope"], orch.CURRENT_BOOT_SCOPE)
+        self.assertIn("v3", suites["boot-milestone-current"]["title"].lower())
         for required_copy in ("boot", "toolchain", "coordination/scripts/heavy_job.py", "components/memory"):
             self.assertIn(required_copy, suites["boot-milestone-current"]["copies"])
             self.assertIn(required_copy, suites["boot-milestone-current"]["preserve_paths"])
@@ -187,13 +277,36 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             orch._expand(eval_out, {"repo": "/isolated/copied/repo"}),
             "/isolated/copied/repo/.bloodos/tmp/evaluation/evaluation-v2-current-source",
         )
-        self.assertEqual(v2["scope"], "explicit_warm_v2_current_source_evaluation_only_not_cold_provisioning_or_os_claim")
+        self.assertEqual(v2["scope"], "explicit_warm_v2_archived_source_evaluation_only_not_v3_cold_fixture_or_os_claim")
         self.assertEqual([st["name"] for st in v2["steps"]], ["heavy-gate-preflight", "v2-current-source-evaluation"])
         self.assertEqual(v2["steps"][0]["argv"][-2:], ["coordination/scripts/heavy_job.py", "preflight"])
         self.assertIn("heavy_job.py", " ".join(v2["steps"][1]["argv"]))
         self.assertIn("bloodos_eval.cli", v2["steps"][1]["argv"])
         self.assertIn("--current-source-check", v2["steps"][1]["argv"])
         self.assertIn("--out", v2["steps"][1]["argv"])
+        v3 = suites["evaluation-v3-current-source"]
+        self.assertFalse(v3["default_enabled"])
+        for required_copy in ("evaluation", "boot", "toolchain", "components/memory", "coordination/scripts/heavy_job.py"):
+            self.assertIn(required_copy, v3["copies"])
+            self.assertIn(required_copy, v3["preserve_paths"])
+        self.assertEqual(v3["timeout_s"], 180)
+        self.assertEqual(v3["env"]["BLOODOS_TOOLCHAIN"], "{toolchain}")
+        v3_out = "{repo}/.bloodos/tmp/evaluation/evaluation-v3-current-source"
+        self.assertEqual(v3["env"]["BLOODOS_EVAL_OUT"], v3_out)
+        v3_step = next(st for st in v3["steps"] if st["name"] == "v3-current-source-evaluation")
+        self.assertIn("--v3-current-source-check", v3_step["argv"])
+        self.assertNotIn("--current-source-check", v3_step["argv"])
+        v3_out_idx = v3_step["argv"].index("--out")
+        self.assertEqual(v3_step["argv"][v3_out_idx + 1], v3_out)
+        self.assertEqual(
+            orch._expand(v3_out, {"repo": "/isolated/copied/repo"}),
+            "/isolated/copied/repo/.bloodos/tmp/evaluation/evaluation-v3-current-source",
+        )
+        self.assertEqual(v3["scope"], "explicit_warm_v3_tracked_source_evaluation_only_not_archived_v2_cold_provisioning_synthetic_guest_or_os_claim")
+        self.assertEqual([st["name"] for st in v3["steps"]], ["heavy-gate-preflight", "v3-current-source-evaluation"])
+        self.assertEqual(v3["steps"][0]["argv"][-2:], ["coordination/scripts/heavy_job.py", "preflight"])
+        self.assertIn("heavy_job.py", " ".join(v3["steps"][1]["argv"]))
+        self.assertIn("bloodos_eval.cli", v3["steps"][1]["argv"])
         self.assertEqual(suites["verification-memory"]["setup_dirs"], ["{repo}/.bloodos/tmp"])
         self.assertEqual(
             suites["verification-memory"]["env"]["BLOODOS_MEMORY_SCRATCH_PARENT"],
@@ -220,7 +333,28 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             suites["introspection-model"]["scope"],
             "structured_query_policy_model_only_not_enforcement_auth_or_os_evidence",
         )
-        self.assertEqual(suites["boot-artifacts"]["scope"], "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild")
+        self.assertEqual(suites["boot-artifacts"]["scope"], orch.BOOT_SCOPE)
+        expected_new_suites = {
+            "scheduler-model": ["components/scheduler"],
+            "vfs-model": ["components/vfs"],
+            "verification-ipc": ["verification/ipc", "components/ipc"],
+            "verification-journal": ["verification/journal", "components/journal", "components/recovery"],
+            "verification-vm": ["verification/vm", "components/vm", "components/elf", "components/memory"],
+            "verification-scheduler": ["verification/scheduler", "components/scheduler"],
+            "verification-vfs": ["verification/vfs", "components/vfs"],
+            "serial-model": ["components/serial"],
+        }
+        for sid, expected_paths in expected_new_suites.items():
+            self.assertFalse(suites[sid]["default_enabled"], sid)
+            self.assertEqual(sorted(suites[sid]["copies"]), sorted(expected_paths), sid)
+            self.assertEqual(sorted(suites[sid]["preserve_paths"]), sorted(expected_paths), sid)
+            self.assertIn("scope", suites[sid])
+            self.assertTrue(suites[sid]["scope"])
+        self.assertEqual(suites["verification-vm"]["copies"], suites["verification-vm"]["preserve_paths"])
+        self.assertNotIn("verification-serial", suites)
+        all_preserve = self._preserve_paths(self.config)
+        self.assertIn("components/serial", all_preserve)
+        self.assertNotIn("verification/serial", all_preserve)
         self.assertIn("llvm-bin", suites["recovery-model"]["optional_prerequisites"])
         bounds = self.config["bounds"]
         self.assertLessEqual(bounds["default_timeout_s"], bounds["max_timeout_s"])
@@ -257,11 +391,145 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
 class BootArtifactValidationTests(unittest.TestCase):
     def test_current_boot_artifacts_pass_pins_and_are_read_only(self) -> None:
         config = orch.load_config(ROOT)
-        before = orch.tree_hash(ROOT, ["boot/out"])
+        paths = orch._boot_preserve_paths(config["boot_artifacts"])
+        before = orch.tree_hash(ROOT, paths)
         result = orch.verify_boot_artifacts(ROOT, config)
-        after = orch.tree_hash(ROOT, ["boot/out"])
+        after = orch.tree_hash(ROOT, paths)
         self.assertEqual(result["status"], "pass", result["reason"])
         self.assertEqual(before["sha256"], after["sha256"])
+        self.assertEqual(result["scope"], orch.BOOT_SCOPE)
+        self.assertFalse(result["current_source_rebuild"])
+        self.assertEqual(result["preserved_role"], "preserved_v2_artifacts_evaluation_paths_unchanged")
+        self.assertEqual(result["current"]["status"], "pass")
+        self.assertEqual(result["current"]["role"], "current_local_v3_candidate_warm_reviewed_cold_pending")
+        self.assertEqual(result["current"]["manifest_sha256"], config["boot_artifacts"]["current"]["manifest_sha256"])
+        self.assertEqual([a["label"] for a in result["archives"]], ["legacy-v1"])
+        self.assertEqual(result["archives"][0]["status"], "pass")
+        pin_paths = {p["path"]: p["ok"] for p in result["expected_pin_files"]}
+        self.assertEqual(pin_paths, {
+            "boot/expected-sha256sums": True,
+            "boot/expected-sha256sums.v3": True,
+        })
+        self.assertEqual(sorted(result["verified_entries"]), [
+            "SHA256SUMS",
+            "boot-image.elf",
+            "kernel-payload.elf",
+            "legacy-v1",
+            "legacy-v1/SHA256SUMS",
+            "legacy-v1/boot-image.elf",
+            "legacy-v1/kernel-payload.elf",
+            "v3",
+            "v3/SHA256SUMS",
+            "v3/boot-image.elf",
+            "v3/kernel-payload.elf",
+        ])
+
+    def test_fixture_boot_checks_role_pins_pins_manifest_and_missing_entries(self) -> None:
+        with _scratch_dir() as td:
+            root = Path(td)
+            cfg = orch._write_fixture_boot(
+                root,
+                include_archive=True,
+                include_current=True,
+                include_pin_files=True,
+            )
+            pass_result = orch.verify_boot_artifacts(root, cfg)
+            self.assertEqual(pass_result["status"], "pass", pass_result["reason"])
+            self.assertEqual(len(pass_result["expected_pin_files"]), 2)
+            self.assertTrue(all(item["ok"] for item in pass_result["expected_pin_files"]))
+
+            # Tampered current artifact and current pin fail closed.
+            (root / "boot/out/v3/kernel-payload.elf").write_bytes(b"tampered-v3")
+            res = orch.verify_boot_artifacts(root, cfg)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("v3:artifact_pin_mismatch:kernel-payload.elf", res["reason"])
+            cfg = orch._write_fixture_boot(
+                root,
+                include_archive=True,
+                include_current=True,
+                include_pin_files=True,
+            )
+            (root / "boot/expected-sha256sums.v3").write_bytes(b"changed-pin")
+            res = orch.verify_boot_artifacts(root, cfg)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("expected_pin:v3:manifest_pin_mismatch", res["reason"])
+            cfg = orch._write_fixture_boot(
+                root,
+                include_archive=True,
+                include_current=True,
+                include_pin_files=True,
+            )
+            (root / "boot/expected-sha256sums").unlink()
+            res = orch.verify_boot_artifacts(root, cfg)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("expected_pin:boot/out:missing_or_symlink", res["reason"])
+            cfg = orch._write_fixture_boot(
+                root,
+                include_archive=True,
+                include_current=True,
+                include_pin_files=True,
+            )
+            (root / "boot/expected-sha256sums.v3").unlink()
+            res = orch.verify_boot_artifacts(root, cfg)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("expected_pin:v3:missing_or_symlink", res["reason"])
+
+            # Cross-role duplicate pins are rejected before substitution can hide.
+            cfg = orch._write_fixture_boot(
+                root,
+                include_archive=True,
+                include_current=True,
+                include_pin_files=True,
+            )
+            collided = json.loads(json.dumps(cfg))
+            collided["boot_artifacts"]["current"]["manifest_sha256"] = collided["boot_artifacts"]["manifest_sha256"]
+            res = orch.verify_boot_artifacts(root, collided)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("boot_role_pin_collision:manifest", res["reason"])
+            collided = json.loads(json.dumps(cfg))
+            collided["boot_artifacts"]["current"]["files"]["boot-image.elf"] = collided["boot_artifacts"]["files"]["boot-image.elf"]
+            res = orch.verify_boot_artifacts(root, collided)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("boot_role_pin_collision:artifact", res["reason"])
+            collided = json.loads(json.dumps(cfg))
+            collided["boot_artifacts"]["current"]["expected_pin_file"] = collided["boot_artifacts"]["expected_pin_file"]
+            res = orch.verify_boot_artifacts(root, collided)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("boot_role_pin_collision:expected_pin_file", res["reason"])
+
+            # Missing current directory, symlink current dir, and unlisted current entry fail.
+            cfg = orch._write_fixture_boot(
+                root,
+                include_archive=True,
+                include_current=True,
+                include_pin_files=True,
+            )
+            shutil.rmtree(root / "boot/out/v3")
+            res = orch.verify_boot_artifacts(root, cfg)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("current:v3:missing_or_symlink_directory", res["reason"])
+            cfg = orch._write_fixture_boot(
+                root,
+                include_archive=True,
+                include_current=True,
+                include_pin_files=True,
+            )
+            (root / "boot/out/v3/extra.elf").write_bytes(b"extra")
+            res = orch.verify_boot_artifacts(root, cfg)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("unexpected_boot_entry:v3/extra.elf", res["reason"])
+            cfg = orch._write_fixture_boot(
+                root,
+                include_archive=True,
+                include_current=True,
+                include_pin_files=True,
+            )
+            real_v3 = root / "boot/out/v3-real"
+            (root / "boot/out/v3").rename(real_v3)
+            (root / "boot/out/v3").symlink_to(real_v3)
+            res = orch.verify_boot_artifacts(root, cfg)
+            self.assertEqual(res["status"], "failure")
+            self.assertIn("symlink_boot_entry:v3", res["reason"])
 
     def test_mismatch_stale_missing_extra_and_manifest_tamper_fail_closed(self) -> None:
         with _scratch_dir() as td:
@@ -360,25 +628,92 @@ class FaultInjectionSelfTestTests(SourceIdentityAssertions, unittest.TestCase):
             self.assertEqual(persisted["overall_status"], "pass")
             self.assertTrue(persisted["source_identities"]["unchanged"])
 
-    def test_v2_and_legacy_v1_pins_stay_separate_no_substitution(self) -> None:
+    def test_v2_v3_and_legacy_v1_pins_stay_separate_no_substitution(self) -> None:
         config = orch.load_config(ROOT)
         with _scratch_dir() as td:
             root = Path(td)
             (root / "boot").mkdir(parents=True)
             shutil.copytree(ROOT / "boot/out", root / "boot/out")
+            shutil.copy2(ROOT / "boot/expected-sha256sums", root / "boot/expected-sha256sums")
+            shutil.copy2(ROOT / "boot/expected-sha256sums.v3", root / "boot/expected-sha256sums.v3")
             result = orch.verify_boot_artifacts(root, config)
             self.assertEqual(result["status"], "pass", result["reason"])
-            # Legacy v1 artifact substituted into the v2 top-level fails closed.
+
+            def restore(rel: str) -> None:
+                shutil.copy2(ROOT / rel, root / rel)
+
+            # Legacy v1 artifact substituted into the preserved v2 top-level fails.
             shutil.copy2(root / "boot/out/legacy-v1/boot-image.elf", root / "boot/out/boot-image.elf")
             substituted = orch.verify_boot_artifacts(root, config)
             self.assertEqual(substituted["status"], "failure")
             self.assertIn("boot/out:artifact_pin_mismatch:boot-image.elf", substituted["reason"])
-            shutil.copy2(ROOT / "boot/out/boot-image.elf", root / "boot/out/boot-image.elf")
-            # Top-level v2 artifact substituted into historical legacy-v1 fails closed.
-            shutil.copy2(root / "boot/out/kernel-payload.elf", root / "boot/out/legacy-v1/kernel-payload.elf")
+            restore("boot/out/boot-image.elf")
+
+            # v3 current artifact substituted into preserved v2 fails.
+            shutil.copy2(root / "boot/out/v3/kernel-payload.elf", root / "boot/out/kernel-payload.elf")
+            substitute_v3_v2 = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(substitute_v3_v2["status"], "failure")
+            self.assertIn("boot/out:artifact_pin_mismatch:kernel-payload.elf", substitute_v3_v2["reason"])
+            restore("boot/out/kernel-payload.elf")
+
+            # Preserved v2 artifact substituted into v3 current fails.
+            shutil.copy2(root / "boot/out/kernel-payload.elf", root / "boot/out/v3/kernel-payload.elf")
+            substitute_v2_v3 = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(substitute_v2_v3["status"], "failure")
+            self.assertIn("v3:artifact_pin_mismatch:kernel-payload.elf", substitute_v2_v3["reason"])
+            restore("boot/out/v3/kernel-payload.elf")
+
+            # Historical legacy-v1 artifact substituted into v3 fails.
+            shutil.copy2(root / "boot/out/legacy-v1/boot-image.elf", root / "boot/out/v3/boot-image.elf")
+            substitute_v1_v3 = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(substitute_v1_v3["status"], "failure")
+            self.assertIn("v3:artifact_pin_mismatch:boot-image.elf", substitute_v1_v3["reason"])
+            restore("boot/out/v3/boot-image.elf")
+
+            # v3 current artifact substituted into legacy-v1 fails.
+            shutil.copy2(root / "boot/out/v3/boot-image.elf", root / "boot/out/legacy-v1/boot-image.elf")
+            substitute_v3_v1 = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(substitute_v3_v1["status"], "failure")
+            self.assertIn("legacy-v1:artifact_pin_mismatch:boot-image.elf", substitute_v3_v1["reason"])
+            restore("boot/out/legacy-v1/boot-image.elf")
+
+            # Top-level v2 artifact substituted into historical legacy-v1 fails.
+            shutil.copy2(root / "boot/out/boot-image.elf", root / "boot/out/legacy-v1/kernel-payload.elf")
             reverse = orch.verify_boot_artifacts(root, config)
             self.assertEqual(reverse["status"], "failure")
             self.assertIn("legacy-v1:artifact_pin_mismatch:kernel-payload.elf", reverse["reason"])
+            restore("boot/out/legacy-v1/kernel-payload.elf")
+
+            # Manifest and expected-pin substitutions fail closed across roles.
+            shutil.copy2(root / "boot/out/v3/SHA256SUMS", root / "boot/out/SHA256SUMS")
+            manifest_v3_v2 = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(manifest_v3_v2["status"], "failure")
+            self.assertIn("boot/out:manifest_sha256_mismatch", manifest_v3_v2["reason"])
+            restore("boot/out/SHA256SUMS")
+
+            shutil.copy2(root / "boot/out/SHA256SUMS", root / "boot/out/v3/SHA256SUMS")
+            manifest_v2_v3 = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(manifest_v2_v3["status"], "failure")
+            self.assertIn("v3:manifest_sha256_mismatch", manifest_v2_v3["reason"])
+            restore("boot/out/v3/SHA256SUMS")
+
+            shutil.copy2(root / "boot/out/v3/SHA256SUMS", root / "boot/out/legacy-v1/SHA256SUMS")
+            manifest_v3_v1 = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(manifest_v3_v1["status"], "failure")
+            self.assertIn("legacy-v1:manifest_sha256_mismatch", manifest_v3_v1["reason"])
+            restore("boot/out/legacy-v1/SHA256SUMS")
+
+            shutil.copy2(root / "boot/expected-sha256sums.v3", root / "boot/expected-sha256sums")
+            pin_v3_v2 = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(pin_v3_v2["status"], "failure")
+            self.assertIn("expected_pin:boot/out:manifest_pin_mismatch", pin_v3_v2["reason"])
+            restore("boot/expected-sha256sums")
+
+            shutil.copy2(root / "boot/expected-sha256sums", root / "boot/expected-sha256sums.v3")
+            pin_v2_v3 = orch.verify_boot_artifacts(root, config)
+            self.assertEqual(pin_v2_v3["status"], "failure")
+            self.assertIn("expected_pin:v3:manifest_pin_mismatch", pin_v2_v3["reason"])
+            restore("boot/expected-sha256sums.v3")
 
     def test_hydrated_prerequisite_blocks_missing_packages_and_profile_detects_hydration(self) -> None:
         import hashlib

@@ -1,0 +1,172 @@
+PASS QEMU version pinned (QEMU emulator version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu3.4))
+PASS provisioned patched freestanding compiler and std-store
+PASS hardening fixtures static validation
+PASS early-map offline synthetic reference cases (fixed maps/bytes; not booted guest)
+PASS QEMU subprocess status regression (exit/signal/timeout distinct)
+PASS guest memory.blood matches pinned component source (exit 8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125)
+PASS guest memory.blood is byte-identical to components/memory/memory.blood
+PASS blood check boot/kernel
+PASS blood check boot/tests/negative
+PASS blood check boot/tests/overflow
+PASS blood check toolchain/boot_emit
+PASS build freestanding Blood kernel payload
+PASS build freestanding negative Blood payload
+PASS build freestanding overflow Blood payload
+PASS build Blood image emitter
+PASS guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present
+PASS guest payload has no dynamic section
+PASS guest payload has no foreign libc strings
+PASS host Linux standalone negative control return (exit 41)
+PASS emitted positive, negative, overflow, skip-call and hang images
+PASS image emitter is deterministic
+PASS static full-W^X/page-table/GDT-TSS-IDT/handoff fixture check
+PASS emitter rejects short non-ELF input (exit 1)
+PASS short rejected input creates no image
+PASS emitter rejects >64-byte non-ELF input (exit 1)
+PASS long rejected input creates no image
+PASS long non-ELF rejection names ELF magic
+PASS emitter rejects invalid input over existing output (exit 1)
+PASS rejected emission preserves pre-existing output (exit 60d8b5ad876211494154448e80a187a80db2bfc9a5b608fce966dfb286d9ec77)
+PASS emitter rejects input path == output path (exit 1)
+PASS same-path rejection leaves input unchanged (exit 67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6)
+PASS emitter rejects unknown option (exit 2)
+PASS emitter rejects crafted malformed ELF (dyn) (exit 1)
+PASS crafted malformed ELF (dyn) creates no image
+PASS emitter rejects crafted malformed ELF (writable) (exit 1)
+PASS crafted malformed ELF (writable) creates no image
+PASS emitter rejects crafted malformed ELF (syscall) (exit 1)
+PASS crafted malformed ELF (syscall) creates no image
+PASS emitter rejects crafted malformed ELF (tail) (exit 1)
+PASS crafted malformed ELF (tail) creates no image
+PASS emitter rejects syscall opcode with explicit diagnostic
+PASS emitter rejects non-freestanding startup tail
+PASS positive memory-handoff QEMU boot (-m 64M) (exit 85)
+PASS positive memory-handoff QEMU boot (-m 96M) (exit 85)
+PASS positive memory-handoff QEMU boot (-m 128M) (exit 85)
+PASS negative Blood payload QEMU boot (exit 83)
+PASS overflow trap IDT handler QEMU boot (integer_overflow=1 -> exit 3) (exit 3)
+PASS skip-call control QEMU boot (exit 1)
+PASS generated fixed hardening probe payloads
+PASS synthetic guest hardening control FAULT-DF (exit 147)
+PASS synthetic guest hardening control FAULT-EXC-GUARD (exit 135)
+PASS synthetic guest hardening control FAULT-GP (exit 145)
+PASS synthetic guest hardening control FAULT-NP (exit 141)
+PASS synthetic guest hardening control FAULT-PF-EXEC (exit 133)
+PASS synthetic guest hardening control FAULT-PF-NOTPRESENT (exit 129)
+PASS synthetic guest hardening control FAULT-PF-WRITE (exit 131)
+PASS synthetic guest hardening control FAULT-RESERVED-PTE (exit 137)
+PASS synthetic guest hardening control FAULT-STACK-OVERFLOW (exit 135)
+PASS synthetic guest hardening control FAULT-UD-UNEXPECTED (exit 255)
+PASS synthetic guest hardening control WX-ALLOWED-SMOKE (exit 97)
+PASS synthetic guest hardening control WX-BITMAP-EXEC (exit 133)
+PASS synthetic guest hardening control WX-BOOT-WRITE (exit 131)
+PASS synthetic guest hardening control WX-EXCSTACK-EXEC (exit 133)
+PASS synthetic guest hardening control WX-GDT-EXEC (exit 133)
+PASS synthetic guest hardening control WX-GUARD-EXC-READ (exit 135)
+PASS synthetic guest hardening control WX-GUARD-NORMAL-READ (exit 135)
+PASS synthetic guest hardening control WX-HANDOFF-EXEC (exit 133)
+PASS synthetic guest hardening control WX-HIGH-DATA-EXEC (exit 133)
+PASS synthetic guest hardening control WX-IDT-EXEC (exit 133)
+PASS synthetic guest hardening control WX-IDT-WRITE (exit 131)
+PASS synthetic guest hardening control WX-LOW-EXEC (exit 133)
+PASS synthetic guest hardening control WX-LOW-WRITE (exit 131)
+PASS synthetic guest hardening control WX-PAYLOAD-HOLE-READ (exit 129)
+PASS synthetic guest hardening control WX-PT-EXEC (exit 133)
+PASS synthetic guest hardening control WX-RODATA-EXEC (exit 133)
+PASS synthetic guest hardening control WX-RODATA-WRITE (exit 131)
+PASS synthetic guest hardening control WX-STACK-EXEC (exit 133)
+PASS synthetic guest hardening control WX-STACK-WRITE (exit 97)
+PASS synthetic guest hardening control WX-TEXT-WRITE (exit 131)
+PASS emitter --hang control bounded timeout (timeout)
+PASS QEMU rejects raw ELF64 payload (exit 1)
+PASS raw ELF64 rejection diagnostic matches QEMU loader
+PASS image multiboot header/checksum, PT_LOAD alignment and payload byte-copy verified
+PASS image is ELF32
+PASS image has no dynamic section
+PASS image has no foreign libc strings
+PASS artifact hashes match pinned boot/expected-sha256sums.v3
+PASS published boot/out/v3/boot-image.elf, kernel-payload.elf and SHA256SUMS
+boot/test: 88 passed, 0 failed
+boot/test: kept scratch at <isolated-scratch>
+PASS isolated published v3 hashes match pins
+PASS isolated published artifacts match kept build artifacts
+PASS QEMU version pinned 10.2.1
+PASS positive real guest -m 64M normal exit 85: rc=85 timed=False
+PASS positive real guest -m 96M normal exit 85: rc=85 timed=False
+PASS positive real guest -m 128M normal exit 85: rc=85 timed=False
+PASS negative-image.elf normal exit 83: rc=83 timed=False
+PASS overflow-image.elf normal exit 3: rc=3 timed=False
+PASS skip-image.elf normal exit 1: rc=1 timed=False
+PASS hang image bounded timeout: rc=None timed=True
+PASS raw ELF64 QEMU rejection normal exit 1 with PVH diagnostic: rc=1 timed=False
+PASS fixed probe FAULT-DF normal exit 147: rc=147 timed=False
+PASS fixed probe FAULT-EXC-GUARD normal exit 135: rc=135 timed=False
+PASS fixed probe FAULT-GP normal exit 145: rc=145 timed=False
+PASS fixed probe FAULT-NP normal exit 141: rc=141 timed=False
+PASS fixed probe FAULT-PF-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe FAULT-PF-NOTPRESENT normal exit 129: rc=129 timed=False
+PASS fixed probe FAULT-PF-WRITE normal exit 131: rc=131 timed=False
+PASS fixed probe FAULT-RESERVED-PTE normal exit 137: rc=137 timed=False
+PASS fixed probe FAULT-STACK-OVERFLOW normal exit 135: rc=135 timed=False
+PASS fixed probe FAULT-UD-UNEXPECTED normal exit 255: rc=255 timed=False
+PASS fixed probe WX-ALLOWED-SMOKE normal exit 97: rc=97 timed=False
+PASS fixed probe WX-BITMAP-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-BOOT-WRITE normal exit 131: rc=131 timed=False
+PASS fixed probe WX-EXCSTACK-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-GDT-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-GUARD-EXC-READ normal exit 135: rc=135 timed=False
+PASS fixed probe WX-GUARD-NORMAL-READ normal exit 135: rc=135 timed=False
+PASS fixed probe WX-HANDOFF-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-HIGH-DATA-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-IDT-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-IDT-WRITE normal exit 131: rc=131 timed=False
+PASS fixed probe WX-LOW-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-LOW-WRITE normal exit 131: rc=131 timed=False
+PASS fixed probe WX-PAYLOAD-HOLE-READ normal exit 129: rc=129 timed=False
+PASS fixed probe WX-PT-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-RODATA-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-RODATA-WRITE normal exit 131: rc=131 timed=False
+PASS fixed probe WX-STACK-EXEC normal exit 133: rc=133 timed=False
+PASS fixed probe WX-STACK-WRITE normal exit 97: rc=97 timed=False
+PASS fixed probe WX-TEXT-WRITE normal exit 131: rc=131 timed=False
+PASS all 30 fixed synthetic probe controls ran: count=30
+PASS GDB positive-out stopped at handler/probe: gdb_rc=0 rip=1049376 rsp=33574896
+PASS GDB positive normal stack/out state positive-out: rip=1049376 rsp=33574896 rax=42 rdx=1281
+PASS GDB positive-out TSS.IST1 and CR0.WP/PE: ist1=33636336 cr0=2147549201
+PASS GDB positive-out detached QEMU normal exit 85: qemu_rc=85
+PASS GDB stack-overflow stopped at handler/probe: gdb_rc=0 rip=1049472 rsp=33636288
+PASS GDB stack-overflow IST1 exception stack with IF=0: rsp=0x2013fc0 eflags=0x6
+PASS GDB stack-overflow CR2=0x2000fe8: cr2=33558504
+PASS GDB stack-overflow error code 0x2: ecode=2
+PASS GDB stack-overflow error code mask 0x2: ecode=2
+PASS GDB stack-overflow TSS.IST1 and CR0.WP/PE: ist1=33636336 cr0=2147549201
+PASS GDB stack-overflow detached QEMU normal exit 135: qemu_rc=135
+PASS GDB exc-guard stopped at handler/probe: gdb_rc=0 rip=1049472 rsp=33636288
+PASS GDB exc-guard IST1 exception stack with IF=0: rsp=0x2013fc0 eflags=0x86
+PASS GDB exc-guard CR2=0x200f000: cr2=33615872
+PASS GDB exc-guard error code 0x0: ecode=0
+PASS GDB exc-guard error code mask 0x0: ecode=0
+PASS GDB exc-guard TSS.IST1 and CR0.WP/PE: ist1=33636336 cr0=2147549201
+PASS GDB exc-guard detached QEMU normal exit 135: qemu_rc=135
+PASS GDB reserved-pte stopped at handler/probe: gdb_rc=0 rip=1049472 rsp=33636288
+PASS GDB reserved-pte IST1 exception stack with IF=0: rsp=0x2013fc0 eflags=0x86
+PASS GDB reserved-pte CR2=0x500000: cr2=5242880
+PASS GDB reserved-pte error code mask 0x8: ecode=8
+PASS GDB reserved-pte TSS.IST1 and CR0.WP/PE: ist1=33636336 cr0=2147549201
+PASS GDB reserved-pte detached QEMU normal exit 137: qemu_rc=137
+PASS GDB gp stopped at handler/probe: gdb_rc=0 rip=1049632 rsp=33636288
+PASS GDB gp IST1 exception stack with IF=0: rsp=0x2013fc0 eflags=0x86
+PASS GDB gp error code 0x28: ecode=40
+PASS GDB gp TSS.IST1 and CR0.WP/PE: ist1=33636336 cr0=2147549201
+PASS GDB gp detached QEMU normal exit 145: qemu_rc=145
+PASS GDB np stopped at handler/probe: gdb_rc=0 rip=1049680 rsp=33636288
+PASS GDB np IST1 exception stack with IF=0: rsp=0x2013fc0 eflags=0x86
+PASS GDB np error code 0x40a: ecode=1034
+PASS GDB np TSS.IST1 and CR0.WP/PE: ist1=33636336 cr0=2147549201
+PASS GDB np detached QEMU normal exit 141: qemu_rc=141
+PASS GDB df stopped at handler/probe: gdb_rc=0 rip=1049728 rsp=33636288
+PASS GDB df IST1 exception stack with IF=0: rsp=0x2013fc0 eflags=0x86
+PASS GDB df error code 0x0: ecode=0
+PASS GDB df TSS.IST1 and CR0.WP/PE: ist1=33636336 cr0=2147549201
+PASS GDB df detached QEMU normal exit 147: qemu_rc=147
+independent_v3_runtime: 81/81 checks passed; failures=0

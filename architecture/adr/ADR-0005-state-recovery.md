@@ -33,21 +33,23 @@
   [D2-RECHECK.md](../../verification/recovery/D2-RECHECK.md)) preserves the historical/recheck
   chain and unchanged probe hashes while verifying only serialized frame/checksum,
   interrupted-transition fallback, rollback/re-upgrade record selection, torn-write, replay
-  identity, and explicit-recovery gating at model scope on host runs. Full I3 journal/durable
-  storage/fsync/atomic-sector/guest power-cut, migration receipts, checkpoints, schema data
-  migration/invariants, service handoff, structured reports/actions, most I3 operations, and
-  journal sequence ownership/superseded-transaction ordering remain absent/unmodeled; FNV-1a is
-  non-cryptographic. Current mutable disposition is linked from
+  identity, and explicit-recovery gating at model scope on host runs. Independent
+  [verification/journal/README.md](../../verification/journal/README.md) adds 5/5 gated host Blood VM
+  byte-model tests for sequence ownership over actual recovery frames (stale writers, sequence
+  exhaustion, rollback, bounded two-slot eviction, every-byte tears). Still absent: durable device/
+  storage/fs/journal-file/fsync/atomic-sector/real concurrency/guest power-cut, migration receipts,
+  checkpoints, schema data migration/invariants, service handoff, structured reports/actions, most
+  I3 operations, cryptographic tamper evidence, unbounded identity-reuse protection, and kernel/
+  service integration; FNV-1a is non-cryptographic. Current mutable disposition is linked from
   [coordination/status.json](../../coordination/status.json) and
   [coordination/root-causes.json](../../coordination/root-causes.json). Memory storage/fixture
   rechecks ([verification/memory/RECHECK.md](../../verification/memory/RECHECK.md),
-  [RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md)) verify the dedicated 2-page
-  bitmap contract and legacy-v1/provisional-v2 source layouts in host tests; published v2 static
-  review confirms mirror/layout and the independent warm rerun
-  ([verification/boot/V2-HEAVY-RERUN.md](../../verification/boot/V2-HEAVY-RERUN.md)) observes the
-  guest probe/handoff/bitmap samples and trap state (cold provisioning pending, samples at
-  probe-call granularity), while boot-owner mapping/alias/loader-trust/partial-reservation/guard
-  handling obligations and lack of kernel memory management/guest recovery remain.
+  [RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md)) verify host storage/fixtures;
+  preserved v2 archive and independent v3 static 95/0 + gated warm runtime 88/0/81/81 review
+  observe probe/handoff/bitmap/fault samples on warm toolchain only (cold provisioning and
+  booted-guest early-map rejection harness pending; offline 15/15 early-map model distinct),
+  while boot-owner mapping/alias/loader-trust/partial-reservation/guard obligations and lack of
+  kernel memory management/guest recovery remain.
 - Introspection model verification ([verification/introspection/VERDICT.md](../../verification/introspection/VERDICT.md),
   with historical [REPORT.md](../../verification/introspection/REPORT.md) and
   [RECHECK.md](../../verification/introspection/RECHECK.md) preserved) confirms R1-R4/F1-F3 model
@@ -138,7 +140,10 @@
 - **Gates:** G3, G4, G6; hardware/power tests additionally G7. No "atomic update/rollback/recovery"
   or agent-observability claim before these pass. Current recovery/introspection model verification
   covers only record/selection/replay and query/snapshot model subsets; full I3/durability/migration/
-  checkpoint/ordering and I5 actions/watch/explain/persistence/enforcement remain absent/unmodeled;
-  the v2 warm rerun verifies only the freestanding probe (cold provisioning pending) and boot-owner
-  obligations remain. Host model/static/probe checks never count as satisfying these gates. Current
-  mutable dispositions live in coordination status/root causes.
+  checkpoint/ordering, device/fs/fsync/power-cut/integration, and I5 actions/watch/explain/
+  persistence/enforcement remain absent/unmodeled; v2 archive and v3 independent static/warm
+  probe review (88/0 boot/test, 81/81 runtime checks, warm toolchain only) remain freestanding
+  probe/model evidence with cold provisioning and booted-guest early-map rejection harness
+  pending; offline 15/15 early-map tests remain model-only and boot-owner obligations remain.
+  Host model/static/probe evidence never counts as satisfying these gates. Current mutable
+  dispositions live in coordination status/root causes.

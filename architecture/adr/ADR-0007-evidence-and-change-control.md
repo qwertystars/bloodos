@@ -24,19 +24,30 @@
   trusted gpg/gpgv limits, while default fetch/build still uses repo-local keyring/lock and
   manifest/list side files remain unsigned/lock-only. Inventory outputs are not pending
   regeneration.
-- Boot v2 static review + independent warm heavy rerun, historical v1 report, updated memory
-  storage/fixture rechecks, recovery REPORT/RECHECK/D2-RECHECK, sessions REPORT/RECHECK,
-  introspection REPORT/RECHECK/VERDICT, and compatibility REPORT/RECHECK/SERVICE-PROVIDERS
+- Preserved v2 archival static review + independent warm heavy rerun + source snapshot, current v3
+  integration handoff/initial own checks + independent static 95/0 and gated warm runtime
+  88/0/81/81 report/evidence, historical v1 report, recent host-model
+  IPC/journal/VM/scheduler/VFS reports, updated memory storage/fixture rechecks, recovery
+  REPORT/RECHECK/D2-RECHECK, sessions REPORT/RECHECK, introspection REPORT/RECHECK/VERDICT, and
+  compatibility REPORT/RECHECK/SERVICE-PROVIDERS
   ([verification/boot/REPORT.md](../../verification/boot/REPORT.md),
   [verification/boot/V2-STATIC-REVIEW.md](../../verification/boot/V2-STATIC-REVIEW.md),
   [verification/boot/V2-HEAVY-RERUN.md](../../verification/boot/V2-HEAVY-RERUN.md),
   [verification/boot/V2-HEAVY-VERIFY.md](../../verification/boot/V2-HEAVY-VERIFY.md),
+  [boot/V3-INTEGRATION-HANDOFF.md](../../boot/V3-INTEGRATION-HANDOFF.md),
+  [boot/evidence/v3-acceptance/SUMMARY.md](../../boot/evidence/v3-acceptance/SUMMARY.md),
+  [verification/boot/v3/REPORT.md](../../verification/boot/v3/REPORT.md),
   [verification/memory/REPORT.md](../../verification/memory/REPORT.md),
   [verification/memory/RECHECK.md](../../verification/memory/RECHECK.md),
   [verification/memory/RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md),
   [verification/recovery/REPORT.md](../../verification/recovery/REPORT.md),
   [verification/recovery/RECHECK.md](../../verification/recovery/RECHECK.md),
   [verification/recovery/D2-RECHECK.md](../../verification/recovery/D2-RECHECK.md),
+  [verification/ipc/README.md](../../verification/ipc/README.md),
+  [verification/journal/README.md](../../verification/journal/README.md),
+  [verification/vm/REPORT.md](../../verification/vm/REPORT.md),
+  [verification/scheduler/README.md](../../verification/scheduler/README.md),
+  [verification/vfs/README.md](../../verification/vfs/README.md),
   [verification/sessions/REPORT.md](../../verification/sessions/REPORT.md),
   [verification/sessions/RECHECK.md](../../verification/sessions/RECHECK.md),
   [verification/introspection/REPORT.md](../../verification/introspection/REPORT.md),
@@ -45,13 +56,15 @@
   [verification/compatibility/REPORT.md](../../verification/compatibility/REPORT.md),
   [verification/compatibility/RECHECK.md](../../verification/compatibility/RECHECK.md),
   [verification/compatibility/SERVICE-PROVIDERS.md](../../verification/compatibility/SERVICE-PROVIDERS.md))
-  preserve historical evidence and confirm narrow fixture/model/static/warm-probe behaviors while
-  disclosing residual scope limits (v2 boot hardening + pending cold provisioning, memory
-  boot-owner/kernel limits, non-enforcement/full I3/I5 gaps, static compatibility
-  behavioral/provider-closure limits). Mutable finding/fix dispositions live in
-  [coordination/status.json](../../coordination/status.json) and
-  [coordination/root-causes.json](../../coordination/root-causes.json); model/fixture/probe checks
-  are not kernel/OS evidence.
+  preserve historical evidence and confirm narrow fixture/model/static/independent-probe behaviors
+  while disclosing residual scope limits (preserved v2 archive vs current v3 candidate;
+  independent v3 static 95/0 + gated warm runtime 88/0/81/81 on warm toolchain only; cold
+  provisioning and booted-guest early-map rejection harness pending; offline early-map 15/15
+  model-only; memory boot-owner/kernel limits, host-model integration/non-enforcement/I3/I5 gaps,
+  static compatibility behavioral/provider-closure limits). Mutable finding/fix dispositions live
+  in [coordination/status.json](../../coordination/status.json) and
+  [coordination/root-causes.json](../../coordination/root-causes.json); model/fixture/probe/own-check
+  evidence is not kernel/OS or cold-provisioning evidence.
 - Research says no tested architecture is Ubuntu-equivalent, and microbenchmark/component evidence
   does not establish desktop/OS performance or security composition
   ([research/systems/README.md](../../research/systems/README.md),
@@ -118,11 +131,15 @@
   metadata-only mode in a public clone without ignored `.deb` files reports BLOCKED payload
   byte/hash checks + RETRIEVAL.md commands and still verifies metadata/reports; hydrated mode
   requires/hashes all baseline+provider `.deb` payloads and fails on missing/mismatch; lightweight
-  mode defers full inventory scans explicitly. It verifies v2 boot hashes/static review +
-  `V2-HEAVY-RERUN.md` warm-rerun evidence with pending cold provisioning distinguished + preserved
-  historical v1, inventory current invariants/trust artifacts, memory/recovery/sessions/
-  introspection report chains, compatibility recheck/service-provider evidence, stable coordination
-  status links, and recorded evidence pointers. It separately pins
+  mode defers full inventory scans explicitly. It verifies preserved v2 archival artifacts/source
+  snapshot (`boot/evidence/v2-source/SHA256SUMS`) + static review/`V2-HEAVY-RERUN.md` against
+  current v3 candidate `boot/out/v3/`/`expected-sha256sums.v3` + `V3-INTEGRATION-HANDOFF.md` +
+  W^X spec/initial own-check labels + independent `verification/boot/v3/REPORT.md` static 95/0
+  and gated warm runtime 88/0 + 81/81 evidence/logs (offline early-map 15/15 distinct; cold
+  provisioning pending), historical v1, inventory current
+  invariants/trust artifacts, recently verified host-model IPC/journal/VM/scheduler/VFS reports,
+  memory/recovery/sessions/introspection report chains, compatibility recheck/service-provider
+  evidence, stable coordination status links, and recorded evidence pointers. It separately pins
   `verification/VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json` and every exact public file
   listed there to manifest `new_bytes`/`new_sha256`, rejecting tamper while accepting preserved
   historical `old_sha256` claims only for those exact paths. Authorized path-migration edits are

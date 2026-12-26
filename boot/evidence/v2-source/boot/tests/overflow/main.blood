@@ -1,0 +1,15 @@
+namespace boot.overflow;
+
+/// Compute `a + b` through a helper so the checked addition is a runtime branch.
+fn add_checked(a: u64, b: u64) -> u64 {
+    a + b
+}
+
+/// Trap-control payload: the runtime checked addition overflows, reaching the
+/// freestanding compiler trap stub (`mov edi, 1; ud2`) and the boot IDT #UD handler.
+pub fn main() -> u8 {
+    let max: u64 = 0xffffffffffffffffu64
+    let step: u64 = add_checked(1u64, 2u64)
+    let wrapped: u64 = add_checked(max, step)
+    wrapped.to_u8()
+}

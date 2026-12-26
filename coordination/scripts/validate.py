@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -694,6 +695,12 @@ def validate_orchestration_config(root: Path) -> None:
     _require(isinstance(boot, dict), "orchestration boot_artifacts missing")
     _require_nonempty_str(boot.get("out_dir"), "orchestration boot_artifacts.out_dir")
     _require_nonempty_str(boot.get("scope"), "orchestration boot_artifacts.scope")
+    def validate_pin_file(spec: dict, where: str) -> None:
+        if "expected_pin_file" in spec:
+            pin = spec["expected_pin_file"]
+            _require(isinstance(pin, str) and bool(pin.strip()), f"{where}.expected_pin_file invalid")
+            _safe_relative_path(root, pin, f"{where}.expected_pin_file")
+
     def validate_manifest_spec(spec: object, where: str) -> None:
         _require(isinstance(spec, dict), f"{where}: expected object")
         manifest = spec.get("manifest")
@@ -708,15 +715,56 @@ def validate_orchestration_config(root: Path) -> None:
             _require(isinstance(name, str) and name and name not in {".", ".."} and "/" not in name and "\\" not in name, f"{where} file name invalid: {name!r}")
             _require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest), f"{where} file digest invalid: {name!r}")
     validate_manifest_spec(boot, "orchestration.boot_artifacts")
+    validate_pin_file(boot, "orchestration.boot_artifacts")
     boot_files = boot["files"]
     _require(boot["manifest"] not in boot_files, "orchestration boot manifest collides with file")
+    reserved_boot_names = set(boot_files) | {boot["manifest"]}
     archives = boot.get("archives", {})
     _require(isinstance(archives, dict), "orchestration boot_artifacts.archives must be object")
     for arch_name, arch_spec in archives.items():
         _require(isinstance(arch_name, str) and arch_name and arch_name not in {".", ".."} and "/" not in arch_name and "\\" not in arch_name, f"orchestration boot archive name invalid: {arch_name!r}")
-        _require(arch_name not in boot_files and arch_name != boot["manifest"], f"orchestration boot archive collides: {arch_name!r}")
+        _require(arch_name not in reserved_boot_names, f"orchestration boot archive collides: {arch_name!r}")
         validate_manifest_spec(arch_spec, f"orchestration.boot_artifacts.archives[{arch_name!r}]")
+        validate_pin_file(arch_spec, f"orchestration.boot_artifacts.archives[{arch_name!r}]")
         _require(arch_spec["manifest"] not in arch_spec["files"], f"orchestration boot archive {arch_name!r} manifest collides")
+        reserved_boot_names.add(arch_name)
+    if "current" in boot:
+        current = boot["current"]
+        _require(isinstance(current, dict), "orchestration boot_artifacts.current expected object")
+        validate_manifest_spec(current, "orchestration.boot_artifacts.current")
+        validate_pin_file(current, "orchestration.boot_artifacts.current")
+        cur_dir = current.get("dir")
+        _require(isinstance(cur_dir, str) and cur_dir and cur_dir not in {".", ".."} and "/" not in cur_dir and "\\" not in cur_dir, "orchestration boot_artifacts.current.dir invalid")
+        _require(cur_dir not in reserved_boot_names, f"orchestration boot current dir collides: {cur_dir!r}")
+        _require(current["manifest"] not in current["files"], "orchestration boot current manifest collides")
+    role_specs: list[tuple[str, dict[str, Any]]] = [("preserved_v2_archive", boot)]
+    role_specs.extend((f"archive:{name}", spec) for name, spec in sorted(archives.items()))
+    if "current" in boot:
+        role_specs.append((f"current:{boot['current'].get('dir', '?')}", boot["current"]))
+    seen_manifests: dict[str, str] = {}
+    seen_pins: dict[str, str] = {}
+    seen_digests: dict[str, tuple[str, str]] = {}
+    for role, role_spec in role_specs:
+        manifest_hash = role_spec["manifest_sha256"]
+        _require(
+            manifest_hash not in seen_manifests,
+            f"orchestration boot role pin collision manifest: {role} matches {seen_manifests.get(manifest_hash)}",
+        )
+        seen_manifests[manifest_hash] = role
+        pin = role_spec.get("expected_pin_file")
+        if isinstance(pin, str):
+            normalized_pin = os.path.normpath(pin)
+            _require(
+                normalized_pin not in seen_pins,
+                f"orchestration boot role pin collision expected_pin_file: {role} matches {seen_pins.get(normalized_pin)}",
+            )
+            seen_pins[normalized_pin] = role
+        for fname, digest in role_spec["files"].items():
+            _require(
+                digest not in seen_digests,
+                f"orchestration boot role pin collision artifact: {role}/{fname} matches {seen_digests.get(digest)}",
+            )
+            seen_digests[digest] = (role, fname)
     suites = data.get("suites")
     _require(isinstance(suites, list) and bool(suites), "orchestration suites expected nonempty list")
     ids: set[str] = set()

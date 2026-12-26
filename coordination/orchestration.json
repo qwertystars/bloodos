@@ -26,8 +26,8 @@
       "boot-image.elf": "809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340",
       "kernel-payload.elf": "fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a"
     },
-    "fail_closed": "Top-level boot/out boot-image.elf, kernel-payload.elf and SHA256SUMS must exactly match pinned v2 hashes and manifest bytes. The separate legacy-v1/ directory must exactly match pinned historical v1 hashes and manifest bytes; its files are never accepted as substitutions for top-level v2 artifacts and top-level v2 files are never accepted inside legacy-v1. Every directory/file under out_dir must be declared; missing, extra/unlisted, symlink, duplicate, malformed, stale, changed, or mismatched entries fail closed. This verifies pinned artifacts only and makes no current-source rebuild claim.",
-    "scope": "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild",
+    "fail_closed": "Top-level boot/out boot-image.elf, kernel-payload.elf and SHA256SUMS are the preserved v2 archive and must exactly match pinned v2 hashes and manifest bytes; boot/expected-sha256sums must match the same pin. The current local v3 candidate at boot/out/v3 must exactly match its separate pinned v3 hashes and SHA256SUMS manifest, and boot/expected-sha256sums.v3 must match that pin. The separate legacy-v1/ directory must exactly match pinned historical v1 hashes and manifest bytes. V2-archive, v3-current, and legacy-v1 pins/roles never substitute for one another; missing, extra/unlisted, wrong-role/symlink, duplicate, malformed, stale, changed, or mismatched entries or multipin files fail closed. This verifies pinned artifacts only. Independent v3 static/warm-runtime review is recorded separately at verification/boot/v3/REPORT.md (warm toolchain, fixed synthetic probes/offline synthetic early-map cases, no guest early-map rejection harness); cold provisioning/build reproducibility and OS/hardware/serial-readiness claims remain unverified/open and are not established by this pin check.",
+    "scope": "preserved_v2_archive_plus_current_local_v3_warm_reviewed_candidate_and_legacy_v1_pin_check_not_os_or_cold_repro",
     "archives": {
       "legacy-v1": {
         "manifest": "SHA256SUMS",
@@ -36,6 +36,20 @@
           "boot-image.elf": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
           "kernel-payload.elf": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea"
         }
+      }
+    },
+    "expected_pin_file": "boot/expected-sha256sums",
+    "preserved_role": "preserved_v2_artifacts_evaluation_paths_unchanged",
+    "current": {
+      "dir": "v3",
+      "role": "current_local_v3_candidate_warm_reviewed_cold_pending",
+      "scope": "local_v3_artifacts_pinned_with_independent_warm_static_runtime_review_cold_pending",
+      "manifest": "SHA256SUMS",
+      "manifest_sha256": "321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790",
+      "expected_pin_file": "boot/expected-sha256sums.v3",
+      "files": {
+        "boot-image.elf": "bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988",
+        "kernel-payload.elf": "67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6"
       }
     }
   },
@@ -200,7 +214,7 @@
     },
     {
       "id": "boot-artifacts",
-      "title": "Pinned boot v2 artifacts + separate historical v1 archive (exact hashes, no substitution)",
+      "title": "Pinned preserved v2 archive + current local v3 warm-reviewed candidate + separate legacy v1 archive (exact hashes/pins; synthetic/cold boundaries)",
       "kind": "boot_artifact_integrity",
       "default_enabled": true,
       "preserve_paths": [
@@ -209,7 +223,7 @@
       "required_prerequisites": [],
       "optional_prerequisites": [],
       "timeout_s": 10,
-      "scope": "pinned_v2_artifacts_plus_historical_v1_archive_not_source_rebuild"
+      "scope": "preserved_v2_archive_plus_current_local_v3_warm_reviewed_candidate_and_legacy_v1_pin_check_not_os_or_cold_repro"
     },
     {
       "id": "elf-model",
@@ -417,7 +431,7 @@
     },
     {
       "id": "evaluation-v2-current-source",
-      "title": "Explicit warm v2 current-source evaluation under heavy gate (not cold provisioning or OS claim)",
+      "title": "Explicit warm v2 archived-source evaluation under heavy gate (preserved v2 archive only; not tracked v3, cold provisioning, or OS claim)",
       "kind": "isolated_copy_commands",
       "default_enabled": false,
       "copies": [
@@ -484,7 +498,7 @@
           ]
         }
       ],
-      "scope": "explicit_warm_v2_current_source_evaluation_only_not_cold_provisioning_or_os_claim"
+      "scope": "explicit_warm_v2_archived_source_evaluation_only_not_v3_cold_fixture_or_os_claim"
     },
     {
       "id": "inventory-tests",
@@ -526,7 +540,7 @@
     },
     {
       "id": "boot-milestone-current",
-      "title": "Current boot v2 freestanding source rebuild (patched toolchain; not a historical v1 artifact proof)",
+      "title": "Current local v3 candidate warm self-gated boot checks (not preserved v2/v1 artifact, cold provisioning, or OS proof)",
       "kind": "isolated_copy_commands",
       "default_enabled": false,
       "copies": [
@@ -589,7 +603,7 @@
           ]
         }
       ],
-      "scope": "current_v2_source_rebuild_not_historical_v1_artifact_proof"
+      "scope": "current_v3_candidate_warm_self_run_boot_checks_not_preserved_artifacts_or_cold_repro"
     },
     {
       "id": "verification-compatibility",
@@ -788,6 +802,475 @@
         }
       ],
       "scope": "independent_recovery_model_recheck_only_not_durability_or_g4"
+    },
+    {
+      "id": "scheduler-model",
+      "title": "Bounded fair scheduler policy model (isolated component harness)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "components/scheduler"
+      ],
+      "preserve_paths": [
+        "components/scheduler"
+      ],
+      "workdir": "{repo}/components/scheduler",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:file",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:strings",
+        "tool:sha256sum",
+        "tool:timeout",
+        "tool:grep",
+        "tool:cp",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:rm"
+      ],
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "timeout_s": 150,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_SCHEDULER_WORK": "{suite_root}/scheduler-work",
+        "BLOODOS_SCHEDULER_CACHE": "{suite_root}/scheduler-cache",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "component-test-sh",
+          "argv": [
+            "bash",
+            "./test.sh"
+          ]
+        }
+      ],
+      "scope": "scheduler_policy_model_only_not_kernel_enforcement_latency_or_booted_guest"
+    },
+    {
+      "id": "vfs-model",
+      "title": "Bounded in-memory VFS traversal/handle model (isolated component harness)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "components/vfs"
+      ],
+      "preserve_paths": [
+        "components/vfs"
+      ],
+      "workdir": "{repo}/components/vfs",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:file",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:strings",
+        "tool:sha256sum",
+        "tool:timeout",
+        "tool:grep",
+        "tool:cp",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:rm"
+      ],
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "timeout_s": 180,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_VFS_WORK": "{suite_root}/vfs-work",
+        "BLOODOS_VFS_CACHE": "{suite_root}/vfs-cache",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "component-test-sh",
+          "argv": [
+            "bash",
+            "./test.sh"
+          ]
+        }
+      ],
+      "scope": "vfs_in_memory_model_only_not_kernel_filesystem_persistence_or_guest"
+    },
+    {
+      "id": "verification-ipc",
+      "title": "Independent IPC model verification suite (isolated copy)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "verification/ipc",
+        "components/ipc"
+      ],
+      "preserve_paths": [
+        "verification/ipc",
+        "components/ipc"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:sha256sum",
+        "tool:grep",
+        "tool:cp",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:rm",
+        "tool:realpath"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 150,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_IPC_VERIFY_WORK": "{suite_root}/ipc-verify-work",
+        "BLOODOS_IPC_VERIFY_CACHE": "{suite_root}/ipc-verify-cache"
+      },
+      "steps": [
+        {
+          "name": "ipc-verification-run",
+          "argv": [
+            "bash",
+            "./verification/ipc/test.sh"
+          ]
+        }
+      ],
+      "scope": "independent_ipc_model_conformance_only_not_kernel_enforcement_or_security"
+    },
+    {
+      "id": "verification-journal",
+      "title": "Independent journal model conformance suite (isolated copy)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "verification/journal",
+        "components/journal",
+        "components/recovery"
+      ],
+      "preserve_paths": [
+        "verification/journal",
+        "components/journal",
+        "components/recovery"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:sha256sum",
+        "tool:grep",
+        "tool:cp",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:rm",
+        "tool:cat"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 150,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_JOURNAL_VERIFY_WORK": "{suite_root}/journal-verify-work",
+        "BLOODOS_JOURNAL_VERIFY_CACHE": "{suite_root}/journal-verify-cache"
+      },
+      "steps": [
+        {
+          "name": "journal-verification-run",
+          "argv": [
+            "bash",
+            "./verification/journal/test.sh"
+          ]
+        }
+      ],
+      "scope": "independent_journal_model_conformance_only_not_durability_or_g4"
+    },
+    {
+      "id": "verification-vm",
+      "title": "Independent VM mapping-plan verification suite (isolated copy)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "verification/vm",
+        "components/vm",
+        "components/elf",
+        "components/memory"
+      ],
+      "preserve_paths": [
+        "verification/vm",
+        "components/vm",
+        "components/elf",
+        "components/memory"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:timeout",
+        "tool:sha256sum",
+        "tool:file",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:strings",
+        "tool:find",
+        "tool:sort",
+        "tool:xargs",
+        "tool:cmp",
+        "tool:cp",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:rm",
+        "tool:git"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 180,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}"
+      },
+      "steps": [
+        {
+          "name": "vm-verification-run",
+          "argv": [
+            "bash",
+            "./verification/vm/run.sh"
+          ]
+        }
+      ],
+      "scope": "independent_vm_mapping_plan_model_only_not_mapping_or_booted_guest"
+    },
+    {
+      "id": "verification-scheduler",
+      "title": "Independent scheduler model conformance suite (isolated copy)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "verification/scheduler",
+        "components/scheduler"
+      ],
+      "preserve_paths": [
+        "verification/scheduler",
+        "components/scheduler"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:sha256sum",
+        "tool:grep",
+        "tool:cp",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:rm"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 150,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_SCHEDULER_VERIFY_WORK": "{suite_root}/scheduler-verify-work",
+        "BLOODOS_SCHEDULER_VERIFY_CACHE": "{suite_root}/scheduler-verify-cache"
+      },
+      "steps": [
+        {
+          "name": "scheduler-verification-run",
+          "argv": [
+            "bash",
+            "./verification/scheduler/test.sh"
+          ]
+        }
+      ],
+      "scope": "independent_scheduler_model_conformance_only_not_kernel_or_latency"
+    },
+    {
+      "id": "verification-vfs",
+      "title": "Independent VFS model verification suite (isolated copy)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "verification/vfs",
+        "components/vfs"
+      ],
+      "preserve_paths": [
+        "verification/vfs",
+        "components/vfs"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:timeout",
+        "tool:sha256sum",
+        "tool:grep",
+        "tool:cp",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:rm"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 180,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_VFS_VERIFY_WORK": "{suite_root}/vfs-verify-work",
+        "BLOODOS_VFS_VERIFY_CACHE": "{suite_root}/vfs-verify-cache"
+      },
+      "steps": [
+        {
+          "name": "vfs-verification-run",
+          "argv": [
+            "bash",
+            "./verification/vfs/test.sh"
+          ]
+        }
+      ],
+      "scope": "independent_vfs_model_conformance_only_not_kernel_or_persistence"
+    },
+    {
+      "id": "serial-model",
+      "title": "Bounded PC16550D serial driver-logic model (host VM/standalone lane evidence; no port I/O or guest; verification/serial excluded)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "components/serial"
+      ],
+      "preserve_paths": [
+        "components/serial"
+      ],
+      "workdir": "{repo}/components/serial",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:file",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:strings",
+        "tool:sha256sum",
+        "tool:timeout",
+        "tool:grep",
+        "tool:cp",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:rm"
+      ],
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "timeout_s": 150,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_SERIAL_WORK": "{suite_root}/serial-work",
+        "BLOODOS_SERIAL_CACHE": "{suite_root}/serial-cache",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "component-test-sh",
+          "argv": [
+            "bash",
+            "./test.sh"
+          ]
+        }
+      ],
+      "scope": "serial_driver_logic_model_only_not_port_io_qemu_guest_hardware_or_verified_serial_suite"
+    },
+    {
+      "id": "evaluation-v3-current-source",
+      "title": "Explicit warm v3 tracked-source evaluation under heavy gate (distinct from v2 archive; synthetic fixtures; cold pending)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "evaluation",
+        "boot",
+        "toolchain",
+        "components/memory",
+        "coordination/scripts/heavy_job.py"
+      ],
+      "preserve_paths": [
+        "evaluation",
+        "boot",
+        "toolchain",
+        "components/memory",
+        "coordination/scripts/heavy_job.py"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:python3",
+        "tool:bash",
+        "tool:qemu-system-x86_64",
+        "tool:systemd-run",
+        "tool:systemctl",
+        "tool:sha256sum",
+        "tool:timeout",
+        "tool:readelf",
+        "tool:strings",
+        "tool:file"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 180,
+      "env": {
+        "PYTHONPATH": "{repo}/evaluation",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_EVAL_OUT": "{repo}/.bloodos/tmp/evaluation/evaluation-v3-current-source"
+      },
+      "steps": [
+        {
+          "name": "heavy-gate-preflight",
+          "argv": [
+            "{python}",
+            "-B",
+            "coordination/scripts/heavy_job.py",
+            "preflight"
+          ]
+        },
+        {
+          "name": "v3-current-source-evaluation",
+          "argv": [
+            "{python}",
+            "-B",
+            "coordination/scripts/heavy_job.py",
+            "run",
+            "--",
+            "{python}",
+            "-B",
+            "-m",
+            "bloodos_eval.cli",
+            "blood-smoke",
+            "--v3-current-source-check",
+            "--out",
+            "{repo}/.bloodos/tmp/evaluation/evaluation-v3-current-source"
+          ]
+        }
+      ],
+      "scope": "explicit_warm_v3_tracked_source_evaluation_only_not_archived_v2_cold_provisioning_synthetic_guest_or_os_claim"
     }
   ],
   "input_profiles": {

@@ -31,6 +31,7 @@ import signal
 import stat
 import struct
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -109,6 +110,91 @@ V2_EXPECTED_QEMU_PATTERNS = [
     ("hang_timeout", r"^PASS emitter --hang control is bounded by timeout \(exit 124\)$", 124),
     ("raw_elf64_reject", r"^PASS QEMU rejects raw ELF64 payload \(exit 1\)$", 1),
 ]
+
+V2_ARCHIVE_ROOT_REL = "boot/evidence/v2-source"
+V2_ARCHIVE_MANIFEST_SHA256 = "bc5ec93e59e546adcf2ea72ace4c3cf00b262ef98757e2a07dfc8436468f642e"
+
+# v3 tracked-source pins (current tracked v3 candidate; v2 stays archived).
+V3_BOOT_IMAGE_SHA256 = "bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988"
+V3_KERNEL_PAYLOAD_SHA256 = "67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6"
+V3_EXPECTED_SHA256SUMS_SHA256 = "321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790"
+V3_BOOT_TEST_SH_SHA256 = "70dcd9f53b467179e51875d44bc136769932f2a6c51dd41d316bbdec67bf6f6e"
+V3_MEMORY_SOURCE_SHA256 = "8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125"
+V3_PATCH_SHA256 = "c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0"
+V3_PROVISION_SCRIPT_SHA256 = "899e469592d2f2765794480f9f37fe8f06829635b87a8375a21447ec0c61b3d1"
+V3_TRACKED_SOURCE_CLOSURE_SHA256 = "e7ba82c1daf2abffce2e0919d3ffc535c023033926035abc2673bcd81069e1b4"
+V3_EXPECTED_CHECK_COUNT = 88
+V3_EARLY_MAP_CASE_COUNT = 15
+V3_EXPECTED_POSITIVE_EXIT = 85
+V3_EXPECTED_NEGATIVE_41_EXIT = 83
+V3_EXPECTED_OVERFLOW_EXIT = 3
+V3_EXPECTED_SKIP_CALL_EXIT = 1
+V3_EXPECTED_HANG_TIMEOUT = 124
+V3_EXPECTED_RAW_ELF64_EXIT = 1
+V3_EXPECTED_HOST_NEGATIVE_EXIT = 41
+V3_EXPECTED_SIGNAL_NUMBER = 15
+V3_CURRENT_SOURCE_EVIDENCE_SCOPE = "current-source-v3-tracked-integration-check-not-os-or-v2-proof"
+V3_CURRENT_SOURCE_KIND = "blood_current_source_v3_check"
+V3_EXPECTED_QEMU_PATTERNS = [
+    ("positive_memory_64M", r"^PASS positive memory-handoff QEMU boot \(-m 64M\) \(exit 85\)$", 85),
+    ("positive_memory_96M", r"^PASS positive memory-handoff QEMU boot \(-m 96M\) \(exit 85\)$", 85),
+    ("positive_memory_128M", r"^PASS positive memory-handoff QEMU boot \(-m 128M\) \(exit 85\)$", 85),
+    ("negative_blood_41", r"^PASS negative Blood payload QEMU boot \(exit 83\)$", 83),
+    ("overflow_trap", r"^PASS overflow trap IDT handler QEMU boot \(integer_overflow=1 -> exit 3\) \(exit 3\)$", 3),
+    ("skip_call", r"^PASS skip-call control QEMU boot \(exit 1\)$", 1),
+    ("hang_timeout", r"^PASS emitter --hang control bounded timeout \(timeout\)$", "timeout"),
+    ("raw_elf64_reject", r"^PASS QEMU rejects raw ELF64 payload \(exit 1\)$", 1),
+]
+V3_REQUIRED_BOOT_TEST_MARKERS = [
+    ("qemu_version_pinned", r"^PASS QEMU version pinned \(QEMU emulator version 10\.2\.1"),
+    ("provisioned_toolchain", r"^PASS provisioned patched freestanding compiler and std-store$"),
+    ("hardening_fixtures_static", r"^PASS hardening fixtures static validation$"),
+    ("early_map_offline_reference", r"^PASS early-map offline synthetic reference cases \(fixed maps/bytes; not booted guest\)$"),
+    ("qemu_status_regression", r"^PASS QEMU subprocess status regression \(exit/signal/timeout distinct\)$"),
+    ("memory_mirror_pin", r"^PASS guest memory\.blood matches pinned component source \(exit 8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125\)$"),
+    ("memory_mirror_byte_identical", r"^PASS guest memory\.blood is byte-identical to components/memory/memory\.blood$"),
+    ("guest_payload_purity", r"^PASS guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present$"),
+    ("host_negative_positive_exit", r"^PASS host Linux standalone negative control return \(exit 41\)$"),
+    ("static_wx_fixture_check", r"^PASS static full-W\^X/page-table/GDT-TSS-IDT/handoff fixture check$"),
+    ("generated_probe_payloads", r"^PASS generated fixed hardening probe payloads$"),
+    ("raw_elf64_diagnostic", r"^PASS raw ELF64 rejection diagnostic matches QEMU loader$"),
+    ("image_structure_bytecopy", r"^PASS image multiboot header/checksum, PT_LOAD alignment and payload byte-copy verified$"),
+    ("image_elf32", r"^PASS image is ELF32$"),
+    ("artifact_hashes_v3", r"^PASS artifact hashes match pinned boot/expected-sha256sums\.v3$"),
+    ("published_artifacts_v3", r"^PASS published boot/out/v3/boot-image\.elf, kernel-payload\.elf and SHA256SUMS$"),
+]
+V3_EXPECTED_PROBE_EXITS = {
+    "FAULT-DF": 147,
+    "FAULT-EXC-GUARD": 135,
+    "FAULT-GP": 145,
+    "FAULT-NP": 141,
+    "FAULT-PF-EXEC": 133,
+    "FAULT-PF-NOTPRESENT": 129,
+    "FAULT-PF-WRITE": 131,
+    "FAULT-RESERVED-PTE": 137,
+    "FAULT-STACK-OVERFLOW": 135,
+    "FAULT-UD-UNEXPECTED": 255,
+    "WX-ALLOWED-SMOKE": 97,
+    "WX-BITMAP-EXEC": 133,
+    "WX-BOOT-WRITE": 131,
+    "WX-EXCSTACK-EXEC": 133,
+    "WX-GDT-EXEC": 133,
+    "WX-GUARD-EXC-READ": 135,
+    "WX-GUARD-NORMAL-READ": 135,
+    "WX-HANDOFF-EXEC": 133,
+    "WX-HIGH-DATA-EXEC": 133,
+    "WX-IDT-EXEC": 133,
+    "WX-IDT-WRITE": 131,
+    "WX-LOW-EXEC": 133,
+    "WX-LOW-WRITE": 131,
+    "WX-PAYLOAD-HOLE-READ": 129,
+    "WX-PT-EXEC": 133,
+    "WX-RODATA-EXEC": 133,
+    "WX-RODATA-WRITE": 131,
+    "WX-STACK-EXEC": 133,
+    "WX-STACK-WRITE": 97,
+    "WX-TEXT-WRITE": 131,
+}
 
 LAYOUT_CANDIDATES = [
     ("primary", "boot/out/boot-image.elf"),
@@ -489,6 +575,16 @@ def _run_build_command(argv: List[str], *, cwd: Path, env: Dict[str, str], timeo
             except ProcessLookupError:
                 pass
         out, err = proc.communicate(timeout=2.0)
+    except BaseException:
+        # Signal/interrupt-safe: never orphan an in-flight build/test child group.
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        raise
     text = (out or b"").decode("utf-8", errors="replace")
     log_path.write_text(text, encoding="utf-8")
     return {
@@ -499,6 +595,83 @@ def _run_build_command(argv: List[str], *, cwd: Path, env: Dict[str, str], timeo
         "wall_s": round(time.monotonic() - start, 6),
         "output_preview": summarize_text(text, 1000),
         "log_source": str(log_path),
+    }
+
+
+def _classify_process_status(returncode: Optional[int], *, expected_exit: int, timed_out: bool) -> Dict[str, Any]:
+    """Signal-safe classification: negative return codes are signals, never QEMU exits."""
+    if timed_out:
+        return {"status": "timeout", "classified_positive_exit": None, "signal_number": None, "pass": False, "failure_reason": "process_timeout"}
+    if returncode is None:
+        return {"status": "unknown", "classified_positive_exit": None, "signal_number": None, "pass": False, "failure_reason": "process_exit_unknown"}
+    if returncode < 0:
+        return {
+            "status": "signaled",
+            "classified_positive_exit": None,
+            "signal_number": -returncode,
+            "pass": False,
+            "failure_reason": f"process_terminated_by_signal:{-returncode}",
+        }
+    ok = returncode == expected_exit
+    return {
+        "status": "pass" if ok else "failure",
+        "classified_positive_exit": returncode,
+        "signal_number": None,
+        "pass": ok,
+        "failure_reason": None if ok else "positive_exit_code_mismatch",
+    }
+
+
+def _run_process_control(
+    argv: List[str],
+    *,
+    cwd: Path,
+    env: Dict[str, str],
+    timeout_s: float,
+    expected_exit: int,
+) -> Dict[str, Any]:
+    start = time.monotonic()
+    timed_out = False
+    proc = subprocess.Popen(
+        argv,
+        cwd=str(cwd),
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    try:
+        out, _err = proc.communicate(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        out, _err = proc.communicate(timeout=2.0)
+    except BaseException:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        raise
+    text = (out or b"").decode("utf-8", errors="replace")
+    classification = _classify_process_status(proc.returncode, expected_exit=expected_exit, timed_out=timed_out)
+    return {
+        "argv": list(argv),
+        "returncode": proc.returncode,
+        "timed_out": timed_out,
+        "wall_s": round(time.monotonic() - start, 6),
+        "output_preview": summarize_text(text, 400),
+        "expected_exit": expected_exit,
+        **classification,
     }
 
 
@@ -1589,9 +1762,27 @@ def blood_smoke_capability_probe(repo_root: Path) -> Dict[str, Any]:
             },
             "current_source_check": {
                 "flag": "--current-source-check",
+                "version": "v2",
+                "source_origin": "pinned_archived_v2_snapshot",
+                "archive_manifest": V2_ARCHIVE_ROOT_REL + "/SHA256SUMS",
+                "archive_manifest_sha256": V2_ARCHIVE_MANIFEST_SHA256,
                 "blood_compiler_required": True,
+                "current_tracked_source_used": False,
                 "historical_artifact_substitution_used": False,
                 "legacy_emitter_fallback_used": False,
+                "skipped": False,
+                "failure_behaviour": "fail_closed_nonzero_with_exact_dependency_and_failure_report",
+            },
+            "v3_current_source_check": {
+                "flag": "--v3-current-source-check",
+                "version": "v3",
+                "source_origin": "tracked_v3_source",
+                "tracked_source_closure_sha256": V3_TRACKED_SOURCE_CLOSURE_SHA256,
+                "expected_controls": V3_EXPECTED_CHECK_COUNT,
+                "expected_probe_controls": len(V3_EXPECTED_PROBE_EXITS),
+                "signal_safe_process_controls": True,
+                "blood_compiler_required": True,
+                "v2_or_legacy_substitution_used": False,
                 "skipped": False,
                 "failure_behaviour": "fail_closed_nonzero_with_exact_dependency_and_failure_report",
             },
@@ -3064,6 +3255,475 @@ def _v2_source_closure_hashes(repo_root: Path) -> Dict[str, Any]:
     return {"files": files, "file_count": len(files), "missing": missing, "tree_sha256": sha256_json(files)}
 
 
+V2_ARCHIVED_CLOSURE_FILES = [
+    "boot/test.sh",
+    "boot/expected-sha256sums",
+    "boot/kernel/main.blood",
+    "boot/kernel/memory.blood",
+    "boot/kernel/package.blood",
+    "boot/tests/negative/main.blood",
+    "boot/tests/negative/package.blood",
+    "boot/tests/overflow/main.blood",
+    "boot/tests/overflow/package.blood",
+    "toolchain/boot_emit/main.blood",
+    "toolchain/boot_emit/package.blood",
+    "toolchain/patches/blood-freestanding.patch",
+    "toolchain/scripts/provision_patched_toolchain.sh",
+]
+
+V3_SOURCE_DIR_CLOSURE = [
+    "boot/kernel",
+    "boot/tests/negative",
+    "boot/tests/overflow",
+    "boot/tests/hardening",
+    "boot/hardening-fixtures",
+    "boot/hardening-specs",
+    "toolchain/boot_emit",
+    "toolchain/patches",
+    "toolchain/scripts",
+    "components/memory",
+]
+V3_SOURCE_FILE_CLOSURE = [
+    "boot/test.sh",
+    "boot/expected-sha256sums.v3",
+    "boot/MEMORY-HANDOFF.md",
+    "boot/README.md",
+    "boot/V3-INTEGRATION-HANDOFF.md",
+    "toolchain/README.md",
+    "toolchain/PROVENANCE.md",
+]
+
+
+def _parse_sha256_manifest(manifest_path: Path, root: Path) -> Dict[str, str]:
+    manifest_path = Path(manifest_path)
+    root = Path(root).resolve()
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise SafetyViolation(f"manifest missing or symlink: {manifest_path}")
+    entries: Dict[str, str] = {}
+    for raw in manifest_path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2 or len(parts[0]) != 64:
+            raise SafetyViolation(f"malformed manifest line: {raw!r}")
+        digest, rel = parts[0].lower(), parts[1].strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise SafetyViolation(f"malformed manifest hash: {raw!r}")
+        rel_path = Path(rel)
+        if rel_path.is_absolute() or ".." in rel_path.parts or rel in entries:
+            raise SafetyViolation(f"unsafe/duplicate manifest path: {rel!r}")
+        entries[rel] = digest
+    if not entries:
+        raise SafetyViolation("empty manifest")
+    return entries
+
+
+def _validate_sha256_manifest_snapshot(
+    root: Path,
+    *,
+    manifest_rel: str,
+    manifest_pin: str,
+    required_rel: List[str],
+) -> Dict[str, Any]:
+    root = Path(root).resolve()
+    manifest_path = root / manifest_rel
+    result: Dict[str, Any] = {
+        "root": str(root),
+        "manifest_rel": manifest_rel,
+        "manifest_path": str(manifest_path),
+        "manifest_sha256": None,
+        "manifest_pin": manifest_pin,
+        "manifest_pin_matches": False,
+        "files": {},
+        "file_count": 0,
+        "missing": [],
+        "mismatched": [],
+        "unsafe": [],
+        "all_verified": False,
+        "failure_reason": None,
+    }
+    try:
+        if root.is_symlink() or not root.is_dir():
+            raise SafetyViolation("snapshot root missing/symlink")
+        manifest_sha = _sha(manifest_path)
+        result["manifest_sha256"] = manifest_sha
+        result["manifest_pin_matches"] = bool(manifest_sha == manifest_pin)
+        if not result["manifest_pin_matches"]:
+            result["failure_reason"] = "snapshot_manifest_pin_mismatch"
+            return result
+        entries = _parse_sha256_manifest(manifest_path, root)
+    except (OSError, SafetyViolation) as exc:
+        result["failure_reason"] = f"snapshot_manifest_invalid:{type(exc).__name__}"
+        return result
+    result["files"] = dict(sorted(entries.items()))
+    result["file_count"] = len(entries)
+    for rel, want in sorted(entries.items()):
+        p = root / rel
+        if any(part.is_symlink() for part in [p, *p.parents] if root in part.parents or part == root):
+            result["unsafe"].append(rel)
+            continue
+        if not is_inside(p, root):
+            result["unsafe"].append(rel)
+            continue
+        if not p.is_file():
+            result["missing"].append(rel)
+            continue
+        got = _sha(p)
+        if got != want:
+            result["mismatched"].append(rel)
+    for rel in required_rel:
+        if rel not in entries:
+            result["missing"].append(rel)
+    ok = (
+        result["manifest_pin_matches"]
+        and not result["missing"]
+        and not result["mismatched"]
+        and not result["unsafe"]
+    )
+    result["all_verified"] = ok
+    if not ok:
+        result["failure_reason"] = "snapshot_verification_failed:" + ",".join(
+            [x for x in [("manifest_pin_mismatch" if not result["manifest_pin_matches"] else ""),
+                          ("unsafe:" + ",".join(result["unsafe"]) if result["unsafe"] else ""),
+                          ("missing:" + ",".join(result["missing"]) if result["missing"] else ""),
+                          ("mismatched:" + ",".join(result["mismatched"]) if result["mismatched"] else "")] if x]
+        )
+    return result
+
+
+def _validate_v2_archived_snapshot(repo_root: Path, *, archive_root: Optional[Path] = None) -> Dict[str, Any]:
+    repo_root = Path(repo_root).resolve()
+    root = Path(archive_root).resolve() if archive_root is not None else (repo_root / V2_ARCHIVE_ROOT_REL).resolve()
+    snapshot = _validate_sha256_manifest_snapshot(
+        root,
+        manifest_rel="SHA256SUMS",
+        manifest_pin=V2_ARCHIVE_MANIFEST_SHA256,
+        required_rel=V2_ARCHIVED_CLOSURE_FILES,
+    )
+    snapshot["archive_root_rel"] = V2_ARCHIVE_ROOT_REL
+    snapshot["expected_pins"] = {
+        "boot_test_sh": (snapshot["files"].get("boot/test.sh"), V2_BOOT_TEST_SH_SHA256),
+        "expected_sha256sums": (snapshot["files"].get("boot/expected-sha256sums"), V2_EXPECTED_SHA256SUMS_SHA256),
+        "memory_source": (snapshot["files"].get("boot/kernel/memory.blood"), V2_MEMORY_SOURCE_SHA256),
+        "patch": (snapshot["files"].get("toolchain/patches/blood-freestanding.patch"), V2_PATCH_SHA256),
+        "provision_script": (snapshot["files"].get("toolchain/scripts/provision_patched_toolchain.sh"), V2_PROVISION_SCRIPT_EVIDENCE_SHA256),
+    }
+    pin_failures = [
+        name for name, (got, want) in snapshot["expected_pins"].items() if got != want
+    ]
+    snapshot["expected_pin_failures"] = pin_failures
+    if pin_failures:
+        snapshot["all_verified"] = False
+        snapshot["failure_reason"] = (snapshot.get("failure_reason") or "") + "expected_pin_mismatch:" + ",".join(pin_failures)
+    closure_rel = sorted(snapshot["files"].items())
+    snapshot["snapshot_tree_sha256"] = sha256_json(dict(closure_rel)) if snapshot["files"] else None
+    return snapshot
+
+
+def _restore_v2_archived_sources(repo_root: Path, dest_root: Path, *, archive_root: Optional[Path] = None) -> Dict[str, Any]:
+    repo_root = Path(repo_root).resolve()
+    dest_root = Path(dest_root).resolve()
+    snap = _validate_v2_archived_snapshot(repo_root, archive_root=archive_root)
+    if not snap["all_verified"]:
+        raise SafetyViolation(f"pinned archived v2 snapshot failed validation: {snap.get('failure_reason')}")
+    src_root = Path(snap["root"])
+    copied: Dict[str, str] = {}
+    for rel, want in sorted(snap["files"].items()):
+        src = src_root / rel
+        dest = dest_root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        got = _sha(dest)
+        if got != want:
+            raise SafetyViolation(f"restored archived source hash mismatch: {rel}")
+        copied[rel] = got
+    # boot/test.sh v2 requires components/memory/memory.blood byte-identical to boot/kernel/memory.blood.
+    mem_rel = "boot/kernel/memory.blood"
+    mem_dest = dest_root / "components/memory/memory.blood"
+    mem_dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src_root / mem_rel, mem_dest)
+    if _sha(mem_dest) != V2_MEMORY_SOURCE_SHA256:
+        raise SafetyViolation("restored v2 memory mirror hash mismatch")
+    copied["components/memory/memory.blood"] = _sha(mem_dest)
+    return {"copied_hashes": copied, "copied_file_count": len(copied), "snapshot": snap}
+
+
+def _apply_v2_checkout_cache_compat_shim(scratch_root: Path) -> Dict[str, Any]:
+    """Adapt restored pinned v2 boot/test.sh cache env to checkout-local compiler guard.
+
+    The archived v2 script explicitly exports BLOOD_CACHE_DIR inside the copied checkout,
+    which the pinned compiler rejects inside a git worktree. Replace only that cache
+    environment line with the v3-supported unset + XDG_CACHE_HOME in the same allowed
+    scratch; all other archived bytes remain unchanged. Archive bytes stay pinned.
+    """
+    script = Path(scratch_root).resolve() / "boot/test.sh"
+    original = script.read_text(encoding="utf-8")
+    old_line = 'export BLOOD_CACHE_DIR="$S/cache"'
+    new_lines = 'unset BLOOD_CACHE_DIR\nexport XDG_CACHE_HOME="$S/cache"'
+    if original.count(old_line) != 1:
+        raise SafetyViolation("archived v2 boot/test.sh cache env line not uniquely found")
+    original_sha = sha256_bytes(original.encode("utf-8"))
+    patched = original.replace(old_line, new_lines, 1)
+    script.write_text(patched, encoding="utf-8")
+    patched_sha = sha256_bytes(patched.encode("utf-8"))
+    return {
+        "applied": True,
+        "target": "boot/test.sh",
+        "reason": "pinned_compiler_rejects_explicit_BLOOD_CACHE_DIR_inside_git_worktree",
+        "compatibility_shim": "unset BLOOD_CACHE_DIR; export XDG_CACHE_HOME=$S/cache",
+        "archived_boot_test_sh_sha256": original_sha,
+        "runtime_boot_test_sh_sha256": patched_sha,
+        "only_cache_env_line_changed": True,
+        "archive_bytes_preserved_pinned": original_sha == V2_BOOT_TEST_SH_SHA256,
+    }
+
+
+def _v3_source_closure_hashes(repo_root: Path) -> Dict[str, Any]:
+    files: Dict[str, str] = {}
+    missing: List[str] = []
+    for rel in V3_SOURCE_DIR_CLOSURE:
+        root = repo_root / rel
+        if not root.is_dir():
+            missing.append(rel)
+            continue
+        for p in sorted(root.rglob("*")):
+            if "__pycache__" in p.parts:
+                continue
+            if p.is_symlink():
+                missing.append(str(p.relative_to(repo_root)) + ":symlink")
+                continue
+            if p.is_file():
+                files[str(p.relative_to(repo_root))] = sha256_file(p)
+    for rel in V3_SOURCE_FILE_CLOSURE:
+        p = repo_root / rel
+        if p.is_symlink():
+            missing.append(rel + ":symlink")
+        elif p.is_file():
+            files[rel] = sha256_file(p)
+        elif rel in ("boot/test.sh", "boot/expected-sha256sums.v3"):
+            missing.append(rel)
+    return {"files": files, "file_count": len(files), "missing": missing, "tree_sha256": sha256_json(files)}
+
+
+def _validate_v3_tracked_source(repo_root: Path) -> Dict[str, Any]:
+    closure = _v3_source_closure_hashes(repo_root)
+    files = closure["files"]
+    expected_pins = {
+        "boot_test_sh": (files.get("boot/test.sh"), V3_BOOT_TEST_SH_SHA256),
+        "expected_sha256sums_v3": (files.get("boot/expected-sha256sums.v3"), V3_EXPECTED_SHA256SUMS_SHA256),
+        "memory_source": (files.get("boot/kernel/memory.blood"), V3_MEMORY_SOURCE_SHA256),
+        "component_memory_source": (files.get("components/memory/memory.blood"), V3_MEMORY_SOURCE_SHA256),
+        "patch": (files.get("toolchain/patches/blood-freestanding.patch"), V3_PATCH_SHA256),
+        "provision_script": (files.get("toolchain/scripts/provision_patched_toolchain.sh"), V3_PROVISION_SCRIPT_SHA256),
+    }
+    pin_failures = [name for name, (got, want) in expected_pins.items() if got != want]
+    tree_ok = closure["tree_sha256"] == V3_TRACKED_SOURCE_CLOSURE_SHA256
+    result = {
+        "source_origin": "tracked_v3_source",
+        "closure": closure,
+        "expected_source_closure_sha256": V3_TRACKED_SOURCE_CLOSURE_SHA256,
+        "source_closure_pin_matches": tree_ok,
+        "expected_pins": expected_pins,
+        "expected_pin_failures": pin_failures,
+        "all_verified": bool(not closure["missing"] and not pin_failures and tree_ok),
+    }
+    if not result["all_verified"]:
+        reasons = []
+        if closure["missing"]:
+            reasons.append("missing:" + ",".join(closure["missing"]))
+        if pin_failures:
+            reasons.append("pin_mismatch:" + ",".join(pin_failures))
+        if not tree_ok:
+            reasons.append("source_closure_tree_pin_mismatch")
+        result["failure_reason"] = ",".join(reasons)
+    else:
+        result["failure_reason"] = None
+    return result
+
+
+def _validate_v3_tracked_artifacts(repo_root: Path) -> Dict[str, Any]:
+    expected = {
+        "boot_image": ("boot/out/v3/boot-image.elf", V3_BOOT_IMAGE_SHA256),
+        "kernel_payload": ("boot/out/v3/kernel-payload.elf", V3_KERNEL_PAYLOAD_SHA256),
+        "sha256sums": ("boot/out/v3/SHA256SUMS", V3_EXPECTED_SHA256SUMS_SHA256),
+        "expected_sha256sums_v3": ("boot/expected-sha256sums.v3", V3_EXPECTED_SHA256SUMS_SHA256),
+    }
+    entries = []
+    failures = []
+    for key, (rel, want) in expected.items():
+        p = repo_root / rel
+        got = _sha(p)
+        ok = p.is_file() and got == want
+        if not ok:
+            failures.append(key)
+        entries.append({"id": key, "path": rel, "expected_sha256": want, "observed_sha256": got, "exists": p.is_file(), "verified": ok})
+    return {"entries": entries, "all_verified": not failures, "failures": failures}
+
+
+def parse_blood_multiboot_structure_v3(image_bytes: bytes) -> Dict[str, Any]:
+    """Validate v3 multiboot ELF32 layout/purity independent of exit code."""
+    summary = parse_blood_multiboot_structure(image_bytes)
+    summary["version_contract"] = "v3-freestanding-handoff-v2"
+    issues = list(summary.get("issues", []))
+    if summary.get("multiboot_flags") != 2:
+        issues.append(f"multiboot_flags_{summary.get('multiboot_flags')}_expected_2_v3")
+    if summary.get("e_entry") != 0x100010:
+        issues.append(f"entry_{summary.get('e_entry')}_expected_0x100010")
+    if summary.get("multiboot_header_offset") != 0x1000:
+        issues.append(f"multiboot_offset_{summary.get('multiboot_header_offset')}_expected_0x1000")
+    if len(image_bytes) < 52:
+        summary["valid_header_v3"] = False
+        summary["issues"] = issues
+        return summary
+    e_phoff = struct.unpack_from("<I", image_bytes, 28)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", image_bytes, 42)
+    segments: List[Dict[str, int]] = []
+    if e_phnum != 6:
+        issues.append(f"phnum_{e_phnum}_expected_6")
+    if e_phentsize != 32 or e_phoff + e_phnum * e_phentsize > len(image_bytes):
+        issues.append("phdr_table_out_of_range")
+    else:
+        for i in range(e_phnum):
+            off = e_phoff + i * e_phentsize
+            p_type, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_flags, p_align = struct.unpack_from("<IIIIIIII", image_bytes, off)
+            if p_type != 1:
+                issues.append(f"phdr_{i}_type_{p_type}_not_PT_LOAD")
+                continue
+            if p_offset % 4096 != 0 or p_vaddr % 4096 != 0:
+                issues.append(f"phdr_{i}_unaligned")
+            if p_vaddr != p_paddr:
+                issues.append(f"phdr_{i}_paddr_ne_vaddr")
+            if p_filesz != p_memsz:
+                issues.append(f"phdr_{i}_filesz_ne_memsz")
+            if p_flags not in (4, 5, 6):
+                issues.append(f"phdr_{i}_flags_{p_flags}_not_R_RX_or_RW_NX")
+            if (p_flags & 1) and (p_flags & 2):
+                issues.append(f"phdr_{i}_WX_forbidden")
+            if p_offset + p_filesz > len(image_bytes):
+                issues.append(f"phdr_{i}_past_eof")
+            segments.append({"index": i, "offset": p_offset, "vaddr": p_vaddr, "filesz": p_filesz, "memsz": p_memsz, "flags": p_flags, "align": p_align})
+    if segments and segments[0]["offset"] != 0x1000:
+        issues.append(f"first_segment_offset_{hex(segments[0]['offset'])}_expected_0x1000")
+    for seg in segments:
+        if seg["flags"] & 1:
+            data = image_bytes[seg["offset"]:seg["offset"] + seg["filesz"]]
+            if b"\x0f\x05" in data:
+                issues.append(f"syscall_opcode_0f05_in_exec_segment_{seg['index']}")
+    expected_layout = [
+        (0x100000, 5),
+        (0x1000000, 6),
+        (0x2001000, 6),
+        (0x2010000, 6),
+        (0x400000, 4),
+        (0x402000, 5),
+    ]
+    if [(s["vaddr"], s["flags"]) for s in segments] != expected_layout:
+        issues.append("v3_segment_layout_mismatch_expected_6_fixed_pt_loads")
+    summary["segments"] = segments
+    summary["valid_header_v3"] = len(issues) == 0
+    summary["issues"] = issues
+    summary["valid_header"] = len(issues) == 0
+    return summary
+
+
+def parse_blood_payload_structure_v3(payload_bytes: bytes, *, payload_image_bytes: Optional[bytes] = None, image_segments: Optional[List[Dict[str, int]]] = None) -> Dict[str, Any]:
+    summary = parse_blood_payload_structure_v2(payload_bytes, payload_image_bytes=payload_image_bytes, image_segments=image_segments)
+    summary["version_contract"] = "v3-freestanding-handoff-v2"
+    summary["valid_header_v3"] = summary.get("valid_header", False)
+    return summary
+
+
+def _parse_boot_test_log_v3(text: str, *, expected_probe_exits: Optional[Dict[str, int]] = None) -> Dict[str, Any]:
+    expected_probes = dict(V3_EXPECTED_PROBE_EXITS if expected_probe_exits is None else expected_probe_exits)
+    lines = [ln.rstrip("\n") for ln in text.splitlines()]
+    pass_lines = [ln for ln in lines if ln.startswith("PASS ")]
+    fail_lines = [ln for ln in lines if ln.startswith("FAIL ")]
+    summary_match = re.search(r"^boot/test: (\d+) passed, (\d+) failed$", "\n".join(lines), flags=re.MULTILINE)
+    passed = int(summary_match.group(1)) if summary_match else None
+    failed = int(summary_match.group(2)) if summary_match else None
+    qemu_outcomes: List[Dict[str, Any]] = []
+    for label, pattern, expected_exit in V3_EXPECTED_QEMU_PATTERNS:
+        matched_line = next((ln for ln in lines if re.match(pattern, ln)), None)
+        observed_exit = None
+        if matched_line and expected_exit != "timeout":
+            m = re.search(r"\(exit (-?\d+)\)$", matched_line)
+            if m:
+                observed_exit = int(m.group(1))
+        if expected_exit == "timeout":
+            qpass = bool(matched_line)
+            expected_field = None
+            observed_status = "timeout" if matched_line else None
+        else:
+            qpass = bool(matched_line and observed_exit == expected_exit)
+            expected_field = expected_exit
+            observed_status = f"exit:{observed_exit}" if observed_exit is not None else None
+        qemu_outcomes.append(
+            {
+                "label": label,
+                "expected_exit": expected_field,
+                "observed_exit": observed_exit,
+                "expected_status": expected_exit if expected_exit == "timeout" else f"exit:{expected_exit}",
+                "observed_status": observed_status,
+                "exit_matches_expected": qpass,
+                "pass": qpass,
+                "pass_line": matched_line,
+            }
+        )
+    required_markers: List[Dict[str, Any]] = []
+    for label, pattern in V3_REQUIRED_BOOT_TEST_MARKERS:
+        matched_line = next((ln for ln in lines if re.match(pattern, ln)), None)
+        required_markers.append({"label": label, "pass": matched_line is not None, "pass_line": matched_line})
+    probe_outcomes: List[Dict[str, Any]] = []
+    seen_probes: Dict[str, int] = {}
+    for ln in lines:
+        m = re.match(r"^PASS synthetic guest hardening control ([A-Z0-9-]+) \(exit (\d+)\)$", ln)
+        if m:
+            pid, ex = m.group(1), int(m.group(2))
+            if pid in seen_probes:
+                probe_outcomes.append({"id": pid, "expected_exit": expected_probes.get(pid), "observed_exit": ex, "pass": False, "duplicate": True, "pass_line": ln})
+                continue
+            seen_probes[pid] = ex
+    for pid in sorted(expected_probes):
+        want = expected_probes[pid]
+        got = seen_probes.get(pid)
+        probe_outcomes.append({"id": pid, "expected_exit": want, "observed_exit": got, "pass": got == want, "duplicate": False, "pass_line": next((ln for ln in lines if ln.startswith(f"PASS synthetic guest hardening control {pid} ")), None)})
+    unexpected_probes = sorted(set(seen_probes) - set(expected_probes))
+    all_probes_pass = (
+        not unexpected_probes
+        and len(probe_outcomes) == len(expected_probes)
+        and all(p["pass"] for p in probe_outcomes)
+    )
+    expected_count = V3_EXPECTED_CHECK_COUNT
+    return {
+        "pass_line_count": len(pass_lines),
+        "fail_line_count": len(fail_lines),
+        "fail_lines": fail_lines,
+        "summary_passed": passed,
+        "summary_failed": failed,
+        "summary_present": summary_match is not None,
+        "expected_check_count": expected_count,
+        "exact_check_count_matches": bool(passed == expected_count and len(pass_lines) == expected_count and failed == 0),
+        "qemu_outcomes": qemu_outcomes,
+        "required_markers": required_markers,
+        "probe_outcomes": probe_outcomes,
+        "unexpected_probes": unexpected_probes,
+        "all_qemu_outcomes_pass": bool(qemu_outcomes) and all(q["pass"] for q in qemu_outcomes),
+        "all_required_markers_pass": bool(required_markers) and all(m["pass"] for m in required_markers),
+        "all_probe_outcomes_pass": all_probes_pass,
+        "all_controls_pass": bool(
+            summary_match
+            and failed == 0
+            and passed == expected_count
+            and len(pass_lines) == expected_count
+            and not fail_lines
+            and all(q["pass"] for q in qemu_outcomes)
+            and all(m["pass"] for m in required_markers)
+            and all_probes_pass
+        ),
+    }
+
+
 def _validate_warm_provisioned_toolchain(toolchain_root: Path) -> Dict[str, Any]:
     base = (toolchain_root / "freestanding-toolchain" / V2_PROVISIONED_KEY).resolve()
     compiler = base / "blood"
@@ -3283,9 +3943,10 @@ def run_blood_current_source_v2_check(
             "skipped": False,
             "exact_dependency_report": [
                 "heavy gate: coordination/scripts/heavy_job.py run (post-preflight verified scope)",
+                "pinned archived v2 source snapshot: " + V2_ARCHIVE_ROOT_REL + "/SHA256SUMS (sha256 " + V2_ARCHIVE_MANIFEST_SHA256 + ")",
                 "warm provisioned toolchain: toolchain_root/freestanding-toolchain/" + V2_PROVISIONED_KEY,
                 "qemu-system-x86_64: " + str(qemu_version),
-                "source closure copied only inside verified heavy scope",
+                "archived v2 source closure restored only inside verified heavy scope",
             ],
         }
         result = {
@@ -3431,6 +4092,7 @@ def run_blood_current_source_v2_check(
                 "patch_sha256": V2_PATCH_SHA256,
                 "provisioned_compiler_sha256": V2_COMPILER_SHA256,
                 "provisioned_std_store_sha256": V2_STD_STORE_SHA256,
+                "archived_v2_manifest_sha256": V2_ARCHIVE_MANIFEST_SHA256,
             },
             "legacy_v1_excluded_pins": {
                 "boot_image_sha256": EXPECTED_BLOOD_IMAGE_SHA256,
@@ -3443,14 +4105,20 @@ def run_blood_current_source_v2_check(
             "skipped": False,
             "exact_dependency_report": [
                 "heavy gate: verified already-inside bloodos-heavy-<uid>.scope; no nested scope launched",
+                "pinned archived v2 source snapshot: " + V2_ARCHIVE_ROOT_REL + "/SHA256SUMS (sha256 " + V2_ARCHIVE_MANIFEST_SHA256 + ")",
                 "warm provisioned toolchain required: " + str(toolchain) + "/freestanding-toolchain/" + V2_PROVISIONED_KEY,
                 "qemu-system-x86_64: " + str(qemu_version),
                 "python3 stdlib evaluation runner",
-                "source closure copied to isolated scratch: " + ", ".join(V2_SOURCE_DIR_CLOSURE + V2_SOURCE_FILE_CLOSURE),
+                "archived v2 source closure restored to isolated scratch: " + ", ".join(V2_SOURCE_DIR_CLOSURE + V2_SOURCE_FILE_CLOSURE),
             ],
         },
         "source_copy": {
             "copied": False,
+            "source_origin": "pinned_archived_v2_snapshot",
+            "archive_root_rel": V2_ARCHIVE_ROOT_REL,
+            "archive_manifest_rel": V2_ARCHIVE_ROOT_REL + "/SHA256SUMS",
+            "archive_manifest_pin": V2_ARCHIVE_MANIFEST_SHA256,
+            "current_tracked_source_used": False,
             "scratch_closure_roots": V2_SOURCE_DIR_CLOSURE + V2_SOURCE_FILE_CLOSURE,
             "memory_mirror_verified": False,
             "expected_sha_file_verified": False,
@@ -3517,14 +4185,19 @@ def run_blood_current_source_v2_check(
 
     try:
         # 1) Fail-closed dependency validation before any heavy build.
-        closure_before = _v2_source_closure_hashes(repo_root)
+        snapshot_before = _validate_v2_archived_snapshot(repo_root)
+        base_result["dependencies"]["archived_v2_source_snapshot"] = snapshot_before
+        base_result["source_copy"]["archived_snapshot_manifest_sha256"] = snapshot_before.get("manifest_sha256")
+        base_result["source_copy"]["archived_snapshot_manifest_matches_pin"] = snapshot_before.get("manifest_pin_matches")
+        base_result["source_copy"]["archived_snapshot_file_count"] = snapshot_before.get("file_count")
+        base_result["source_copy"]["archived_snapshot_all_verified"] = snapshot_before.get("all_verified")
         base_result["source_copy"]["source_closure_hashes_before"] = {
-            "file_count": closure_before["file_count"],
-            "tree_sha256": closure_before["tree_sha256"],
-            "files": closure_before["files"],
+            "file_count": snapshot_before["file_count"],
+            "tree_sha256": snapshot_before.get("snapshot_tree_sha256"),
+            "files": snapshot_before["files"],
         }
-        if closure_before["missing"]:
-            failures.append("dependency_missing:source_closure:" + ",".join(closure_before["missing"]))
+        if not snapshot_before["all_verified"]:
+            failures.append("dependency_missing:archived_v2_snapshot:" + str(snapshot_before.get("failure_reason")))
         warm = _validate_warm_provisioned_toolchain(toolchain)
         base_result["dependencies"]["warm_toolchain"] = warm
         if not warm["valid"]:
@@ -3549,27 +4222,17 @@ def run_blood_current_source_v2_check(
             }
             return finish(base_result)
 
-        # 2) Copy complete v2 source closure to isolated scratch (no external symlinks).
+        # 2) Restore the pinned archived v2 source closure into isolated scratch.
+        # Tracked boot/toolchain sources are now v3; v2 evaluation must never read them
+        # as v2 source. The archived snapshot is verified by manifest pin + file hashes.
         scratch_root = work_root / "repo"
         scratch_root.mkdir()
-        copied_files: List[str] = []
-        for rel in V2_SOURCE_DIR_CLOSURE:
-            src = repo_root / rel
-            dest = scratch_root / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(src, dest, symlinks=False)
-            for p in sorted(dest.rglob("*")):
-                if p.is_file():
-                    copied_files.append(str(p.relative_to(scratch_root)))
-        for rel in V2_SOURCE_FILE_CLOSURE:
-            src = repo_root / rel
-            if not src.is_file():
-                continue
-            dest = scratch_root / rel
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dest)
-            copied_files.append(rel)
-        copied_hashes = {rel: sha256_file(scratch_root / rel) for rel in sorted(copied_files)}
+        restored = _restore_v2_archived_sources(
+            repo_root,
+            scratch_root,
+            archive_root=Path(snapshot_before["root"]),
+        )
+        copied_hashes = restored["copied_hashes"]
         boot_test_hash = copied_hashes.get("boot/test.sh")
         expected_sha_hash = copied_hashes.get("boot/expected-sha256sums")
         memory_guest_hash = copied_hashes.get("boot/kernel/memory.blood")
@@ -3593,6 +4256,9 @@ def run_blood_current_source_v2_check(
         base_result["source_copy"].update(
             {
                 "copied": True,
+                "source_origin": "pinned_archived_v2_snapshot",
+                "archived_snapshot_used": True,
+                "current_tracked_source_used": False,
                 "scratch_root_relative": "repo",
                 "copied_file_count": len(copied_hashes),
                 "copied_tree_sha256": sha256_json(copied_hashes),
@@ -3632,6 +4298,15 @@ def run_blood_current_source_v2_check(
             }
             return finish(base_result)
 
+        cache_shim = _apply_v2_checkout_cache_compat_shim(scratch_root)
+        base_result["source_copy"]["v2_checkout_cache_compat_shim"] = cache_shim
+        if not cache_shim.get("archive_bytes_preserved_pinned"):
+            failures.append("v2_archived_boot_test_pin_changed_before_compat_shim")
+            base_result["status"] = "current_source_v2_failure"
+            base_result["failure_closed"] = True
+            base_result["failure_reason"] = ",".join(failures)
+            return finish(base_result)
+
         # 3) Copy validated warm provisioned toolchain into scratch (warm only; no provisioning build).
         scratch_patched_base = scratch_root / ".bloodos" / "toolchains" / "bloodos-toolchain" / "freestanding-toolchain"
         warm_source = Path(warm["path"])
@@ -3666,6 +4341,11 @@ def run_blood_current_source_v2_check(
 
         # Persist copy manifest for auditability.
         copy_manifest = {
+            "source_origin": "pinned_archived_v2_snapshot",
+            "archive_root_rel": V2_ARCHIVE_ROOT_REL,
+            "archive_manifest_sha256": snapshot_before.get("manifest_sha256"),
+            "archive_manifest_pin": V2_ARCHIVE_MANIFEST_SHA256,
+            "current_tracked_source_used": False,
             "copied_files": copied_hashes,
             "copied_tree_sha256": base_result["source_copy"]["copied_tree_sha256"],
             "memory_mirror_verified": memory_mirror_ok,
@@ -3675,6 +4355,7 @@ def run_blood_current_source_v2_check(
             "external_readonly_inputs": external["entries"],
             "v2_pins": base_result["dependencies"]["expected_v2_pins"],
             "legacy_v1_excluded_pins": base_result["dependencies"]["legacy_v1_excluded_pins"],
+            "v2_checkout_cache_compat_shim": base_result["source_copy"].get("v2_checkout_cache_compat_shim"),
         }
         write_json(artifacts_dir / "v2-input-copy-manifest.json", copy_manifest)
 
@@ -3882,13 +4563,22 @@ def run_blood_current_source_v2_check(
             elif c.get("status") != "pass":
                 failures.append(f"independent_qemu_case_failed:{cid}:{c.get('status')}:{c.get('failure_reason')}")
 
-        # 7) Verify source/external inputs unchanged after run.
-        closure_after = _v2_source_closure_hashes(repo_root)
-        source_unchanged = closure_before["files"] == closure_after["files"]
+        # 7) Verify archived source snapshot/external inputs unchanged after run.
+        snapshot_after = _validate_v2_archived_snapshot(repo_root)
+        source_unchanged = bool(
+            snapshot_after["all_verified"]
+            and snapshot_before["manifest_sha256"] == snapshot_after.get("manifest_sha256")
+            and snapshot_before["files"] == snapshot_after["files"]
+        )
+        base_result["dependencies"]["archived_v2_source_snapshot_after"] = {
+            "manifest_sha256": snapshot_after.get("manifest_sha256"),
+            "all_verified": snapshot_after.get("all_verified"),
+            "files_unchanged": snapshot_before["files"] == snapshot_after["files"],
+        }
         base_result["source_copy"]["source_closure_unchanged_during_run"] = source_unchanged
-        base_result["source_copy"]["source_closure_hashes_after_tree_sha256"] = closure_after["tree_sha256"]
+        base_result["source_copy"]["source_closure_hashes_after_tree_sha256"] = snapshot_after.get("snapshot_tree_sha256")
         if not source_unchanged:
-            failures.append("source_closure_modified_during_run")
+            failures.append("archived_source_snapshot_or_external_modified_during_run")
         external_after = _validate_external_toolchain_inputs(toolchain)
         external_unchanged = external_after["all_verified"] and {
             e["id"]: e["observed_sha256"] for e in external_after["entries"]
@@ -3979,9 +4669,13 @@ def _render_current_source_v2_report(result: Dict[str, Any]) -> str:
     ext = deps.get("external_readonly_toolchain_inputs") or {}
     lines.append(f"- external readonly inputs all_verified={ext.get('all_verified')} unchanged_after_run={ext.get('unchanged_after_run')}")
     sc = result.get("source_copy", {})
+    lines.append(f"- source_origin=`{sc.get('source_origin')}` archived_snapshot_used={sc.get('archived_snapshot_used')} archived_manifest_sha256=`{sc.get('archived_snapshot_manifest_sha256')}` manifest_pin={sc.get('archived_snapshot_manifest_matches_pin')} archived_files={sc.get('archived_snapshot_file_count')} current_tracked_source_used={sc.get('current_tracked_source_used')}")
     lines.append(f"- isolated source copy copied={sc.get('copied')} files={sc.get('copied_file_count')} tree_sha256=`{sc.get('copied_tree_sha256')}` memory_mirror={sc.get('memory_mirror_verified')} boot_test_sh_pin={sc.get('boot_test_sh_pin_matches')} source_unchanged={sc.get('source_closure_unchanged_during_run')}")
     for note in sc.get("provenance_drift_notes", []):
         lines.append(f"- provenance drift: {note}")
+    shim = sc.get("v2_checkout_cache_compat_shim") or {}
+    if shim:
+        lines.append(f"- v2 checkout-cache compatibility shim: applied={shim.get('applied')} target={shim.get('target')} reason={shim.get('reason')} archived_sha256={shim.get('archived_boot_test_sh_sha256')} runtime_sha256={shim.get('runtime_boot_test_sh_sha256')} only_cache_env_line_changed={shim.get('only_cache_env_line_changed')}")
     lines += ["", "## Isolated copied boot/test.sh run", ""]
     br = result.get("boot_test_sh_run")
     if br:
@@ -4014,5 +4708,1009 @@ def _render_current_source_v2_report(result: Dict[str, Any]) -> str:
     for g in result.get("gaps", []):
         lines.append(f"- {g}")
     lines.append(f"- Required owner profile refresh and copy list documented in `{result.get('owner_profile_refresh_documented', 'evaluation/V2_HANDOFF.md')}`.")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def run_blood_current_source_v3_check(
+    *,
+    eval_dir: Path,
+    out_dir: Path,
+    toolchain_root: Optional[Path] = None,
+    build_timeout_s: float = 180.0,
+    timeout_s: float = 8.0,
+    memory_mb: int = 64,
+    accel: str = "tcg",
+) -> Dict[str, Any]:
+    """v3 tracked-source evaluation: distinct from archived v2; fail-closed heavy scope only.
+
+    Uses the tracked v3 source closure (pinned tree/current scripts/artifacts), copies
+    it with the warm provisioned toolchain into isolated scratch, runs copied v3
+    boot/test.sh, and checks exact 88 controls + independent QEMU/synthetic probes,
+    process-status/signal calibration, and offline early-map reference checks.
+    """
+    eval_dir = eval_dir.resolve()
+    repo_root = eval_dir.parent.resolve()
+    if not (is_inside(out_dir, eval_dir) or is_under_approved_temp(out_dir)):
+        raise SafetyViolation(f"v3 current-source output must stay inside evaluation/ or approved scratch: {out_dir}")
+    if out_dir.exists():
+        raise SafetyViolation(f"v3 current-source output directory already exists: {out_dir}")
+    if timeout_s < BOUNDS["min_timeout_s"] or timeout_s > BOUNDS["max_timeout_s"]:
+        raise EvalError(f"timeout_s must be within [{BOUNDS['min_timeout_s']}, {BOUNDS['max_timeout_s']}]")
+    if memory_mb < BOUNDS["min_memory_mb"] or memory_mb > BOUNDS["max_memory_mb"]:
+        raise EvalError(f"memory_mb must be within [{BOUNDS['min_memory_mb']}, {BOUNDS['max_memory_mb']}]")
+    if accel != "tcg":
+        raise EvalError("v3 current-source check supports accel=tcg only")
+    if build_timeout_s < 10.0 or build_timeout_s > 300.0:
+        raise EvalError("build_timeout_s must be within [10, 300] for the bounded warm heavy job")
+    out_dir.mkdir(parents=True, exist_ok=False)
+    artifacts_dir = out_dir / "artifacts"
+    artifacts_dir.mkdir()
+    run_id = f"blood-current-source-v3-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{secrets.token_hex(3)}"
+    gate = _v2_heavy_gate_snapshot()
+    qemu_version = _qemu_version()
+    sandbox_info = sandbox_availability()
+
+    def minimal_temp_summary() -> Dict[str, Any]:
+        return {
+            "tracked_paths_created": 0,
+            "outside_repo_scratch_count": 0,
+            "outside_repo_scratch_removed": True,
+            "all_removed": True,
+            "removal_verified": True,
+            "leftovers": [],
+            "external_tooling_created": [],
+            "external_tooling_created_count": 0,
+            "ledger_path": "removal_ledger.json",
+            "shared_blood_cache_untouched_by_env": True,
+            "note": "No scratch work root created for this result.",
+        }
+
+    if not gate["verified"]:
+        ledger = {
+            "schema_version": 1,
+            "generated_utc": utc_now(),
+            "evaluation_dir": str(eval_dir),
+            "work_root": None,
+            "approved_scratch_parent": str(approved_scratch_base().parent),
+            "temporary_paths_created": [],
+            "temporary_paths_created_count": 0,
+            "outside_repo_scratch_paths": [],
+            "outside_repo_scratch_count": 0,
+            "external_tooling_created": [],
+            "external_tooling_created_count": 0,
+            "leftovers": [],
+            "all_removed": True,
+            "removal_verified": True,
+            "outside_repo_scratch_removed": True,
+            "notes": ["Gate refusal created no temporary work root."],
+        }
+        write_json(out_dir / "removal_ledger.json", ledger)
+        deps = {
+            "heavy_gate": gate,
+            "toolchain_root": "<repo>/.bloodos/toolchains/bloodos-toolchain",
+            "warm_toolchain_required": True,
+            "cold_provisioning_allowed": False,
+            "cold_provisioning_invoked": False,
+            "source_origin": "tracked_v3_source",
+            "tracked_v3_source": None,
+            "expected_v3_pins": {
+                "boot_image_sha256": V3_BOOT_IMAGE_SHA256,
+                "kernel_payload_sha256": V3_KERNEL_PAYLOAD_SHA256,
+                "expected_sha256sums_sha256": V3_EXPECTED_SHA256SUMS_SHA256,
+                "boot_test_sh_sha256": V3_BOOT_TEST_SH_SHA256,
+                "tracked_source_closure_tree_sha256": V3_TRACKED_SOURCE_CLOSURE_SHA256,
+            },
+            "excluded_v2_and_legacy_pins": {
+                "v2_boot_image_sha256": V2_BOOT_IMAGE_SHA256,
+                "v2_kernel_payload_sha256": V2_KERNEL_PAYLOAD_SHA256,
+                "legacy_v1_boot_image_sha256": EXPECTED_BLOOD_IMAGE_SHA256,
+                "legacy_v1_kernel_payload_sha256": EXPECTED_BLOOD_PAYLOAD_SHA256,
+            },
+            "historical_artifacts_used": False,
+            "legacy_emitter_fallback_used": False,
+            "skipped": False,
+            "exact_dependency_report": [
+                "heavy gate: coordination/scripts/heavy_job.py run (post-preflight verified scope)",
+                "tracked v3 source closure pin: " + str(V3_TRACKED_SOURCE_CLOSURE_SHA256),
+                "warm provisioned toolchain: toolchain_root/freestanding-toolchain/" + V2_PROVISIONED_KEY,
+                "qemu-system-x86_64: " + str(qemu_version),
+                "v3 source closure copied only inside verified heavy scope",
+            ],
+        }
+        result = {
+            "schema_version": RESULT_SCHEMA_VERSION,
+            "framework": {"name": FRAMEWORK_NAME, "version": FRAMEWORK_VERSION},
+            "run_id": run_id,
+            "generated_utc": utc_now(),
+            "kind": V3_CURRENT_SOURCE_KIND,
+            "status": "current_source_v3_gate_required",
+            "failure_closed": True,
+            "skipped": False,
+            "failure_reason": "heavy_gate_required:run_under_default_heavy_job_py_after_preflight:" + ";".join(gate["reasons"]),
+            "labels": {
+                "evidence_scope": V3_CURRENT_SOURCE_EVIDENCE_SCOPE,
+                "current_source_integration_check": True,
+                "current_source_version": "v3",
+                "source_origin": "tracked_v3_source",
+                "current_source_rebuild_attempted": False,
+                "heavy_gate_verified": False,
+                "nested_scope_launched": False,
+                "historical_artifact_substitution_used": False,
+                "v2_or_legacy_substitution_used": False,
+                "legacy_emitter_fallback_used": False,
+                "skipped": False,
+                "is_historical_artifact_only": False,
+                "signal_safe_process_controls": True,
+                "serial_readiness_verified": False,
+                "os_boot_measured": False,
+                "os_image_booted": False,
+                "host_process_baseline": False,
+                "comparative_claim_allowed": False,
+                "interpretation": "Explicit v3 tracked-source evaluation requires an already-verified heavy_job.py child scope; refused closed without launching heavy work or a nested scope.",
+            },
+            "heavy_gate": gate,
+            "dependencies": deps,
+            "source_copy": {"copied": False, "source_origin": "tracked_v3_source", "reason": "heavy_gate_not_verified"},
+            "commands_executed": [],
+            "current_failure": {
+                "stage": "heavy_gate_preflight",
+                "command": None,
+                "failure_reason": "heavy_gate_required",
+                "exit_code": None,
+                "timed_out": False,
+                "diagnostic_excerpt": "; ".join(gate["reasons"]),
+            },
+            "boot_test_sh_run": None,
+            "boot_test_parsed": None,
+            "independent_sandboxed_qemu_outcomes": [],
+            "independent_process_controls": [],
+            "independent_offline_controls": [],
+            "rebuilt_artifacts": None,
+            "v2_legacy_substitution_checks": {
+                "v2_or_legacy_artifacts_used": [],
+                "v2_or_legacy_pins_compared_as_pass": False,
+                "legacy_emitter_used": False,
+                "current_code_substitution_used": False,
+            },
+            "artifacts": {"files": []},
+            "resource_limits_and_sandbox": {
+                "heavy_gate_required": True,
+                "heavy_gate_verified": False,
+                "nested_scope_launched": False,
+                "build_timeout_s": build_timeout_s,
+            },
+            "reproducibility": {
+                "v3_pins": {"boot_image_sha256": V3_BOOT_IMAGE_SHA256, "kernel_payload_sha256": V3_KERNEL_PAYLOAD_SHA256},
+                "heavy_scope": gate["expected_scope"],
+                "nested_scope_launched": False,
+            },
+            "temporary_tooling": minimal_temp_summary(),
+            "gaps": [
+                "v3 current-source evaluation is heavy and must run under coordination/scripts/heavy_job.py run after preflight in the verified transient scope; this invocation refused closed.",
+                "Not a historical-artifact verification, fixture, serial-readiness, OS/kernel boot, or equivalence claim; v3 is distinct from archived v2.",
+            ],
+            "owner_profile_refresh_documented": "evaluation/V3_HANDOFF.md",
+        }
+        write_json(out_dir / "evidence.json", result)
+        (out_dir / "report.md").write_text(_render_current_source_v3_report(result), encoding="utf-8")
+        return _publicize_and_reload(eval_dir, out_dir)
+
+    work_root = (approved_scratch_base() / run_id).resolve()
+    if not is_under_approved_temp(work_root):
+        raise SafetyViolation(f"v3 work root outside approved scratch: {work_root}")
+    work_root.mkdir(parents=True, exist_ok=False)
+    registry = TempToolingRegistry(evaluation_dir=eval_dir, work_root=work_root)
+    registry.register(work_root, kind="blood_v3_current_source_work_root", note=run_id)
+    toolchain = _resolve_toolchain_root_for(eval_dir, toolchain_root)
+    warnings: List[str] = []
+    failures: List[str] = []
+
+    def finish(result: Dict[str, Any]) -> Dict[str, Any]:
+        files = []
+        for p in sorted(artifacts_dir.iterdir()):
+            if p.is_file():
+                files.append({"path": f"artifacts/{p.name}", "sha256": sha256_file(p), "bytes": p.stat().st_size})
+        result["artifacts"] = {"files": files, **{k: v for k, v in result.get("artifacts", {}).items() if k != "files"}}
+        result["temporary_tooling"] = _finalize_tooling(out_dir, registry, work_root)
+        write_json(out_dir / "evidence.json", result)
+        (out_dir / "report.md").write_text(_render_current_source_v3_report(result), encoding="utf-8")
+        return _publicize_and_reload(eval_dir, out_dir)
+
+    base_result: Dict[str, Any] = {
+        "schema_version": RESULT_SCHEMA_VERSION,
+        "framework": {"name": FRAMEWORK_NAME, "version": FRAMEWORK_VERSION},
+        "run_id": run_id,
+        "generated_utc": utc_now(),
+        "kind": V3_CURRENT_SOURCE_KIND,
+        "status": "current_source_v3_failure",
+        "failure_closed": True,
+        "skipped": False,
+        "failure_reason": None,
+        "labels": {
+            "evidence_scope": V3_CURRENT_SOURCE_EVIDENCE_SCOPE,
+            "current_source_integration_check": True,
+            "current_source_version": "v3",
+            "source_origin": "tracked_v3_source",
+            "current_source_rebuild_attempted": True,
+            "heavy_gate_verified": True,
+            "nested_scope_launched": False,
+            "historical_artifact_substitution_used": False,
+            "v2_or_legacy_substitution_used": False,
+            "legacy_emitter_fallback_used": False,
+            "skipped": False,
+            "is_historical_artifact_only": False,
+            "is_blood_payload_smoke_result": False,
+            "signal_safe_process_controls": True,
+            "serial_readiness_verified": False,
+            "os_boot_measured": False,
+            "os_image_booted": False,
+            "host_process_baseline": False,
+            "comparative_claim_allowed": False,
+            "interpretation": "Explicit distinct v3 tracked-source evaluation in a verified heavy-job scope: tracked pinned v3 closure + copied boot/test.sh, exact 88 controls, independent QEMU/synthetic probes/process/early-map checks, signal-safe negative-status classification, no v2/legacy substitution.",
+        },
+        "heavy_gate": gate,
+        "dependencies": {
+            "heavy_gate": gate,
+            "toolchain_root": str(toolchain),
+            "warm_toolchain_required": True,
+            "cold_provisioning_allowed": False,
+            "cold_provisioning_invoked": False,
+            "warm_toolchain": None,
+            "external_readonly_toolchain_inputs": None,
+            "tracked_v3_source": None,
+            "tracked_v3_reference_artifacts": None,
+            "expected_v3_pins": {
+                "boot_image_sha256": V3_BOOT_IMAGE_SHA256,
+                "kernel_payload_sha256": V3_KERNEL_PAYLOAD_SHA256,
+                "expected_sha256sums_sha256": V3_EXPECTED_SHA256SUMS_SHA256,
+                "boot_test_sh_sha256": V3_BOOT_TEST_SH_SHA256,
+                "memory_source_sha256": V3_MEMORY_SOURCE_SHA256,
+                "patch_sha256": V3_PATCH_SHA256,
+                "provision_script_sha256": V3_PROVISION_SCRIPT_SHA256,
+                "source_closure_tree_sha256": V3_TRACKED_SOURCE_CLOSURE_SHA256,
+                "expected_check_count": V3_EXPECTED_CHECK_COUNT,
+                "expected_early_map_cases": V3_EARLY_MAP_CASE_COUNT,
+                "expected_probe_count": len(V3_EXPECTED_PROBE_EXITS),
+            },
+            "excluded_v2_and_legacy_pins": {
+                "v2_boot_image_sha256": V2_BOOT_IMAGE_SHA256,
+                "v2_kernel_payload_sha256": V2_KERNEL_PAYLOAD_SHA256,
+                "legacy_v1_boot_image_sha256": EXPECTED_BLOOD_IMAGE_SHA256,
+                "legacy_v1_kernel_payload_sha256": EXPECTED_BLOOD_PAYLOAD_SHA256,
+            },
+            "exact_dependency_report": [
+                "heavy gate: verified already-inside bloodos-heavy-<uid>.scope; no nested scope launched",
+                "tracked v3 source closure pin: " + V3_TRACKED_SOURCE_CLOSURE_SHA256,
+                "warm provisioned toolchain required: " + str(toolchain) + "/freestanding-toolchain/" + V2_PROVISIONED_KEY,
+                "qemu-system-x86_64: " + str(qemu_version),
+                "python3 stdlib evaluation runner",
+                "tracked v3 source closure copied to isolated scratch: " + ", ".join(V3_SOURCE_DIR_CLOSURE + V3_SOURCE_FILE_CLOSURE),
+            ],
+        },
+        "source_copy": {
+            "copied": False,
+            "source_origin": "tracked_v3_source",
+            "tracked_source_used": True,
+            "archived_v2_source_used": False,
+            "scratch_closure_roots": V3_SOURCE_DIR_CLOSURE + V3_SOURCE_FILE_CLOSURE,
+            "memory_mirror_verified": False,
+            "expected_sha_file_verified": False,
+            "boot_test_sh_pin_matches": False,
+            "tracked_source_closure_pin_matches": False,
+        },
+        "commands_executed": [],
+        "current_failure": None,
+        "boot_test_sh_run": None,
+        "boot_test_parsed": None,
+        "independent_sandboxed_qemu_outcomes": [],
+        "independent_process_controls": [],
+        "independent_offline_controls": [],
+        "rebuilt_artifacts": None,
+        "v2_legacy_substitution_checks": {
+            "v2_or_legacy_artifacts_used": [],
+            "v2_or_legacy_pins_compared_as_pass": False,
+            "legacy_emitter_used": False,
+            "historical_manifest_used": False,
+            "current_code_substitution_used": False,
+            "built_artifacts_equal_v2_or_legacy": False,
+        },
+        "artifacts": {"files": []},
+        "resource_limits_and_sandbox": {
+            "heavy_gate_required": True,
+            "heavy_gate_verified": True,
+            "nested_scope_launched": False,
+            "heavy_scope_limits": gate.get("limits_observed"),
+            "qemu_timeout_s": timeout_s,
+            "qemu_memory_mb": memory_mb,
+            "qemu_vcpus": 1,
+            "qemu_cpu": "qemu64",
+            "qemu_accel": accel,
+            "qemu_network": "-nic none",
+            "qemu_nodefaults": True,
+            "qemu_serial": "none",
+            "build_timeout_s": build_timeout_s,
+            "scratch_root": str(approved_scratch_base()),
+            "isolated_copied_boot_test_sh": True,
+            "warm_compiler_only": True,
+            "signal_safe_process_control_classifier": True,
+        },
+        "reproducibility": {
+            "v3_pins": {
+                "boot_image_sha256": V3_BOOT_IMAGE_SHA256,
+                "kernel_payload_sha256": V3_KERNEL_PAYLOAD_SHA256,
+            },
+            "boot_test_sh_sha256": V3_BOOT_TEST_SH_SHA256,
+            "expected_sha256sums_v3_sha256": V3_EXPECTED_SHA256SUMS_SHA256,
+            "memory_source_sha256": V3_MEMORY_SOURCE_SHA256,
+            "patch_sha256": V3_PATCH_SHA256,
+            "provision_script_sha256": V3_PROVISION_SCRIPT_SHA256,
+            "tracked_source_closure_tree_sha256": V3_TRACKED_SOURCE_CLOSURE_SHA256,
+            "source_tarball_sha256": V2_SOURCE_TARBALL_SHA256,
+            "seed_archive_sha256": V2_SEED_ARCHIVE_SHA256,
+            "warm_compiler_sha256": V2_COMPILER_SHA256,
+            "warm_std_store_sha256": V2_STD_STORE_SHA256,
+            "qemu_version": qemu_version,
+        },
+        "gaps": [
+            "v3 evaluation checks the tracked v3 candidate source and exact v3 controls; it is not an OS/kernel/userspace boot, fixture, serial-readiness, independent GDB replay, or equivalence claim.",
+            "It never uses v2 archived source, legacy-v1 artifacts, v2/legacy pins as pass criteria, legacy emitter fallback, or historical manifest substitution.",
+            "Heavy builds/tests run only in the verified default heavy_job.py scope after preflight; nested scopes are forbidden and missing/failed gate fails closed.",
+            "Warm provisioned toolchain only; cold provisioning is not attempted by evaluation.",
+            "Independent GDB harness checks from prior boot acceptance evidence are not replayed by this evaluation mode.",
+        ],
+        "owner_profile_refresh_documented": "evaluation/V3_HANDOFF.md",
+    }
+
+    try:
+        # 1) Fail-closed dependency validation before any heavy build.
+        tracked_before = _validate_v3_tracked_source(repo_root)
+        base_result["dependencies"]["tracked_v3_source"] = tracked_before
+        base_result["source_copy"]["tracked_source_closure_sha256_before"] = tracked_before["closure"]["tree_sha256"]
+        base_result["source_copy"]["tracked_source_closure_sha256_expected"] = V3_TRACKED_SOURCE_CLOSURE_SHA256
+        base_result["source_copy"]["tracked_source_closure_pin_matches"] = tracked_before["source_closure_pin_matches"]
+        if not tracked_before["all_verified"]:
+            failures.append("dependency_missing_or_drift:tracked_v3_source:" + str(tracked_before.get("failure_reason")))
+        tracked_artifacts_before = _validate_v3_tracked_artifacts(repo_root)
+        base_result["dependencies"]["tracked_v3_reference_artifacts"] = tracked_artifacts_before
+        if not tracked_artifacts_before["all_verified"]:
+            failures.append("dependency_drift:tracked_v3_reference_artifacts:" + ",".join(tracked_artifacts_before["failures"]))
+        warm = _validate_warm_provisioned_toolchain(toolchain)
+        base_result["dependencies"]["warm_toolchain"] = warm
+        if not warm["valid"]:
+            failures.append(warm.get("failure_reason") or "warm_provisioned_toolchain_invalid")
+        external = _validate_external_toolchain_inputs(toolchain)
+        base_result["dependencies"]["external_readonly_toolchain_inputs"] = external
+        if not external["all_verified"]:
+            failures.append(external.get("failure_reason") or "external_toolchain_inputs_invalid")
+        if not qemu_version:
+            failures.append("dependency_missing:qemu-system-x86_64")
+        if failures:
+            base_result["status"] = "current_source_v3_failure"
+            base_result["failure_closed"] = True
+            base_result["failure_reason"] = ",".join(failures)
+            base_result["current_failure"] = {
+                "stage": "dependency_preflight",
+                "command": None,
+                "failure_reason": base_result["failure_reason"],
+                "exit_code": None,
+                "timed_out": False,
+                "diagnostic_excerpt": base_result["failure_reason"],
+            }
+            return finish(base_result)
+
+        # 2) Copy tracked v3 source closure to isolated scratch.
+        scratch_root = work_root / "repo"
+        scratch_root.mkdir()
+        copied_files: List[str] = []
+        for rel in V3_SOURCE_DIR_CLOSURE:
+            src = repo_root / rel
+            dest = scratch_root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src, dest, symlinks=False)
+            for p in sorted(dest.rglob("*")):
+                if p.is_file():
+                    copied_files.append(str(p.relative_to(scratch_root)))
+        for rel in V3_SOURCE_FILE_CLOSURE:
+            src = repo_root / rel
+            dest = scratch_root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest)
+            copied_files.append(rel)
+        copied_hashes = {rel: sha256_file(scratch_root / rel) for rel in sorted(copied_files)}
+        copied_matches_tracked = copied_hashes == tracked_before["closure"]["files"]
+        if not copied_matches_tracked:
+            failures.append("copied_v3_source_closure_mismatch")
+        boot_test_hash = copied_hashes.get("boot/test.sh")
+        expected_sha_hash = copied_hashes.get("boot/expected-sha256sums.v3")
+        memory_guest_hash = copied_hashes.get("boot/kernel/memory.blood")
+        memory_component_hash = copied_hashes.get("components/memory/memory.blood")
+        boot_test_pin_ok = boot_test_hash == V3_BOOT_TEST_SH_SHA256
+        expected_sha_pin_ok = expected_sha_hash == V3_EXPECTED_SHA256SUMS_SHA256
+        memory_mirror_ok = memory_guest_hash == memory_component_hash == V3_MEMORY_SOURCE_SHA256
+        expected_sha_content = (scratch_root / "boot/expected-sha256sums.v3").read_text(encoding="utf-8") if (scratch_root / "boot/expected-sha256sums.v3").is_file() else ""
+        expected_sha_content_pins_ok = (
+            f"{V3_BOOT_IMAGE_SHA256}  boot-image.elf" in expected_sha_content
+            and f"{V3_KERNEL_PAYLOAD_SHA256}  kernel-payload.elf" in expected_sha_content
+        )
+        patch_hash = copied_hashes.get("toolchain/patches/blood-freestanding.patch")
+        patch_ok = patch_hash == V3_PATCH_SHA256
+        provision_script_rel = "toolchain/scripts/provision_patched_toolchain.sh"
+        provision_script_hash = copied_hashes.get(provision_script_rel)
+        provision_ok = provision_script_hash == V3_PROVISION_SCRIPT_SHA256
+        copied_tree_sha = sha256_json(copied_hashes)
+        base_result["source_copy"].update(
+            {
+                "copied": True,
+                "source_origin": "tracked_v3_source",
+                "tracked_source_used": True,
+                "archived_v2_source_used": False,
+                "scratch_root_relative": "repo",
+                "copied_file_count": len(copied_hashes),
+                "copied_tree_sha256": copied_tree_sha,
+                "copied_hashes": copied_hashes,
+                "copied_matches_tracked_closure": copied_matches_tracked,
+                "memory_mirror_verified": memory_mirror_ok,
+                "memory_guest_sha256": memory_guest_hash,
+                "memory_component_sha256": memory_component_hash,
+                "expected_sha_file_verified": expected_sha_pin_ok and expected_sha_content_pins_ok,
+                "expected_sha_content_pins_match_v3": expected_sha_content_pins_ok,
+                "boot_test_sh_pin_matches": boot_test_pin_ok,
+                "boot_test_sh_sha256_observed": boot_test_hash,
+                "patch_pin_matches": patch_ok,
+                "patch_sha256_observed": patch_hash,
+                "provision_script_pin_matches": provision_ok,
+                "provision_script_sha256_observed": provision_script_hash,
+                "tracked_source_closure_pin_matches": copied_tree_sha == V3_TRACKED_SOURCE_CLOSURE_SHA256,
+            }
+        )
+        copy_failures = []
+        if not copied_matches_tracked:
+            copy_failures.append("copied_v3_source_closure_mismatch")
+        if copied_tree_sha != V3_TRACKED_SOURCE_CLOSURE_SHA256:
+            copy_failures.append("tracked_v3_source_closure_pin_mismatch")
+        if not boot_test_pin_ok:
+            copy_failures.append("boot_test_sh_pin_mismatch")
+        if not expected_sha_pin_ok or not expected_sha_content_pins_ok:
+            copy_failures.append("expected_sha256sums_v3_pin_mismatch")
+        if not memory_mirror_ok:
+            copy_failures.append("memory_mirror_or_pin_mismatch")
+        if not patch_ok:
+            copy_failures.append("blood_freestanding_patch_pin_mismatch")
+        if not provision_ok:
+            copy_failures.append("provision_script_pin_mismatch")
+        if copy_failures:
+            base_result["status"] = "current_source_v3_failure"
+            base_result["failure_closed"] = True
+            base_result["failure_reason"] = ",".join(copy_failures)
+            base_result["current_failure"] = {
+                "stage": "source_copy_validation",
+                "command": None,
+                "failure_reason": base_result["failure_reason"],
+                "exit_code": None,
+                "timed_out": False,
+                "diagnostic_excerpt": base_result["failure_reason"],
+            }
+            return finish(base_result)
+
+        # 3) Copy validated warm provisioned toolchain into scratch (warm only).
+        scratch_patched_base = scratch_root / ".bloodos" / "toolchains" / "bloodos-toolchain" / "freestanding-toolchain"
+        warm_source = Path(warm["path"])
+        warm_dest = scratch_patched_base / V2_PROVISIONED_KEY
+        warm_dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(warm_source, warm_dest, symlinks=False)
+        copied_compiler = warm_dest / "blood"
+        copied_sysroot = warm_dest / "std-store" / "sysroot.k2"
+        os.chmod(copied_compiler, 0o700)
+        copied_warm_ok = (
+            _sha(copied_compiler) == V2_COMPILER_SHA256
+            and _sha(copied_sysroot) == V2_STD_STORE_SHA256
+            and (warm_dest / "stamp").is_file()
+            and _sha(warm_dest / "stamp") == warm["stamp_sha256"]
+        )
+        base_result["dependencies"]["warm_toolchain"]["copied_into_scratch"] = True
+        base_result["dependencies"]["warm_toolchain"]["copied_path_relative"] = "repo/.bloodos/toolchains/bloodos-toolchain/freestanding-toolchain/" + V2_PROVISIONED_KEY
+        base_result["dependencies"]["warm_toolchain"]["copied_hashes_verified"] = copied_warm_ok
+        if not copied_warm_ok:
+            base_result["status"] = "current_source_v3_failure"
+            base_result["failure_closed"] = True
+            base_result["failure_reason"] = "warm_toolchain_copy_hash_mismatch"
+            base_result["current_failure"] = {
+                "stage": "warm_toolchain_copy",
+                "command": None,
+                "failure_reason": "warm_toolchain_copy_hash_mismatch",
+                "exit_code": None,
+                "timed_out": False,
+                "diagnostic_excerpt": "copied warm compiler/std-store/stamp hashes did not match pins",
+            }
+            return finish(base_result)
+
+        copy_manifest = {
+            "source_origin": "tracked_v3_source",
+            "tracked_source_closure_sha256": V3_TRACKED_SOURCE_CLOSURE_SHA256,
+            "tracked_source_files": tracked_before["closure"]["files"],
+            "copied_files": copied_hashes,
+            "copied_tree_sha256": copied_tree_sha,
+            "memory_mirror_verified": memory_mirror_ok,
+            "warm_toolchain_copied_path": base_result["dependencies"]["warm_toolchain"]["copied_path_relative"],
+            "warm_compiler_sha256": V2_COMPILER_SHA256,
+            "warm_std_store_sha256": V2_STD_STORE_SHA256,
+            "external_readonly_inputs": external["entries"],
+            "v3_pins": base_result["dependencies"]["expected_v3_pins"],
+            "tracked_reference_artifacts": tracked_artifacts_before,
+        }
+        write_json(artifacts_dir / "v3-input-copy-manifest.json", copy_manifest)
+
+        # 4) Run isolated copied v3 boot/test.sh inside verified heavy scope.
+        stage_home = work_root / "home"
+        stage_tmp = work_root / "tmp"
+        stage_home.mkdir()
+        stage_tmp.mkdir()
+        boot_test_log = work_root / "isolated-boot-test.run.log"
+        child_paths = _v2_copied_boot_test_paths(scratch_root)
+        env = _v2_copied_boot_test_env(
+            scratch_root=scratch_root,
+            toolchain=toolchain,
+            patched_toolchain_base=scratch_patched_base,
+            stage_home=stage_home,
+            stage_tmp=stage_tmp,
+        )
+        env.update({k: os.environ.get(k, v) for k, v in V2_HEAVY_SERIAL_ENV.items()})
+        env.update(V2_HEAVY_SERIAL_ENV)
+        cmd_argv = ["bash", "boot/test.sh"]
+        run_res = _run_build_command(cmd_argv, cwd=scratch_root, env=env, timeout_s=build_timeout_s, log_path=boot_test_log)
+        log_text = boot_test_log.read_text(encoding="utf-8", errors="replace") if boot_test_log.is_file() else ""
+        log_art = _copy_artifact(boot_test_log, artifacts_dir, "v3-isolated-boot-test.log", "current_source_v3_isolated_boot_test_log")
+        boot_run_entry = {
+            "label": "isolated_copied_v3_boot_test_sh",
+            "argv": cmd_argv,
+            "cwd_relative": "repo",
+            "child_workspace_root": str(child_paths["workspace_checkout_root"]),
+            "child_workspace_root_form": "isolated_copied_checkout_root",
+            "child_boot_work": str(child_paths["boot_work"]),
+            "returncode": run_res["returncode"],
+            "timed_out": run_res["timed_out"],
+            "wall_s": run_res["wall_s"],
+            "log_artifact": log_art["path"],
+            "log_sha256": log_art["sha256"],
+            "output_preview": run_res["output_preview"],
+            "diagnostic_excerpt": summarize_text(log_text, 6000),
+            "env_heavy_serial_verified": {k: env.get(k) for k in V2_HEAVY_SERIAL_ENV},
+            "nested_scope_launched": False,
+            "signal_safe_exit_classification": True,
+        }
+        base_result["commands_executed"].append(boot_run_entry)
+        base_result["boot_test_sh_run"] = boot_run_entry
+        parsed = _parse_boot_test_log_v3(log_text)
+        base_result["boot_test_parsed"] = parsed
+        if run_res["timed_out"] or run_res["returncode"] != 0:
+            failures.append(f"boot_test_sh_failed:rc={run_res['returncode']}:timeout={run_res['timed_out']}")
+        if not parsed["all_controls_pass"]:
+            failures.append("v3_exact_boot_test_controls_failed")
+
+        # 5) Verify built v3 artifacts/structure; reject v2 and legacy substitution.
+        out_image = scratch_root / "boot/out/v3/boot-image.elf"
+        out_payload = scratch_root / "boot/out/v3/kernel-payload.elf"
+        out_sums = scratch_root / "boot/out/v3/SHA256SUMS"
+        built_image_sha = _sha(out_image)
+        built_payload_sha = _sha(out_payload)
+        substituted = (
+            built_image_sha in {V2_BOOT_IMAGE_SHA256, EXPECTED_BLOOD_IMAGE_SHA256}
+            or built_payload_sha in {V2_KERNEL_PAYLOAD_SHA256, EXPECTED_BLOOD_PAYLOAD_SHA256}
+        )
+        v3_pins_ok = built_image_sha == V3_BOOT_IMAGE_SHA256 and built_payload_sha == V3_KERNEL_PAYLOAD_SHA256
+        sums_content_ok = False
+        sums_match_expected_file = False
+        if out_image.is_file() and out_payload.is_file() and out_sums.is_file():
+            sums_text = out_sums.read_text(encoding="utf-8", errors="replace")
+            sums_content_ok = (
+                f"{V3_BOOT_IMAGE_SHA256}  boot-image.elf" in sums_text
+                and f"{V3_KERNEL_PAYLOAD_SHA256}  kernel-payload.elf" in sums_text
+            )
+            sums_match_expected_file = out_sums.read_bytes() == (scratch_root / "boot/expected-sha256sums.v3").read_bytes()
+            base_result["artifacts"]["built_boot_image"] = _copy_artifact(out_image, artifacts_dir, "v3-built-boot-image.elf", "current_source_v3_built_boot_image")
+            base_result["artifacts"]["built_kernel_payload"] = _copy_artifact(out_payload, artifacts_dir, "v3-built-kernel-payload.elf", "current_source_v3_built_kernel_payload")
+            base_result["artifacts"]["built_sha256sums"] = _copy_artifact(out_sums, artifacts_dir, "v3-built-SHA256SUMS", "current_source_v3_built_sha256sums")
+        v3_structure = parse_blood_multiboot_structure_v3(out_image.read_bytes()) if out_image.is_file() else {"valid_header": False, "issues": ["boot_image_missing"]}
+        v3_payload_structure = (
+            parse_blood_payload_structure_v3(out_payload.read_bytes(), payload_image_bytes=out_image.read_bytes() if out_image.is_file() else None, image_segments=v3_structure.get("segments"))
+            if out_payload.is_file()
+            else {"valid_header": False, "issues": ["kernel_payload_missing"]}
+        )
+        base_result["rebuilt_artifacts"] = {
+            "boot_image_sha256": built_image_sha,
+            "kernel_payload_sha256": built_payload_sha,
+            "matches_v3_pins": v3_pins_ok,
+            "equals_v2_or_legacy_target": substituted,
+            "sha256sums_matches_v3_pins": sums_content_ok and sums_match_expected_file,
+            "boot_image_structure": v3_structure,
+            "kernel_payload_structure": v3_payload_structure,
+        }
+        base_result["v2_legacy_substitution_checks"]["built_artifacts_equal_v2_or_legacy"] = substituted
+        if not v3_pins_ok:
+            failures.append("published_artifacts_do_not_match_v3_pins")
+        if substituted:
+            failures.append("v2_or_legacy_artifact_substitution_detected")
+        if not (sums_content_ok and sums_match_expected_file):
+            failures.append("published_SHA256SUMS_v3_mismatch")
+        if not v3_structure.get("valid_header"):
+            failures.append("v3_boot_image_structure_invalid:" + ",".join(v3_structure.get("issues", [])[:5]))
+        if not v3_payload_structure.get("valid_header"):
+            failures.append("v3_kernel_payload_structure_invalid:" + ",".join(v3_payload_structure.get("issues", [])[:5]))
+
+        # 6) Independent sandboxed QEMU controls on copied v3 artifacts + synthetic probes.
+        boot_work_dir = child_paths["boot_work"]
+        work_dirs = sorted(boot_work_dir.glob("run-*")) if boot_work_dir.is_dir() else []
+        work_dir = next((d for d in work_dirs if (d / "negative-image.elf").is_file() and (d / "overflow-image.elf").is_file()), None)
+        qemu_cases: List[Dict[str, Any]] = []
+        captures_dir = work_root / "captures"
+        captures_dir.mkdir()
+        if out_image.is_file():
+            for mem in (64, 96, 128):
+                qemu_cases.append(
+                    _run_smoke_case(
+                        case_id=f"v3_independent_positive_{mem}M",
+                        description=f"Independent sandboxed QEMU v3 tracked-source positive image at -m {mem}M; exact exit 85",
+                        image_path=out_image,
+                        expected_exit=V3_EXPECTED_POSITIVE_EXIT,
+                        expected_hash=V3_BOOT_IMAGE_SHA256,
+                        timeout_s=timeout_s,
+                        memory_mb=mem,
+                        accel=accel,
+                        work_root=work_root,
+                        captures_dir=captures_dir,
+                        artifacts_dir=artifacts_dir,
+                    )
+                )
+        if work_dir is not None:
+            for case_id, fname, expected_exit in [
+                ("v3_independent_negative_41", "negative-image.elf", V3_EXPECTED_NEGATIVE_41_EXIT),
+                ("v3_independent_overflow_trap", "overflow-image.elf", V3_EXPECTED_OVERFLOW_EXIT),
+                ("v3_independent_skip_call", "skip-image.elf", V3_EXPECTED_SKIP_CALL_EXIT),
+            ]:
+                p = work_dir / fname
+                if p.is_file():
+                    qemu_cases.append(
+                        _run_smoke_case(
+                            case_id=case_id,
+                            description=f"Independent sandboxed QEMU v3 {fname} exact exit {expected_exit}",
+                            image_path=p,
+                            expected_exit=expected_exit,
+                            expected_hash=None,
+                            timeout_s=timeout_s,
+                            memory_mb=memory_mb,
+                            accel=accel,
+                            work_root=work_root,
+                            captures_dir=captures_dir,
+                            artifacts_dir=artifacts_dir,
+                        )
+                    )
+            hang = work_dir / "hang-image.elf"
+            if hang.is_file():
+                hang_case = _run_smoke_case(
+                    case_id="v3_independent_hang_timeout",
+                    description="Independent sandboxed QEMU v3 --hang image must be bounded as timeout (not pass/failure)",
+                    image_path=hang,
+                    expected_exit=None,
+                    expected_hash=None,
+                    expect_timeout=True,
+                    timeout_s=min(2.0, max(BOUNDS["min_timeout_s"], timeout_s)),
+                    memory_mb=memory_mb,
+                    accel=accel,
+                    work_root=work_root,
+                    captures_dir=captures_dir,
+                    artifacts_dir=artifacts_dir,
+                )
+                hang_case["classification_control"] = True
+                hang_case["control_pass"] = hang_case["status"] == "timeout" and hang_case["timed_out"] is True
+                hang_case["expected_timeout"] = True
+                hang_case["failure_reason"] = None if hang_case["control_pass"] else "hang_timeout_not_classified"
+                qemu_cases.append(hang_case)
+            probes_dir = work_dir / "probes"
+            for probe_id, probe_exit in sorted(V3_EXPECTED_PROBE_EXITS.items()):
+                probe_image = probes_dir / f"{probe_id}-image.elf"
+                if probe_image.is_file():
+                    qemu_cases.append(
+                        _run_smoke_case(
+                            case_id=f"v3_independent_probe_{probe_id}",
+                            description=f"Independent sandboxed QEMU v3 fixed synthetic probe {probe_id}; exact exit {probe_exit}",
+                            image_path=probe_image,
+                            expected_exit=probe_exit,
+                            expected_hash=None,
+                            timeout_s=timeout_s,
+                            memory_mb=memory_mb,
+                            accel=accel,
+                            work_root=work_root,
+                            captures_dir=captures_dir,
+                            artifacts_dir=artifacts_dir,
+                        )
+                    )
+        if out_payload.is_file():
+            qemu_cases.append(
+                _run_smoke_case(
+                    case_id="v3_independent_raw_elf64_rejected",
+                    description="Independent sandboxed QEMU rejects raw v3 ELF64 payload with exact exit 1 and expected diagnostic",
+                    image_path=out_payload,
+                    expected_exit=V3_EXPECTED_RAW_ELF64_EXIT,
+                    expected_hash=V3_KERNEL_PAYLOAD_SHA256,
+                    expected_stderr_substring=EXPECTED_RAW_ELF64_STDERR,
+                    timeout_s=timeout_s,
+                    memory_mb=memory_mb,
+                    accel=accel,
+                    work_root=work_root,
+                    captures_dir=captures_dir,
+                    artifacts_dir=artifacts_dir,
+                )
+            )
+        base_result["independent_sandboxed_qemu_outcomes"] = qemu_cases
+        expected_case_ids = [
+            "v3_independent_positive_64M",
+            "v3_independent_positive_96M",
+            "v3_independent_positive_128M",
+            "v3_independent_negative_41",
+            "v3_independent_overflow_trap",
+            "v3_independent_skip_call",
+            "v3_independent_hang_timeout",
+            "v3_independent_raw_elf64_rejected",
+        ] + [f"v3_independent_probe_{pid}" for pid in sorted(V3_EXPECTED_PROBE_EXITS)]
+        by_id = {c["case_id"]: c for c in qemu_cases}
+        for cid in expected_case_ids:
+            c = by_id.get(cid)
+            if c is None:
+                failures.append(f"independent_qemu_case_missing:{cid}")
+            elif cid == "v3_independent_hang_timeout":
+                if c.get("control_pass") is not True:
+                    failures.append("independent_qemu_case_failed:v3_independent_hang_timeout")
+            elif c.get("status") != "pass":
+                failures.append(f"independent_qemu_case_failed:{cid}:{c.get('status')}:{c.get('failure_reason')}")
+
+        # 7) Signal-safe host-process controls and offline early-map reference checks.
+        process_cases: List[Dict[str, Any]] = []
+        safe_env = sanitized_env(home=stage_home, tmpdir=stage_tmp)
+        cal_argv = [sys.executable, "-B", "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"]
+        cal = _run_process_control(cal_argv, cwd=work_root, env=safe_env, timeout_s=min(5.0, timeout_s), expected_exit=V3_EXPECTED_HOST_NEGATIVE_EXIT)
+        cal_pass = bool(
+            cal["timed_out"] is False
+            and cal["returncode"] == -V3_EXPECTED_SIGNAL_NUMBER
+            and cal["signal_number"] == V3_EXPECTED_SIGNAL_NUMBER
+            and cal["classified_positive_exit"] is None
+            and cal["status"] == "signaled"
+            and cal["pass"] is False
+        )
+        cal_record = {
+            "case_id": "v3_independent_signal_calibration",
+            "description": "signaled subprocess reports negative -15 status, never aliased to QEMU exit 0..255",
+            **cal,
+            "expected_signal_number": V3_EXPECTED_SIGNAL_NUMBER,
+            "pass": cal_pass,
+            "failure_reason": None if cal_pass else "signal_calibration_not_negative_15_or_alias_safe",
+        }
+        process_cases.append(cal_record)
+        if not cal_pass:
+            failures.append("independent_process_control_failed:v3_independent_signal_calibration")
+        neg_host = (work_dir / "negative-host.elf") if work_dir is not None else None
+        if neg_host is not None and neg_host.is_file():
+            host_case = _run_process_control(
+                [str(neg_host)],
+                cwd=work_root,
+                env=safe_env,
+                timeout_s=timeout_s,
+                expected_exit=V3_EXPECTED_HOST_NEGATIVE_EXIT,
+            )
+            host_case["case_id"] = "v3_independent_host_negative_41"
+            host_case["description"] = "host Linux standalone negative control returns positive exit 41 (negative status rejected)"
+            process_cases.append(host_case)
+            if not host_case["pass"]:
+                failures.append(f"independent_process_control_failed:v3_independent_host_negative_41:{host_case.get('failure_reason')}")
+        else:
+            process_cases.append({
+                "case_id": "v3_independent_host_negative_41",
+                "description": "host Linux standalone negative control returns positive exit 41 (negative status rejected)",
+                "status": "failure",
+                "returncode": None,
+                "timed_out": False,
+                "expected_exit": V3_EXPECTED_HOST_NEGATIVE_EXIT,
+                "classified_positive_exit": None,
+                "signal_number": None,
+                "pass": False,
+                "failure_reason": "host_control_binary_missing",
+            })
+            failures.append("independent_process_control_failed:v3_independent_host_negative_41:host_control_binary_missing")
+        base_result["independent_process_controls"] = process_cases
+
+        offline_cases: List[Dict[str, Any]] = []
+        fixture_runner = scratch_root / "boot/hardening-fixtures/validate_fixtures.py"
+        fixtures_res = _run_process_control([sys.executable, "-B", str(fixture_runner)], cwd=work_root, env=safe_env, timeout_s=min(30.0, max(5.0, timeout_s)), expected_exit=0)
+        fixtures_res["case_id"] = "v3_independent_hardening_fixtures_static"
+        the_fix_pass = bool(fixtures_res["pass"] and fixtures_res["timed_out"] is False)
+        fixtures_res["pass"] = the_fix_pass
+        fixtures_res["failure_reason"] = None if the_fix_pass else "hardening_fixture_static_validation_failed"
+        offline_cases.append(fixtures_res)
+        if not the_fix_pass:
+            failures.append("independent_offline_control_failed:v3_independent_hardening_fixtures_static")
+        early_runner = scratch_root / "boot/tests/hardening/early_map_fixture_tests.py"
+        fixtures_dir = scratch_root / "boot/hardening-fixtures"
+        early_res = _run_process_control([sys.executable, "-B", str(early_runner), str(fixtures_dir)], cwd=work_root, env=safe_env, timeout_s=min(30.0, max(5.0, timeout_s)), expected_exit=0)
+        expected_early_text = f"early_map_fixture_tests_ok: {V3_EARLY_MAP_CASE_COUNT} cases, 17 status classes"
+        early_pass = bool(early_res["pass"] and early_res["timed_out"] is False and expected_early_text in early_res.get("output_preview", ""))
+        early_res["case_id"] = "v3_independent_early_map_offline_reference"
+        early_res["expected_output_substring"] = expected_early_text
+        early_res["pass"] = early_pass
+        early_res["failure_reason"] = None if early_pass else "early_map_offline_reference_failed_or_mismatch"
+        early_res["scope_label"] = "offline_synthetic_reference_not_booted_guest"
+        offline_cases.append(early_res)
+        if not early_pass:
+            failures.append("independent_offline_control_failed:v3_independent_early_map_offline_reference")
+        qemu_status_runner = scratch_root / "boot/tests/hardening/qemu_status_regression.py"
+        status_res = _run_process_control([sys.executable, "-B", str(qemu_status_runner)], cwd=work_root, env=safe_env, timeout_s=min(30.0, max(10.0, timeout_s)), expected_exit=0)
+        status_pass = bool(status_res["pass"] and status_res["timed_out"] is False and "qemu_status_regression_ok: exit/signal/timeout distinct" in status_res.get("output_preview", ""))
+        status_res["case_id"] = "v3_independent_qemu_status_regression"
+        status_res["expected_output_substring"] = "qemu_status_regression_ok: exit/signal/timeout distinct"
+        status_res["pass"] = status_pass
+        status_res["failure_reason"] = None if status_pass else "qemu_status_regression_failed_or_mismatch"
+        status_res["scope_label"] = "offline_synthetic_process_status_regression_not_qemu_guest"
+        offline_cases.append(status_res)
+        if not status_pass:
+            failures.append("independent_offline_control_failed:v3_independent_qemu_status_regression")
+        base_result["independent_offline_controls"] = offline_cases
+
+        # 8) Tracked source/artifact/external inputs unchanged after run.
+        tracked_after = _validate_v3_tracked_source(repo_root)
+        source_unchanged = bool(tracked_after["all_verified"] and tracked_before["closure"]["files"] == tracked_after["closure"]["files"])
+        base_result["source_copy"]["source_closure_unchanged_during_run"] = source_unchanged
+        base_result["source_copy"]["source_closure_hashes_after_tree_sha256"] = tracked_after["closure"]["tree_sha256"]
+        base_result["dependencies"]["tracked_v3_source_after"] = {
+            "all_verified": tracked_after["all_verified"],
+            "tree_sha256": tracked_after["closure"]["tree_sha256"],
+            "files_unchanged": tracked_before["closure"]["files"] == tracked_after["closure"]["files"],
+        }
+        if not source_unchanged:
+            failures.append("tracked_v3_source_modified_during_run")
+        tracked_artifacts_after = _validate_v3_tracked_artifacts(repo_root)
+        artifacts_unchanged = bool(
+            tracked_artifacts_after["all_verified"]
+            and [{k: e.get(k) for k in ("id", "observed_sha256")} for e in tracked_artifacts_before["entries"]]
+            == [{k: e.get(k) for k in ("id", "observed_sha256")} for e in tracked_artifacts_after["entries"]]
+        )
+        base_result["dependencies"]["tracked_v3_reference_artifacts_after"] = {
+            "all_verified": tracked_artifacts_after["all_verified"],
+            "unchanged": artifacts_unchanged,
+        }
+        if not artifacts_unchanged:
+            failures.append("tracked_v3_reference_artifacts_modified_during_run")
+        external_after = _validate_external_toolchain_inputs(toolchain)
+        external_unchanged = external_after["all_verified"] and {
+            e["id"]: e["observed_sha256"] for e in external_after["entries"]
+        } == {e["id"]: e["observed_sha256"] for e in external["entries"]}
+        base_result["dependencies"]["external_readonly_toolchain_inputs"]["unchanged_after_run"] = external_unchanged
+        if not external_unchanged:
+            failures.append("external_toolchain_inputs_changed_during_run")
+
+        timed_out_boot = bool(run_res.get("timed_out"))
+        timed_out_independent = any(
+            c.get("status") == "timeout" and c.get("case_id") != "v3_independent_hang_timeout"
+            for c in qemu_cases
+        )
+        if not failures:
+            overall = "current_source_v3_pass"
+            failure_reason = None
+            failure_closed = False
+        elif timed_out_boot or timed_out_independent:
+            overall = "current_source_v3_timeout"
+            failure_reason = ",".join(failures + ["timeout"])
+            failure_closed = True
+        else:
+            overall = "current_source_v3_failure"
+            failure_reason = ",".join(failures)
+            failure_closed = True
+        base_result["status"] = overall
+        base_result["failure_closed"] = failure_closed
+        base_result["failure_reason"] = failure_reason
+        if failure_closed:
+            base_result["current_failure"] = {
+                "stage": "boot_test_or_independent_controls_or_artifact_validation",
+                "command": "isolated_copied_v3_boot_test_sh",
+                "exit_code": run_res.get("returncode"),
+                "timed_out": run_res.get("timed_out"),
+                "failure_reason": failure_reason,
+                "diagnostic_excerpt": summarize_text(log_text, 6000),
+                "log_artifact": log_art["path"],
+                "log_sha256": log_art["sha256"],
+            }
+        return finish(base_result)
+    except BaseException as exc:
+        try:
+            cleanup = registry.cleanup(work_root)
+        except Exception:
+            cleanup = {"removed": False}
+        if not isinstance(exc, Exception):
+            raise
+        base_result["status"] = "current_source_v3_failure"
+        base_result["failure_closed"] = True
+        base_result["failure_reason"] = f"v3_runner_exception:{type(exc).__name__}:{exc}"
+        base_result["current_failure"] = {
+            "stage": "v3_runner_exception",
+            "command": None,
+            "failure_reason": base_result["failure_reason"],
+            "exit_code": None,
+            "timed_out": False,
+            "diagnostic_excerpt": f"{type(exc).__name__}: {exc}",
+        }
+        base_result["temporary_tooling"] = minimal_temp_summary()
+        base_result["temporary_tooling"]["work_root_cleanup"] = cleanup
+        write_json(out_dir / "evidence.json", base_result)
+        (out_dir / "report.md").write_text(_render_current_source_v3_report(base_result), encoding="utf-8")
+        return _publicize_and_reload(eval_dir, out_dir)
+
+
+def _render_current_source_v3_report(result: Dict[str, Any]) -> str:
+    lines = [
+        "# Current Blood Source v3 Tracked-Source Integration Evaluation (fail-closed, heavy-gated)",
+        "",
+        f"- Run ID: `{result['run_id']}`",
+        f"- Status: **{result['status']}**; failure_closed: **{result.get('failure_closed')}**; skipped: **{result.get('skipped')}**",
+        f"- Failure reason: `{result.get('failure_reason')}`",
+        f"- Scope: `{result['labels']['evidence_scope']}`",
+        f"- Source origin: `{result['labels'].get('source_origin')}` (tracked v3; v2 archived source excluded)",
+        f"- Interpretation: {result['labels']['interpretation']}",
+        f"- Heavy gate verified: **{result['labels'].get('heavy_gate_verified')}**; nested scope launched: **{result['labels'].get('nested_scope_launched')}**; signal-safe process controls: **{result['labels'].get('signal_safe_process_controls')}**",
+        "",
+        "## Heavy gate / scope contract",
+        "",
+    ]
+    gate = result.get("heavy_gate", {})
+    lines.append(f"- verified={gate.get('verified')}; expected_scope=`{gate.get('expected_scope')}`; cgroup=`{gate.get('cgroup_rel')}`; limits=`{gate.get('limits_observed')}`")
+    if gate.get("reasons"):
+        lines.append(f"- reasons: `{gate.get('reasons')}`")
+    lines += ["", "## Dependencies and pins", ""]
+    deps = result.get("dependencies", {})
+    for line in deps.get("exact_dependency_report", []):
+        lines.append(f"- {line}")
+    lines.append(f"- expected_v3_pins: `{deps.get('expected_v3_pins')}`")
+    lines.append(f"- excluded_v2_and_legacy_pins: `{deps.get('excluded_v2_and_legacy_pins')}`")
+    wt = deps.get("warm_toolchain") or {}
+    lines.append(f"- warm toolchain valid={wt.get('valid')} copied={wt.get('copied_into_scratch')} compiler_sha256=`{wt.get('compiler_sha256')}` std_store_sha256=`{wt.get('std_store_sysroot_sha256')}`")
+    ext = deps.get("external_readonly_toolchain_inputs") or {}
+    lines.append(f"- external readonly inputs all_verified={ext.get('all_verified')} unchanged_after_run={ext.get('unchanged_after_run')}")
+    sc = result.get("source_copy", {})
+    lines.append(f"- source_origin=`{sc.get('source_origin')}` tracked_used={sc.get('tracked_source_used')} archived_v2_used={sc.get('archived_v2_source_used')} copied={sc.get('copied')} files={sc.get('copied_file_count')} tree_sha256=`{sc.get('copied_tree_sha256')}` tracked_closure_pin={sc.get('tracked_source_closure_pin_matches')} source_unchanged={sc.get('source_closure_unchanged_during_run')}")
+    lines.append(f"- pins: boot_test={sc.get('boot_test_sh_pin_matches')} expected_v3={sc.get('expected_sha_file_verified')} memory_mirror={sc.get('memory_mirror_verified')} patch={sc.get('patch_pin_matches')} provision={sc.get('provision_script_pin_matches')}")
+    lines += ["", "## Isolated copied v3 boot/test.sh run", ""]
+    br = result.get("boot_test_sh_run")
+    if br:
+        lines.append(f"- rc={br.get('returncode')} timed_out={br.get('timed_out')} wall={br.get('wall_s')}s log=`{br.get('log_artifact')}` sha256=`{br.get('log_sha256')}`")
+        lines.append(f"- child_workspace_root=`{br.get('child_workspace_root')}` child_boot_work=`{br.get('child_boot_work')}` serial_env=`{br.get('env_heavy_serial_verified')}`")
+    bp = result.get("boot_test_parsed") or {}
+    if bp:
+        lines.append(f"- parsed: passed={bp.get('summary_passed')}/{bp.get('expected_check_count')} failed={bp.get('summary_failed')} exact_count={bp.get('exact_check_count_matches')} all_controls={bp.get('all_controls_pass')} qemu_pass={bp.get('all_qemu_outcomes_pass')} markers_pass={bp.get('all_required_markers_pass')} probes_pass={bp.get('all_probe_outcomes_pass')}")
+        for q in bp.get("qemu_outcomes", []):
+            lines.append(f"  - {q['label']}: expected={q['expected_exit']} observed={q['observed_exit']} pass={q['pass']} line=`{q.get('pass_line')}`")
+        for p in bp.get("probe_outcomes", []):
+            lines.append(f"  - probe {p['id']}: expected={p['expected_exit']} observed={p['observed_exit']} pass={p['pass']}")
+    lines += ["", "## Independent sandboxed QEMU + synthetic probe controls", ""]
+    for c in result.get("independent_sandboxed_qemu_outcomes", []):
+        lines.append(f"- `{c.get('case_id')}` status={c.get('status')} expected_exit={c.get('expected_exit')} observed_exit={c.get('observed_exit')} timed_out={c.get('timed_out')} control_pass={c.get('control_pass')} failure_reason={c.get('failure_reason')}")
+    lines += ["", "## Signal-safe process controls", ""]
+    for c in result.get("independent_process_controls", []):
+        lines.append(f"- `{c.get('case_id')}` status={c.get('status')} returncode={c.get('returncode')} signal_number={c.get('signal_number')} classified_positive_exit={c.get('classified_positive_exit')} timed_out={c.get('timed_out')} pass={c.get('pass')} failure_reason={c.get('failure_reason')}")
+    lines += ["", "## Independent offline early-map/fixture controls", ""]
+    for c in result.get("independent_offline_controls", []):
+        lines.append(f"- `{c.get('case_id')}` status={c.get('status')} returncode={c.get('returncode')} timed_out={c.get('timed_out')} pass={c.get('pass')} scope={c.get('scope_label', 'offline_static')} failure_reason={c.get('failure_reason')}")
+    ra = result.get("rebuilt_artifacts")
+    if ra:
+        lines += ["", "## Rebuilt v3 artifacts", ""]
+        lines.append(f"- boot_image_sha256=`{ra.get('boot_image_sha256')}` payload_sha256=`{ra.get('kernel_payload_sha256')}` matches_v3_pins={ra.get('matches_v3_pins')} equals_v2_or_legacy={ra.get('equals_v2_or_legacy_target')} sums_match={ra.get('sha256sums_matches_v3_pins')}")
+        lines.append(f"- boot image structure valid={ra.get('boot_image_structure', {}).get('valid_header')} issues={ra.get('boot_image_structure', {}).get('issues')}")
+        lines.append(f"- payload structure valid={ra.get('kernel_payload_structure', {}).get('valid_header')} issues={ra.get('kernel_payload_structure', {}).get('issues')}")
+    lines += ["", "## Artifacts and hashes", ""]
+    for a in result.get("artifacts", {}).get("files", []):
+        lines.append(f"- `{a['path']}` sha256 `{a['sha256']}` bytes {a['bytes']}")
+    lines += ["", "## Temporary tooling removal", ""]
+    tt = result.get("temporary_tooling", {})
+    lines.append(f"- tracked paths={tt.get('tracked_paths_created')} outside_scratch={tt.get('outside_repo_scratch_count')} removed={tt.get('outside_repo_scratch_removed')} leftovers={tt.get('leftovers')} external={tt.get('external_tooling_created')}")
+    lines += ["", "## Gaps / non-claims / owner handoff", ""]
+    for g in result.get("gaps", []):
+        lines.append(f"- {g}")
+    lines.append(f"- Required owner profile refresh and copy list documented in `{result.get('owner_profile_refresh_documented', 'evaluation/V3_HANDOFF.md')}`.")
     lines.append("")
     return "\n".join(lines)

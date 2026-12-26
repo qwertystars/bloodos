@@ -7,38 +7,39 @@
 
 ## Context and evidence
 
-The current v2 boot milestone (`boot/kernel/main.blood`, `boot/kernel/memory.blood`,
-`toolchain/boot_emit/main.blood`, `boot/test.sh`, `boot/out/`) creates a pinned static ELF32
-multiboot1 image (`809ddf3f…`) containing a Blood-emitted setup/GDT/IDT/trampoline, a 64-bit
-multiboot `EAX`/`EBX` handoff and memory-map/allocator probe, and an embedded static ELF64 Blood
-payload (`fa6144fd…`). Published static review
-([verification/boot/V2-STATIC-REVIEW.md](../../verification/boot/V2-STATIC-REVIEW.md)) confirms
-hashes/headers/provenance, zero literal `0f 05` syscall bytes in v2 artifacts, `ud2`/IDT vector-6
-`#UD` trap handling, page-table W^X/NX claims for payload/page-table/stack/handoff/bitmap pages,
-and the static reservation/handoff table. The independent warm heavy rerun
-([verification/boot/V2-HEAVY-RERUN.md](../../verification/boot/V2-HEAVY-RERUN.md), clean wrapper
-exit under `heavy_job.py`, warm validated toolchain only) verifies `boot/test.sh` 53 PASS/0 FAIL,
-artifact byte equality, independent QEMU exits (64/96/128 MiB=85; negative=83; overflow=3;
-skip-call=1; hang timeout=124; raw ELF64=1+PVH), GDB runtime handoff magic/count 7, bitmap
-zero-before/expected-sampled-after words, and `#UD` trap state; the earlier
-[V2-HEAVY-VERIFY.md](../../verification/boot/V2-HEAVY-VERIFY.md) remains preserved with its
-review-harness false negatives documented. Cold provisioning from source/patch remains pending.
-Remaining risks/follow-up ([boot/V2-RUNTIME-FOLLOWUP.md](../../boot/V2-RUNTIME-FOLLOWUP.md)): boot/
-IDT page remains RWX under `PD[0]`; absent stack guard is an unhandled `#PF` (only `#UD` has a
-gate); guest trusts multiboot pointers/RAM below 1 GiB; reserved-range/cstring/non-type-1 checks
-are partial; emitter read-size/parser/provisioning details remain. Preserved historical v1
-artifacts/evidence ([verification/boot/REPORT.md](../../verification/boot/REPORT.md),
-`boot/out/legacy-v1/`) are separate; their compiler trap-helper Linux `write`/`exit_group` syscalls
-were reachable on checked-overflow/trap paths but unexecuted on the successful traced path. The
-host emitter/toolchain build still uses host LLVM/LLD/libc (plus a pinned Blood patch/freestanding
-mode); the guest probe is not an OS, kernel, init, user-mode/scheduler, driver, serial, UEFI, or
-hardware boot.
-Memory storage/fixture rechecks ([verification/memory/RECHECK.md](../../verification/memory/RECHECK.md),
-[RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md)) verify the updated dedicated
-2-page bitmap contract, corrected overflow boundary, and legacy-v1/provisional-v2 source-derived
-layouts in host tests; v2 static review confirms mirror equality/layout and the warm rerun observes
-the guest probe/handoff/bitmap samples, while cold provisioning and boot-owner mapping/alias
-validation, partial reservation coverage/loader trust, and unhandled guard faults remain.
+Evidence now has **preserved v2 archival** and **current v3 candidate** scopes. Preserved v2
+artifacts stay at `boot/out/` (`809ddf3f…`/`fa6144fd…`) with `boot/expected-sha256sums` and frozen
+source snapshot [boot/evidence/v2-source/SHA256SUMS](../../boot/evidence/v2-source/SHA256SUMS)
+(`bc5ec93e…`); v2 static review
+([verification/boot/V2-STATIC-REVIEW.md](../../verification/boot/V2-STATIC-REVIEW.md)) and
+independent warm rerun ([verification/boot/V2-HEAVY-RERUN.md](../../verification/boot/V2-HEAVY-RERUN.md),
+53/0) remain valid for that archive, with cold provisioning pending. Preserved v1 artifacts remain
+separate ([verification/boot/REPORT.md](../../verification/boot/REPORT.md), `boot/out/legacy-v1/`).
+**Current tracked source/artifacts are v3 candidate** per
+[boot/V3-INTEGRATION-HANDOFF.md](../../boot/V3-INTEGRATION-HANDOFF.md): `boot/out/v3/`
+(`bd5be4d7…`/`67550f54…`) and
+[boot/expected-sha256sums.v3](../../boot/expected-sha256sums.v3) (`321f39c9…`), additive while
+`boot/test.sh` publishes only `boot/out/v3/` and never overwrites preserved v2. The W^X spec
+([boot/hardening-specs/01-full-wx-page-permissions.md](../../boot/hardening-specs/01-full-wx-page-permissions.md))
+requires supervisor-only pages, effective no-W+X, GDT/TSS/page tables RW+NX, IDT R+NX, guarded
+absent stack/exception pages and payload holes; TSS/IST handlers cover `#UD/#GP/#NP/#PF/#DF` and
+30 fixed W^X/fault probes exercise controls. Isolated self-run acceptance
+([boot/evidence/v3-acceptance/SUMMARY.md](../../boot/evidence/v3-acceptance/SUMMARY.md)) records
+**own checks only** (87/0 `boot/test.sh`, 53/0 separate checks; offline 15/15 early-map reference,
+not guest rejection fixture harness), explicitly **not an independent review**, and its 87/0 log
+predates static control edits. Independent
+[verification/boot/v3/REPORT.md](../../verification/boot/v3/REPORT.md) records **static 95/0**
+(effective no-W+X, handler/vector/TSS/IST checks, 30 fixed probes) and **gated warm runtime**
+(`boot/test.sh` **88 PASS/0 FAIL**, independent `runtime_check.py` **81/81 PASS**, GDB
+stack/IST/CR2/error-code checks; warm toolchain only, **no cold provisioning**). Offline early-map
+15/15 remains synthetic reference only, not a booted-guest early-map rejection harness. Cold
+provisioning, guest early-map rejection harness, kernel/init/user mode/scheduler/driver/serial/
+UEFI/hardware boot remain absent. Memory storage/fixture rechecks
+([verification/memory/RECHECK.md](../../verification/memory/RECHECK.md),
+[RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md)) verify dedicated 2-page bitmap
+contract/fixtures in host tests; independent v2/v3 probe observations cover handoff/bitmap/guard/
+fault controls, while cold provisioning, boot-owner mapping/alias/loader-trust/partial-reservation
+obligations, and lack of kernel memory management/security remain.
 Verified facts are in [../REFERENCES.md](../REFERENCES.md). Research shows normal native builds
 still require LLVM/Clang/libc and no general bare-metal target exists
 ([research/blood/REPORT.md](../../research/blood/REPORT.md)). Historical evidence shows
@@ -51,13 +52,15 @@ here is real").
 1. **Define the Boot contract (I1) independently of loader format.** A versioned boot manifest/
    selection/attempt/readiness/recovery handshake is the shared boundary; serialization/struct
    layout remains experimental. Boot is not allowed to freeze an ABI.
-2. **Keep v2 multiboot1/QEMU probe (and preserved historical v1) only as development seeds.**
-   Static review and the independent warm heavy rerun validate the pinned probe's
-   structure/hashes/QEMU/GDB behavior and memory/provenance consistency, but cold provisioning from
-   source/patch remains pending and remaining hardening issues (boot/IDT RWX, unhandled `#PF`,
-   loader pointer trust/partial page checks, emitter/provisioning details), hand-encoded
-   bridge/dispatch, and host LLVM/LLD/libc emitter/toolchain build cannot satisfy G2 or be presented
-   as production boot architecture. Complete cold provisioning and fixes before extending the probe.
+2. **Keep preserved v2 archive, current v3 candidate, and historical v1 probes only as development
+   seeds.** V2 has static/warm-rerun evidence; v3 adds W^X page permissions, TSS/IST safe-fault
+   handlers, handoff v2 and fixed W^X/fault probes, now independently verified in static 95/0 and
+   gated warm runtime 88/0 `boot/test.sh` + 81/81 runtime checks/GDB observations on warm
+   toolchain only. Yet cold provisioning remains pending, the 15/15 early-map tests are offline
+   synthetic reference only (not booted guest rejection harness), and hand-encoded bridge/dispatch
+   plus host LLVM/LLD/libc emitter/toolchain build cannot satisfy G2 or be presented as production
+   boot architecture. Complete cold provisioning, booted-guest early-map rejection fixtures/
+   integration, and fixes before extending the probe.
 3. **Target a Blood UEFI boot path as the production bring-up path on x86_64**, tested first under
    OVMF/QEMU with fixed profile, then physical reference hardware. The boot manager/app, kernel
    loader/handoff, and boot-state logic are Blood components. Firmware/UEFI, microcode, and hardware
@@ -103,9 +106,10 @@ here is real").
   G2/G4)
 - **Physical/hardware:** reference hardware boot/install/recovery/firmware/suspend/power paths pass
   at G7, or failures are recorded and supported claims narrowed. VM-only pass does not satisfy this.
-- **Non-hardening check:** v2 static review, independent warm rerun, and preserved v1 artifacts
-  remain labelled seeds (cold provisioning pending; warm rerun is not cold provisioning or
-  kernel/init/OS evidence).
+- **Non-hardening check:** preserved v1/v2 archive, current v3 candidate, independent static/warm
+  review results, offline early-map model, and tamper pins remain labelled probe/model evidence
+  with version separation (cold provisioning and booted guest early-map harness pending; not
+  kernel/init/integrated OS evidence).
 
 ## Consequences and reopen triggers
 

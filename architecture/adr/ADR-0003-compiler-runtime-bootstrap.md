@@ -20,26 +20,32 @@
   entry formats; heap programs fall back to a shipped GCC/LLD-built runtime `.so`.
 - Blood is early pre-alpha: ownership rule 15 is unimplemented, `std.Unsafe`/FFI exist, crypto/TLS
   are unaudited, and memory safety is documented as depending on compiler/runtime/std/native code.
-- The current boot emitter is built with the normal host toolchain; only the guest payload uses
-  the patched standalone/freestanding backend. The boot image is not proof of an all-Blood
-  production build path. Published v2 static provenance
+- The boot emitter is built with the normal host toolchain; only the guest payload uses the
+  patched standalone/freestanding backend. Boot images are not proof of an all-Blood production
+  build path. Preserved v2 provenance
   ([verification/boot/V2-STATIC-REVIEW.md](../../verification/boot/V2-STATIC-REVIEW.md),
-  [boot/evidence/v2-provenance.txt](../../boot/evidence/v2-provenance.txt)) pins a Blood-only
-  freestanding compiler/std patch and provisioning script with source/seed/patch/Clang/LLD/std-store
-  hashes; the host emitter/compiler build still uses host LLVM/LLD/libc/temp-deps. Current v2 guest
-  payloads are ELF64 static, freestanding (`ud2` trap stubs), with zero literal `0f 05` syscall bytes
-  and no dynamic section/libc strings; historical v1 payloads preserved separately contained
-  compiler trap-helper Linux `write`/`exit_group` syscalls reachable on overflow paths/unexecuted on
-  successful trace. Static review records provisioning hash drift from the static-hardening pass,
-  and the local v0.0.23 archive/checksum manifest is unsigned. The independent warm heavy rerun
-  ([verification/boot/V2-HEAVY-RERUN.md](../../verification/boot/V2-HEAVY-RERUN.md)) confirms the
-  pinned probe at runtime (53/53 `boot/test.sh`, QEMU/GDB handoff/bitmap/trap observations) using
-  the validated warm patched toolchain only; cold provisioning from tarball+patch remains pending,
-  and no kernel/booted-guest system or self-host closure exists yet. Memory storage rechecks verify
-  the dedicated storage contract/fixtures in host tests
+  [boot/evidence/v2-provenance.txt](../../boot/evidence/v2-provenance.txt)) and frozen source
+  snapshot [boot/evidence/v2-source/SHA256SUMS](../../boot/evidence/v2-source/SHA256SUMS) pin the
+  Blood-only freestanding compiler/std patch/provisioning script/source/seed/patch/Clang/LLD/std-store
+  hashes; host emitter/compiler build still uses host LLVM/LLD/libc/temp-deps. Current tracked
+  source/artifacts are the additive v3 candidate
+  ([boot/V3-INTEGRATION-HANDOFF.md](../../boot/V3-INTEGRATION-HANDOFF.md),
+  [boot/expected-sha256sums.v3](../../boot/expected-sha256sums.v3),
+  [verification/boot/v3/REPORT.md](../../verification/boot/v3/REPORT.md)) sharing unchanged support
+  pins; v2/v3 guest payloads are ELF64 static freestanding (`ud2` trap stubs), zero literal `0f 05`,
+  no dynamic section/libc strings; historical v1 separately contained trap-helper Linux syscalls.
+  Local v0.0.23 checksum manifest is unsigned. V3 self-run acceptance is own checks only (87/0 +
+  53/0) and predates static control corrections; independent static review recorded 95/0 and
+  corrections were addressed; independent
+  [verification/boot/v3/REPORT.md](../../verification/boot/v3/REPORT.md) now records static 95/0
+  and gated warm runtime 88/0 `boot/test.sh` + 81/81 runtime/GDB checks on warm toolchain only,
+  offline early-map 15/15 remains synthetic reference only. Cold provisioning from tarball+patch,
+  booted-guest early-map rejection harness, kernel/booted-guest system, or self-host closure
+  remains absent. Memory storage rechecks verify host storage/fixtures
   ([verification/memory/RECHECK.md](../../verification/memory/RECHECK.md),
-  [RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md)) and the warm rerun observes the
-  guest memory probe/handoff/bitmap samples at probe-call granularity.
+  [RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md)); v2/v3 probes independently
+  observe memory/handoff/bitmap/fault controls at probe-call granularity (warm-toolchain probe
+  evidence, not cold provisioning).
 
 Historical/literature evidence: trusting a self-hosting compiler without an audited/diverse
 bootstrap does not establish trust (P4, P40; PP-12/PP-16); language safety shifts TCB to compiler/

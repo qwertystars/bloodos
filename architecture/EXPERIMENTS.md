@@ -89,11 +89,16 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
   without ignored `.deb` payloads (reports blocked payload checks + retrieval instructions from
   [../RETRIEVAL.md](../RETRIEVAL.md)), and `--mode hydrated` (full mode) when all baseline/service-
   provider payloads are present for strict byte/hash validation. Preserve historical verification
-  reports while checking latest published-HEAD evidence chains: inventory RECHECK, v2 boot
-  `V2-STATIC-REVIEW.md` + `V2-HEAVY-RERUN.md` (warm rerun, cold provisioning pending) +
-  historical v1 REPORT, memory `RECHECK.md`/`RECHECK-UPDATE.md` + v2 fixture/warm probe evidence,
-  recovery REPORT/RECHECK/D2-RECHECK, sessions REPORT/RECHECK, introspection
-  REPORT/RECHECK/VERDICT, compatibility REPORT/RECHECK/SERVICE-PROVIDERS; link current mutable
+  reports while checking latest published-HEAD evidence chains: inventory RECHECK, preserved v2
+  archive/source (`boot/evidence/v2-source/SHA256SUMS`, `V2-STATIC-REVIEW.md`, `V2-HEAVY-RERUN.md`)
+  vs current v3 candidate (`V3-INTEGRATION-HANDOFF.md`, `boot/expected-sha256sums.v3`,
+  `boot/out/v3/`, initial `v3-acceptance/SUMMARY.md` own-check labels,
+  `verification/boot/v3/REPORT.md` independent static 95/0 + gated warm runtime 88/0/81/81
+  evidence/logs; offline early-map 15/15 distinct; cold provisioning pending) + historical v1
+  REPORT, memory `RECHECK.md`/`RECHECK-UPDATE.md` + v2/v3 probe evidence, recovery REPORT/
+  RECHECK/D2-RECHECK, recently verified host-model IPC/journal/VM/scheduler/VFS reports,
+  sessions REPORT/RECHECK,
+  introspection REPORT/RECHECK/VERDICT, compatibility REPORT/RECHECK/SERVICE-PROVIDERS; link current mutable
   dispositions from `coordination/status.json` and `coordination/root-causes.json`; check
   evaluation labels/adapters; record paths/pointers rather than copied live metrics. Pin the
   verification privacy-redaction manifest and each exact affected public evidence file to its
@@ -138,10 +143,15 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
   (`components/memory/`) has independent host oracle/storage/fixture rechecks
   (`verification/memory/RECHECK.md`/`RECHECK-UPDATE.md`, v2 evidence) and a byte-identical boot
   mirror; reuse it while preserving the dedicated two-page bitmap backing, caller mapping/alias
-  validation, and corrected overflow boundary. The pinned v2 probe has an independent warm rerun
-  (`V2-HEAVY-RERUN.md`, 53/53 + QEMU/GDB probe/handoff/bitmap/trap observations) while cold
-  provisioning remains pending; address v2 static findings (partial reserved page coverage, loader
-  pointer trust, unhandled guard `#PF`).
+  validation, and corrected overflow boundary. Preserved v2 archive has static/warm rerun
+  (`V2-HEAVY-RERUN.md`, 53/0); current v3 candidate adds supervisor W^X/no-effective-W+X spec,
+  TSS/IST safe-fault handlers, handoff v2 and 30 fixed W^X/fault probes. Independent
+  `verification/boot/v3/REPORT.md` records static 95/0 and gated warm runtime (`boot/test.sh`
+  88/0, independent runtime_check 81/81, QEMU/GDB stack/IST/CR2/error checks; warm toolchain
+  only); initial self-run 87/0 predates static corrections. Offline early-map 15/15 remains
+  synthetic reference only, not guest rejection harness. Cold provisioning and booted-guest
+  early-map harness remain pending; address residual loader/RAM, reservation, map-empty and
+  emitter/provisioning limits.
 - **Cheapest checks:** compile/IR/ELF/symbol checks, unit tests for allocator/struct/type glue,
   negative unsupported target/feature controls.
 - **Pass:** heap/global/type programs produce static ELF with no provider `.so`, libc, libm,
@@ -157,20 +167,23 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 
 - **Question:** Can a Blood privilege core enforce address-space isolation, mode transitions,
   interrupt/event entry, capability-mediated IPC, and user-mode boundaries?
-- **Requires:** E01/E02 (and E05 boot fixture if booting it). Treat published
-  `V2-STATIC-REVIEW.md`/`V2-HEAVY-RERUN.md`/`boot/V2-RUNTIME-FOLLOWUP.md` findings and memory
-  recheck/boot-owner obligations as preconditions; cold provisioning is pending and historical v1
+- **Requires:** E01/E02 (and E05 boot fixture if booting it). Treat preserved v2
+  `V2-STATIC-REVIEW.md`/`V2-HEAVY-RERUN.md`/`boot/V2-RUNTIME-FOLLOWUP.md` plus current v3
+  handoff/W^X spec/independent `verification/boot/v3/REPORT.md` static 95/0 + gated warm runtime
+  88/0+81/81 evidence and memory recheck/boot-owner obligations as preconditions; cold
+  provisioning and booted-guest early-map rejection harness remain pending and historical v1
   findings remain historical evidence.
-- **Method:** Treat the current v2 `boot/` probe only as a seed; preserve its independently
-  warm-rerun-verified syscall-clean payload, #UD trap path, multiboot EAX/EBX handoff, memory-map
-  probe, and W^X/NX claims while fixing remaining issues: boot/IDT RWX mapping under `PD[0]`,
-  unhandled guard `#PF` (add handler/diagnostic or document fault), present-page/RAM validation for
-  trusted multiboot pointers, full per-page reserved-range/string/entry checks, and complete
-  IDT/exception/NMI handling. Add user/kernel permission separation, scheduler/thread context
-  switch, endpoint/capability handle operation, and a user-mode test task; the v2 probe remains
-  CPL0 with `#UD`-only IDT and is not a kernel/privilege boundary. Use serial/debug-exit markers
-  plus negative tests (user privileged instruction, write kernel page, unmapped access,
-  forge/transfer unauthorized handle, unchecked DMA stub).
+- **Method:** Treat preserved v2 archive and current v3 candidate probes only as seeds; preserve
+  v2 syscall-clean payload/#UD/handoff/memory probe and v3 supervisor W^X spec, TSS/IST
+  #UD/#GP/#NP/#PF/#DF handlers, guard/hole faults and handoff v2 verified by independent
+  static/warm report. Fix remaining limits: cold provisioning (warm toolchain only); booted guest
+  early-map rejection fixture harness (offline 15/15 model is not guest evidence); loader pointer/
+  RAM validation; partial/dynamic reserved-range/cstring/map-entry coverage; emitter/provisioning
+  gaps; complete IDT/NMI/exception semantics. Add user/kernel permission separation, scheduler/
+  thread context switch, endpoint/capability handle
+  operation, and a user-mode test task; both probes remain CPL0 without kernel/privilege boundary.
+  Use serial/debug-exit markers plus negative tests (user privileged instruction, write kernel
+  page, unmapped access, forge/transfer unauthorized handle, unchecked DMA stub).
 - **Cheapest checks:** host/unit model tests for page-table/capability/memory-handoff invariants
   before QEMU; static disassembly/section checks; then QEMU run.
 - **Pass:** user task reaches marker then is denied on each negative test; kernel receives only
@@ -211,14 +224,15 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 - **Requires:** model can start now; booted implementation needs E01–E03.
 - **Method:** Build a deterministic boot state-machine model with virtual clock/fault injection at
   each durable write; exhaustive edge/negative tests for corrupt manifest/image, interrupted
-  write, attempt exhaustion, unready generation, recovery selection. Preserve v2 QEMU probe and
-  historical v1 evidence only as seeds; the pinned v2 probe has an independent warm rerun
-  (`V2-HEAVY-RERUN.md`) with cold provisioning still pending, so complete cold source/patch
-  provisioning and fix remaining static-hardening findings (boot/IDT RWX, guard `#PF`, loader
-  pointer/per-page reservation validation, emitter/parser/provisioning details). Then implement
-  Blood UEFI application path (OVMF/QEMU) using the logical Boot contract without fixing
-  serialization; do not rely on hand-encoded setup bytes as kernel semantics or ignore loader
-  information.
+  write, attempt exhaustion, unready generation, recovery selection. Preserve v2 archive and
+  current v3 candidate probes plus historical v1 evidence only as seeds; v3 has independent
+  static 95/0 and gated warm runtime 88/0 + 81/81 checks (warm toolchain only), while cold
+  source/patch provisioning and booted-guest early-map rejection harness remain pending (offline
+  15/15 early-map fixtures are synthetic reference only). Fix remaining loader pointer/per-page
+  reservation/emitter/provisioning/hardening limits. Then implement Blood UEFI application path
+  (OVMF/QEMU) using the logical Boot contract without fixing serialization; do not rely on
+  hand-encoded setup bytes as kernel semantics or
+  ignore loader information.
 - **Cheapest checks:** state-machine/model tests and negative controls first; boot-file/format unit
   tests; then OVMF QEMU; physical hardware at E13.
 - **Pass:** model never yields unknown/unbootable commit under injected faults; OVMF boot reaches
@@ -293,9 +307,11 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 - **Question:** Do supervisor/init, authz/session, storage/state, and structured state run as
   least-privilege Blood components on the Blood kernel with no ambient root?
 - **Requires:** E03, E05 (boot readiness); E07 can inform schemas. Preserved
-  `verification/recovery/D2-RECHECK.md`/`boot/V2-STATIC-REVIEW.md`/`V2-HEAVY-RERUN.md`/memory
-  rechecks constrain preconditions (warm probe only, cold provisioning pending); historical v1
-  report remains historical. Current `verification/sessions/RECHECK.md`
+  `verification/recovery/D2-RECHECK.md`/`boot/V3-INTEGRATION-HANDOFF.md`/`verification/boot/v3/REPORT.md`
+  /v2 archive evidence/memory rechecks constrain preconditions (v3 independent static/warm probe
+  verification only, cold provisioning pending; v2 archive preserved); recent independent host
+  models for IPC/journal/VM/scheduler/VFS inform expectations but remain non-integrated/
+  non-enforced model evidence. Historical v1 report remains historical. Current `verification/sessions/RECHECK.md`
   and `verification/introspection/VERDICT.md` policy-model subsets (with historical reports
   preserved) can inform/regress tests but are not enforcement; enforce identity/unforgeable
   handles/secrets/session futures in guest and link current mutable disposition from coordination.

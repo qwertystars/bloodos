@@ -20,11 +20,21 @@ Nested guides: [coordination](coordination/AGENTS.md),
 [components/journal](components/journal/AGENTS.md),
 [components/memory](components/memory/AGENTS.md),
 [components/recovery](components/recovery/AGENTS.md),
+[components/scheduler](components/scheduler/AGENTS.md),
+[components/serial](components/serial/AGENTS.md),
 [components/sessions](components/sessions/AGENTS.md),
+[components/vfs](components/vfs/AGENTS.md),
 [components/vm](components/vm/AGENTS.md), and
 [evaluation](evaluation/AGENTS.md). Evaluation work starts with that guide and
 [`evaluation/README.md`](evaluation/README.md); other lanes follow their README,
-tests, and coordination registers.
+tests, and coordination registers. Preserved boot v2 archive vs current local v3
+candidate paths/pins, independent static/warm-runtime review
+([`verification/boot/v3/REPORT.md`](verification/boot/v3/REPORT.md)), fixed
+synthetic/offline fixture boundaries, published independent serial verification
+(`8ab3163`), and excluded cold work are reconciled in
+[`boot/V3-INTEGRATION-HANDOFF.md`](boot/V3-INTEGRATION-HANDOFF.md); coordination
+registers index independent host-model IPC/journal/VM/scheduler/VFS verification
+and keep enforcement/integration gaps open.
 
 ## Ownership and workflow
 
@@ -107,6 +117,9 @@ python3 -B coordination/scripts/heavy_job.py run -- ./components/recovery/test.s
 python3 -B coordination/scripts/heavy_job.py run -- ./components/introspection/test.sh
 python3 -B coordination/scripts/heavy_job.py run -- ./components/ipc/test.sh
 python3 -B coordination/scripts/heavy_job.py run -- ./components/journal/test.sh
+python3 -B coordination/scripts/heavy_job.py run -- ./components/scheduler/test.sh
+python3 -B coordination/scripts/heavy_job.py run -- ./components/serial/test.sh
+python3 -B coordination/scripts/heavy_job.py run -- ./components/vfs/test.sh
 python3 -B coordination/scripts/heavy_job.py run -- ./components/vm/test.sh
 
 # Heavy boot acceptance self-gates through heavy_job.py:
