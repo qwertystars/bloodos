@@ -199,15 +199,20 @@ explicitly model multiarch/i386 where required; do not widen amd64 scope silentl
 - Input scope is enforced independently of the supplied lock in both default and explicit
   verification via `fetch_primary.validate_baseline_scope`: exact 26.04.1 amd64 target,
   four suites, four components, exact binary/source index paths, and exact 48 file/media
-  path bindings; missing suites/indexes, duplicate/substituted entries, unexpected
-  paths, incomplete side-file lists, and duplicate lock JSON keys fail closed before
-  success. Baseline evidence: `trust/scope-evidence.json`; tests:
+  path bindings; programmatic `fetch_primary.bootstrap(lock)` preflights that scope
+  before any keyring copy, directory creation, network download, or lock write, and
+  `make_spec()` carries the fixed bindings so valid bootstrap seeds work offline; missing
+  suites/indexes, duplicate/substituted entries, unexpected paths, incomplete side-file
+  lists, and duplicate lock JSON keys fail closed before success or writes/downloads.
+  Baseline evidence: `trust/scope-evidence.json`; tests:
   `ScopeEnforcementTests` (`test_missing_suite_or_unexpected_suite_rejected`,
   `test_omitted_or_substituted_index_rejected`,
   `test_duplicate_suite_component_index_media_and_file_entries_rejected`,
   `test_substituted_bindings_and_unexpected_paths_rejected`,
   `test_incomplete_side_file_lists_rejected`,
-  `test_duplicate_json_keys_in_lock_file_rejected`).
+  `test_duplicate_json_keys_in_lock_file_rejected`,
+  `test_bootstrap_rejects_invalid_scope_before_network_or_writes`,
+  `test_valid_make_spec_bootstrap_works_offline_without_writes_or_network`).
 - Explicit external-anchor verification is provided separately by
   `scripts/verify_external_trust.py` against the independently OS-provisioned
   `ubuntu-keyring` package with provenance in `trust/external-anchor.json`: it verifies

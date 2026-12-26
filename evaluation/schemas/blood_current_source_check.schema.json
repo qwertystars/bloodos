@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "bloodos-eval current Blood source integration check",
+  "type": "object",
+  "required": ["schema_version", "run_id", "generated_utc", "kind", "status", "failure_closed", "skipped", "labels", "dependencies", "commands_executed", "current_failure", "qemu_smoke_cases", "historical_artifacts_used", "artifacts", "resource_limits_and_sandbox", "reproducibility", "temporary_tooling", "gaps"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "kind": {"const": "blood_current_source_check"},
+    "status": {"enum": ["current_source_pass", "current_source_failure", "current_source_timeout"]},
+    "failure_closed": {"type": "boolean"},
+    "skipped": {"const": false},
+    "current_source_rebuild_attempted": {"const": true},
+    "historical_artifact_substitution_used": {"const": false},
+    "legacy_emitter_fallback_used": {"const": false},
+    "historical_artifacts_used": {"const": false},
+    "labels": {
+      "type": "object",
+      "required": ["evidence_scope", "current_source_integration_check", "current_source_rebuild_attempted", "historical_artifact_substitution_used", "legacy_emitter_fallback_used", "skipped", "os_boot_measured", "os_image_booted", "host_process_baseline", "comparative_claim_allowed"],
+      "properties": {
+        "evidence_scope": {"const": "current-source-integration-check-not-historical-artifact-proof"},
+        "current_source_integration_check": {"const": true},
+        "current_source_rebuild_attempted": {"const": true},
+        "historical_artifact_substitution_used": {"const": false},
+        "legacy_emitter_fallback_used": {"const": false},
+        "skipped": {"const": false},
+        "os_boot_measured": {"const": false},
+        "os_image_booted": {"const": false},
+        "host_process_baseline": {"const": false},
+        "comparative_claim_allowed": {"const": false}
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "required": ["blood_compiler", "sources", "qemu", "exact_dependency_report"],
+      "properties": {
+        "blood_compiler": {"type": "object", "required": ["path", "available", "required", "fallback_allowed"]},
+        "sources": {"type": "object", "required": ["trees", "missing", "boot_test_sh"]},
+        "qemu": {"type": "object", "required": ["binary", "available"]},
+        "exact_dependency_report": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "commands_executed": {
+      "type": "array",
+      "items": {"type": "object", "required": ["label", "argv", "returncode", "timed_out", "log_artifact"]}
+    },
+    "current_failure": {
+      "type": ["object", "null"],
+      "properties": {
+        "stage": {"type": "string"},
+        "command": {"type": ["string", "null"]},
+        "exit_code": {"type": ["integer", "null"]},
+        "timed_out": {"type": "boolean"},
+        "diagnostic_excerpt": {"type": ["string", "null"]}
+      }
+    },
+    "qemu_smoke_cases": {"type": "array", "items": {"type": "object"}},
+    "artifacts": {"type": "object", "required": ["files"], "properties": {"files": {"type": "array", "items": {"type": "object", "required": ["path", "sha256", "bytes"]}}}},
+    "temporary_tooling": {"type": "object", "required": ["ledger_path", "outside_repo_scratch_removed", "all_removed", "leftovers"]}
+  }
+}

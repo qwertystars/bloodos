@@ -1,0 +1,81 @@
+-- package metadata --
+2:/// Pure Blood (`caps: []`); requires a workspace member named `sessions` (the lane test
+8:    caps: [],
+9:    deps: [Dep { name: "sessions" }],
+-- forbidden foreign/libc/asm/ffi scan --
+none found
+-- let mut scan (lane sources) --
+none found
+-- public surface (introspection.blood) --
+18:pub const SUPPORTED_SCHEMA_MAJOR: u16 = 1u16;
+22:pub const SUPPORTED_SCHEMA_MINOR: u16 = 0u16;
+25:pub const CAP_EVIDENCE: u64 = 1u64;
+28:pub const SUPPORTED_CAPABILITIES: u64 = CAP_EVIDENCE;
+31:pub const MAX_PAGE_LIMIT: u64 = 64u64;
+35:pub const REDACT_CAPABILITY_IDS: u64 = 1u64;
+38:pub const REDACT_SENSITIVE_RECORD: u64 = 2u64;
+43:pub struct GenerationId {
+48:pub fn GenerationId.from_raw(raw: u64) -> GenerationId {
+53:pub fn GenerationId.raw(g: GenerationId) -> u64 {
+59:pub struct SchemaVersion {
+65:pub fn SchemaVersion.new(major: u16, minor: u16) -> SchemaVersion {
+71:pub enum Scope {
+86:pub enum Selector {
+94:pub enum Depth {
+101:pub struct Page {
+109:pub struct StateQuery {
+123:pub enum FailureCode {
+142:pub enum DocKey {
+168:pub enum DiagnosticCode {
+178:pub enum Severity {
+187:pub enum DeclaredField {
+197:pub enum ActionId {
+207:pub struct QueryError {
+221:pub enum RecordSource {
+233:pub enum Confidence {
+240:pub enum EvidenceSource {
+253:pub struct EvidenceRef {
+262:pub enum VisibilityRelation {
+269:pub enum CapabilityRelation {
+276:pub enum AuthorityState {
+286:pub enum RedactionField {
+292:pub enum RedactionReason {
+299:pub struct RedactionMarker {
+309:pub struct DeclaredRecord {
+323:pub struct ObservedRecord {
+337:pub struct RunningRecord {
+356:pub struct CapabilityRecord {
+377:pub struct Diagnostic {
+395:pub enum LiveValueLink {
+405:pub struct DocumentationIndexEntry {
+414:pub enum ClockSource {
+419:pub enum Completeness {
+425:pub struct StateSnapshot {
+448:pub enum AuditAction {
+453:pub enum AuditOutcome {
+460:pub struct AuditRecord {
+476:pub struct Manifest {
+486:pub fn Manifest.from_config(generation: GenerationId, config: sessions.Config) -> Manifest {
+507:pub struct Caller {
+513:pub fn Caller.session_id(c: Caller) -> sessions.SessionId {
+518:pub struct Service {
+531:pub fn Service.new(config: sessions.Config, manifest: Manifest) -> Service fails { sessions.Failure } {
+546:pub fn Service.create_session(
+561:pub fn Service.open_display(
+571:pub fn Service.grant(
+586:pub fn Service.delegate(
+601:pub fn Service.revoke(
+612:pub fn Service.close_session(
+623:pub fn Service.fail_next_display_start(mut s: Service, session: sessions.SessionId) {
+629:pub fn Service.fail_next_teardown(mut s: Service, session: sessions.SessionId) {
+635:pub fn Service.advance(mut s: Service, ticks: u64) -> () fails { sessions.Failure } {
+642:pub fn Service.tick(mut s: Service) -> () fails { sessions.Failure } {
+650:pub fn Service.set_sensitive_record(mut s: Service, id: sessions.SessionId, digest: u64) {
+661:pub fn Service.advance_generation(mut s: Service, generation: GenerationId) {
+668:pub fn Service.generation(s: Service) -> GenerationId {
+673:pub fn Service.now(s: Service) -> u64 {
+678:pub fn Service.display_of(s: Service, session: sessions.SessionId) -> Option<sessions.Display> {
+683:pub fn Service.capability_record(
+691:pub fn Service.audit_records(s: Service) -> Vec<AuditRecord> {
+703:pub fn Service.bind(s: Service, session: sessions.SessionId) -> Caller fails { QueryError } {
+725:pub fn Service.query(

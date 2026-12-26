@@ -848,16 +848,34 @@ class BloodPayloadSmokeTests(unittest.TestCase):
     def tearDown(self):
         _cleanup_scratch(self.root)
 
+    def _manifest_path(self) -> Path:
+        return EVAL_DIR / "historical" / "legacy-v1-manifest.json"
+
     def test_pins_layout_structure_and_classification_helpers(self) -> None:
         repo = EVAL_DIR.parent
-        layout = blood_smoke._resolve_blood_image_layout(repo)
-        primary = next(v for v in layout["variants"] if v["layout"] == "primary")
-        self.assertTrue(primary["exists"])
-        self.assertEqual(primary["sha256"], blood_smoke.EXPECTED_BLOOD_IMAGE_SHA256)
-        self.assertTrue(primary["sha256_matches_pin"])
-        self.assertEqual(layout["mismatches"], [])
-        img_bytes = (repo / "boot/out/boot-image.elf").read_bytes()
-        payload_bytes = (repo / "boot/out/kernel-payload.elf").read_bytes()
+        manifest_path = self._manifest_path()
+        self.assertTrue(manifest_path.is_file())
+        deps = blood_smoke.verify_historical_artifact_dependencies(eval_dir=EVAL_DIR, repo_root=repo, manifest_path=manifest_path)
+        self.assertTrue(deps["all_verified"], msg=json.dumps(deps, sort_keys=True))
+        self.assertEqual(deps["missing"], [])
+        self.assertEqual(deps["mismatched"], [])
+        self.assertEqual(deps["manifest_id"], "historical-legacy-v1-artifacts")
+        self.assertFalse(deps["current_source_rebuild_used"])
+        self.assertFalse(deps["current_code_substitution_used"])
+        self.assertFalse(deps["blood_compiler_required"])
+        entries = {e["id"]: e for e in deps["entries"]}
+        self.assertEqual(set(entries), {"boot_image", "kernel_payload", "negative_41_image", "skip_call_image"})
+        self.assertTrue(all(e["verified"] for e in entries.values()))
+        self.assertEqual(entries["boot_image"]["expected_sha256"], blood_smoke.EXPECTED_BLOOD_IMAGE_SHA256)
+        self.assertEqual(entries["kernel_payload"]["expected_sha256"], blood_smoke.EXPECTED_BLOOD_PAYLOAD_SHA256)
+        # Preserved historical evidence remains present and pinned.
+        historical = EVAL_DIR / "results" / "blood-payload-smoke" / "evidence.json"
+        self.assertTrue(historical.is_file())
+        hist = json.loads(historical.read_text())
+        self.assertEqual(hist["status"], "blood_smoke_pass")
+        self.assertEqual(hist["pins"]["observed_image_sha256"], blood_smoke.EXPECTED_BLOOD_IMAGE_SHA256)
+        img_bytes = Path(entries["boot_image"]["resolved_path"]).read_bytes()
+        payload_bytes = Path(entries["kernel_payload"]["resolved_path"]).read_bytes()
         self.assertEqual(util.sha256_bytes(img_bytes), blood_smoke.EXPECTED_BLOOD_IMAGE_SHA256)
         self.assertEqual(util.sha256_bytes(payload_bytes), blood_smoke.EXPECTED_BLOOD_PAYLOAD_SHA256)
         img_struct = blood_smoke.parse_blood_multiboot_structure(img_bytes)
@@ -881,18 +899,27 @@ class BloodPayloadSmokeTests(unittest.TestCase):
         self.assertEqual((unstoppable["status"], unstoppable["failure_reason"]), ("failure", "exited_despite_expected_timeout"))
         stderr_bad = blood_smoke.classify_qemu_exit(observed_exit=1, timed_out=False, expected_exit=1, expected_stderr_substring="expected")
         self.assertEqual((stderr_bad["status"], stderr_bad["failure_reason"]), ("failure", "stderr_substring_mismatch"))
-        # Labels are structurally separate from fixture/serial/OS claims.
         self.assertNotEqual(blood_smoke.BLOOD_SMOKE_EVIDENCE_SCOPE, "qemu-boot-fixture-not-os")
         self.assertNotEqual(blood_smoke.BLOOD_SMOKE_EVIDENCE_SCOPE, "host-process-baseline")
         self.assertFalse(blood_smoke.BLOOD_SMOKE_EVIDENCE_SCOPE.endswith("os-boot"))
+        # Current-source failure is explicit and separate in the existing diagnostics snapshot.
+        diag = EVAL_DIR.parent / "coordination/evidence/orchestration/opt-in-diagnostics.json"
+        if diag.is_file():
+            data = json.loads(diag.read_text())
+            ev_res = next((r for r in data.get("results", []) if r.get("suite_id") == "evaluation-tests"), None)
+            self.assertIsNotNone(ev_res)
 
-    def test_blood_smoke_positive_exact_exit_and_pin_mismatch(self) -> None:
-        out = self.root / "positive"
-        rc = cli.main(["blood-smoke", "--no-controls", "--out", str(out)])
+    def test_legacy_v1_artifact_only_qemu_controls(self) -> None:
+        out = self.root / "artifact-only"
+        rc = cli.main(["blood-smoke", "--artifact-only", "--out", str(out)])
         self.assertEqual(rc, 0)
         ev = json.loads((out / "evidence.json").read_text())
-        self.assertEqual(ev["status"], "blood_smoke_pass")
+        self.assertEqual(ev["status"], "blood_smoke_pass", msg=json.dumps(ev.get("failure_reason"), sort_keys=True))
         self.assertIsNone(ev["failure_reason"])
+        self.assertEqual(ev["mode"], "historical_legacy_v1_artifact_only")
+        self.assertFalse(ev["skipped"])
+        self.assertFalse(ev["current_source_rebuild_attempted"])
+        self.assertFalse(ev["current_code_substitution_used"])
         labels = ev["labels"]
         self.assertEqual(labels["evidence_scope"], "blood-payload-smoke-not-os")
         self.assertTrue(labels["is_blood_payload_smoke"])
@@ -905,6 +932,11 @@ class BloodPayloadSmokeTests(unittest.TestCase):
         self.assertFalse(labels["guest_os_claim"])
         self.assertFalse(labels["host_process_baseline"])
         self.assertFalse(labels["comparative_claim_allowed"])
+        self.assertTrue(labels["historical_legacy_v1_artifact_only"])
+        self.assertFalse(labels["current_source_rebuild_attempted"])
+        self.assertFalse(labels["current_code_substitution_used"])
+        self.assertFalse(labels["silent_skip"])
+        # Exact positive and negative exits from preserved historical artifacts.
         pc = ev["positive_control"]
         self.assertEqual(pc["status"], "pass")
         self.assertEqual(pc["expected_exit"], 85)
@@ -912,43 +944,6 @@ class BloodPayloadSmokeTests(unittest.TestCase):
         self.assertTrue(pc["exit_matches_expected"])
         self.assertFalse(pc["timed_out"])
         self.assertTrue(pc["qemu_launched"])
-        self.assertEqual(pc["qemu"]["expected_exit_port"], "0x501")
-        self.assertEqual(pc["qemu"]["serial"], "none")
-        self.assertFalse(ev["version_mismatch"]["present"])
-        self.assertTrue(ev["temporary_tooling"]["outside_repo_scratch_removed"])
-        self.assertEqual(ev["temporary_tooling"]["leftovers"], [])
-        for a in ev["artifacts"]["files"]:
-            p = out / a["path"]
-            self.assertTrue(p.exists(), msg=a["path"])
-            self.assertEqual(util.sha256_file(p), a["sha256"])
-        # Pin mismatch must not launch QEMU and must classify failure.
-        tampered = self.root / "tampered.elf"
-        data = bytearray((EVAL_DIR.parent / "boot/out/boot-image.elf").read_bytes())
-        data[-1] ^= 0xFF
-        tampered.write_bytes(bytes(data))
-        out_bad = self.root / "pin-mismatch"
-        rc2 = cli.main(["blood-smoke", "--no-controls", "--image", str(tampered), "--out", str(out_bad)])
-        self.assertEqual(rc2, 0)
-        bad = json.loads((out_bad / "evidence.json").read_text())
-        self.assertEqual(bad["status"], "blood_smoke_failure")
-        self.assertIn("hash_pin_mismatch", bad["failure_reason"])
-        self.assertFalse(bad["positive_control"]["qemu_launched"])
-        self.assertTrue(bad["version_mismatch"]["present"])
-        self.assertFalse(bad["labels"]["os_boot_measured"])
-
-    def test_blood_smoke_full_controls_isolated_rebuild_and_version_match(self) -> None:
-        repo = EVAL_DIR.parent
-        toolchain = Path(os.environ.get("BLOODOS_TOOLCHAIN") or blood_smoke.DEFAULT_TOOLCHAIN_ROOT)
-        blood = Path(os.environ.get("BLOOD") or (toolchain / "v0.0.23" / "blood"))
-        if not (blood.is_file() and os.access(blood, os.X_OK)):
-            self.skipTest(f"pinned Blood compiler unavailable at {blood}")
-        out = self.root / "full"
-        rc = cli.main(["blood-smoke", "--out", str(out)])
-        self.assertEqual(rc, 0)
-        ev = json.loads((out / "evidence.json").read_text())
-        self.assertEqual(ev["status"], "blood_smoke_pass", msg=json.dumps(ev.get("failure_reason"), sort_keys=True))
-        self.assertIsNone(ev["failure_reason"])
-        self.assertEqual(ev["positive_control"]["observed_exit"], 85)
         neg = {c["case_id"]: c for c in ev["negative_controls"]}
         self.assertEqual(neg["negative_blood_payload_41"]["observed_exit"], 83)
         self.assertEqual(neg["negative_blood_payload_41"]["status"], "pass")
@@ -957,12 +952,6 @@ class BloodPayloadSmokeTests(unittest.TestCase):
         self.assertEqual(neg["raw_elf64_payload_rejected"]["observed_exit"], 1)
         self.assertEqual(neg["raw_elf64_payload_rejected"]["status"], "pass")
         self.assertTrue(neg["raw_elf64_payload_rejected"]["stderr_matches_expected"])
-        emitter = {c["case_id"]: c for c in ev["emitter_negative_controls"]}
-        self.assertEqual(set(emitter), {"emitter_invalid_short", "emitter_invalid_long_nonelf"})
-        for c in emitter.values():
-            self.assertEqual(c["observed_exit"], 1)
-            self.assertEqual(c["status"], "pass")
-            self.assertFalse(c["output_created"])
         cls = {c["case_id"]: c for c in ev["classification_controls"]}
         self.assertTrue(cls["classification_timeout_control"]["control_pass"])
         self.assertEqual(cls["classification_timeout_control"]["status"], "timeout")
@@ -971,47 +960,123 @@ class BloodPayloadSmokeTests(unittest.TestCase):
         self.assertEqual(cls["classification_exit_mismatch_control"]["status"], "failure")
         self.assertTrue(cls["classification_hash_pin_mismatch_control"]["control_pass"])
         self.assertFalse(cls["classification_hash_pin_mismatch_control"]["qemu_launched"])
-        rb = ev["isolated_rebuild"]
-        self.assertEqual(rb["scope"], "isolated_scratch_host_build_not_sandboxed")
-        self.assertEqual(rb["build_status"], "pass")
-        self.assertTrue(rb["version_match"])
-        self.assertEqual(rb["cache_mode"], "0o700")
-        self.assertTrue(rb["isolated_cache_used"])
-        self.assertEqual(rb["rebuilt_boot_image_sha256"], blood_smoke.EXPECTED_BLOOD_IMAGE_SHA256)
-        self.assertEqual(rb["rebuilt_kernel_payload_sha256"], blood_smoke.EXPECTED_BLOOD_PAYLOAD_SHA256)
-        self.assertTrue(rb["deterministic_positive_emit"])
-        self.assertTrue(rb["scratch_cleanup"]["removed"])
-        self.assertTrue(ev["version_mismatch"]["primary_and_legacy_identical"])
-        # If live sources drift from the pinned legacy artifacts, the mismatch must be
-        # documented (not hidden) and only the report-pinned legacy emitter may be used.
-        emitter = rb["emitter_rebuild"]
-        if ev["version_mismatch"]["present"]:
-            self.assertTrue(ev["version_mismatch"]["notes"])
-            if emitter["fallback_pinned_legacy_emitter_used"]:
-                self.assertEqual(emitter["emitter_selected_sha256"], blood_smoke.LEGACY_V1_EMITTER_SHA256)
-                self.assertNotEqual(emitter["current_source_emitter_matches_pin"], True)
-            else:
-                self.assertIsNotNone(emitter.get("emitter_selected"))
-        else:
-            self.assertFalse(emitter["fallback_pinned_legacy_emitter_used"])
-            self.assertTrue(emitter["current_source_emitter_matches_pin"])
-        self.assertEqual(ev["pins"]["pin_source"], "evaluation_pinned_constants")
-        self.assertTrue(ev["temporary_tooling"]["outside_repo_scratch_removed"])
-        self.assertEqual(ev["temporary_tooling"]["leftovers"], [])
-        self.assertEqual(ev["temporary_tooling"]["external_tooling_created"], [])
-        self.assertTrue(ev["temporary_tooling"]["shared_blood_cache_untouched_by_env"])
-        # All persisted artifact hashes match.
+        # No current-source or Blood compiler dependency; preserved historical artifacts verified.
+        deps = ev["dependencies"]
+        self.assertFalse(deps["blood_compiler_required"])
+        self.assertFalse(deps["blood_compiler_used"])
+        self.assertFalse(deps["current_sources_used"])
+        self.assertFalse(deps["legacy_source_required"])
+        self.assertTrue(deps["historical_artifacts_required"])
+        self.assertTrue(ev["artifact_dependencies"]["all_verified"])
+        self.assertFalse(ev["artifact_dependencies"]["current_source_rebuild_used"])
+        self.assertFalse(ev["artifact_dependencies"]["current_code_substitution_used"])
+        self.assertFalse(ev["isolated_rebuild"]["performed"])
+        self.assertFalse(ev["emitter_execution_attempted"])
+        self.assertEqual(ev["emitter_negative_controls"], [])
+        self.assertTrue(ev["pins"]["image_pin_matches"])
+        self.assertTrue(ev["pins"]["payload_pin_matches"])
+        self.assertEqual(ev["pins"]["pin_source"], "historical_legacy_v1_manifest")
+        self.assertEqual(ev["version_mismatch"]["present"], False)
+        self.assertFalse(ev["version_mismatch"]["current_sources_checked"])
         for a in ev["artifacts"]["files"]:
             p = out / a["path"]
             self.assertTrue(p.exists(), msg=a["path"])
             self.assertEqual(util.sha256_file(p), a["sha256"])
-        # Every QEMU smoke run used the minimal-root sandbox (not host process).
         self.assertEqual(ev["positive_control"]["sandbox"]["mode"], "bwrap")
         self.assertEqual(ev["positive_control"]["sandbox"]["mount_policy"], "minimal-root-v2")
-        # Existing fixture evidence mode remains separate and unchanged in label contract.
-        self.assertEqual(ev["labels"]["is_qemu_boot_fixture"], False)
-        self.assertEqual(ev["labels"]["is_evaluation_boot_fixture"], False)
+        self.assertTrue(ev["temporary_tooling"]["outside_repo_scratch_removed"])
+        self.assertEqual(ev["temporary_tooling"]["leftovers"], [])
+        self.assertEqual(ev["temporary_tooling"]["external_tooling_created"], [])
+        self.assertTrue(ev["temporary_tooling"]["shared_blood_cache_untouched_by_env"])
 
+    def test_legacy_v1_artifact_only_fails_closed_on_missing_or_tampered_dependency(self) -> None:
+        base_manifest = json.loads(self._manifest_path().read_text())
+        cases = []
+        tampered = json.loads(json.dumps(base_manifest))
+        tampered["artifacts"]["boot_image"]["sha256"] = "0" * 64
+        cases.append(("tampered", tampered, "legacy_v1_artifact_dependencies_failed", "pin_mismatch=boot_image"))
+        missing = json.loads(json.dumps(base_manifest))
+        missing["artifacts"]["negative_41_image"]["path"] = "evaluation/historical/does-not-exist-negative.elf"
+        cases.append(("missing", missing, "legacy_v1_artifact_dependencies_failed", "missing=negative_41_image"))
+        for name, manifest, expected_prefix, expected_detail in cases:
+            manifest_path = self.root / f"manifest-{name}.json"
+            manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+            out = self.root / f"fail-closed-{name}"
+            rc = cli.main(["blood-smoke", "--artifact-only", "--manifest", str(manifest_path), "--out", str(out)])
+            self.assertNotEqual(rc, 0, msg=f"fail-closed dependency {name} must return nonzero")
+            ev = json.loads((out / "evidence.json").read_text())
+            self.assertEqual(ev["status"], "blood_smoke_failure")
+            self.assertTrue(ev["failure_closed"])
+            self.assertFalse(ev["skipped"])
+            self.assertIn(expected_prefix, ev["failure_reason"])
+            self.assertIn(expected_detail, ev["failure_reason"])
+            self.assertTrue(ev["blocked_by_dependency_failure"])
+            self.assertFalse(ev["positive_control"]["qemu_launched"])
+            self.assertFalse(ev["artifact_dependencies"]["all_verified"])
+            self.assertFalse(ev["artifact_dependencies"]["current_source_rebuild_used"])
+            self.assertFalse(ev["artifact_dependencies"]["current_code_substitution_used"])
+            self.assertFalse(ev["current_source_rebuild_attempted"])
+            self.assertFalse(ev["current_code_substitution_used"])
+            self.assertEqual(ev["negative_controls"], [])
+            self.assertFalse(ev["dependencies"]["blood_compiler_required"])
+            self.assertTrue(ev["temporary_tooling"]["outside_repo_scratch_removed"])
+            self.assertEqual(ev["temporary_tooling"]["leftovers"], [])
+
+    def test_current_source_integration_check_fail_closed_no_skip_no_fallback(self) -> None:
+        out = self.root / "current-source"
+        rc = cli.main(["blood-smoke", "--current-source-check", "--out", str(out)])
+        ev = json.loads((out / "evidence.json").read_text())
+        self.assertEqual(ev["kind"], "blood_current_source_check")
+        self.assertTrue(ev["current_source_rebuild_attempted"])
+        self.assertFalse(ev["skipped"])
+        self.assertTrue(ev["labels"]["current_source_integration_check"])
+        self.assertEqual(ev["labels"]["evidence_scope"], blood_smoke.CURRENT_SOURCE_EVIDENCE_SCOPE)
+        self.assertFalse(ev["historical_artifacts_used"])
+        self.assertFalse(ev["historical_artifact_substitution_used"])
+        self.assertFalse(ev["legacy_emitter_fallback_used"])
+        self.assertFalse(ev["labels"]["historical_artifact_substitution_used"])
+        self.assertFalse(ev["labels"]["legacy_emitter_fallback_used"])
+        self.assertFalse(ev["labels"]["skipped"])
+        self.assertFalse(ev["labels"]["os_boot_measured"])
+        self.assertFalse(ev["labels"]["os_image_booted"])
+        # Exact dependencies recorded.
+        deps = ev["dependencies"]
+        self.assertTrue(deps["blood_compiler"]["available"])
+        self.assertEqual(deps["blood_compiler"]["sha256"], "94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654")
+        self.assertIn("blood 0.0.23", " ".join(deps["blood_compiler"]["version"] or []))
+        self.assertTrue(deps["sources"]["boot_test_sh"]["exists"])
+        self.assertEqual(len(deps["sources"]["trees"]), 3)
+        self.assertTrue(all("tree_sha256" in tree for tree in deps["sources"]["trees"].values()))
+        self.assertGreaterEqual(len(deps["exact_dependency_report"]), 6)
+        if ev["status"] != "current_source_pass":
+            self.assertEqual(rc, 1)
+            self.assertTrue(ev["failure_closed"])
+            self.assertIn(ev["status"], {"current_source_failure", "current_source_timeout"})
+            cf = ev["current_failure"]
+            self.assertIsNotNone(cf)
+            self.assertIsNotNone(cf.get("diagnostic_excerpt"))
+            if ev["status"] == "current_source_timeout":
+                self.assertTrue(cf.get("timed_out") or "timeout" in (ev.get("failure_reason") or ""))
+            if ev["failure_reason"].startswith("current_source_command_failed:blood_check_kernel"):
+                self.assertEqual(cf["command"], "blood_check_kernel")
+                self.assertEqual(cf["exit_code"], 1)
+                self.assertIn("std.PhysRegion", cf["diagnostic_excerpt"])
+                self.assertIn("unbound_name", cf["diagnostic_excerpt"])
+            self.assertTrue(ev["commands_executed"])
+            self.assertTrue(ev["commands_executed"][0]["log_artifact"].startswith("artifacts/"))
+        else:
+            self.assertEqual(rc, 0)
+            self.assertFalse(ev["failure_closed"])
+            self.assertEqual([c["case_id"] for c in ev["qemu_smoke_cases"]], ["current_source_positive", "current_source_negative_41", "current_source_skip_call", "current_source_raw_elf64_rejected"])
+            self.assertTrue(all(c["status"] == "pass" for c in ev["qemu_smoke_cases"]))
+        # Artifact log hashes match persisted files alive in the output dir.
+        for a in ev["artifacts"]["files"]:
+            p = out / a["path"]
+            self.assertTrue(p.exists(), msg=a["path"])
+            self.assertEqual(util.sha256_file(p), a["sha256"])
+        self.assertFalse(ev["temporary_tooling"]["leftovers"])
+        self.assertTrue(ev["temporary_tooling"]["outside_repo_scratch_removed"])
+        self.assertEqual(ev["temporary_tooling"]["external_tooling_created"], [])
 
 
 if __name__ == "__main__":

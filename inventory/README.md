@@ -67,10 +67,14 @@ Authentication chain:
   (`verify_external_trust.py`) call `validate_baseline_scope` against fixed constants:
   exact target 26.04.1 amd64, four suites, four components, `binary-amd64/Packages.xz` +
   `source/Sources.xz`, and exact 48 file/media path bindings (including the five
-  unsigned manifest/list side files). A lock missing a suite/index, duplicating or
-  substituting entries/bindings, or adding unexpected paths is rejected before success.
-  Recorded bindings/evidence: `trust/scope-evidence.json`; regression tests:
-  `ScopeEnforcementTests` in `tests/test_inventory.py`.
+  unsigned manifest/list side files). Programmatic `fetch_primary.bootstrap(lock)`
+  preflights the same fixed scope before any keyring copy, directory creation, network
+  download, or lock write; `make_spec()` carries the fixed expected bindings so valid
+  bootstrap seeds still pass and work offline. A lock missing a suite/index,
+  duplicating or substituting entries/bindings, or adding unexpected paths is rejected
+  before success or writes/downloads. Recorded bindings/evidence:
+  `trust/scope-evidence.json`; regression tests: `ScopeEnforcementTests` in
+  `tests/test_inventory.py`.
 - Archive metadata (`InRelease`, signed `Release` body, and indexes checked against its
   checksums) and the detached CD checksum signature are cryptographically authenticated.
   `SHA256SUMS.gpg` is itself hash-locked by the repo-local lock, then verified over

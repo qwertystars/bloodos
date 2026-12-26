@@ -37,6 +37,14 @@
       "resolute-backports"
     ]
   },
+  "bootstrap_preflight": {
+    "ordering": "fetch_primary.bootstrap(lock) calls validate_baseline_scope(lock) before keyring directory/copy, network download, or lock write",
+    "valid_seed": "make_spec() declares fixed planned entry bindings and passes validate_baseline_scope; bootstrap(make_spec()) works offline with no network/writes",
+    "virtual_network_regression": [
+      "test_bootstrap_rejects_invalid_scope_before_network_or_writes",
+      "test_valid_make_spec_bootstrap_works_offline_without_writes_or_network"
+    ]
+  },
   "caveats": "Manifest/list side files remain unsigned and lock-only; host OS ubuntu-keyring/dpkg provenance anchor and its limits remain as documented in PROVENANCE.md, GAPS.md and trust/external-anchor.json.",
   "enforced_by": [
     {
@@ -345,7 +353,7 @@
       "status": "verified",
       "suites": 4
     },
-    "duration_seconds": 108.667,
+    "duration_seconds": 90.254,
     "explicit_external_trust": {
       "archive_inrelease_count": 4,
       "full_repo_chain_files_checked": 48,
@@ -354,7 +362,7 @@
       "unsigned_lock_only_side_files": 5
     },
     "status": "passed",
-    "tests_run": 33
+    "tests_run": 35
   },
   "regression_tests": [
     "test_real_lock_passes_scope_validation",
@@ -363,7 +371,9 @@
     "test_duplicate_suite_component_index_media_and_file_entries_rejected",
     "test_substituted_bindings_and_unexpected_paths_rejected",
     "test_incomplete_side_file_lists_rejected",
-    "test_duplicate_json_keys_in_lock_file_rejected"
+    "test_duplicate_json_keys_in_lock_file_rejected",
+    "test_bootstrap_rejects_invalid_scope_before_network_or_writes",
+    "test_valid_make_spec_bootstrap_works_offline_without_writes_or_network"
   ],
   "rejected_shadow_cases": [
     "missing or extra suite",
@@ -372,7 +382,8 @@
     "substituted suite/component/kind/name/architecture/target/index/media bindings",
     "unexpected lock file paths or substituted media paths",
     "incomplete manifest/list side-file lists or file entries",
-    "duplicate JSON object keys in the lock file"
+    "duplicate JSON object keys in the lock file",
+    "programmatic bootstrap(lock) invalid scope rejected before keyring copy/network download/writes"
   ],
   "schema": 1,
   "scope_source": "inventory/scripts/fetch_primary.py constants EXPECTED_TARGET, SUITES, COMPONENTS, INDEXES, CD_FILES and planned_entries(); not scope supplied by sources.lock.json",

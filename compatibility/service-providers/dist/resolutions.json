@@ -1,0 +1,1262 @@
+{
+  "description": "Resolution of baseline unresolved service Exec paths and config-fragment-link target.",
+  "schema": 1,
+  "targets": [
+    {
+      "absence_evidence": {
+        "candidate_payloads_checked": [
+          {
+            "has_target_path": false,
+            "inventory_id": "kmod|34.2-2ubuntu2|amd64",
+            "package": "kmod"
+          }
+        ],
+        "contents_index_available": false,
+        "note": "The snapshot has no Contents index, so path-level absence across all archive packages is not proven; only selected/candidate payload membership or absence is proven.",
+        "path_proven_absent_from_archive": false,
+        "proven_absent_scope": "candidate kmod payload lacks /etc/modules; global archive absence unproven without Contents",
+        "selected_payload_has_path": false
+      },
+      "activation_context": "conditional_site_local_unresolved",
+      "candidate_providers": [
+        {
+          "candidate_inventory_id": "kmod|34.2-2ubuntu2|amd64",
+          "candidate_inventory_record_sha256": "2f54fc844637e0c0e882a83a897ab047b85e039f4453b2200dddc51424d6bf61",
+          "candidate_package": "kmod",
+          "candidate_source": {
+            "explicit": false,
+            "id": "kmod|34.2-2ubuntu2",
+            "name": "kmod",
+            "version": "34.2-2ubuntu2"
+          },
+          "candidate_version": "34.2-2ubuntu2",
+          "direct_target_payload_entry": null,
+          "matched": false,
+          "matched_payload": null,
+          "relation_evidence": {
+            "direct_package_relations": [],
+            "source_chain_relations": [
+              {
+                "alternative": "libkmod2",
+                "clause": "libkmod2",
+                "relation_field": "Depends",
+                "relation_term": "libkmod2",
+                "relation_term_inventory_id": "libkmod2|34.2-2ubuntu2|amd64",
+                "relation_term_package": "libkmod2",
+                "relation_term_source": {
+                  "explicit": false,
+                  "id": "kmod|34.2-2ubuntu2",
+                  "name": "kmod",
+                  "version": "34.2-2ubuntu2"
+                },
+                "selected_inventory_id": "udev|259.9-0ubuntu0.1|amd64",
+                "selected_package": "udev",
+                "source_shared_with_provider": true
+              }
+            ]
+          },
+          "resolution_steps": [],
+          "resolved_payload_path": null,
+          "resolved_payload_sha256": null,
+          "resolved_payload_type": null,
+          "roles": [
+            "config-link-candidate",
+            "exec-provider"
+          ]
+        }
+      ],
+      "conditional_activation": false,
+      "conditions": [],
+      "evidence_notes": [
+        "Baseline systemd payload ships /etc/modules-load.d/modules.conf -> ../modules; candidate kmod payload contains no /etc/modules. Without a Contents index, absence from every other archive package is not proven; treat the target as site-local/unresolved rather than proven absent."
+      ],
+      "kind": "config_link",
+      "notes": null,
+      "proven_absent_from_archive": false,
+      "provider_inventory_ids": [],
+      "referencing_services": [
+        {
+          "bytes": 0,
+          "fragment_type": "modules-load",
+          "link_target": "../modules",
+          "resolved_target": "/etc/modules",
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_kind": "config-fragment-link",
+          "service_package": "systemd",
+          "service_path": "/etc/modules-load.d/modules.conf",
+          "sha256": null
+        }
+      ],
+      "residual": "Conditional/admin-created or site-local path; no packaged provider payload proven. Not marked proven absent because no Contents index exists.",
+      "status": "conditional_site_local_unresolved",
+      "target_path": "/etc/modules"
+    },
+    {
+      "absence_evidence": {
+        "contents_index_available": false,
+        "note": "The snapshot has no Contents index, so path-level absence across all archive packages is not proven; only selected/candidate payload membership or absence is proven.",
+        "path_proven_absent_from_archive": false,
+        "proven_absent_scope": null
+      },
+      "activation_context": "unconditional_provider_payload",
+      "candidate_providers": [
+        {
+          "candidate_inventory_id": "procps|2:4.0.4-9ubuntu1|amd64",
+          "candidate_inventory_record_sha256": "906f93828fcfc2da2fae581043fcfcd68dadc252ab2d754eca0ec603db4222d9",
+          "candidate_package": "procps",
+          "candidate_source": {
+            "explicit": false,
+            "id": "procps|2:4.0.4-9ubuntu1",
+            "name": "procps",
+            "version": "2:4.0.4-9ubuntu1"
+          },
+          "candidate_version": "2:4.0.4-9ubuntu1",
+          "direct_target_payload_entry": null,
+          "matched": true,
+          "matched_payload": {
+            "inventory_id": "procps|2:4.0.4-9ubuntu1|amd64",
+            "link_target": null,
+            "mode": "0755",
+            "package": "procps",
+            "path": "/usr/bin/kill",
+            "sha256": "a69ef60bd986f87f10b84e6b1648d5d52b50ce6dab4213687a7286a835b442f3",
+            "size": 22992,
+            "source": "provider",
+            "type": "regular"
+          },
+          "relation_evidence": {
+            "direct_package_relations": [
+              {
+                "alternative": "procps",
+                "clause": "procps",
+                "match_kind": "package",
+                "matched_name": "procps",
+                "relation_field": "Depends",
+                "selected_inventory_id": "gdm3|50.3-0ubuntu0.2|amd64",
+                "selected_package": "gdm3"
+              }
+            ],
+            "source_chain_relations": []
+          },
+          "resolution_steps": [
+            {
+              "action": "symlink_prefix",
+              "inventory_id": "base-files|14ubuntu6.3|amd64",
+              "link_target": "usr/bin",
+              "mode": "0777",
+              "package": "base-files",
+              "path": "/bin",
+              "source": "baseline",
+              "type": "symlink"
+            }
+          ],
+          "resolved_payload_path": "/usr/bin/kill",
+          "resolved_payload_sha256": "a69ef60bd986f87f10b84e6b1648d5d52b50ce6dab4213687a7286a835b442f3",
+          "resolved_payload_type": "regular",
+          "roles": [
+            "exec-provider"
+          ]
+        }
+      ],
+      "conditional_activation": false,
+      "conditions": [],
+      "evidence_notes": [
+        "Payload path resolved from hash-verified provider .deb(s) and baseline path context."
+      ],
+      "kind": "exec",
+      "notes": "Referenced by gdm.service ExecReload; baseline base-files merges /bin -> usr/bin.",
+      "proven_absent_from_archive": false,
+      "provider_inventory_ids": [
+        "procps|2:4.0.4-9ubuntu1|amd64"
+      ],
+      "referencing_services": [
+        {
+          "baseline_reference": {
+            "exec_path": "/bin/kill",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "gdm3|50.3-0ubuntu0.2|amd64",
+            "service_kind": "systemd-unit",
+            "service_package": "gdm3",
+            "service_path": "/usr/lib/systemd/system/gdm.service"
+          },
+          "bytes": 1185,
+          "conditions": {},
+          "description": "GNOME Display Manager",
+          "exec_path": "/bin/kill",
+          "exec_paths": [
+            "/bin/kill",
+            "/usr/sbin/gdm3",
+            "/usr/share/gdm/generate-config"
+          ],
+          "exec_start": [
+            "/usr/sbin/gdm3"
+          ],
+          "failure_ignored_exec_prefix": false,
+          "link_target": null,
+          "service_inventory_id": "gdm3|50.3-0ubuntu0.2|amd64",
+          "service_kind": "systemd-unit",
+          "service_package": "gdm3",
+          "service_path": "/usr/lib/systemd/system/gdm.service",
+          "sha256": "922b26169adba30c6ad3104dec0623d047203465da9469cda4d41661127a3516",
+          "unit_name": "gdm.service"
+        }
+      ],
+      "residual": null,
+      "status": "resolved_provider_payload",
+      "target_path": "/bin/kill"
+    },
+    {
+      "absence_evidence": {
+        "candidate_payloads_checked": [],
+        "contents_index_available": false,
+        "inventory_binary_package_records_for_initscripts": [],
+        "note": "The snapshot has no Contents index, so path-level absence across all archive packages is not proven; only selected/candidate payload membership or absence is proven.",
+        "path_proven_absent_from_archive": false,
+        "proven_absent_scope": "no binary package named initscripts in snapshot binary index; file ownership across all archive packages unproven without Contents",
+        "selected_payload_has_path": false,
+        "source_declarations": {
+          "sysvinit|3.15-5ubuntu1": {
+            "binary_field": "sysvinit-core, sysvinit-utils, sysv-rc, initscripts, bootlogd",
+            "binary_record_in_inventory": false,
+            "declares_initscripts": true,
+            "origins": [
+              {
+                "component": "main",
+                "directory": "pool/main/s/sysvinit",
+                "section": "admin",
+                "suite": "resolute"
+              }
+            ],
+            "package": "sysvinit",
+            "source_id": "sysvinit|3.15-5ubuntu1",
+            "version": "3.15-5ubuntu1"
+          }
+        }
+      },
+      "activation_context": "conditional_admin_created",
+      "candidate_providers": [],
+      "conditional_activation": true,
+      "conditions": [
+        {
+          "conditions": {
+            "ConditionFileIsExecutable": [
+              "/etc/rc.local"
+            ]
+          },
+          "failure_ignored_exec_prefix": false,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_path": "/usr/lib/systemd/system/rc-local.service"
+        }
+      ],
+      "evidence_notes": [
+        "rc-local.service gates ExecStart on ConditionFileIsExecutable=/etc/rc.local; no binary package in the snapshot inventory provides initscripts (source sysvinit lists that binary, but no binary record exists), and no selected package contains /etc/rc.local. It is an optional admin-created site hook, not a package payload dependency."
+      ],
+      "kind": "exec",
+      "notes": null,
+      "proven_absent_from_archive": false,
+      "provider_inventory_ids": [],
+      "referencing_services": [
+        {
+          "baseline_reference": {
+            "exec_path": "/etc/rc.local",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+            "service_kind": "systemd-unit",
+            "service_package": "systemd",
+            "service_path": "/usr/lib/systemd/system/rc-local.service"
+          },
+          "bytes": 731,
+          "conditions": {
+            "ConditionFileIsExecutable": [
+              "/etc/rc.local"
+            ]
+          },
+          "description": "/etc/rc.local Compatibility",
+          "exec_path": "/etc/rc.local",
+          "exec_paths": [
+            "/etc/rc.local"
+          ],
+          "exec_start": [
+            "/etc/rc.local start"
+          ],
+          "failure_ignored_exec_prefix": false,
+          "link_target": null,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_kind": "systemd-unit",
+          "service_package": "systemd",
+          "service_path": "/usr/lib/systemd/system/rc-local.service",
+          "sha256": "76b9c90a0a7b25cd7c09793a62a811c3876358bd1c4b4330d661332fadeb0144",
+          "unit_name": "rc-local.service"
+        }
+      ],
+      "residual": "Conditional/admin-created or site-local path; no packaged provider payload proven. Not marked proven absent because no Contents index exists.",
+      "status": "conditional_admin_created",
+      "target_path": "/etc/rc.local"
+    },
+    {
+      "absence_evidence": {
+        "contents_index_available": false,
+        "note": "The snapshot has no Contents index, so path-level absence across all archive packages is not proven; only selected/candidate payload membership or absence is proven.",
+        "path_proven_absent_from_archive": false,
+        "proven_absent_scope": null
+      },
+      "activation_context": "unconditional_provider_payload",
+      "candidate_providers": [
+        {
+          "candidate_inventory_id": "gjs|1.88.0-1|amd64",
+          "candidate_inventory_record_sha256": "8c924cc4391e9899ac9d97e1955e1a9635a88a37c54f696e03f80a4c50a34638",
+          "candidate_package": "gjs",
+          "candidate_source": {
+            "explicit": false,
+            "id": "gjs|1.88.0-1",
+            "name": "gjs",
+            "version": "1.88.0-1"
+          },
+          "candidate_version": "1.88.0-1",
+          "direct_target_payload_entry": {
+            "link_target": "gjs-console",
+            "mode": "0777",
+            "path": "/usr/bin/gjs",
+            "sha256": null,
+            "size": 0,
+            "type": "symlink"
+          },
+          "matched": true,
+          "matched_payload": {
+            "inventory_id": "gjs|1.88.0-1|amd64",
+            "link_target": null,
+            "mode": "0755",
+            "package": "gjs",
+            "path": "/usr/bin/gjs-console",
+            "sha256": "afa278afb2d28735dcd4fd65ba29afbc2c39f1ead19b9eb2b4bc00ada5923d4c",
+            "size": 23256,
+            "source": "provider",
+            "type": "regular"
+          },
+          "relation_evidence": {
+            "direct_package_relations": [
+              {
+                "alternative": "gjs (>= 1.87.1)",
+                "clause": "gjs (>= 1.87.1)",
+                "match_kind": "package",
+                "matched_name": "gjs",
+                "relation_field": "Depends",
+                "selected_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+                "selected_package": "gnome-shell"
+              }
+            ],
+            "source_chain_relations": [
+              {
+                "alternative": "libgjs0 (>= 1.87.1)",
+                "clause": "libgjs0 (>= 1.87.1)",
+                "relation_field": "Depends",
+                "relation_term": "libgjs0",
+                "relation_term_inventory_id": "libgjs0|1.88.0-1|amd64",
+                "relation_term_package": "libgjs0",
+                "relation_term_source": {
+                  "explicit": false,
+                  "id": "gjs|1.88.0-1",
+                  "name": "gjs",
+                  "version": "1.88.0-1"
+                },
+                "selected_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+                "selected_package": "gnome-shell",
+                "source_shared_with_provider": true
+              }
+            ]
+          },
+          "resolution_steps": [
+            {
+              "action": "symlink",
+              "inventory_id": "gjs|1.88.0-1|amd64",
+              "link_target": "gjs-console",
+              "mode": "0777",
+              "package": "gjs",
+              "path": "/usr/bin/gjs",
+              "source": "provider",
+              "type": "symlink"
+            }
+          ],
+          "resolved_payload_path": "/usr/bin/gjs-console",
+          "resolved_payload_sha256": "afa278afb2d28735dcd4fd65ba29afbc2c39f1ead19b9eb2b4bc00ada5923d4c",
+          "resolved_payload_type": "regular",
+          "roles": [
+            "dbus-activation-provider",
+            "exec-provider"
+          ]
+        }
+      ],
+      "conditional_activation": false,
+      "conditions": [],
+      "evidence_notes": [
+        "Payload path resolved from hash-verified provider .deb(s) and baseline path context."
+      ],
+      "kind": "exec",
+      "notes": "Referenced by gnome-shell session D-Bus activation services; gjs payload provides symlink /usr/bin/gjs -> gjs-console.",
+      "proven_absent_from_archive": false,
+      "provider_inventory_ids": [
+        "gjs|1.88.0-1|amd64"
+      ],
+      "referencing_services": [
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/bin/gjs",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+            "service_kind": "dbus-service",
+            "service_package": "gnome-shell",
+            "service_path": "/usr/share/dbus-1/services/org.gnome.ScreenSaver.service"
+          },
+          "bus": "session",
+          "bytes": 109,
+          "exec": "/usr/bin/gjs -m /usr/share/gnome-shell/org.gnome.ScreenSaver",
+          "exec_path": "/usr/bin/gjs",
+          "link_target": null,
+          "name": "org.gnome.ScreenSaver",
+          "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+          "service_kind": "dbus-service",
+          "service_package": "gnome-shell",
+          "service_path": "/usr/share/dbus-1/services/org.gnome.ScreenSaver.service",
+          "sha256": "b6001fd9e0a7dddc530f805d1b23284cba47fe9246635f032a3140a6127fb509",
+          "systemd_service": null
+        },
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/bin/gjs",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+            "service_kind": "dbus-service",
+            "service_package": "gnome-shell",
+            "service_path": "/usr/share/dbus-1/services/org.gnome.Shell.Extensions.service"
+          },
+          "bus": "session",
+          "bytes": 119,
+          "exec": "/usr/bin/gjs -m /usr/share/gnome-shell/org.gnome.Shell.Extensions",
+          "exec_path": "/usr/bin/gjs",
+          "link_target": null,
+          "name": "org.gnome.Shell.Extensions",
+          "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+          "service_kind": "dbus-service",
+          "service_package": "gnome-shell",
+          "service_path": "/usr/share/dbus-1/services/org.gnome.Shell.Extensions.service",
+          "sha256": "bcda5fa3f55487b6b8c8983a1b6770d71f714e2aaf5ed9b9132f4247623bf1f0",
+          "systemd_service": null
+        },
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/bin/gjs",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+            "service_kind": "dbus-service",
+            "service_package": "gnome-shell",
+            "service_path": "/usr/share/dbus-1/services/org.gnome.Shell.Notifications.service"
+          },
+          "bus": "session",
+          "bytes": 125,
+          "exec": "/usr/bin/gjs -m /usr/share/gnome-shell/org.gnome.Shell.Notifications",
+          "exec_path": "/usr/bin/gjs",
+          "link_target": null,
+          "name": "org.gnome.Shell.Notifications",
+          "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+          "service_kind": "dbus-service",
+          "service_package": "gnome-shell",
+          "service_path": "/usr/share/dbus-1/services/org.gnome.Shell.Notifications.service",
+          "sha256": "6c9bfcf6686bef18bee8cf16d6e8e7e57ff5e64a01693a4ecab514d0ac9c5132",
+          "systemd_service": null
+        },
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/bin/gjs",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+            "service_kind": "dbus-service",
+            "service_package": "gnome-shell",
+            "service_path": "/usr/share/dbus-1/services/org.gnome.Shell.Screencast.service"
+          },
+          "bus": "session",
+          "bytes": 119,
+          "exec": "/usr/bin/gjs -m /usr/share/gnome-shell/org.gnome.Shell.Screencast",
+          "exec_path": "/usr/bin/gjs",
+          "link_target": null,
+          "name": "org.gnome.Shell.Screencast",
+          "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+          "service_kind": "dbus-service",
+          "service_package": "gnome-shell",
+          "service_path": "/usr/share/dbus-1/services/org.gnome.Shell.Screencast.service",
+          "sha256": "453dc9424bd9b6dded66dff585b2f0bd46f82015203061b013870ebc6266160e",
+          "systemd_service": null
+        }
+      ],
+      "residual": null,
+      "status": "resolved_provider_payload",
+      "target_path": "/usr/bin/gjs"
+    },
+    {
+      "absence_evidence": {
+        "contents_index_available": false,
+        "note": "The snapshot has no Contents index, so path-level absence across all archive packages is not proven; only selected/candidate payload membership or absence is proven.",
+        "path_proven_absent_from_archive": false,
+        "proven_absent_scope": null
+      },
+      "activation_context": "unconditional_provider_payload",
+      "candidate_providers": [
+        {
+          "candidate_inventory_id": "gnome-shell-extension-prefs|50.1-0ubuntu1.5|amd64",
+          "candidate_inventory_record_sha256": "5eba079e6af0bb60e9c8abf532f7596c44069fab5656859fe8f74d1a395c977c",
+          "candidate_package": "gnome-shell-extension-prefs",
+          "candidate_source": {
+            "explicit": false,
+            "id": "gnome-shell|50.1-0ubuntu1.5",
+            "name": "gnome-shell",
+            "version": "50.1-0ubuntu1.5"
+          },
+          "candidate_version": "50.1-0ubuntu1.5",
+          "direct_target_payload_entry": {
+            "link_target": null,
+            "mode": "0755",
+            "path": "/usr/bin/gnome-extensions-app",
+            "sha256": "0dce225f843661f9073b22948a26a0726c05bdcd812a07ed364639e80d2e8f3b",
+            "size": 75,
+            "type": "regular"
+          },
+          "matched": true,
+          "matched_payload": {
+            "inventory_id": "gnome-shell-extension-prefs|50.1-0ubuntu1.5|amd64",
+            "link_target": null,
+            "mode": "0755",
+            "package": "gnome-shell-extension-prefs",
+            "path": "/usr/bin/gnome-extensions-app",
+            "sha256": "0dce225f843661f9073b22948a26a0726c05bdcd812a07ed364639e80d2e8f3b",
+            "size": 75,
+            "source": "provider",
+            "type": "regular"
+          },
+          "relation_evidence": {
+            "direct_package_relations": [
+              {
+                "alternative": "gnome-shell-extension-prefs",
+                "clause": "gnome-shell-extension-prefs",
+                "match_kind": "package",
+                "matched_name": "gnome-shell-extension-prefs",
+                "relation_field": "Suggests",
+                "selected_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+                "selected_package": "gnome-shell"
+              }
+            ],
+            "source_chain_relations": [
+              {
+                "alternative": "gnome-shell (>= 50~alpha)",
+                "clause": "gnome-shell (>= 50~alpha)",
+                "relation_field": "Depends",
+                "relation_term": "gnome-shell",
+                "relation_term_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+                "relation_term_package": "gnome-shell",
+                "relation_term_source": {
+                  "explicit": false,
+                  "id": "gnome-shell|50.1-0ubuntu1.5",
+                  "name": "gnome-shell",
+                  "version": "50.1-0ubuntu1.5"
+                },
+                "selected_inventory_id": "gdm3|50.3-0ubuntu0.2|amd64",
+                "selected_package": "gdm3",
+                "source_shared_with_provider": true
+              },
+              {
+                "alternative": "gnome-shell (>= 50~)",
+                "clause": "gnome-shell (>= 50~)",
+                "relation_field": "Depends",
+                "relation_term": "gnome-shell",
+                "relation_term_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+                "relation_term_package": "gnome-shell",
+                "relation_term_source": {
+                  "explicit": false,
+                  "id": "gnome-shell|50.1-0ubuntu1.5",
+                  "name": "gnome-shell",
+                  "version": "50.1-0ubuntu1.5"
+                },
+                "selected_inventory_id": "gnome-session|50.1-0ubuntu0.2|all",
+                "selected_package": "gnome-session",
+                "source_shared_with_provider": true
+              },
+              {
+                "alternative": "gnome-shell-common (= 50.1-0ubuntu1.5)",
+                "clause": "gnome-shell-common (= 50.1-0ubuntu1.5)",
+                "relation_field": "Depends",
+                "relation_term": "gnome-shell-common",
+                "relation_term_inventory_id": "gnome-shell-common|50.1-0ubuntu1.5|all",
+                "relation_term_package": "gnome-shell-common",
+                "relation_term_source": {
+                  "explicit": false,
+                  "id": "gnome-shell|50.1-0ubuntu1.5",
+                  "name": "gnome-shell",
+                  "version": "50.1-0ubuntu1.5"
+                },
+                "selected_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+                "selected_package": "gnome-shell",
+                "source_shared_with_provider": true
+              },
+              {
+                "alternative": "gnome-shell (>= 48~)",
+                "clause": "gnome-shell (>= 48~) | budgie-desktop (>= 10.7.2-0.1~)",
+                "relation_field": "Recommends",
+                "relation_term": "gnome-shell",
+                "relation_term_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+                "relation_term_package": "gnome-shell",
+                "relation_term_source": {
+                  "explicit": false,
+                  "id": "gnome-shell|50.1-0ubuntu1.5",
+                  "name": "gnome-shell",
+                  "version": "50.1-0ubuntu1.5"
+                },
+                "selected_inventory_id": "xdg-desktop-portal-gnome|50.0-0ubuntu1|amd64",
+                "selected_package": "xdg-desktop-portal-gnome",
+                "source_shared_with_provider": true
+              }
+            ]
+          },
+          "resolution_steps": [],
+          "resolved_payload_path": "/usr/bin/gnome-extensions-app",
+          "resolved_payload_sha256": "0dce225f843661f9073b22948a26a0726c05bdcd812a07ed364639e80d2e8f3b",
+          "resolved_payload_type": "regular",
+          "roles": [
+            "exec-provider",
+            "gnome-shell-suggested"
+          ]
+        }
+      ],
+      "conditional_activation": false,
+      "conditions": [],
+      "evidence_notes": [
+        "Payload path resolved from hash-verified provider .deb(s) and baseline path context."
+      ],
+      "kind": "exec",
+      "notes": "Referenced by org.gnome.Extensions.service; same source/version as selected gnome-shell.",
+      "proven_absent_from_archive": false,
+      "provider_inventory_ids": [
+        "gnome-shell-extension-prefs|50.1-0ubuntu1.5|amd64"
+      ],
+      "referencing_services": [
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/bin/gnome-extensions-app",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+            "service_kind": "dbus-service",
+            "service_package": "gnome-shell",
+            "service_path": "/usr/share/dbus-1/services/org.gnome.Extensions.service"
+          },
+          "bus": "session",
+          "bytes": 100,
+          "exec": "/usr/bin/gnome-extensions-app --gapplication-service",
+          "exec_path": "/usr/bin/gnome-extensions-app",
+          "link_target": null,
+          "name": "org.gnome.Extensions",
+          "service_inventory_id": "gnome-shell|50.1-0ubuntu1.5|amd64",
+          "service_kind": "dbus-service",
+          "service_package": "gnome-shell",
+          "service_path": "/usr/share/dbus-1/services/org.gnome.Extensions.service",
+          "sha256": "7c80fe4e6edb039e4078add070fb30a35238119319ac190f5252fe6df9f5bc80",
+          "systemd_service": null
+        }
+      ],
+      "residual": null,
+      "status": "resolved_provider_payload",
+      "target_path": "/usr/bin/gnome-extensions-app"
+    },
+    {
+      "absence_evidence": {
+        "contents_index_available": false,
+        "note": "The snapshot has no Contents index, so path-level absence across all archive packages is not proven; only selected/candidate payload membership or absence is proven.",
+        "path_proven_absent_from_archive": false,
+        "proven_absent_scope": null
+      },
+      "activation_context": "conditional_provider_payload",
+      "candidate_providers": [
+        {
+          "candidate_inventory_id": "kmod|34.2-2ubuntu2|amd64",
+          "candidate_inventory_record_sha256": "2f54fc844637e0c0e882a83a897ab047b85e039f4453b2200dddc51424d6bf61",
+          "candidate_package": "kmod",
+          "candidate_source": {
+            "explicit": false,
+            "id": "kmod|34.2-2ubuntu2",
+            "name": "kmod",
+            "version": "34.2-2ubuntu2"
+          },
+          "candidate_version": "34.2-2ubuntu2",
+          "direct_target_payload_entry": {
+            "link_target": null,
+            "mode": "0755",
+            "path": "/usr/bin/kmod",
+            "sha256": "6edf62330978627d75d8de7e903f243b6ba765f8b54baa914ec83e21cd85bdc7",
+            "size": 174472,
+            "type": "regular"
+          },
+          "matched": true,
+          "matched_payload": {
+            "inventory_id": "kmod|34.2-2ubuntu2|amd64",
+            "link_target": null,
+            "mode": "0755",
+            "package": "kmod",
+            "path": "/usr/bin/kmod",
+            "sha256": "6edf62330978627d75d8de7e903f243b6ba765f8b54baa914ec83e21cd85bdc7",
+            "size": 174472,
+            "source": "provider",
+            "type": "regular"
+          },
+          "relation_evidence": {
+            "direct_package_relations": [],
+            "source_chain_relations": [
+              {
+                "alternative": "libkmod2",
+                "clause": "libkmod2",
+                "relation_field": "Depends",
+                "relation_term": "libkmod2",
+                "relation_term_inventory_id": "libkmod2|34.2-2ubuntu2|amd64",
+                "relation_term_package": "libkmod2",
+                "relation_term_source": {
+                  "explicit": false,
+                  "id": "kmod|34.2-2ubuntu2",
+                  "name": "kmod",
+                  "version": "34.2-2ubuntu2"
+                },
+                "selected_inventory_id": "udev|259.9-0ubuntu0.1|amd64",
+                "selected_package": "udev",
+                "source_shared_with_provider": true
+              }
+            ]
+          },
+          "resolution_steps": [],
+          "resolved_payload_path": "/usr/bin/kmod",
+          "resolved_payload_sha256": "6edf62330978627d75d8de7e903f243b6ba765f8b54baa914ec83e21cd85bdc7",
+          "resolved_payload_type": "regular",
+          "roles": [
+            "config-link-candidate",
+            "exec-provider"
+          ]
+        }
+      ],
+      "conditional_activation": true,
+      "conditions": [
+        {
+          "conditions": {
+            "ConditionCapability": [
+              "CAP_SYS_MODULE"
+            ],
+            "ConditionFileNotEmpty": [
+              "/lib/modules/%v/modules.devname"
+            ],
+            "ConditionPathExists": [
+              "/usr/bin/kmod"
+            ]
+          },
+          "failure_ignored_exec_prefix": false,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_path": "/usr/lib/systemd/system/kmod-static-nodes.service"
+        }
+      ],
+      "evidence_notes": [
+        "Payload path resolved from hash-verified provider .deb(s) and baseline path context."
+      ],
+      "kind": "exec",
+      "notes": "Referenced by kmod-static-nodes.service with ConditionPathExists=/usr/bin/kmod.",
+      "proven_absent_from_archive": false,
+      "provider_inventory_ids": [
+        "kmod|34.2-2ubuntu2|amd64"
+      ],
+      "referencing_services": [
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/bin/kmod",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+            "service_kind": "systemd-unit",
+            "service_package": "systemd",
+            "service_path": "/usr/lib/systemd/system/kmod-static-nodes.service"
+          },
+          "bytes": 771,
+          "conditions": {
+            "ConditionCapability": [
+              "CAP_SYS_MODULE"
+            ],
+            "ConditionFileNotEmpty": [
+              "/lib/modules/%v/modules.devname"
+            ],
+            "ConditionPathExists": [
+              "/usr/bin/kmod"
+            ]
+          },
+          "description": "Create List of Static Device Nodes",
+          "exec_path": "/usr/bin/kmod",
+          "exec_paths": [
+            "/usr/bin/kmod"
+          ],
+          "exec_start": [
+            "/usr/bin/kmod static-nodes --format=tmpfiles --output=/run/tmpfiles.d/static-nodes.conf"
+          ],
+          "failure_ignored_exec_prefix": false,
+          "link_target": null,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_kind": "systemd-unit",
+          "service_package": "systemd",
+          "service_path": "/usr/lib/systemd/system/kmod-static-nodes.service",
+          "sha256": "aec86f5b56a23faf7e748914ec8362b2a8651f2aa114881184b7af5fb883687d",
+          "unit_name": "kmod-static-nodes.service"
+        }
+      ],
+      "residual": null,
+      "status": "resolved_provider_payload",
+      "target_path": "/usr/bin/kmod"
+    },
+    {
+      "absence_evidence": {
+        "contents_index_available": false,
+        "note": "The snapshot has no Contents index, so path-level absence across all archive packages is not proven; only selected/candidate payload membership or absence is proven.",
+        "path_proven_absent_from_archive": false,
+        "proven_absent_scope": null
+      },
+      "activation_context": "conditional_provider_payload",
+      "candidate_providers": [
+        {
+          "candidate_inventory_id": "util-linux|2.41.3-3ubuntu2.4|amd64",
+          "candidate_inventory_record_sha256": "92e854ee6106ab807461d44904937ebb1089621ba7418518dc52882d988d9646",
+          "candidate_package": "util-linux",
+          "candidate_source": {
+            "explicit": false,
+            "id": "util-linux|2.41.3-3ubuntu2.4",
+            "name": "util-linux",
+            "version": "2.41.3-3ubuntu2.4"
+          },
+          "candidate_version": "2.41.3-3ubuntu2.4",
+          "direct_target_payload_entry": {
+            "link_target": null,
+            "mode": "0755",
+            "path": "/usr/sbin/agetty",
+            "sha256": "d13d8b334b160fb5246b136574758869a0718c8784e852f477614f2219636bf9",
+            "size": 63968,
+            "type": "regular"
+          },
+          "matched": true,
+          "matched_payload": {
+            "inventory_id": "util-linux|2.41.3-3ubuntu2.4|amd64",
+            "link_target": null,
+            "mode": "0755",
+            "package": "util-linux",
+            "path": "/usr/sbin/agetty",
+            "sha256": "d13d8b334b160fb5246b136574758869a0718c8784e852f477614f2219636bf9",
+            "size": 63968,
+            "source": "provider",
+            "type": "regular"
+          },
+          "relation_evidence": {
+            "direct_package_relations": [],
+            "source_chain_relations": [
+              {
+                "alternative": "libmount1 (>= 2.40~rc2)",
+                "clause": "libmount1 (>= 2.40~rc2)",
+                "relation_field": "Depends",
+                "relation_term": "libmount1",
+                "relation_term_inventory_id": "libmount1|2.41.3-3ubuntu2.4|amd64",
+                "relation_term_package": "libmount1",
+                "relation_term_source": {
+                  "explicit": false,
+                  "id": "util-linux|2.41.3-3ubuntu2.4",
+                  "name": "util-linux",
+                  "version": "2.41.3-3ubuntu2.4"
+                },
+                "selected_inventory_id": "libglib2.0-0t64|2.88.0-1ubuntu0.1|amd64",
+                "selected_package": "libglib2.0-0t64",
+                "source_shared_with_provider": true
+              },
+              {
+                "alternative": "mount",
+                "clause": "mount",
+                "relation_field": "Depends",
+                "relation_term": "mount",
+                "relation_term_inventory_id": "mount|2.41.3-3ubuntu2.4|amd64",
+                "relation_term_package": "mount",
+                "relation_term_source": {
+                  "explicit": false,
+                  "id": "util-linux|2.41.3-3ubuntu2.4",
+                  "name": "util-linux",
+                  "version": "2.41.3-3ubuntu2.4"
+                },
+                "selected_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+                "selected_package": "systemd",
+                "source_shared_with_provider": true
+              },
+              {
+                "alternative": "login",
+                "clause": "login",
+                "relation_field": "Recommends",
+                "relation_term": "login",
+                "relation_term_inventory_id": "login|1:4.16.0-2+really2.41.3-3ubuntu2.4|amd64",
+                "relation_term_package": "login",
+                "relation_term_source": {
+                  "explicit": true,
+                  "id": "util-linux|2.41.3-3ubuntu2.4",
+                  "name": "util-linux",
+                  "version": "2.41.3-3ubuntu2.4"
+                },
+                "selected_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+                "selected_package": "systemd",
+                "source_shared_with_provider": true
+              }
+            ]
+          },
+          "resolution_steps": [],
+          "resolved_payload_path": "/usr/sbin/agetty",
+          "resolved_payload_sha256": "d13d8b334b160fb5246b136574758869a0718c8784e852f477614f2219636bf9",
+          "resolved_payload_type": "regular",
+          "roles": [
+            "exec-provider",
+            "source-chain-provider"
+          ]
+        }
+      ],
+      "conditional_activation": true,
+      "conditions": [
+        {
+          "conditions": {
+            "ConditionPathExists": [
+              "/dev/console"
+            ]
+          },
+          "failure_ignored_exec_prefix": true,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_path": "/usr/lib/systemd/system/console-getty.service"
+        },
+        {
+          "conditions": {
+            "ConditionPathExists": [
+              "/dev/pts/%I"
+            ]
+          },
+          "failure_ignored_exec_prefix": true,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_path": "/usr/lib/systemd/system/container-getty@.service"
+        },
+        {
+          "conditions": {
+            "ConditionPathExists": [
+              "/dev/tty0"
+            ]
+          },
+          "failure_ignored_exec_prefix": true,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_path": "/usr/lib/systemd/system/getty@.service"
+        }
+      ],
+      "evidence_notes": [
+        "Payload path resolved from hash-verified provider .deb(s) and baseline path context."
+      ],
+      "kind": "exec",
+      "notes": "Referenced by getty/console-getty/serial-getty and container-getty@ units.",
+      "proven_absent_from_archive": false,
+      "provider_inventory_ids": [
+        "util-linux|2.41.3-3ubuntu2.4|amd64"
+      ],
+      "referencing_services": [
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/sbin/agetty",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+            "service_kind": "systemd-unit",
+            "service_package": "systemd",
+            "service_path": "/usr/lib/systemd/system/console-getty.service"
+          },
+          "bytes": 1169,
+          "conditions": {
+            "ConditionPathExists": [
+              "/dev/console"
+            ]
+          },
+          "description": "Console Getty",
+          "exec_path": "/usr/sbin/agetty",
+          "exec_paths": [
+            "/usr/sbin/agetty"
+          ],
+          "exec_start": [
+            "-/usr/sbin/agetty --noreset --noclear --issue-file=/etc/issue:/etc/issue.d:/run/issue.d:/usr/lib/issue.d --keep-baud 115200,57600,38400,9600 - ${TERM}"
+          ],
+          "failure_ignored_exec_prefix": true,
+          "link_target": null,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_kind": "systemd-unit",
+          "service_package": "systemd",
+          "service_path": "/usr/lib/systemd/system/console-getty.service",
+          "sha256": "ee602c1ddf6a3f6e016f4722f4f6f1c63a7d8c93838b997c811e26e4a6cedabb",
+          "unit_name": "console-getty.service"
+        },
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/sbin/agetty",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+            "service_kind": "systemd-unit",
+            "service_package": "systemd",
+            "service_path": "/usr/lib/systemd/system/container-getty@.service"
+          },
+          "bytes": 1325,
+          "conditions": {
+            "ConditionPathExists": [
+              "/dev/pts/%I"
+            ]
+          },
+          "description": "Container Getty on /dev/pts/%I",
+          "exec_path": "/usr/sbin/agetty",
+          "exec_paths": [
+            "/usr/sbin/agetty"
+          ],
+          "exec_start": [
+            "-/usr/sbin/agetty --noreset --noclear --issue-file=/etc/issue:/etc/issue.d:/run/issue.d:/usr/lib/issue.d - ${TERM}"
+          ],
+          "failure_ignored_exec_prefix": true,
+          "link_target": null,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_kind": "systemd-unit",
+          "service_package": "systemd",
+          "service_path": "/usr/lib/systemd/system/container-getty@.service",
+          "sha256": "20b56b1954cb5f4b5d9fd630e4ab42e0425dbe31d83bae8690f3f6284f295fcd",
+          "unit_name": "container-getty@.service"
+        },
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/sbin/agetty",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+            "service_kind": "systemd-unit",
+            "service_package": "systemd",
+            "service_path": "/usr/lib/systemd/system/getty@.service"
+          },
+          "bytes": 2028,
+          "conditions": {
+            "ConditionPathExists": [
+              "/dev/tty0"
+            ]
+          },
+          "description": "Getty on %I",
+          "exec_path": "/usr/sbin/agetty",
+          "exec_paths": [
+            "/usr/sbin/agetty"
+          ],
+          "exec_start": [
+            "-/usr/sbin/agetty --noreset --noclear --issue-file=/etc/issue:/etc/issue.d:/run/issue.d:/usr/lib/issue.d - ${TERM}"
+          ],
+          "failure_ignored_exec_prefix": true,
+          "link_target": null,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_kind": "systemd-unit",
+          "service_package": "systemd",
+          "service_path": "/usr/lib/systemd/system/getty@.service",
+          "sha256": "988eaaf6676a10fa3d34548eb25bd9e73c6544ee0674bf0b374f56a9019b5d1e",
+          "unit_name": "getty@.service"
+        },
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/sbin/agetty",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+            "service_kind": "systemd-unit",
+            "service_package": "systemd",
+            "service_path": "/usr/lib/systemd/system/serial-getty@.service"
+          },
+          "bytes": 1593,
+          "conditions": {},
+          "description": "Serial Getty on %I",
+          "exec_path": "/usr/sbin/agetty",
+          "exec_paths": [
+            "/usr/sbin/agetty"
+          ],
+          "exec_start": [
+            "-/usr/sbin/agetty --noreset --noclear --issue-file=/etc/issue:/etc/issue.d:/run/issue.d:/usr/lib/issue.d --keep-baud 115200,57600,38400,9600 - ${TERM}"
+          ],
+          "failure_ignored_exec_prefix": true,
+          "link_target": null,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_kind": "systemd-unit",
+          "service_package": "systemd",
+          "service_path": "/usr/lib/systemd/system/serial-getty@.service",
+          "sha256": "45cd1e87f55b95f6f6c64e7cdc5704e4f62627d940f0ad9a943cfe25513a326e",
+          "unit_name": "serial-getty@.service"
+        }
+      ],
+      "residual": null,
+      "status": "resolved_provider_payload",
+      "target_path": "/usr/sbin/agetty"
+    },
+    {
+      "absence_evidence": {
+        "contents_index_available": false,
+        "note": "The snapshot has no Contents index, so path-level absence across all archive packages is not proven; only selected/candidate payload membership or absence is proven.",
+        "path_proven_absent_from_archive": false,
+        "proven_absent_scope": null
+      },
+      "activation_context": "conditional_provider_payload",
+      "candidate_providers": [
+        {
+          "candidate_inventory_id": "quota|4.09-1build1|amd64",
+          "candidate_inventory_record_sha256": "8da6472676d6425a49e4d60c2f1b4b9badb2d18e807fa86096c9410a3985a77f",
+          "candidate_package": "quota",
+          "candidate_source": {
+            "explicit": false,
+            "id": "quota|4.09-1build1",
+            "name": "quota",
+            "version": "4.09-1build1"
+          },
+          "candidate_version": "4.09-1build1",
+          "direct_target_payload_entry": {
+            "link_target": null,
+            "mode": "0755",
+            "path": "/usr/sbin/quotaon",
+            "sha256": "4fafe8b8e1300200c8c967aa6c1b7e0693e53e9ea397cedf434adbd0154db3b9",
+            "size": 55784,
+            "type": "regular"
+          },
+          "matched": true,
+          "matched_payload": {
+            "inventory_id": "quota|4.09-1build1|amd64",
+            "link_target": null,
+            "mode": "0755",
+            "package": "quota",
+            "path": "/usr/sbin/quotaon",
+            "sha256": "4fafe8b8e1300200c8c967aa6c1b7e0693e53e9ea397cedf434adbd0154db3b9",
+            "size": 55784,
+            "source": "provider",
+            "type": "regular"
+          },
+          "relation_evidence": {
+            "direct_package_relations": [],
+            "source_chain_relations": []
+          },
+          "resolution_steps": [],
+          "resolved_payload_path": "/usr/sbin/quotaon",
+          "resolved_payload_sha256": "4fafe8b8e1300200c8c967aa6c1b7e0693e53e9ea397cedf434adbd0154db3b9",
+          "resolved_payload_type": "regular",
+          "roles": [
+            "conditional-provider",
+            "exec-provider"
+          ]
+        }
+      ],
+      "conditional_activation": true,
+      "conditions": [
+        {
+          "conditions": {
+            "ConditionPathExists": [
+              "!/etc/initrd-release"
+            ]
+          },
+          "failure_ignored_exec_prefix": false,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_path": "/usr/lib/systemd/system/quotaon-root.service"
+        },
+        {
+          "conditions": {
+            "ConditionPathExists": [
+              "/usr/sbin/quotaon",
+              "!/etc/initrd-release"
+            ]
+          },
+          "failure_ignored_exec_prefix": false,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_path": "/usr/lib/systemd/system/quotaon@.service"
+        }
+      ],
+      "evidence_notes": [
+        "Payload path resolved from hash-verified provider .deb(s) and baseline path context."
+      ],
+      "kind": "exec",
+      "notes": "Referenced by quotaon@.service (ConditionPathExists=/usr/sbin/quotaon) and quotaon-root.service.",
+      "proven_absent_from_archive": false,
+      "provider_inventory_ids": [
+        "quota|4.09-1build1|amd64"
+      ],
+      "referencing_services": [
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/sbin/quotaon",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+            "service_kind": "systemd-unit",
+            "service_package": "systemd",
+            "service_path": "/usr/lib/systemd/system/quotaon-root.service"
+          },
+          "bytes": 666,
+          "conditions": {
+            "ConditionPathExists": [
+              "!/etc/initrd-release"
+            ]
+          },
+          "description": "Enable Root File System Quotas",
+          "exec_path": "/usr/sbin/quotaon",
+          "exec_paths": [
+            "/usr/sbin/quotaon"
+          ],
+          "exec_start": [
+            "/usr/sbin/quotaon -ug /"
+          ],
+          "failure_ignored_exec_prefix": false,
+          "link_target": null,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_kind": "systemd-unit",
+          "service_package": "systemd",
+          "service_path": "/usr/lib/systemd/system/quotaon-root.service",
+          "sha256": "5f9f6376c7f08fc0c13e7883d7103302a50756647a5b607cc0bd483e5952b102",
+          "unit_name": "quotaon-root.service"
+        },
+        {
+          "baseline_reference": {
+            "exec_path": "/usr/sbin/quotaon",
+            "resolved_in_slice": false,
+            "resolved_path": null,
+            "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+            "service_kind": "systemd-unit",
+            "service_package": "systemd",
+            "service_path": "/usr/lib/systemd/system/quotaon@.service"
+          },
+          "bytes": 708,
+          "conditions": {
+            "ConditionPathExists": [
+              "/usr/sbin/quotaon",
+              "!/etc/initrd-release"
+            ]
+          },
+          "description": "Enable File System Quotas",
+          "exec_path": "/usr/sbin/quotaon",
+          "exec_paths": [
+            "/usr/sbin/quotaon"
+          ],
+          "exec_start": [
+            "/usr/sbin/quotaon -ug %f"
+          ],
+          "failure_ignored_exec_prefix": false,
+          "link_target": null,
+          "service_inventory_id": "systemd|259.9-0ubuntu0.1|amd64",
+          "service_kind": "systemd-unit",
+          "service_package": "systemd",
+          "service_path": "/usr/lib/systemd/system/quotaon@.service",
+          "sha256": "abc147573b45ec6b35047971e73b986eeda31fb34cd986b59e3cb05b45a2f878",
+          "unit_name": "quotaon@.service"
+        }
+      ],
+      "residual": null,
+      "status": "resolved_provider_payload",
+      "target_path": "/usr/sbin/quotaon"
+    }
+  ],
+  "type": "compatibility_service_provider_resolutions"
+}

@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "id": "historical-legacy-v1-artifacts",
+  "description": "Preserved historical legacy-v1 Blood multiboot/payload artifacts for artifact-only QEMU evaluation tests. These tests do NOT rebuild from current Blood sources and do NOT substitute current code when legacy source is unavailable; missing or hash-mismatched artifacts fail closed.",
+  "historical_evidence_reference": "evaluation/results/blood-payload-smoke/evidence.json",
+  "historical_evidence_generated_utc": "2026-12-26T08:48:36Z",
+  "historical_evidence_report": "evaluation/results/blood-payload-smoke/report.md",
+  "verification_report": "verification/boot/REPORT.md",
+  "legacy_emitter_reference": {
+    "note": "Pinned prebuilt legacy-v1 host emitter from verification/boot/REPORT.md; NOT required or executed by artifact-only QEMU tests.",
+    "sha256": "9e3aaf5af047274deddb9ac234374c2e94f2c7213648048774a967b6b8b61105"
+  },
+  "historical_source_snapshot_sha256": {
+    "boot/kernel/main.blood": "e352c0afe2460c654b9b7e928934bdbdb947acf8d2c51e9a8f61f571668896bc",
+    "boot/tests/negative/main.blood": "b8286d5913baefec00473333f150b9419fe46578180087452e13e301edbd0603",
+    "toolchain/boot_emit/main.blood": "7f93005ecb1233d98af8bde53317cb0980e0129b80c1987bde8241184e5ecf8c"
+  },
+  "artifacts": {
+    "boot_image": {
+      "path": "boot/out/legacy-v1/boot-image.elf",
+      "sha256": "7d0b929708452763a9633f75fe48029721627c29780ed18889991143b698453c",
+      "bytes": 29497,
+      "role": "historical_legacy_v1_positive_boot_image"
+    },
+    "kernel_payload": {
+      "path": "boot/out/legacy-v1/kernel-payload.elf",
+      "sha256": "56c97a2eaeb48b2d3e894275c538a9907d215165ef52a03d75ed7e532c8a18ea",
+      "bytes": 5272,
+      "role": "historical_legacy_v1_kernel_payload_raw_elf64_control"
+    },
+    "negative_41_image": {
+      "path": "evaluation/results/blood-payload-smoke/artifacts/rebuilt-negative-image.elf",
+      "sha256": "b5f88e96cacd6c476a3152353081d7c3ee0d2a6b5d0814f6efb62ff8418ed5f3",
+      "bytes": 29545,
+      "role": "historical_legacy_v1_negative_41_boot_image"
+    },
+    "skip_call_image": {
+      "path": "evaluation/results/blood-payload-smoke/artifacts/rebuilt-skip-call-image.elf",
+      "sha256": "8c8182f9991459894e3f09bb246b4a11431bc1c2552fbfb176063b972f765f69",
+      "bytes": 29497,
+      "role": "historical_legacy_v1_skip_call_boot_image"
+    }
+  },
+  "expected_exits": {
+    "positive_exit": 85,
+    "negative_41_exit": 83,
+    "skip_call_exit": 1,
+    "raw_elf64_reject_exit": 1,
+    "raw_elf64_reject_stderr": "Error loading uncompressed kernel without PVH ELF Note"
+  },
+  "isolation_rules": {
+    "current_source_rebuild_allowed_in_artifact_only_mode": false,
+    "current_code_substitution_for_missing_legacy_source": false,
+    "silent_skip_allowed": false,
+    "missing_or_mismatched_artifact_behaviour": "fail_closed"
+  }
+}

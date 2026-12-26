@@ -90,7 +90,9 @@ def make_spec() -> dict:
         "components": COMPONENTS,
         "indexes": INDEXES,
         "cd_files": CD_FILES,
-        "files": [],
+        # Bootstrap seed declares the fixed expected entry bindings (without
+        # hashes yet); planned_entries() supplies a fresh list each call.
+        "files": planned_entries(),
     }
 
 
@@ -375,6 +377,9 @@ def verify_release_chain(lock: dict, verify_files: bool = True, inv: Path = INVE
 
 
 def bootstrap(lock: dict) -> dict:
+    # Preflight the fixed baseline scope before any keyring copy, directory
+    # creation, network download, or lock file write.
+    validate_baseline_scope(lock)
     target = lock["target"]
     inv = INVENTORY
     keyring = inv / KEYRING_REL

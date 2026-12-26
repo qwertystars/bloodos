@@ -1,0 +1,121 @@
+{
+  "coverage_unit": "additional hash-verified Ubuntu .deb payloads resolving baseline service Exec paths/config link",
+  "gaps": [
+    {
+      "category": "ownership",
+      "closure": "Fetch/authenticate signed Contents indexes and add file-ownership proof for the wider archive.",
+      "id": "E-GAP-CONTENTS-01",
+      "observed": {
+        "contents_index_available": false
+      },
+      "root_cause": "The pinned snapshot inventory has no Contents-amd64 index; provider ownership is proven by inspecting the exact hash-verified provider .deb payloads, not by a signed archive file-ownership index.",
+      "severity": "medium"
+    },
+    {
+      "category": "absence-proof",
+      "closure": "Add Contents-index search plus explicit site/admin-created policy; keep admin-created hooks distinct from package payloads.",
+      "id": "E-GAP-ABSENCE-01",
+      "observed": {
+        "conditional_admin_created": 1,
+        "conditional_site_local_unresolved": 1,
+        "contents_index_available": false,
+        "proven_absent_unresolved": 0,
+        "unresolved_not_proven_absent": 1
+      },
+      "root_cause": "Paths with no matching provider payload (/etc/rc.local, /etc/modules) are classified as conditional/admin-created or site-local unresolved. Absence from every archive package is not proven without a Contents index; only specific binary/source records and candidate payloads were checked.",
+      "severity": "medium"
+    },
+    {
+      "category": "scope",
+      "closure": "Run a solver-verified closure for the combined baseline+providers package set; add any remaining provider dependencies only with the same hash/record ties.",
+      "id": "E-GAP-PROVIDER-CLOSURE-01",
+      "observed": {
+        "provider_packages": 7,
+        "selected_closure_resolved": false
+      },
+      "root_cause": "Provider debs are additional hash-verified payloads pinned to inventory records; their own dependencies are not solved or added, and provider selection is targeted at baseline unresolved paths rather than full install closure.",
+      "severity": "medium"
+    },
+    {
+      "category": "behavior",
+      "closure": "Execute the existing compatibility behavioral criteria on a disposable VM/image including provider packages, with recorded evidence.",
+      "id": "E-GAP-BEHAVIOR-01",
+      "observed": {
+        "behavioral_tests_executed": false,
+        "package_code_executed": false
+      },
+      "root_cause": "Provider resolution is static payload/evidence analysis; no provider binary, maintainer script, systemd unit, or D-Bus service was executed.",
+      "severity": "medium"
+    },
+    {
+      "category": "license",
+      "closure": "Perform legal SPDX normalization while keeping verbatim copyright texts as attribution.",
+      "id": "E-GAP-LICENSE-01",
+      "observed": {
+        "common_license_references_unresolved_in_baseline": 0,
+        "copyright_files": 6,
+        "packages_with_direct_copyright": 6,
+        "packages_with_resolved_copyright": 7
+      },
+      "root_cause": "Provider copyright texts are stored verbatim and resolved across doc symlinks, but license expressions remain upstream wording/static heuristic hints, not legal SPDX review.",
+      "severity": "low"
+    }
+  ],
+  "metrics": {
+    "behavioral_tests_executed": false,
+    "licenses": {
+      "byte_total": 49163,
+      "common_license_references": [
+        "/usr/share/common-licenses/CC0-1.0",
+        "/usr/share/common-licenses/GPL",
+        "/usr/share/common-licenses/GPL-2",
+        "/usr/share/common-licenses/GPL-3",
+        "/usr/share/common-licenses/LGPL",
+        "/usr/share/common-licenses/LGPL-2",
+        "/usr/share/common-licenses/LGPL-2.1",
+        "/usr/share/common-licenses/LGPL-3",
+        "/usr/share/common-licenses/MPL-1.1",
+        "/usr/share/common-licenses/MPL-2.0"
+      ],
+      "common_license_references_unresolved_in_baseline": [],
+      "copyright_files": 6,
+      "formats": {
+        "dep5": 4,
+        "freeform": 2
+      },
+      "packages_with_direct_copyright": 6,
+      "packages_with_resolved_copyright": 7
+    },
+    "provider_packages": 7,
+    "provider_payload_files": 542,
+    "target_activation_contexts": {
+      "conditional_admin_created": 1,
+      "conditional_provider_payload": 3,
+      "conditional_site_local_unresolved": 1,
+      "unconditional_provider_payload": 3
+    },
+    "target_statuses": {
+      "conditional_admin_created": 1,
+      "conditional_site_local_unresolved": 1,
+      "resolved_provider_payload": 6
+    },
+    "targets": 8
+  },
+  "package_code_executed": false,
+  "schema": 1,
+  "target": {
+    "architecture": "amd64",
+    "cdimage_url": "https://releases.ubuntu.com/26.04",
+    "codename": "resolute",
+    "distribution": "Ubuntu",
+    "kernel_architecture": "x86_64",
+    "point_release": "26.04.1",
+    "release_name": "26.04.1 LTS (Resolute Raccoon)",
+    "snapshot": "2026-12-26T07:15:00Z",
+    "snapshot_key": "20261226T071500Z",
+    "snapshot_url": "https://snapshot.ubuntu.com/ubuntu/20261226T071500Z",
+    "source_host_note": "Ubuntu 26.04.1 LTS amd64 host; repository snapshot pinned at 07:15Z after the 2026-12-26 05:38Z updates/security publication.",
+    "version_id": "26.04"
+  },
+  "type": "compatibility_service_provider_coverage"
+}

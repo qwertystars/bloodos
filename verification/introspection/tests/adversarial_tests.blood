@@ -1,0 +1,1670 @@
+/// Independent adversarial/conformance tests for `components/introspection/`.
+///
+/// These tests use only the public `introspection` and `sessions` APIs from a separate
+/// verification package. They cover trusted binding assumptions, capability-based
+/// discovery/sharing, revocation/expiry/lineage/display reuse, stale generation,
+/// pagination, redaction/evidence/metadata, diagnostics, audit correlation, and
+/// human/agent state parity. They are host user-space policy-model tests only.
+namespace verify.introspection;
+
+priv fn gen(raw: u64) -> introspection.GenerationId {
+    introspection.GenerationId.from_raw(raw)
+}
+
+priv fn cfg() -> sessions.Config {
+    sessions.Config {
+        max_displays: 8u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 32u64,
+    }
+}
+
+priv fn manifest() -> introspection.Manifest {
+    introspection.Manifest.from_config(gen(1u64), cfg())
+}
+
+priv fn base_query(
+    scope: introspection.Scope,
+    selector: introspection.Selector,
+) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope,
+        selector,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+priv fn page_query(
+    scope: introspection.Scope,
+    selector: introspection.Selector,
+    limit: u64,
+    cursor: u64,
+) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope,
+        selector,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit, cursor },
+    }
+}
+
+priv fn evidence_query(
+    scope: introspection.Scope,
+    selector: introspection.Selector,
+    include_evidence: bool,
+    required_capabilities: u64,
+) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope,
+        selector,
+        depth: introspection.Depth.Full,
+        include_evidence,
+        required_capabilities,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+priv fn ok_snapshot(
+    mut s: introspection.Service,
+    caller: introspection.Caller,
+    query: introspection.StateQuery,
+) -> Option<introspection.StateSnapshot> {
+    match (try s.query(caller, query)) {
+        .Ok(snapshot) => Option.Some(snapshot),
+        .Err(_) => Option.None,
+    }
+}
+
+priv fn err_of(
+    mut s: introspection.Service,
+    caller: introspection.Caller,
+    query: introspection.StateQuery,
+) -> Option<introspection.QueryError> {
+    match (try s.query(caller, query)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+priv fn bind_err(
+    s: introspection.Service,
+    id: sessions.SessionId,
+) -> Option<introspection.QueryError> {
+    match (try s.bind(id)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+priv fn has_running(
+    snapshot: introspection.StateSnapshot,
+    id: sessions.SessionId,
+) -> bool {
+    for i in 0..snapshot.running.len() {
+        if snapshot.running[i].session == id {
+            return true
+        }
+    }
+    false
+}
+
+priv fn running_of(
+    snapshot: introspection.StateSnapshot,
+    id: sessions.SessionId,
+) -> Option<introspection.RunningRecord> {
+    for i in 0..snapshot.running.len() {
+        if snapshot.running[i].session == id {
+            return Option.Some(snapshot.running[i])
+        }
+    }
+    Option.None
+}
+
+priv fn has_cap(snapshot: introspection.StateSnapshot, id: sessions.CapId) -> bool {
+    for i in 0..snapshot.capabilities.len() {
+        if snapshot.capabilities[i].id == id {
+            return true
+        }
+    }
+    false
+}
+
+priv fn has_diag(
+    snapshot: introspection.StateSnapshot,
+    code: introspection.DiagnosticCode,
+) -> bool {
+    for i in 0..snapshot.diagnostics.len() {
+        if snapshot.diagnostics[i].code == code {
+            return true
+        }
+    }
+    false
+}
+
+priv fn diag_of(
+    snapshot: introspection.StateSnapshot,
+    code: introspection.DiagnosticCode,
+) -> Option<introspection.Diagnostic> {
+    for i in 0..snapshot.diagnostics.len() {
+        if snapshot.diagnostics[i].code == code {
+            return Option.Some(snapshot.diagnostics[i])
+        }
+    }
+    Option.None
+}
+
+priv fn diag_count_for_target(
+    snapshot: introspection.StateSnapshot,
+    target: sessions.SessionId,
+) -> u64 {
+    let n = 0u64
+    for i in 0..snapshot.diagnostics.len() {
+        if snapshot.diagnostics[i].target == Option.Some(target) {
+            n += 1u64
+        }
+    }
+    n
+}
+
+priv fn doc_of(
+    snapshot: introspection.StateSnapshot,
+    key: introspection.DocKey,
+) -> Option<introspection.DocumentationIndexEntry> {
+    for i in 0..snapshot.docs.len() {
+        if snapshot.docs[i].key == key {
+            return Option.Some(snapshot.docs[i])
+        }
+    }
+    Option.None
+}
+
+priv fn has_redaction(
+    snapshot: introspection.StateSnapshot,
+    field: introspection.RedactionField,
+) -> bool {
+    for i in 0..snapshot.redactions.len() {
+        if snapshot.redactions[i].field == field {
+            return true
+        }
+    }
+    false
+}
+
+priv fn all_docs_pinned(snapshot: introspection.StateSnapshot) -> bool {
+    if snapshot.docs.len() == 0u64 {
+        return false
+    }
+    for i in 0..snapshot.docs.len() {
+        if snapshot.docs[i].generation != snapshot.generation
+            || snapshot.docs[i].schema != snapshot.schema
+            || snapshot.docs_generation != snapshot.generation
+        {
+            return false
+        }
+    }
+    true
+}
+
+priv fn main_display(s: introspection.Service, h: sessions.SessionId) -> sessions.Display {
+    match s.display_of(h) {
+        .Some(d) => d,
+        .None => sessions.Display { number: 0u64, generation: 0u64 },
+    }
+}
+
+test "independent trusted binding rejects forged and non-live sessions" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    // Binding a future/registered-but-not-yet-created id fails unauthenticated.
+    let early = match bind_err(s, sessions.SessionId.from_raw(1u64)) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert early.code == introspection.FailureCode.Unauthenticated
+    assert early.doc_key == introspection.DocKey.QueryAuthorization
+
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let unknown = match bind_err(s, sessions.SessionId.from_raw(999u64)) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert unknown.code == introspection.FailureCode.Unauthenticated
+    let hc = s.bind(human)?
+    assert introspection.Caller.session_id(hc) == human
+    assert s.audit_records().len() == 0u64
+
+    // Closing a live session invalidates both new binds and previously issued callers.
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _da = s.open_display(a)?
+    let ac = s.bind(a)?
+    s.close_session(a, a)?
+    let bind_closed = match bind_err(s, a) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert bind_closed.code == introspection.FailureCode.SessionStopped
+    let closed_query = match err_of(
+        mut s, ac, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert closed_query.code == introspection.FailureCode.SessionStopped
+
+    // A failed display start makes the session non-bindable and prior callers denied.
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let bc = s.bind(b)?
+    s.fail_next_display_start(b)
+    assert (try s.open_display(b)) is .Err(sessions.Failure.DisplayStartFailed)
+    let bind_failed = match bind_err(s, b) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert bind_failed.code == introspection.FailureCode.SessionFailed
+    let failed_query = match err_of(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert failed_query.code == introspection.FailureCode.SessionFailed
+
+    // A caller from a service without a colliding id is not accepted elsewhere.
+    let other = introspection.Service.new(cfg(), manifest())?
+    let foreign = match err_of(
+        mut other, hc, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert foreign.code == introspection.FailureCode.Unauthenticated
+}
+
+test "independent capability discovery enforces view rights and hides foreign ids" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let e = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_display(s, human)
+    let da = s.open_display(a)?
+    let cap_b = s.grant(a, b, da, sessions.Rights.view_only(), 10u64)?
+    let cap_c = s.grant(a, c, da, sessions.Rights { input: true }, 10u64)?
+    let cap_d = s.grant(a, d, da, sessions.Rights { share: true }, 10u64)?
+    let cap_e = s.grant(a, e, da, sessions.Rights { delegate: true }, 10u64)?
+    let cap_main = s.grant(human, b, main, sessions.Rights.view_only(), 10u64)?
+    let bc = s.bind(b)?
+    let cc = s.bind(c)?
+    let dc = s.bind(d)?
+    let ec = s.bind(e)?
+    let hc = s.bind(human)?
+    let _ = main
+
+    // View capability on a's private display grants discovery of a only.
+    let b_a = match ok_snapshot(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(a)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert b_a.running.len() == 1u64
+    match running_of(b_a, a) {
+        .Some(rec) => {
+            assert rec.relation is introspection.VisibilityRelation.SharedDisplayView
+            assert (rec.redacted_fields & introspection.REDACT_CAPABILITY_IDS) != 0u64
+        }
+        .None => assert false,
+    }
+    assert has_redaction(b_a, introspection.RedactionField.CapabilityIdentifiers)
+
+    // b sees a and the human via its two View caps plus itself; unrelated sessions are denied.
+    let b_all = match ok_snapshot(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert b_all.running.len() == 3u64
+    assert has_running(b_all, b)
+    assert has_running(b_all, a)
+    assert has_running(b_all, human)
+    assert !has_running(b_all, c)
+    let b_denied = match err_of(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(c)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert b_denied.code == introspection.FailureCode.ScopeDenied
+
+    // Input-only, share-only, and delegate-only capabilities do not authorize View discovery.
+    let c_denied = match err_of(
+        mut s, cc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(a)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert c_denied.code == introspection.FailureCode.ScopeDenied
+    assert c_denied.capability == Option.Some(cap_c)
+    let d_denied = match err_of(
+        mut s, dc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(a)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert d_denied.code == introspection.FailureCode.ScopeDenied
+    let e_denied = match err_of(
+        mut s, ec, base_query(introspection.Scope.Sessions, introspection.Selector.Session(a)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert e_denied.code == introspection.FailureCode.ScopeDenied
+    let c_all = match ok_snapshot(
+        mut s, cc, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert c_all.running.len() == 1u64
+    assert !has_running(c_all, a)
+
+    // Capability scope exposes only caller-authorized records; foreign display caps are omitted.
+    let b_caps = match ok_snapshot(
+        mut s, bc, base_query(introspection.Scope.Capabilities, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert b_caps.capabilities.len() == 2u64
+    assert has_cap(b_caps, cap_b)
+    assert has_cap(b_caps, cap_main)
+    assert !has_cap(b_caps, cap_c)
+    assert !has_cap(b_caps, cap_d)
+    assert !has_cap(b_caps, cap_e)
+    for i in 0..b_caps.capabilities.len() {
+        if b_caps.capabilities[i].id == cap_b {
+            assert b_caps.capabilities[i].relation is introspection.CapabilityRelation.Holder
+            assert b_caps.capabilities[i].authority is introspection.AuthorityState.Live
+        }
+    }
+    let b_caps_a = match ok_snapshot(
+        mut s, bc,
+        base_query(introspection.Scope.Capabilities, introspection.Selector.Session(a)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert b_caps_a.capabilities.len() == 1u64
+    assert has_cap(b_caps_a, cap_b)
+    assert !has_cap(b_caps_a, cap_c)
+
+    // Owner/issuer a sees all four grants it issued on its display, not human's main grant.
+    let a_caps = match ok_snapshot(
+        mut s, s.bind(a)?,
+        base_query(introspection.Scope.Capabilities, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert a_caps.capabilities.len() == 4u64
+    assert has_cap(a_caps, cap_b)
+    assert has_cap(a_caps, cap_c)
+    assert has_cap(a_caps, cap_d)
+    assert has_cap(a_caps, cap_e)
+    assert !has_cap(a_caps, cap_main)
+
+    // Human supervisor sees all sessions but only capabilities it issued/owns.
+    let h_all = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert h_all.running.len() == 6u64
+    let h_caps = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Capabilities, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert h_caps.capabilities.len() == 1u64
+    assert has_cap(h_caps, cap_main)
+    assert !has_cap(h_caps, cap_b)
+    assert h_caps.capabilities[0].relation is introspection.CapabilityRelation.Issuer
+}
+
+test "independent revocation expiry and lineage fail closed with structured codes" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_display(s, human)
+    let ac = s.bind(a)?
+    let bc = s.bind(b)?
+    let dc = s.bind(d)?
+    let hc = s.bind(human)?
+    let _ = hc
+
+    // Immediate revocation invalidates subsequent queries and is visible as revoked authority.
+    let c1 = s.grant(human, a, main, sessions.Rights.view_only(), 10u64)?
+    let live_a = match ok_snapshot(
+        mut s, ac, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert has_running(live_a, human)
+    assert s.revoke(human, c1)? == 1u64
+    let revoked = match err_of(
+        mut s, ac, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert revoked.code == introspection.FailureCode.AuthorityRevoked
+    assert revoked.capability == Option.Some(c1)
+    assert revoked.doc_key == introspection.DocKey.AuthorityRevoked
+    let a_after_list = match ok_snapshot(
+        mut s, ac, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert !has_running(a_after_list, human)
+    let a_cap = match ok_snapshot(
+        mut s, ac,
+        base_query(introspection.Scope.Capabilities, introspection.Selector.Capability(c1)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert a_cap.capabilities[0].authority is introspection.AuthorityState.Revoked
+
+    // Expiry takes effect at the exact logical tick and is distinct from revocation.
+    let c2 = s.grant(human, b, main, sessions.Rights.view_only(), 3u64)?
+    s.advance(2u64)?
+    let before_expiry = match ok_snapshot(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert has_running(before_expiry, human)
+    s.advance(1u64)?
+    let expired = match err_of(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert expired.code == introspection.FailureCode.AuthorityExpired
+    assert expired.capability == Option.Some(c2)
+    assert expired.observed_at == 3u64
+    assert expired.doc_key == introspection.DocKey.AuthorityExpired
+    let b_cap = match ok_snapshot(
+        mut s, bc,
+        base_query(introspection.Scope.Capabilities, introspection.Selector.Capability(c2)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert b_cap.capabilities[0].authority is introspection.AuthorityState.Expired
+
+    // Revoking an ancestor revokes the descendant and denies the descendent holder.
+    let root = s.grant(
+        human, c, main, sessions.Rights { view: true, delegate: true }, 10u64,
+    )?
+    let child = s.delegate(c, root, d, sessions.Rights.view_only(), 10u64)?
+    let dc_ok = match ok_snapshot(
+        mut s, dc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert has_running(dc_ok, human)
+    assert s.revoke(human, root)? == 2u64
+    let descendant = match err_of(
+        mut s, dc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert descendant.code == introspection.FailureCode.AuthorityRevoked
+    assert descendant.capability == Option.Some(child)
+    let d_cap = match ok_snapshot(
+        mut s, dc,
+        base_query(introspection.Scope.Capabilities, introspection.Selector.Capability(child)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert d_cap.capabilities[0].authority is introspection.AuthorityState.Revoked
+}
+
+test "independent delegation clipped expiry and display reuse fail closed" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let e = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let f = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_display(s, human)
+    let ec = s.bind(e)?
+    let fc = s.bind(f)?
+
+    // Descendant expiry is clipped to its ancestor's expiry.
+    let root = s.grant(human, e, main, sessions.Rights { view: true, delegate: true }, 2u64)?
+    let child = s.delegate(e, root, f, sessions.Rights.view_only(), 10u64)?
+    match s.capability_record(child) {
+        .Some(c) => match s.capability_record(root) {
+            .Some(p) => assert c.expires_at == p.expires_at,
+            .None => assert false,
+        },
+        .None => assert false,
+    }
+    let child_live = match ok_snapshot(
+        mut s, fc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert has_running(child_live, human)
+    s.advance(2u64)?
+    let child_expired = match err_of(
+        mut s, fc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(err) => err,
+        .None => { assert false; return },
+    }
+    assert child_expired.code == introspection.FailureCode.AuthorityExpired
+    assert child_expired.capability == Option.Some(child)
+    let _ = ec
+    let _ = e
+
+    // A recycled private display number with a new generation yields stale authority.
+    let da = s.open_display(a)?
+    let view_cap = s.grant(a, b, da, sessions.Rights.view_only(), 10u64)?
+    let bc = s.bind(b)?
+    let before_reuse = match ok_snapshot(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(a)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert has_running(before_reuse, a)
+    s.close_session(a, a)?
+    let c = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let dc = s.open_display(c)?
+    assert dc.number == da.number
+    assert dc.generation == da.generation + 1u64
+    let stale = match err_of(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(c)),
+    ) {
+        .Some(err) => err,
+        .None => { assert false; return },
+    }
+    assert stale.code == introspection.FailureCode.AuthorityStale
+    assert stale.capability == Option.Some(view_cap)
+    assert stale.doc_key == introspection.DocKey.AuthorityStale
+    let b_cap = match ok_snapshot(
+        mut s, bc,
+        base_query(introspection.Scope.Capabilities, introspection.Selector.Capability(view_cap)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert b_cap.capabilities[0].authority is introspection.AuthorityState.Revoked
+}
+
+test "independent generation advance makes callers stale and re-pins docs" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _da = s.open_display(a)?
+    let hc_old = s.bind(human)?
+
+    let docs1 = match ok_snapshot(
+        mut s, hc_old,
+        page_query(introspection.Scope.Docs, introspection.Selector.AllVisible, 64u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert all_docs_pinned(docs1)
+    assert docs1.generation == gen(1u64)
+    let digest1 = match doc_of(docs1, introspection.DocKey.SchemaNegotiation) {
+        .Some(d) => d.anchor_digest,
+        .None => { assert false; return },
+    }
+
+    s.advance_generation(gen(2u64))
+
+    let precondition = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.Some(gen(1u64)),
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let stale_pre = match err_of(mut s, hc_old, precondition) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert stale_pre.code == introspection.FailureCode.StaleGeneration
+    assert stale_pre.expected_generation == Option.Some(gen(1u64))
+    assert stale_pre.current_generation == gen(2u64)
+    assert stale_pre.doc_key == introspection.DocKey.StaleGeneration
+
+    let old_session = match err_of(
+        mut s, hc_old, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert old_session.code == introspection.FailureCode.SessionStale
+    assert old_session.detail == 1u64
+    assert old_session.current_generation == gen(2u64)
+
+    let rebound = s.bind(human)?
+    let rebound_err = match err_of(
+        mut s, rebound, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert rebound_err.code == introspection.FailureCode.SessionStale
+
+    // Close the old human so a generation-2 human can observe the stale old agent.
+    s.close_session(human, human)?
+    let human2 = s.create_session(sessions.SessionKind.Human)?
+    let h2c = s.bind(human2)?
+    let current = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.Some(gen(2u64)),
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let snap2 = match ok_snapshot(mut s, h2c, current) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert snap2.generation == gen(2u64)
+    assert has_running(snap2, a)
+    assert !has_running(snap2, human)
+    match running_of(snap2, a) {
+        .Some(rec) => {
+            assert rec.generation_stale
+            assert rec.bound_generation == gen(1u64)
+        }
+        .None => assert false,
+    }
+    let stale_diag = match diag_of(snap2, introspection.DiagnosticCode.SessionGenerationStale) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    assert stale_diag.target == Option.Some(a)
+    assert stale_diag.declared_value == 1u64
+    assert stale_diag.observed_value == 2u64
+    assert stale_diag.action_id == Option.Some(introspection.ActionId.RestartStaleSession)
+    assert stale_diag.doc_key == introspection.DocKey.SessionStale
+
+    let docs2 = match ok_snapshot(
+        mut s, h2c,
+        page_query(introspection.Scope.Docs, introspection.Selector.AllVisible, 64u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert all_docs_pinned(docs2)
+    assert docs2.generation == gen(2u64)
+    match doc_of(docs2, introspection.DocKey.SchemaNegotiation) {
+        .Some(d) => assert d.anchor_digest == digest1,
+        .None => assert false,
+    }
+
+    let wrong_gen = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.Some(gen(3u64)),
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let stale3 = match err_of(mut s, h2c, wrong_gen) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert stale3.code == introspection.FailureCode.StaleGeneration
+}
+
+test "independent pagination bounds cover sessions capabilities docs and hidden sets" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let d = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let e = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_display(s, human)
+    let _ = b
+    let _ = c
+    let _ = d
+    let _ = e
+    let hc = s.bind(human)?
+
+    let p1 = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 2u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert p1.running.len() == 2u64
+    assert p1.total_items == 6u64
+    assert p1.next_cursor == Option.Some(2u64)
+    assert p1.running[0].session == human
+    assert p1.running[1].session == a
+    let p2 = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 2u64, 2u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert p2.running.len() == 2u64
+    assert p2.running[0].session == b
+    assert p2.running[1].session == c
+    assert p2.next_cursor == Option.Some(4u64)
+    let p3 = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 2u64, 4u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert p3.running.len() == 2u64
+    assert p3.running[0].session == d
+    assert p3.running[1].session == e
+    assert p3.next_cursor == Option.None
+    let empty_end = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 2u64, 6u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert empty_end.running.len() == 0u64
+    assert empty_end.next_cursor == Option.None
+    let past = match err_of(
+        mut s, hc,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 2u64, 7u64),
+    ) {
+        .Some(err) => err,
+        .None => { assert false; return },
+    }
+    assert past.code == introspection.FailureCode.InvalidPage
+    assert past.detail == 7u64
+    let zero_limit = match err_of(
+        mut s, hc,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 0u64, 0u64),
+    ) {
+        .Some(err) => err,
+        .None => { assert false; return },
+    }
+    assert zero_limit.code == introspection.FailureCode.InvalidPage
+    let too_large = match err_of(
+        mut s, hc,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 65u64, 0u64),
+    ) {
+        .Some(err) => err,
+        .None => { assert false; return },
+    }
+    assert too_large.code == introspection.FailureCode.InvalidPage
+    let max_ok = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 64u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert max_ok.running.len() == 6u64
+
+    // Session/capability pagination for an agent excludes hidden sessions and foreign caps.
+    let cap_a = s.grant(human, a, main, sessions.Rights.view_only(), 10u64)?
+    let cap_b = s.grant(human, b, main, sessions.Rights.view_only(), 10u64)?
+    let ac = s.bind(a)?
+    let agent_all = match ok_snapshot(
+        mut s, ac, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert agent_all.running.len() == 2u64
+    assert agent_all.total_items == 2u64
+    assert has_running(agent_all, human)
+    assert has_running(agent_all, a)
+    let agent_page1 = match ok_snapshot(
+        mut s, ac,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 1u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert agent_page1.running.len() == 1u64
+    assert agent_page1.running[0].session == human
+    assert agent_page1.next_cursor == Option.Some(1u64)
+    let agent_page2 = match ok_snapshot(
+        mut s, ac,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 1u64, 1u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert agent_page2.running[0].session == a
+    assert agent_page2.next_cursor == Option.None
+    let agent_past = match err_of(
+        mut s, ac,
+        page_query(introspection.Scope.Sessions, introspection.Selector.AllVisible, 1u64, 3u64),
+    ) {
+        .Some(err) => err,
+        .None => { assert false; return },
+    }
+    assert agent_past.code == introspection.FailureCode.InvalidPage
+
+    let human_caps1 = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Capabilities, introspection.Selector.AllVisible, 1u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert human_caps1.total_items == 2u64
+    assert human_caps1.capabilities.len() == 1u64
+    assert has_cap(human_caps1, cap_a)
+    assert human_caps1.next_cursor == Option.Some(1u64)
+    let human_caps2 = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Capabilities, introspection.Selector.AllVisible, 1u64, 1u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert human_caps2.capabilities.len() == 1u64
+    assert has_cap(human_caps2, cap_b)
+    assert human_caps2.next_cursor == Option.None
+    let agent_caps_target = match ok_snapshot(
+        mut s, ac,
+        page_query(introspection.Scope.Capabilities, introspection.Selector.Session(human), 1u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert agent_caps_target.total_items == 1u64
+    assert has_cap(agent_caps_target, cap_a)
+    assert !has_cap(agent_caps_target, cap_b)
+
+    let docs1 = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Docs, introspection.Selector.AllVisible, 10u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert docs1.total_items == 21u64
+    assert docs1.docs.len() == 10u64
+    assert docs1.next_cursor == Option.Some(10u64)
+    let docs2 = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Docs, introspection.Selector.AllVisible, 10u64, 10u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert docs2.docs.len() == 10u64
+    assert docs2.next_cursor == Option.Some(20u64)
+    let docs3 = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Docs, introspection.Selector.AllVisible, 10u64, 20u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert docs3.docs.len() == 1u64
+    assert docs3.next_cursor == Option.None
+    let docs_empty = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Docs, introspection.Selector.AllVisible, 10u64, 21u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert docs_empty.docs.len() == 0u64
+    let docs_past = match err_of(
+        mut s, hc,
+        page_query(introspection.Scope.Docs, introspection.Selector.AllVisible, 10u64, 22u64),
+    ) {
+        .Some(err) => err,
+        .None => { assert false; return },
+    }
+    assert docs_past.code == introspection.FailureCode.InvalidPage
+}
+
+test "independent declared and observed state stay separate with evidence and pinned docs" {
+    let cfg0 = cfg()
+    let declared = introspection.Manifest {
+        generation: gen(1u64),
+        main_display: 7u64,
+        first_agent_display: 8u64,
+        max_sessions: 99u64,
+        max_displays: 7u64,
+    }
+    let s = introspection.Service.new(cfg0, declared)?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let hc = s.bind(human)?
+
+    let plain = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert plain.declared.len() == 1u64
+    assert plain.observed.len() == 1u64
+    assert plain.declared[0].generation == gen(1u64)
+    assert plain.declared[0].main_display == 7u64
+    assert plain.declared[0].first_agent_display == 8u64
+    assert plain.declared[0].max_sessions == 99u64
+    assert plain.declared[0].max_displays == 7u64
+    assert plain.declared[0].source is introspection.RecordSource.ProviderManifest
+    assert plain.observed[0].generation == gen(1u64)
+    assert plain.observed[0].config_main_display == cfg0.main_display
+    assert plain.observed[0].config_first_agent_display == cfg0.first_agent_display
+    assert plain.observed[0].config_max_sessions == cfg0.max_sessions
+    assert plain.observed[0].config_max_displays == cfg0.max_displays
+    assert plain.observed[0].visible_sessions == 1u64
+    assert plain.observed[0].visible_memory_units == 0u64
+    assert plain.observed[0].source is introspection.RecordSource.RealmConfig
+    assert plain.diagnostics.len() == 4u64
+    assert plain.evidence.len() == 0u64
+    assert !has_diag(plain, introspection.DiagnosticCode.StructuralInvariantViolation)
+    for i in 0..plain.diagnostics.len() {
+        let d = plain.diagnostics[i]
+        assert d.code == introspection.DiagnosticCode.DeclaredObservedMismatch
+        assert d.severity is introspection.Severity.Error
+        assert d.scope is introspection.Scope.Sessions
+        assert d.target == Option.None
+        assert d.doc_key == introspection.DocKey.DeclaredObservedPolicy
+        assert d.machine_actionable
+        assert d.action_id == Option.Some(introspection.ActionId.ReconcileDeclaredPolicy)
+        assert d.observed_at == 0u64
+        assert d.first_seen == 0u64 && d.last_seen == 0u64
+        assert d.evidence is .None
+        assert d.field is .Some(_)
+    }
+    assert has_diag(plain, introspection.DiagnosticCode.DeclaredObservedMismatch)
+
+    let with_cap = match ok_snapshot(
+        mut s, hc,
+        evidence_query(
+            introspection.Scope.Sessions, introspection.Selector.AllVisible,
+            false, introspection.CAP_EVIDENCE,
+        ),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert with_cap.evidence.len() >= 4u64
+    let sources = with_cap.evidence
+    for i in 0..sources.len() {
+        if sources[i].source is introspection.EvidenceSource.DeclaredManifest {
+            assert sources[i].generation == gen(1u64)
+            assert sources[i].observed_at == 0u64
+        }
+        if sources[i].source is introspection.EvidenceSource.RealmSession {
+            assert sources[i].target == Option.Some(human)
+        }
+    }
+
+    let include_true = match ok_snapshot(
+        mut s, hc,
+        evidence_query(
+            introspection.Scope.Sessions, introspection.Selector.AllVisible, true, 0u64,
+        ),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert include_true.evidence.len() > 0u64
+    match running_of(include_true, human) {
+        .Some(rec) => assert rec.evidence is .Some(_),
+        .None => assert false,
+    }
+
+    let docs = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Docs, introspection.Selector.AllVisible, 64u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert docs.total_items == 21u64
+    assert docs.docs.len() == 21u64
+    assert all_docs_pinned(docs)
+    for i in 0..docs.docs.len() {
+        assert docs.docs[i].anchor_digest != 0u64
+    }
+}
+
+test "independent failed and held sessions stay explicit with diagnostics" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _da = s.open_display(a)?
+    let bc = s.bind(b)?
+    s.fail_next_display_start(b)
+    assert (try s.open_display(b)) is .Err(sessions.Failure.DisplayStartFailed)
+    let dc = s.open_display(c)?
+    let cc = s.bind(c)?
+    s.fail_next_teardown(c)
+    assert (try s.close_session(c, c)) is .Err(sessions.Failure.TeardownIncomplete)
+    let hc = s.bind(human)?
+
+    let snap = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert has_running(snap, human)
+    assert has_running(snap, a)
+    assert has_running(snap, b)
+    assert has_running(snap, c)
+    assert !has_diag(snap, introspection.DiagnosticCode.StructuralInvariantViolation)
+    match running_of(snap, b) {
+        .Some(rec) => {
+            assert rec.state == sessions.SessionState.Failed {
+                reason: sessions.SessionFailure.DisplayStartFailed,
+            }
+            assert rec.display is .None
+            assert rec.memory_units == 0u64
+        }
+        .None => assert false,
+    }
+    match running_of(snap, c) {
+        .Some(rec) => {
+            assert rec.state == sessions.SessionState.Failed {
+                reason: sessions.SessionFailure.TeardownIncomplete,
+            }
+            assert rec.display == Option.Some(dc)
+            assert rec.display_status == Option.Some(sessions.DisplayStatus.Held { owner: c })
+            assert rec.memory_units == cfg().display_memory_units
+        }
+        .None => assert false,
+    }
+    match diag_of(snap, introspection.DiagnosticCode.SessionDisplayStartFailed) {
+        .Some(d) => {
+            assert d.target == Option.Some(b)
+            assert d.severity is introspection.Severity.Error
+            assert d.doc_key == introspection.DocKey.SessionFailed
+            assert d.action_id == Option.Some(introspection.ActionId.CleanupFailedSession)
+            assert d.machine_actionable
+        }
+        .None => assert false,
+    }
+    match diag_of(snap, introspection.DiagnosticCode.SessionTeardownIncomplete) {
+        .Some(d) => {
+            assert d.target == Option.Some(c)
+            assert d.action_id == Option.Some(introspection.ActionId.CleanupFailedSession)
+        }
+        .None => assert false,
+    }
+
+    let b_query = match err_of(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert b_query.code == introspection.FailureCode.SessionFailed
+    let c_query = match err_of(
+        mut s, cc, base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert c_query.code == introspection.FailureCode.SessionFailed
+    let b_bind = match bind_err(s, b) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert b_bind.code == introspection.FailureCode.SessionFailed
+
+    // Displays scope includes human main, a's display, and c's held display only.
+    let displays = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Displays, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert displays.total_items == 3u64
+    assert displays.running.len() == 3u64
+    assert !has_running(displays, b)
+    assert has_running(displays, c)
+    let b_displays = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Displays, introspection.Selector.Session(b)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert b_displays.total_items == 0u64
+}
+
+test "independent redaction masks and sensitive placeholders never emit values" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let da = s.open_display(a)?
+    let cap_ab = s.grant(a, b, da, sessions.Rights.view_only(), 10u64)?
+    let cap_ac = s.grant(a, c, da, sessions.Rights.view_only(), 10u64)?
+    let digest = 0xdead_beef_cafe_1234u64
+    let digest_h = 0x1234_5678_9abc_def0u64
+    s.set_sensitive_record(a, digest)
+    s.set_sensitive_record(human, digest_h)
+    let bc = s.bind(b)?
+    let hc = s.bind(human)?
+
+    let shared = match ok_snapshot(
+        mut s, bc,
+        evidence_query(
+            introspection.Scope.Sessions, introspection.Selector.Session(a), true, 0u64,
+        ),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    match running_of(shared, a) {
+        .Some(rec) => {
+            assert rec.relation is introspection.VisibilityRelation.SharedDisplayView
+            assert (rec.redacted_fields & introspection.REDACT_CAPABILITY_IDS) != 0u64
+            assert (rec.redacted_fields & introspection.REDACT_SENSITIVE_RECORD) != 0u64
+            assert rec.memory_units != digest
+            assert rec.bound_generation.raw() != digest
+            assert rec.observed_at != digest
+            match rec.display {
+                .Some(d) => {
+                    assert d.number != digest
+                    assert d.generation != digest
+                }
+                .None => {}
+            }
+        }
+        .None => assert false,
+    }
+    assert has_redaction(shared, introspection.RedactionField.CapabilityIdentifiers)
+    assert has_redaction(shared, introspection.RedactionField.SensitiveRecord)
+    for i in 0..shared.evidence.len() {
+        let e = shared.evidence[i]
+        assert e.generation.raw() != digest
+        assert e.observed_at != digest
+        match e.target {
+            .Some(t) => assert t.raw() != digest,
+            .None => {}
+        }
+        match e.capability {
+            .Some(cp) => assert cp.raw() != digest,
+            .None => {}
+        }
+    }
+
+    // b's capability view omits c's foreign capability id entirely.
+    let b_caps = match ok_snapshot(
+        mut s, bc, base_query(introspection.Scope.Capabilities, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert b_caps.capabilities.len() == 1u64
+    assert has_cap(b_caps, cap_ab)
+    assert !has_cap(b_caps, cap_ac)
+
+    // Human self view marks its own sensitive placeholder but no foreign-cap redaction bit.
+    let self_h = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    match running_of(self_h, human) {
+        .Some(rec) => {
+            assert (rec.redacted_fields & introspection.REDACT_SENSITIVE_RECORD) != 0u64
+            assert (rec.redacted_fields & introspection.REDACT_CAPABILITY_IDS) == 0u64
+            assert rec.memory_units != digest_h
+        }
+        .None => assert false,
+    }
+    assert has_redaction(self_h, introspection.RedactionField.SensitiveRecord)
+    assert !has_redaction(self_h, introspection.RedactionField.CapabilityIdentifiers)
+}
+
+test "independent error metadata audit correlation and session non-distinction" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let hc = s.bind(human)?
+    let bc = s.bind(b)?
+    s.advance(2u64)?
+    let _ = a
+
+    // Schema negotiation and unknown capability bits.
+    let bad_schema = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(2u16, 3u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.Some(gen(9u64)),
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let e1 = match err_of(mut s, hc, bad_schema) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert e1.code == introspection.FailureCode.SchemaUnknown
+    assert e1.detail == ((2u64 << 16u64) | 3u64)
+    assert e1.doc_key == introspection.DocKey.SchemaNegotiation
+    assert e1.observed_at == 2u64
+    assert e1.current_generation == gen(1u64)
+    assert e1.expected_generation == Option.Some(gen(9u64))
+    let last1 = s.audit_records()
+    let rec1 = last1[last1.len() - 1u64]
+    assert rec1.id == e1.audit_ref
+    assert rec1.actor == Option.Some(human)
+    assert rec1.action is introspection.AuditAction.Query
+    assert rec1.scope is introspection.Scope.Sessions
+    assert rec1.target == Option.None
+    assert rec1.capability == Option.None
+    assert rec1.precondition_generation == Option.Some(gen(9u64))
+    assert rec1.generation == gen(1u64)
+    assert rec1.outcome is introspection.AuditOutcome.Denied
+    assert rec1.code == Option.Some(introspection.FailureCode.SchemaUnknown)
+    assert rec1.observed_at == 2u64
+
+    let future_minor = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 7u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let ok_minor = match ok_snapshot(mut s, hc, future_minor) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert ok_minor.schema == introspection.SchemaVersion.new(1u16, 0u16)
+    let rec_ok = s.audit_records()
+    let last_ok = rec_ok[rec_ok.len() - 1u64]
+    assert last_ok.id == ok_minor.audit_ref
+    assert last_ok.outcome is introspection.AuditOutcome.Allowed
+    assert last_ok.code is .None
+    assert last_ok.actor == Option.Some(human)
+
+    let unknown_caps = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 3u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let e2 = match err_of(mut s, hc, unknown_caps) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert e2.code == introspection.FailureCode.UnsupportedCapability
+    assert e2.detail == 2u64
+    assert e2.doc_key == introspection.DocKey.SchemaNegotiation
+
+    // Unsupported scopes are explicit unavailable, never empty snapshots.
+    let e_app = match err_of(
+        mut s, hc, base_query(introspection.Scope.App, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert e_app.code == introspection.FailureCode.StateUnavailable
+    assert e_app.detail == 7u64
+    assert e_app.doc_key == introspection.DocKey.StateUnavailable
+    let e_hw = match err_of(
+        mut s, hc, base_query(introspection.Scope.Hardware, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert e_hw.code == introspection.FailureCode.StateUnavailable
+    assert e_hw.detail == 8u64
+    let e_net = match err_of(
+        mut s, hc, base_query(introspection.Scope.Network, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert e_net.code == introspection.FailureCode.StateUnavailable
+    assert e_net.detail == 9u64
+    let e_store = match err_of(
+        mut s, hc, base_query(introspection.Scope.Storage, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert e_store.code == introspection.FailureCode.StateUnavailable
+    assert e_store.detail == 10u64
+
+    // Selector/scope mismatches are structured denials with stable details.
+    let e_sel_cap = match err_of(
+        mut s, hc,
+        base_query(
+            introspection.Scope.Sessions, introspection.Selector.Capability(sessions.CapId.from_raw(1u64)),
+        ),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert e_sel_cap.code == introspection.FailureCode.ScopeDenied
+    assert e_sel_cap.detail == 2u64
+    assert e_sel_cap.doc_key == introspection.DocKey.ScopeDenied
+    let e_sel_session = match err_of(
+        mut s, hc,
+        base_query(introspection.Scope.Docs, introspection.Selector.Session(human)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert e_sel_session.code == introspection.FailureCode.ScopeDenied
+    assert e_sel_session.detail == 1u64
+
+    // Hidden registered session vs nonexistent session yields indistinguishable metadata
+    // apart from the echoed target and audit id.
+    let hidden = match err_of(
+        mut s, bc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    let nonexistent = match err_of(
+        mut s, bc,
+        base_query(
+            introspection.Scope.Sessions,
+            introspection.Selector.Session(sessions.SessionId.from_raw(999u64)),
+        ),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert hidden.code == introspection.FailureCode.ScopeDenied
+    assert nonexistent.code == introspection.FailureCode.ScopeDenied
+    assert hidden.code == nonexistent.code
+    assert hidden.doc_key == nonexistent.doc_key
+    assert hidden.detail == nonexistent.detail
+    assert hidden.capability == nonexistent.capability
+    assert hidden.current_generation == nonexistent.current_generation
+    assert hidden.observed_at == nonexistent.observed_at
+    assert hidden.target == Option.Some(human)
+    assert nonexistent.target == Option.Some(sessions.SessionId.from_raw(999u64))
+    let denied_records = s.audit_records()
+    let denied_last = denied_records[denied_records.len() - 1u64]
+    assert denied_last.id == nonexistent.audit_ref
+    assert denied_last.actor == Option.Some(b)
+    assert denied_last.target == Option.Some(sessions.SessionId.from_raw(999u64))
+    assert denied_last.outcome is introspection.AuditOutcome.Denied
+    assert denied_last.code == Option.Some(introspection.FailureCode.ScopeDenied)
+}
+
+test "independent diagnostics scope is visible-set scoped and machine actionable" {
+    let cfg0 = cfg()
+    let declared = introspection.Manifest {
+        generation: gen(1u64),
+        main_display: cfg0.main_display,
+        first_agent_display: cfg0.first_agent_display,
+        max_sessions: cfg0.max_sessions + 1u64,
+        max_displays: cfg0.max_displays,
+    }
+    let s = introspection.Service.new(cfg0, declared)?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    s.fail_next_display_start(a)
+    assert (try s.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    let hc = s.bind(human)?
+    let bc = s.bind(b)?
+
+    let h_diags = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Diagnostics, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert h_diags.total_items == h_diags.diagnostics.len()
+    assert has_diag(h_diags, introspection.DiagnosticCode.DeclaredObservedMismatch)
+    assert has_diag(h_diags, introspection.DiagnosticCode.SessionDisplayStartFailed)
+    assert diag_count_for_target(h_diags, a) >= 1u64
+    for i in 0..h_diags.diagnostics.len() {
+        let d = h_diags.diagnostics[i]
+        assert d.observed_at == h_diags.observed_at
+        assert d.first_seen == d.observed_at && d.last_seen == d.observed_at
+        assert d.doc_key != introspection.DocKey.ActionInspectAuthority || d.machine_actionable
+    }
+
+    let b_diags = match ok_snapshot(
+        mut s, bc, base_query(introspection.Scope.Diagnostics, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert has_diag(b_diags, introspection.DiagnosticCode.DeclaredObservedMismatch)
+    assert !has_diag(b_diags, introspection.DiagnosticCode.SessionDisplayStartFailed)
+    assert diag_count_for_target(b_diags, a) == 0u64
+
+    // Diagnostics pagination slices the diagnostic list.
+    let page1 = match ok_snapshot(
+        mut s, hc,
+        page_query(introspection.Scope.Diagnostics, introspection.Selector.AllVisible, 1u64, 0u64),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert page1.diagnostics.len() == 1u64
+    assert page1.total_items == h_diags.total_items
+    assert page1.next_cursor == Option.Some(1u64)
+    let page_last = match ok_snapshot(
+        mut s, hc,
+        page_query(
+            introspection.Scope.Diagnostics, introspection.Selector.AllVisible,
+            1u64, h_diags.total_items,
+        ),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert page_last.diagnostics.len() == 0u64
+}
+
+test "independent logical clock evidence and human agent parity share observed state" {
+    let cfg0 = cfg()
+    let declared = introspection.Manifest {
+        generation: gen(1u64),
+        main_display: cfg0.main_display,
+        first_agent_display: cfg0.first_agent_display,
+        max_sessions: cfg0.max_sessions + 5u64,
+        max_displays: cfg0.max_displays,
+    }
+    let s = introspection.Service.new(cfg0, declared)?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let agent = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_display(s, human)
+    let cap = s.grant(human, agent, main, sessions.Rights.view_only(), 10u64)?
+    let hc = s.bind(human)?
+    let ac = s.bind(agent)?
+
+    let before = match ok_snapshot(
+        mut s, hc,
+        evidence_query(
+            introspection.Scope.Sessions, introspection.Selector.AllVisible, true, 0u64,
+        ),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert before.observed_at == 0u64
+    assert before.evidence.len() > 0u64
+    for i in 0..before.evidence.len() {
+        assert before.evidence[i].observed_at == 0u64
+        assert before.evidence[i].generation == gen(1u64)
+    }
+    s.advance(3u64)?
+    let after = match ok_snapshot(
+        mut s, hc,
+        base_query(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert after.observed_at == 3u64
+    assert after.declared[0].observed_at == 3u64
+    assert after.observed[0].observed_at == 3u64
+    assert after.evidence.len() == 0u64
+
+    let bad = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(0u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let bad_err = match err_of(mut s, hc, bad) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert bad_err.observed_at == 3u64
+
+    // Same target through human self and agent shared-view: identical underlying observed state.
+    let h_snap = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    let a_snap = match ok_snapshot(
+        mut s, ac, base_query(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    let hr = match running_of(h_snap, human) {
+        .Some(r) => r,
+        .None => { assert false; return },
+    }
+    let ar = match running_of(a_snap, human) {
+        .Some(r) => r,
+        .None => { assert false; return },
+    }
+    assert hr.relation is introspection.VisibilityRelation.SelfSession
+    assert ar.relation is introspection.VisibilityRelation.SharedDisplayView
+    assert hr.session == ar.session
+    assert hr.kind == ar.kind
+    assert hr.state == ar.state
+    assert hr.display == ar.display
+    assert hr.display_status == ar.display_status
+    assert hr.memory_units == ar.memory_units
+    assert hr.bound_generation == ar.bound_generation
+    assert hr.generation_stale == ar.generation_stale
+    assert hr.observed_at == ar.observed_at
+    assert hr.source == ar.source
+    assert hr.confidence == ar.confidence
+
+    let h_cap = match ok_snapshot(
+        mut s, hc, base_query(introspection.Scope.Capabilities, introspection.Selector.Capability(cap)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    let a_cap = match ok_snapshot(
+        mut s, ac, base_query(introspection.Scope.Capabilities, introspection.Selector.Capability(cap)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    let hc_rec = h_cap.capabilities[0]
+    let ac_rec = a_cap.capabilities[0]
+    assert hc_rec.relation is introspection.CapabilityRelation.Issuer
+    assert ac_rec.relation is introspection.CapabilityRelation.Holder
+    assert hc_rec.id == ac_rec.id
+    assert hc_rec.parent == ac_rec.parent
+    assert hc_rec.issuer == ac_rec.issuer
+    assert hc_rec.holder == ac_rec.holder
+    assert hc_rec.display == ac_rec.display
+    assert hc_rec.rights == ac_rec.rights
+    assert hc_rec.depth == ac_rec.depth
+    assert hc_rec.expires_at == ac_rec.expires_at
+    assert hc_rec.authority == ac_rec.authority
+    assert hc_rec.observed_at == ac_rec.observed_at
+    assert hc_rec.source == ac_rec.source
+
+    // Same declared/observed mismatch diagnostic facts for both callers.
+    let h_mis = match diag_of(h_snap, introspection.DiagnosticCode.DeclaredObservedMismatch) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let a_mis = match diag_of(a_snap, introspection.DiagnosticCode.DeclaredObservedMismatch) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    assert h_mis.code == a_mis.code
+    assert h_mis.severity == a_mis.severity
+    assert h_mis.scope == a_mis.scope
+    assert h_mis.target == a_mis.target
+    assert h_mis.field == a_mis.field
+    assert h_mis.declared_value == a_mis.declared_value
+    assert h_mis.observed_value == a_mis.observed_value
+    assert h_mis.doc_key == a_mis.doc_key
+    assert h_mis.action_id == a_mis.action_id
+    assert h_mis.machine_actionable == a_mis.machine_actionable
+}

@@ -1,0 +1,528 @@
+/// Observed-defect and information-exposure characterization for `components/introspection/`.
+///
+/// Each test asserts the current behavior of a confirmed gap or metadata side-channel.
+/// They are expected to pass against the current component and document assumptions that a
+/// stricter I5/I2 implementation would need to close or explicitly guarantee.
+namespace verify.introspection.observation;
+
+priv fn gen(raw: u64) -> introspection.GenerationId {
+    introspection.GenerationId.from_raw(raw)
+}
+
+priv fn cfg() -> sessions.Config {
+    sessions.Config {
+        max_displays: 8u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 32u64,
+    }
+}
+
+priv fn manifest() -> introspection.Manifest {
+    introspection.Manifest.from_config(gen(1u64), cfg())
+}
+
+priv fn q(
+    scope: introspection.Scope,
+    selector: introspection.Selector,
+) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope,
+        selector,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+priv fn q_page(
+    scope: introspection.Scope,
+    selector: introspection.Selector,
+    limit: u64,
+    cursor: u64,
+    include_evidence: bool,
+) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope,
+        selector,
+        depth: introspection.Depth.Full,
+        include_evidence,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit, cursor },
+    }
+}
+
+priv fn ok_snapshot(
+    mut s: introspection.Service,
+    caller: introspection.Caller,
+    query: introspection.StateQuery,
+) -> Option<introspection.StateSnapshot> {
+    match (try s.query(caller, query)) {
+        .Ok(snapshot) => Option.Some(snapshot),
+        .Err(_) => Option.None,
+    }
+}
+
+priv fn err_of(
+    mut s: introspection.Service,
+    caller: introspection.Caller,
+    query: introspection.StateQuery,
+) -> Option<introspection.QueryError> {
+    match (try s.query(caller, query)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+priv fn running_of(
+    snapshot: introspection.StateSnapshot,
+    id: sessions.SessionId,
+) -> Option<introspection.RunningRecord> {
+    for i in 0..snapshot.running.len() {
+        if snapshot.running[i].session == id {
+            return Option.Some(snapshot.running[i])
+        }
+    }
+    Option.None
+}
+
+priv fn has_running(snapshot: introspection.StateSnapshot, id: sessions.SessionId) -> bool {
+    for i in 0..snapshot.running.len() {
+        if snapshot.running[i].session == id {
+            return true
+        }
+    }
+    false
+}
+
+priv fn diag_count_for_target(
+    snapshot: introspection.StateSnapshot,
+    target: sessions.SessionId,
+) -> u64 {
+    let n = 0u64
+    for i in 0..snapshot.diagnostics.len() {
+        if snapshot.diagnostics[i].target == Option.Some(target) {
+            n += 1u64
+        }
+    }
+    n
+}
+
+priv fn evidence_has_target(
+    snapshot: introspection.StateSnapshot,
+    target: sessions.SessionId,
+) -> bool {
+    for i in 0..snapshot.evidence.len() {
+        if snapshot.evidence[i].target == Option.Some(target) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn has_audit_actor(
+    records: Vec<introspection.AuditRecord>,
+    actor: sessions.SessionId,
+) -> bool {
+    for i in 0..records.len() {
+        if records[i].actor == Option.Some(actor) {
+            return true
+        }
+    }
+    false
+}
+
+test "observation finding: cross-service Caller reuse maps to another service's session" {
+    let a = introspection.Service.new(cfg(), manifest())?
+    let _a_human = a.create_session(sessions.SessionKind.Human)?
+    let a_agent = a.create_session(sessions.SessionKind.HeadlessAgent)?
+    let a_agent_caller = a.bind(a_agent)?
+
+    // Service B assigns id 1 to an agent and id 2 to its human.
+    let b = introspection.Service.new(cfg(), manifest())?
+    let _b_agent = b.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b_human = b.create_session(sessions.SessionKind.Human)?
+    let b_human_caller = b.bind(b_human)?
+    assert introspection.Caller.session_id(a_agent_caller) == a_agent
+    assert introspection.Caller.session_id(b_human_caller) == b_human
+
+    // A's agent-bound caller is accepted by B as B's human because id+generation collide.
+    let borrowed = match ok_snapshot(
+        mut b, a_agent_caller,
+        q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert borrowed.running.len() == 2u64
+    match running_of(borrowed, b_human) {
+        .Some(rec) => assert rec.relation is introspection.VisibilityRelation.SelfSession,
+        .None => assert false,
+    }
+}
+
+test "observation finding: foreign capability existence leaks through error detail" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match s.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let cap_b = s.grant(human, b, main, sessions.Rights.view_only(), 10u64)?
+    let ac = s.bind(a)?
+
+    let existing = match err_of(
+        mut s, ac,
+        q(introspection.Scope.Capabilities, introspection.Selector.Capability(cap_b)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    let absent = match err_of(
+        mut s, ac,
+        q(
+            introspection.Scope.Capabilities,
+            introspection.Selector.Capability(sessions.CapId.from_raw(999u64)),
+        ),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert existing.code == introspection.FailureCode.ScopeDenied
+    assert absent.code == introspection.FailureCode.ScopeDenied
+    assert existing.doc_key == introspection.DocKey.ScopeDenied
+    assert absent.doc_key == introspection.DocKey.ScopeDenied
+    assert existing.detail == 1u64
+    assert absent.detail == 0u64
+
+    // Revocation does not remove the existence oracle for an id the caller cannot access.
+    s.revoke(human, cap_b)?
+    let revoked_existing = match err_of(
+        mut s, ac,
+        q(introspection.Scope.Capabilities, introspection.Selector.Capability(cap_b)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert revoked_existing.code == introspection.FailureCode.ScopeDenied
+    assert revoked_existing.detail == 1u64
+}
+
+test "observation finding: revoked capability error reveals hidden display association" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let target_display = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let target_plain = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let target_other = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let observer = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _ = human
+    let dt = s.open_display(target_display)?
+    let _do = s.open_display(observer)?
+    let _dother = s.open_display(target_other)?
+    let cap = s.grant(target_display, observer, dt, sessions.Rights.view_only(), 10u64)?
+    let docs = s.revoke(target_display, cap)?
+    let _ = docs
+    let oc = s.bind(observer)?
+
+    let hidden_display = match err_of(
+        mut s, oc,
+        q(introspection.Scope.Sessions, introspection.Selector.Session(target_display)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    let hidden_plain = match err_of(
+        mut s, oc,
+        q(introspection.Scope.Sessions, introspection.Selector.Session(target_plain)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    let hidden_other = match err_of(
+        mut s, oc,
+        q(introspection.Scope.Sessions, introspection.Selector.Session(target_other)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert hidden_display.code == introspection.FailureCode.AuthorityRevoked
+    assert hidden_display.capability == Option.Some(cap)
+    assert hidden_plain.code == introspection.FailureCode.ScopeDenied
+    assert hidden_plain.capability is .None
+    assert hidden_other.code == introspection.FailureCode.ScopeDenied
+
+    // Freeing and reusing the display number exposes a stale-authority oracle too.
+    s.close_session(target_display, target_display)?
+    let replacement = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let dr = s.open_display(replacement)?
+    assert dr.number == dt.number
+    assert dr.generation == dt.generation + 1u64
+    let hidden_reused = match err_of(
+        mut s, oc,
+        q(introspection.Scope.Sessions, introspection.Selector.Session(replacement)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert hidden_reused.code == introspection.FailureCode.AuthorityStale
+    assert hidden_reused.capability == Option.Some(cap)
+    let hidden_plain_after = match err_of(
+        mut s, oc,
+        q(introspection.Scope.Sessions, introspection.Selector.Session(target_plain)),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert hidden_plain_after.code == introspection.FailureCode.ScopeDenied
+}
+
+test "observation finding: GenerationId reuse reactivates stale callers" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let hc = s.bind(human)?
+    s.advance_generation(gen(2u64))
+    let stale = match err_of(
+        mut s, hc, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert stale.code == introspection.FailureCode.SessionStale
+    // Reusing the old generation id revalidates the old Caller and registration.
+    s.advance_generation(gen(1u64))
+    let revived = match ok_snapshot(
+        mut s, hc, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert revived.generation == gen(1u64)
+    assert revived.running.len() == 1u64
+    assert has_running(revived, human)
+}
+
+test "observation finding: pass-through grant accepts stale generation actor" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let main = match s.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let old_hc = s.bind(human)?
+    s.advance_generation(gen(2u64))
+    let new_agent = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let new_ac = s.bind(new_agent)?
+    let old_stale = match err_of(
+        mut s, old_hc, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(e) => e,
+        .None => { assert false; return },
+    }
+    assert old_stale.code == introspection.FailureCode.SessionStale
+
+    // Host pass-through grant does not check the stale actor's generation binding.
+    let issued = s.grant(human, new_agent, main, sessions.Rights.view_only(), 10u64)?
+    let visible = match ok_snapshot(
+        mut s, new_ac, q(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert has_running(visible, human)
+    match running_of(visible, human) {
+        .Some(rec) => {
+            assert rec.relation is introspection.VisibilityRelation.SharedDisplayView
+            assert rec.generation_stale
+            assert rec.bound_generation == gen(1u64)
+        }
+        .None => assert false,
+    }
+    match s.capability_record(issued) {
+        .Some(cap) => assert !cap.revoked,
+        .None => assert false,
+    }
+}
+
+test "observation finding: session pagination does not slice diagnostics or evidence" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    s.fail_next_display_start(a)
+    assert (try s.open_display(a)) is .Err(sessions.Failure.DisplayStartFailed)
+    s.fail_next_display_start(b)
+    assert (try s.open_display(b)) is .Err(sessions.Failure.DisplayStartFailed)
+    let _dc = s.open_display(c)?
+    let hc = s.bind(human)?
+
+    let page1 = match ok_snapshot(
+        mut s, hc,
+        q_page(
+            introspection.Scope.Sessions, introspection.Selector.AllVisible,
+            1u64, 0u64, true,
+        ),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert page1.running.len() == 1u64
+    assert page1.running[0].session == human
+    assert page1.total_items == 4u64
+    // Diagnostics and evidence for visible-but-unpaged sessions are still returned.
+    assert diag_count_for_target(page1, a) >= 1u64
+    assert diag_count_for_target(page1, b) >= 1u64
+    assert evidence_has_target(page1, a)
+    assert evidence_has_target(page1, b)
+    assert page1.evidence.len() > 0u64
+}
+
+test "observation finding: metadata counters and audit_records cross caller scope" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let hc = s.bind(human)?
+    let ac = s.bind(a)?
+
+    let first = match ok_snapshot(
+        mut s, ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert first.audit_ref == 1u64
+    assert first.observed[0].visible_sessions == 1u64
+    let epoch_before = first.epoch
+
+    // Hidden session creation changes the provider epoch seen by the agent.
+    let hidden = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let second = match ok_snapshot(
+        mut s, ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert second.epoch == epoch_before + 1u64
+    assert second.observed[0].visible_sessions == 1u64
+    assert !has_running(second, hidden)
+    assert second.audit_ref == 2u64
+
+    // Another caller's hidden-target query advances the shared audit sequence (gap in audit_ref).
+    match ok_snapshot(
+        mut s, hc, q(introspection.Scope.Sessions, introspection.Selector.Session(hidden)),
+    ) {
+        .Some(_) => {}
+        .None => { assert false; return },
+    }
+    let third = match ok_snapshot(
+        mut s, ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert third.audit_ref == 4u64
+
+    // audit_records has no Caller-scoped API and returns every actor/target record.
+    let records = s.audit_records()
+    assert records.len() == 4u64
+    assert has_audit_actor(records, a)
+    assert has_audit_actor(records, human)
+    let found_hidden_target_record = false
+    for i in 0..records.len() {
+        if records[i].actor == Option.Some(human) {
+            assert records[i].target == Option.Some(hidden)
+            found_hidden_target_record = true
+        }
+    }
+    assert found_hidden_target_record
+}
+
+test "observation finding: shared-list audit omits authorizing capability" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = match s.display_of(human) {
+        .Some(d) => d,
+        .None => { assert false; return },
+    }
+    let cap = s.grant(human, a, main, sessions.Rights.view_only(), 10u64)?
+    let ac = s.bind(a)?
+
+    let listed = match ok_snapshot(
+        mut s, ac, q(introspection.Scope.Sessions, introspection.Selector.AllVisible),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert has_running(listed, human)
+    let recs1 = s.audit_records()
+    let list_rec = recs1[recs1.len() - 1u64]
+    assert list_rec.id == listed.audit_ref
+    assert list_rec.outcome is introspection.AuditOutcome.Allowed
+    assert list_rec.target is .None
+    assert list_rec.capability is .None
+
+    let direct = match ok_snapshot(
+        mut s, ac, q(introspection.Scope.Sessions, introspection.Selector.Session(human)),
+    ) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert direct.running.len() == 1u64
+    let recs2 = s.audit_records()
+    let direct_rec = recs2[recs2.len() - 1u64]
+    assert direct_rec.id == direct.audit_ref
+    assert direct_rec.target == Option.Some(human)
+    assert direct_rec.capability == Option.Some(cap)
+}
+
+test "observation finding: Depth.Summary and Depth.Full produce identical records" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let human = s.create_session(sessions.SessionKind.Human)?
+    let a = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _da = s.open_display(a)?
+    let hc = s.bind(human)?
+    let full = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let summary = introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.AllVisible,
+        depth: introspection.Depth.Summary,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+    let f = match ok_snapshot(mut s, hc, full) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    let su = match ok_snapshot(mut s, hc, summary) {
+        .Some(v) => v,
+        .None => { assert false; return },
+    }
+    assert f.running.len() == 2u64
+    assert su.running.len() == 2u64
+    assert su.running[1].display == f.running[1].display
+    assert su.running[1].memory_units == f.running[1].memory_units
+    assert su.running[1].display_status == f.running[1].display_status
+    assert su.running[1].redacted_fields == f.running[1].redacted_fields
+    assert su.diagnostics.len() == f.diagnostics.len()
+    assert su.evidence.len() == f.evidence.len()
+}

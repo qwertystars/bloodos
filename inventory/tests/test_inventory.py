@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 INVENTORY = Path(__file__).resolve().parent.parent
 SCRIPTS = INVENTORY / "scripts"
@@ -529,6 +530,73 @@ class ScopeEnforcementTests(unittest.TestCase):
                 verify_external_trust.verify_external_trust(inventory_root=tmp)
             with self.assertRaisesRegex(RuntimeError, "duplicate JSON key"):
                 fetch_primary.load_lock_file(tmp / "sources.lock.json")
+
+    @staticmethod
+    def _tree_snapshot(root: Path) -> list[tuple]:
+        return sorted(
+            (str(path.relative_to(root)), path.is_dir(), path.stat().st_size if path.is_file() else 0)
+            for path in root.rglob("*")
+        )
+
+    def test_bootstrap_rejects_invalid_scope_before_network_or_writes(self):
+        def mutate_missing_suite(lock):
+            lock["suites"].remove("resolute-backports")
+
+        def mutate_target_url(lock):
+            lock["target"]["cdimage_url"] = "https://attacker.invalid/ubuntu"
+
+        for name, mutate, regex in (
+            ("missing_suite", mutate_missing_suite, "lock suite scope mismatch"),
+            ("substituted_target_url", mutate_target_url, "lock target cdimage_url mismatch"),
+        ):
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as td:
+                tmp = Path(td)
+                shadow_primary(tmp)
+                # Remove the keyring and one side file so an un-preflighted
+                # bootstrap would create/copy a keyring or download the file.
+                (tmp / fetch_primary.KEYRING_REL).unlink()
+                (tmp / "primary/cdimage/ubuntu-26.04.1-wsl-amd64.manifest").unlink()
+                lock = copy.deepcopy(self.lock)
+                mutate(lock)
+                before = self._tree_snapshot(tmp)
+                urlopen_calls: list[str] = []
+
+                def deny_urlopen(request, *args, **kwargs):
+                    urlopen_calls.append(str(getattr(request, "full_url", request)))
+                    raise AssertionError("network attempted")
+
+                with mock.patch.object(fetch_primary, "INVENTORY", tmp), \
+                        mock.patch.object(fetch_primary.urllib.request, "urlopen", side_effect=deny_urlopen):
+                    with self.assertRaisesRegex(RuntimeError, regex):
+                        fetch_primary.bootstrap(lock)
+                self.assertEqual(urlopen_calls, [])
+                self.assertEqual(self._tree_snapshot(tmp), before)
+                self.assertFalse((tmp / fetch_primary.KEYRING_REL).exists())
+                self.assertFalse((tmp / "primary/cdimage/ubuntu-26.04.1-wsl-amd64.manifest").exists())
+
+    def test_valid_make_spec_bootstrap_works_offline_without_writes_or_network(self):
+        spec = fetch_primary.make_spec()
+        fetch_primary.validate_baseline_scope(spec)
+        self.assertEqual(len(spec["files"]), 48)
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            shadow_primary(tmp)
+            before = self._tree_snapshot(tmp)
+            urlopen_calls: list[str] = []
+
+            def deny_urlopen(request, *args, **kwargs):
+                urlopen_calls.append(str(getattr(request, "full_url", request)))
+                raise AssertionError("network attempted")
+
+            with mock.patch.object(fetch_primary, "INVENTORY", tmp), \
+                    mock.patch.object(fetch_primary.urllib.request, "urlopen", side_effect=deny_urlopen):
+                rebuilt = fetch_primary.bootstrap(fetch_primary.make_spec())
+            self.assertEqual(urlopen_calls, [])
+            self.assertEqual(self._tree_snapshot(tmp), before)
+            fetch_primary.validate_baseline_scope(rebuilt)
+            self.assertEqual(rebuilt, self.lock)
+            self.assertEqual(len(rebuilt["files"]), 48)
+            self.assertTrue(all(e.get("sha256") and e.get("bytes", 0) > 0 for e in rebuilt["files"]))
 
 
 class DistArtifactTests(unittest.TestCase):

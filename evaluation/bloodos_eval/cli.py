@@ -22,7 +22,11 @@ from .matrix import build_plan, validate_plan
 from .runner import human_ingest_result, run_campaign
 from .sandbox import mount_policy_summary, sandbox_availability
 from .qemu_boot import qemu_capability_probe, run_qemu_boot
-from .blood_smoke import blood_smoke_capability_probe, run_blood_smoke
+from .blood_smoke import (
+    blood_smoke_capability_probe,
+    run_blood_current_source_check,
+    run_blood_smoke_artifact_only,
+)
 from .util import is_under_approved_temp
 
 EVAL_DIR = Path(__file__).resolve().parents[1]
@@ -294,35 +298,75 @@ def cmd_qemu_boot(args: argparse.Namespace) -> int:
 
 def cmd_blood_smoke(args: argparse.Namespace) -> int:
     out = _inside_eval(args.out, "blood smoke evidence output")
-    result = run_blood_smoke(
+    if args.artifact_only and args.current_source_check:
+        raise SystemExit("choose either --artifact-only or --current-source-check, not both")
+    # Default is historical legacy-v1 artifact-only QEMU tests; current-source integration
+    # is explicit and fail-closed (never silently skipped or mixed with historical artifacts).
+    if args.current_source_check:
+        result = run_blood_current_source_check(
+            eval_dir=EVAL_DIR,
+            out_dir=out,
+            toolchain_root=Path(args.toolchain_root).resolve() if args.toolchain_root else None,
+            build_timeout_s=args.build_timeout_s,
+            timeout_s=args.timeout_s,
+            memory_mb=args.memory_mb,
+            accel=args.accel,
+        )
+        summary = {
+            "out_dir": str(out),
+            "mode": "current_source_check",
+            "status": result["status"],
+            "failure_closed": result.get("failure_closed"),
+            "skipped": result.get("skipped"),
+            "failure_reason": result.get("failure_reason"),
+            "labels": result["labels"],
+            "dependencies": result["dependencies"],
+            "commands_executed": [
+                {k: c.get(k) for k in ["label", "returncode", "timed_out", "wall_s", "log_artifact", "diagnostic_excerpt"]}
+                for c in result.get("commands_executed", [])
+            ],
+            "current_failure": result.get("current_failure"),
+            "qemu_smoke_cases": [
+                {k: c.get(k) for k in ["case_id", "status", "expected_exit", "observed_exit", "timed_out", "failure_reason"]}
+                for c in result.get("qemu_smoke_cases", [])
+            ],
+            "temporary_tooling": result.get("temporary_tooling"),
+        }
+        print(json.dumps(summary, indent=2, sort_keys=True))
+        return 0 if result["status"] == "current_source_pass" else 1
+    result = run_blood_smoke_artifact_only(
         eval_dir=EVAL_DIR,
         out_dir=out,
-        image_path=Path(args.image).resolve() if args.image else None,
-        payload_path=Path(args.payload).resolve() if args.payload else None,
-        expected_image_sha256=args.expected_image_sha256,
-        expected_payload_sha256=args.expected_payload_sha256,
-        expected_positive_exit=args.expected_positive_exit,
+        manifest_path=Path(args.manifest).resolve() if args.manifest else None,
         timeout_s=args.timeout_s,
         memory_mb=args.memory_mb,
         accel=args.accel,
-        controls=not args.no_controls,
-        toolchain_root=Path(args.toolchain_root).resolve() if args.toolchain_root else None,
-        build_timeout_s=args.build_timeout_s,
     )
-    print(json.dumps({
+    summary = {
         "out_dir": str(out),
+        "mode": result.get("mode"),
         "status": result["status"],
+        "failure_closed": result.get("failure_closed"),
+        "skipped": result.get("skipped"),
         "failure_reason": result.get("failure_reason"),
         "labels": result["labels"],
-        "pins": result["pins"],
-        "positive": {k: result["positive_control"].get(k) for k in ["status", "expected_exit", "observed_exit", "exit_matches_expected", "timed_out", "failure_reason", "qemu_launched"]},
-        "negative_controls": [{k: c.get(k) for k in ["case_id", "status", "expected_exit", "observed_exit", "exit_matches_expected", "timed_out", "failure_reason"]} for c in result["negative_controls"] + result["emitter_negative_controls"]],
-        "classification_controls": [{k: c.get(k) for k in ["case_id", "status", "control_pass", "expected_exit", "observed_exit", "timed_out", "failure_reason"]} for c in result["classification_controls"]],
-        "version_mismatch": result["version_mismatch"],
-        "rebuild": {k: (result.get("isolated_rebuild") or {}).get(k) for k in ["performed", "build_status", "version_match", "failure_reason", "rebuilt_boot_image_sha256", "rebuilt_kernel_payload_sha256", "blood_sha256", "blood_version", "scratch_cleanup"]},
-        "temporary_tooling": result["temporary_tooling"],
-    }, indent=2, sort_keys=True))
-    return 0
+        "pins": result.get("pins"),
+        "dependencies": {
+            k: result["dependencies"].get(k)
+            for k in [
+                "mode", "exact_dependency_report", "blood_compiler_required", "blood_compiler_used",
+                "current_sources_required", "current_sources_used", "legacy_source_required",
+                "historical_artifacts_required", "legacy_source_missing_not_replaced_by_current_code",
+            ]
+        },
+        "artifact_dependencies": result.get("artifact_dependencies"),
+        "positive": {k: (result.get("positive_control") or {}).get(k) for k in ["status", "expected_exit", "observed_exit", "exit_matches_expected", "timed_out", "failure_reason", "qemu_launched"]},
+        "negative_controls": [{k: c.get(k) for k in ["case_id", "status", "expected_exit", "observed_exit", "exit_matches_expected", "timed_out", "failure_reason"]} for c in result.get("negative_controls", [])],
+        "classification_controls": [{k: c.get(k) for k in ["case_id", "status", "control_pass", "expected_exit", "observed_exit", "timed_out", "failure_reason"]} for c in result.get("classification_controls", [])],
+        "temporary_tooling": result.get("temporary_tooling"),
+    }
+    print(json.dumps(summary, indent=2, sort_keys=True))
+    return 0 if result["status"] == "blood_smoke_pass" else 1
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
@@ -510,18 +554,15 @@ def build_parser() -> argparse.ArgumentParser:
     qb.add_argument("--accel", choices=["tcg"], default="tcg")
     qb.set_defaults(func=cmd_qemu_boot)
 
-    bs = sub.add_parser("blood-smoke", help="actual Blood multiboot payload smoke test (separate from fixture/serial/OS claims)")
+    bs = sub.add_parser("blood-smoke", help="Blood payload QEMU smoke tests: historical legacy-v1 artifact-only (default) or explicit fail-closed current-source check")
     bs.add_argument("--out", required=True)
-    bs.add_argument("--image", help="override actual Blood boot image path (still hash-pinned unless expected hash supplied)")
-    bs.add_argument("--payload", help="override payload path for pin/structure evidence")
-    bs.add_argument("--expected-image-sha256")
-    bs.add_argument("--expected-payload-sha256")
-    bs.add_argument("--expected-positive-exit", type=int, default=85)
+    bs.add_argument("--artifact-only", action="store_true", help="historical legacy-v1 preserved-artifact-only QEMU tests (default; no Blood rebuild)")
+    bs.add_argument("--current-source-check", action="store_true", help="explicit fail-closed integration check of current Blood sources (no historical-artifact fallback)")
+    bs.add_argument("--manifest", help="override historical legacy-v1 artifact manifest path (artifact-only mode)")
     bs.add_argument("--timeout-s", type=float, default=8.0)
     bs.add_argument("--memory-mb", type=int, default=64)
     bs.add_argument("--accel", choices=["tcg"], default="tcg")
-    bs.add_argument("--no-controls", action="store_true", help="positive hash-pinned smoke only; skip isolated rebuild negative controls")
-    bs.add_argument("--toolchain-root")
+    bs.add_argument("--toolchain-root", help="pinned Blood compiler/toolchain root for --current-source-check")
     bs.add_argument("--build-timeout-s", type=float, default=90.0)
     bs.set_defaults(func=cmd_blood_smoke)
 

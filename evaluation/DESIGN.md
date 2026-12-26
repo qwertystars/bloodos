@@ -36,11 +36,15 @@ without changing the workload or comparison rules.
    CPU/memory/network-free args, guest serial readiness verification, and distinct
    failure/timeout statuses; fixture boot evidence is never labelled as OS boot.
    Blood payload smoke (`blood_smoke.py`) is a **separate** mode for the actual
-   checked-in Blood multiboot ELF: QEMU `-kernel` exact `isa-debug-exit` exit codes
-   (positive 85, negative 83/1, raw ELF64 rejection 1), hash-pinned image/payload,
-   isolated-scratch negative-control rebuild with pinned legacy fallback if live
-   sources drift, timeout/failure classification controls, and explicit
-   `blood-payload-smoke-not-os` labels (no serial readiness, no OS claim).
+   Blood multiboot ELF, split into (a) historical legacy-v1 artifact-only QEMU
+   tests using pinned preserved artifacts in `historical/legacy-v1-manifest.json`
+   (exact exits 85/83/1/1, fail closed on missing/tampered dependency, no Blood
+   rebuild/current-code substitution) and (b) explicit fail-closed
+   `--current-source-check` of current boot/toolchain sources that reports exact
+   dependencies and first failure without historical-artifact substitution, legacy
+   fallback, or silent skipping. Both carry explicit `blood-payload-smoke-not-os`
+   labels (no serial readiness, no OS claim). Historical evidence under
+   `evaluation/results/blood-payload-smoke/` is preserved and not overwritten.
 5. **Harnesses** (`harness.py`, `mock_agent.py`, human commands): scripted mock
    for offline validation; external command protocol for multi-model providers;
    human packet/ingest protocol for human completion/time/permission-failure data.

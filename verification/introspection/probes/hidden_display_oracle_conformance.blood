@@ -1,0 +1,63 @@
+/// Conformance probe F3: a caller with a revoked capability must not learn whether an
+/// unrelated hidden target owns that capability's display handle via a distinct error code.
+///
+/// EXPECTED TO FAIL against the current component (AuthorityRevoked vs ScopeDenied).
+namespace verify.probe;
+
+priv fn cfg() -> sessions.Config {
+    sessions.Config {
+        max_displays: 4u64,
+        max_delegation_depth: 3u64,
+        max_ttl_ticks: 20u64,
+        max_capabilities: 16u64,
+    }
+}
+
+priv fn manifest() -> introspection.Manifest {
+    introspection.Manifest.from_config(
+        introspection.GenerationId.from_raw(1u64), cfg(),
+    )
+}
+
+priv fn session_query(id: sessions.SessionId) -> introspection.StateQuery {
+    introspection.StateQuery {
+        schema: introspection.SchemaVersion.new(1u16, 0u16),
+        scope: introspection.Scope.Sessions,
+        selector: introspection.Selector.Session(id),
+        depth: introspection.Depth.Full,
+        include_evidence: false,
+        required_capabilities: 0u64,
+        expected_generation: Option.None,
+        page: introspection.Page { limit: 16u64, cursor: 0u64 },
+    }
+}
+
+test "conformance F3: unauthorized target errors do not expose display association" {
+    let s = introspection.Service.new(cfg(), manifest())?
+    let _human = s.create_session(sessions.SessionKind.Human)?
+    let with_display = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let plain = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let observer = s.create_session(sessions.SessionKind.HeadlessAgent)?
+    let display = s.open_display(with_display)?
+    let _do = s.open_display(observer)?
+    let cap = s.grant(
+        with_display, observer, display, sessions.Rights.view_only(), 10u64,
+    )?
+    let _ = s.revoke(with_display, cap)?
+    let oc = s.bind(observer)?
+
+    let err_display = match (try s.query(oc, session_query(with_display))) {
+        .Ok(_) => { assert false; return },
+        .Err(err) => err,
+    }
+    let err_plain = match (try s.query(oc, session_query(plain))) {
+        .Ok(_) => { assert false; return },
+        .Err(err) => err,
+    }
+    assert err_display.code == introspection.FailureCode.ScopeDenied
+    assert err_plain.code == introspection.FailureCode.ScopeDenied
+    // Intended: both unauthorized targets yield the same denial metadata.
+    assert err_display.code == err_plain.code
+    assert err_display.detail == err_plain.detail
+    assert err_display.capability == err_plain.capability
+}

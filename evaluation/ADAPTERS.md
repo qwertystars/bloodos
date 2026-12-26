@@ -60,14 +60,18 @@ Implemented in `bloodos_eval/qemu_boot.py` and CLI `qemu-boot`:
   `qemu-boot-fixture-not-os` with `os_boot_measured=false`; fixture images/markers
   are refused for `image-role os-image`.
 - Tested in `evaluation/tests/test_framework.py::QemuBootTests`.
-- **Separate actual-payload smoke mode** (`blood_smoke.py`, CLI `blood-smoke`):
-  boots the actual checked-in Blood multiboot ELF with QEMU `-kernel` inside the
-  minimal sandbox, pins image/payload SHA-256, requires exact `isa-debug-exit` exit
-  85 (positive) and 83/1/1 (negative controls), rebuilds negative-control payloads
-  in isolated scratch with isolated Blood cache, records any live source/layout
-  version mismatch (including pinned legacy emitter fallback with hash check), and
-  labels results `blood-payload-smoke-not-os` with no serial or OS claim. Tested in
-  `BloodPayloadSmokeTests`.
+- **Separate actual-payload smoke modes** (`blood_smoke.py`, CLI `blood-smoke`):
+  1. historical legacy-v1 **artifact-only** QEMU tests (default/`--artifact-only`)
+     use pinned preserved artifacts from `historical/legacy-v1-manifest.json`
+     (positive/negative/skip/raw) with exact `isa-debug-exit` exits 85/83/1/1 and
+     timeout/failure/pin classification; no Blood compiler/current-source rebuild;
+     missing/tampered artifacts fail closed without current-code substitution.
+  2. explicit fail-closed **`--current-source-check`** copies current
+     `boot/kernel`, `boot/tests/negative`, `toolchain/boot_emit`, builds/emits and
+     tests with pinned compiler in isolated scratch/cache, reports exact
+     dependencies and current failure, never substitutes historical artifacts or
+     legacy emitter, and never skips. Both label `blood-payload-smoke-not-os` with
+     no serial/O-S claim. Tested in `BloodPayloadSmokeTests`.
 
 Still required before real BloodOS/T3OS/Ubuntu OS-image evaluation:
 

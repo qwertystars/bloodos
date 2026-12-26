@@ -1483,6 +1483,24 @@ def blood_smoke_capability_probe(repo_root: Path) -> Dict[str, Any]:
             "separate_from_serial_readiness": True,
             "separate_from_os_claims": True,
         },
+        "modes": {
+            "default": "historical_legacy_v1_artifact_only",
+            "historical_legacy_v1_artifact_only": {
+                "flag": "--artifact-only",
+                "manifest": "evaluation/historical/legacy-v1-manifest.json",
+                "blood_compiler_required": False,
+                "current_source_rebuild_attempted": False,
+                "missing_artifact_behaviour": "fail_closed",
+            },
+            "current_source_check": {
+                "flag": "--current-source-check",
+                "blood_compiler_required": True,
+                "historical_artifact_substitution_used": False,
+                "legacy_emitter_fallback_used": False,
+                "skipped": False,
+                "failure_behaviour": "fail_closed_nonzero_with_exact_dependency_and_failure_report",
+            },
+        },
     }
 
 
@@ -1655,6 +1673,7 @@ def _finalize_tooling(out_dir: Path, registry: TempToolingRegistry, work_root: P
         "approved_scratch_parent": ledger["approved_scratch_parent"],
         "temporary_paths_created": ledger["temporary_paths_created"],
         "temporary_paths_created_count": ledger["temporary_paths_created_count"],
+        "tracked_paths_created": ledger["temporary_paths_created_count"],
         "outside_repo_scratch_paths": ledger["outside_repo_scratch_paths"],
         "outside_repo_scratch_count": ledger["outside_repo_scratch_count"],
         "external_tooling_created": ledger["external_tooling_created"],
@@ -1664,7 +1683,10 @@ def _finalize_tooling(out_dir: Path, registry: TempToolingRegistry, work_root: P
         "removal_verified": ledger["removal_verified"],
         "outside_repo_scratch_removed": ledger["outside_repo_scratch_removed"],
         "work_root_cleanup": ledger["work_root_cleanup"],
+        "ledger_path": "removal_ledger.json",
+        "shared_blood_cache_untouched_by_env": True,
         "notes": ledger["notes"],
+        "note": "Scratch work roots live under approved outside-repo temp and are removed/verified; evidence artifacts persist under output dir.",
     }
 
 

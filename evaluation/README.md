@@ -123,40 +123,55 @@ No BloodOS/T3OS/Ubuntu image is bundled or measured; configured OS image boot st
 needs a real image and explicit guest readiness marker, plus the full workload runner
 wiring described in `ADAPTERS.md`.
 
-## Blood payload smoke mode (actual Blood multiboot ELF, separate from fixture/OS)
+## Blood payload smoke modes (historical artifact-only vs explicit current-source check)
 
-`python3 -B -m bloodos_eval.cli blood-smoke --out evaluation/results/blood-payload-smoke`
-runs the **actual checked-in Blood-emitted multiboot ELF32 image**
-(`boot/out/boot-image.elf`) under sandboxed QEMU `-kernel` with
-`isa-debug-exit,iobase=0x501,iosize=0x04`, no serial output, and exact exit code
-contracts:
+The smoke path is **decoupled** into two explicit modes. Historical legacy-v1
+artifact-only QEMU evaluation does not invoke the Blood compiler or rebuild current
+sources; current-source integration is an explicit fail-closed check.
 
-- Positive: compiled Blood `main` returning 42 must exit **exactly 85**. The image
-  and payload hashes are pinned (`7d0b9297…8453c` and `56c97a2e…a18ea`, from
-  `verification/boot/REPORT.md` / `boot/out/SHA256SUMS`); a mismatch fails as
-  `hash_pin_mismatch` without launching QEMU.
-- Negative controls: alternate Blood payload returning 41 must exit **exactly 83**;
-  emitter `--skip-call` must exit **exactly 1**; non-ELF emitter inputs (short and
-  >64-byte) must exit **exactly 1** with no output; raw ELF64 payload passed to
-  QEMU must be rejected with **exactly 1** and the expected diagnostic (not 85).
-- Classification controls: QEMU `-S` (stopped CPU) must classify as timeout; skip
-  image observed exit 1 against expected 85 must classify as failure
-  `exit_code_mismatch`; tampered image against the pinned hash must classify as
-  failure `hash_pin_mismatch` without QEMU launch.
-- Negative-control payloads/images are rebuilt in an **isolated scratch copy** of
-  existing `boot/` + `toolchain/boot_emit` sources with an isolated Blood cache
-  (mode 0700); the shared preserved cache is not touched. If live source layout has
-  drifted from the pinned legacy artifacts (for example a newer freestanding
-  emitter source while checked-in artifacts/script still use the legacy contract),
-  the mismatch is recorded in `version_mismatch` notes and only the prebuilt legacy
-  emitter whose hash matches `verification/boot/REPORT.md` may be used as a
-  fallback; it is never silently relabelled as a source-rebuild match.
-- Evidence scope label is `blood-payload-smoke-not-os` with
-  `is_blood_payload_smoke=true`, `is_evaluation_boot_fixture=false`,
-  `is_qemu_boot_fixture=false`, `serial_readiness_verified=false`,
-  `os_boot_measured=false`, `os_image_booted=false`,
-  `host_process_baseline=false`, `guest_os_claim=false`. It is strictly separate
-  from the boot-sector fixture, serial readiness, and OS/kernel/userland claims.
+### 1. Historical legacy-v1 artifact-only QEMU mode (default / `--artifact-only`)
+
+`python3 -B -m bloodos_eval.cli blood-smoke --artifact-only --out DIR`
+uses only the preserved pinned artifacts listed in
+[`historical/legacy-v1-manifest.json`](historical/legacy-v1-manifest.json):
+
+- positive boot image `boot/out/legacy-v1/boot-image.elf` sha256 `7d0b9297…8453c`
+- kernel payload `boot/out/legacy-v1/kernel-payload.elf` sha256 `56c97a2e…a18ea`
+- preserved historical negative-41 image sha256 `b5f88e96…ed5f3` (from preserved
+  `evaluation/results/blood-payload-smoke/artifacts/rebuilt-negative-image.elf`)
+- preserved historical skip-call image sha256 `8c8182f9…f69` (from preserved
+  `evaluation/results/blood-payload-smoke/artifacts/rebuilt-skip-call-image.elf`)
+
+It runs sandboxed QEMU `-kernel` with `isa-debug-exit,iobase=0x501,iosize=0x04`
+and `-serial none`, verifying exact exits: positive **85**, negative-41 **83**,
+skip-call **1**, raw ELF64 rejection **1** with expected diagnostic; plus timeout,
+exit-mismatch, and hash-pin mismatch classification controls. No Blood compiler,
+emitter execution, current `boot/kernel`, or current `toolchain/boot_emit` is
+required or used (`blood_compiler_required=false`, `current_sources_used=false`).
+Missing or hash-mismatched historical artifacts fail closed with explicit
+dependency errors and nonzero exit; current code is never substituted for missing
+legacy source, and nothing is silently skipped.
+
+### 2. Explicit fail-closed current-source integration check (`--current-source-check`)
+
+`python3 -B -m bloodos_eval.cli blood-smoke --current-source-check --out DIR`
+copies the **current** `boot/kernel`, `boot/tests/negative`, and
+`toolchain/boot_emit` sources into isolated scratch, uses the pinned Blood compiler
+with isolated `BLOOD_CACHE_DIR` (0700), runs check/build/emit and sandboxed QEMU
+exact-exit cases, and reports exact dependencies (compiler path/hash/version,
+source tree hashes, `boot/test.sh` hash, llvm-bin path, QEMU/bwrap availability)
+and the first current failure. It never uses historical artifacts, never falls back
+to the legacy emitter, and never skips: missing dependencies/source or build/test
+failure returns nonzero with `failure_closed=true` and `skipped=false`. On the
+current snapshot it fails at `blood_check_kernel` (rc 1) because current
+`boot/kernel` uses `std.PhysRegion` unknown to pinned Blood v0.0.23; see
+`evaluation/results/blood-current-source-check/report.md`. Historical evidence
+under `evaluation/results/blood-payload-smoke/` is preserved and never rewritten.
+
+Both modes keep `evidence_scope=blood-payload-smoke-not-os` and labels
+`serial_readiness_verified=false`, `os_boot_measured=false`,
+`os_image_booted=false`, `host_process_baseline=false`,
+`guest_os_claim=false`; neither is a fixture, serial-readiness, or OS claim.
 
 ## Evidence labels and non-claims
 

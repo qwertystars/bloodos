@@ -1,0 +1,12 @@
+/// Negative compile probe: external packages cannot construct a Caller literal because its
+/// fields are private. Expected to be rejected with a privacy violation.
+namespace verify.private_probe;
+
+pub fn main() -> u8 {
+    let c = introspection.Caller {
+        session: sessions.SessionId.from_raw(1u64),
+        bound_generation: introspection.GenerationId.from_raw(1u64),
+    }
+    let _ = c
+    0u8
+}
