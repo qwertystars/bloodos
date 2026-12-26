@@ -1,0 +1,268 @@
+--- a/compiler/dev_x64/elf.blood
++++ b/compiler/dev_x64/elf.blood
+@@ -11,6 +11,7 @@
+ const STANDALONE_MIN_RO_ALIGN: u64 = 16 // align_up(64 + 3 * 56, 16) == 240
+ const STANDALONE_START_BYTES: u64 = 23
+ const STANDALONE_TRAP_BYTES: u64 = 41
++const STANDALONE_BLAME_BYTES: u64 = 16 // internal `__blood_blame` ret stub + 0xcc padding
+ const STANDALONE_MAX_BYTES: u64 = 0x4000_0000 // 1 GiB
+ const STANDALONE_CONST_DOMAIN: str = "blood.x64.const.v1"
+ 
+@@ -79,7 +80,7 @@
+ }
+ 
+ @derive(Copy, Eq)
+-priv enum GotTarget { Function(u64), Trap(u64), Const(u64) }
++priv enum GotTarget { Function(u64), Trap(u64), Const(u64), Blame }
+ 
+ /// True when `align` is a power of two within one 4 KiB ELF page (`1..=4096`).
+ pub fn standalone_const_align_ok(align: u64) -> bool {
+@@ -429,6 +430,7 @@
+     priv max_ro_align: u64
+     priv trap_index: Map<str, u64>
+     priv trap_names: Vec<str>
++    priv blame_needed: bool
+     priv got_index: Map<str, u64>
+     priv got_targets: Vec<GotTarget>
+ }
+@@ -465,7 +467,7 @@
+     (ordered, const_index)
+ }
+ 
+-priv fn standalone_plan(units: Vec<blood.dev.DevUnit>, consts: Vec<StandaloneConst>, entry_slot: u32) -> StandalonePlan fails { blood.dev.Fallback } {
++priv fn standalone_plan(units: Vec<blood.dev.DevUnit>, consts: Vec<StandaloneConst>, entry_slot: u32, kind: StandaloneKind) -> StandalonePlan fails { blood.dev.Fallback } {
+     let n = units.len()
+     if n == 0 || entry_slot.to_u64() >= n { fail decline("standalone x64: invalid entry slot") }
+ 
+@@ -482,6 +484,7 @@
+     let trap_names: Vec<str> = []
+     let got_index = Map.new<str, u64>()
+     let got_targets: Vec<GotTarget> = []
++    let blame_needed = false
+     for i in 0..n {
+         let u = units[i]
+         if u.entry.slot.to_u64() != i || u.code.len() == 0 {
+@@ -522,7 +525,19 @@
+                 }
+                 .Import { provider, name } => {
+                     if !(provider is .Runtime) { fail decline("standalone x64: unsupported import $name") }
+-                    if const_index.lookup(name) is .Some(cid) {
++                    if kind is .Freestanding && name == "__blood_blame" {
++                        // Dev contract diagnostics call this symbol with three ignored arguments.
++                        // Freestanding has no runtime prelude; a returning stub keeps the subsequent
++                        // requires/ensures violation trap (and its stable code) unchanged.
++                        blame_needed = true
++                        if r.kind is .Slot32 {
++                            let key = got_key_for(r.target)?
++                            if !got_index.contains(key) {
++                                got_index.insert(key, got_targets.len())
++                                got_targets.push(.Blame)
++                            }
++                        }
++                    } else if const_index.lookup(name) is .Some(cid) {
+                         if r.kind is .Call32 {
+                             fail decline("standalone x64: invalid Call32 targeting const $name")
+                         }
+@@ -611,6 +626,7 @@
+         max_ro_align: max_ro_align,
+         trap_index: trap_index,
+         trap_names: trap_names,
++        blame_needed: blame_needed,
+         got_index: got_index,
+         got_targets: got_targets,
+     }
+@@ -638,6 +654,7 @@
+     priv code_vaddrs: Vec<u64>
+     priv trap_code_offs: Vec<u64>
+     priv trap_code_vaddrs: Vec<u64>
++    priv blame_vaddr: u64
+     priv text_seg_size: u64
+ }
+ 
+@@ -725,6 +742,15 @@
+         trap_code_offs.push(text_cursor)
+         trap_code_vaddrs.push(text_vaddr + text_cursor)
+         text_cursor += STANDALONE_TRAP_BYTES
++    }
++    let blame_vaddr: u64 = 0u64
++    if plan.blame_needed {
++        text_cursor = elf_align_up(text_cursor, 16u64)
++        if text_cursor > STANDALONE_MAX_BYTES || STANDALONE_BLAME_BYTES > STANDALONE_MAX_BYTES - text_cursor {
++            fail decline("standalone x64: text too large")
++        }
++        blame_vaddr = text_vaddr + text_cursor
++        text_cursor += STANDALONE_BLAME_BYTES
+     }
+     let text_seg_size = text_cursor
+     StandaloneLayout {
+@@ -748,6 +774,7 @@
+         code_vaddrs: code_vaddrs,
+         trap_code_offs: trap_code_offs,
+         trap_code_vaddrs: trap_code_vaddrs,
++        blame_vaddr: blame_vaddr,
+         text_seg_size: text_seg_size,
+     }
+ }
+@@ -782,6 +809,7 @@
+             .Function(ti) => layout.code_vaddrs[ti]
+             .Trap(tid) => layout.trap_code_vaddrs[tid]
+             .Const(cid) => layout.const_vaddrs[cid]
++            .Blame => layout.blame_vaddr
+         }
+         ro_buf.push_u64_le(addr)
+     }
+@@ -795,6 +823,12 @@
+     for t in 0..plan.trap_names.len() {
+         pad_bytes(mut text_buf, layout.trap_code_offs[t] - text_buf.len(), 0xccu8)
+         push_trap_stub(mut text_buf, layout.trap_msg_vaddrs[t], layout.trap_msgs[t].len.to_u32(), kind, standalone_trap_code(plan.trap_names[t]))
++    }
++    if plan.blame_needed {
++        pad_bytes(mut text_buf, layout.blame_vaddr - layout.text_vaddr - text_buf.len(), 0xccu8)
++        // Diagnostic contract report only; return so the violation trap stub still fails closed.
++        text_buf.push_byte(0xc3u8)
++        for _ in 1u64..STANDALONE_BLAME_BYTES { text_buf.push_byte(0xccu8) }
+     }
+ 
+     let occupied = Set.new<u64>()
+@@ -819,7 +853,9 @@
+                     .Local { segment, offset } => (if segment is .Code { layout.code_vaddrs[i] } else { layout.ro_vaddrs[i] }) + offset
+                     .Function(entry) => layout.code_vaddrs[entry.slot.to_u64()]
+                     .Import { name, .. } => {
+-                        if plan.const_index.lookup(name) is .Some(cid) {
++                        if name == "__blood_blame" && plan.blame_needed {
++                            layout.blame_vaddr
++                        } else if plan.const_index.lookup(name) is .Some(cid) {
+                             layout.const_vaddrs[cid]
+                         } else {
+                             let tid = plan.trap_index.lookup(name) ?? fail decline("standalone x64: missing trap stub $name")
+@@ -905,11 +941,17 @@
+     // the runtime global `__blood_buf_empty`. Supply a read-only, 64-byte-aligned zero sentinel
+     // as an internal const so every direct-x64 standalone image stays self-contained and W^X.
+     let needs_buf_empty = false
++    let needs_blame = false
+     for u in units {
+         for r in u.relocs {
+             match r.target {
+-                .Import { provider, name } => if provider is .Runtime && name == "__blood_buf_empty" {
+-                    needs_buf_empty = true
++                .Import { provider, name } => {
++                    if provider is .Runtime && name == "__blood_buf_empty" {
++                        needs_buf_empty = true
++                    }
++                    if kind is .Freestanding && provider is .Runtime && name == "__blood_blame" {
++                        needs_blame = true
++                    }
+                 },
+                 _ => ()
+             }
+@@ -920,12 +962,15 @@
+         if needs_buf_empty && c.name == "__blood_buf_empty" {
+             fail decline("standalone x64: reserved const name __blood_buf_empty")
+         }
++        if needs_blame && c.name == "__blood_blame" {
++            fail decline("standalone x64: reserved const name __blood_blame")
++        }
+         all_consts.push(c.clone())
+     }
+     if needs_buf_empty {
+         all_consts.push(StandaloneConst { name: "__blood_buf_empty", align: 64u64, size: 64u64, zeroed: true })
+     }
+-    let plan = standalone_plan(units, all_consts, entry_slot)?
++    let plan = standalone_plan(units, all_consts, entry_slot, kind)?
+     let layout = standalone_layout(units, all_consts, plan)?
+     let (ro_buf, text_buf) = standalone_fill_sections(units, all_consts, plan, layout, entry_slot, kind)?
+     standalone_emit_image(layout, ro_buf, text_buf)
+--- a/compiler/dev_x64/elf_tests.blood
++++ b/compiler/dev_x64/elf_tests.blood
+@@ -106,6 +106,44 @@
+         }
+     }
+     assert has_trap_code
++}
++
++test "freestanding standalone supplies returning __blood_blame and preserves requires_violation trap code" {
++    let blame_rel = blood.dev.Reloc { at: 2u64, kind: .Slot32, target: .Import { provider: .Runtime, name: "__blood_blame" }, addend: -4 }
++    let trap_rel = blood.dev.Reloc { at: 8u64, kind: .Slot32, target: .Import { provider: .Runtime, name: "__blood_trap_requires_violation" }, addend: -4 }
++    let u = blood.dev.DevUnit {
++        entry: elf_test_entry(0u32)
++        code: [
++            0xffu8, 0x15u8, 0u8, 0u8, 0u8, 0u8, // call qword ptr [rip + blame@GOTPCREL]
++            0xffu8, 0x15u8, 0u8, 0u8, 0u8, 0u8, // call qword ptr [rip + requires_violation@GOTPCREL]
++            0xc3u8,
++        ]
++        relocs: [blame_rel, trap_rel]
++    }
++    let bytes = standalone_elf_with_consts_kind([u], [], 0u32, StandaloneKind.Freestanding)?
++    let has_syscall = false
++    for i in 0..(bytes.len() - 1u64) {
++        if bytes[i] == 0x0fu8 && bytes[i + 1u64] == 0x05u8 { has_syscall = true }
++    }
++    assert !has_syscall
++    let parsed = binfmt.parse_elf64(bytes.view_of()) ?? return assert false
++    let got_idx = binfmt.find_section(bytes.view_of(), parsed, ".got") ?? return assert false
++    let got_sh = parsed.shdrs[got_idx]
++    assert got_sh.sh_size == 16u64
++    let blame_addr = std.bytes.load_u64_le(bytes.view_of(), got_sh.sh_offset)
++    let trap_addr = std.bytes.load_u64_le(bytes.view_of(), got_sh.sh_offset + 8u64)
++    let blame_off = blame_addr - STANDALONE_BASE_VADDR
++    let trap_off = trap_addr - STANDALONE_BASE_VADDR
++    assert bytes[blame_off] == 0xc3u8
++    assert bytes[trap_off] == 0xbfu8 && bytes[trap_off + 1u64] == 5u8
++    assert bytes[trap_off + 2u64] == 0u8 && bytes[trap_off + 3u64] == 0u8 && bytes[trap_off + 4u64] == 0u8
++    assert bytes[trap_off + 5u64] == 0x0fu8 && bytes[trap_off + 6u64] == 0x0bu8
++    let linux_u = blood.dev.DevUnit {
++        entry: elf_test_entry(0u32)
++        code: [0xffu8, 0x15u8, 0u8, 0u8, 0u8, 0u8, 0xc3u8]
++        relocs: [blood.dev.Reloc { at: 2u64, kind: .Slot32, target: .Import { provider: .Runtime, name: "__blood_blame" }, addend: -4 }]
++    }
++    assert elf_refuses(try standalone_elf_with_consts_kind([linux_u], [], 0u32, StandaloneKind.Linux), "unsupported import __blood_blame")
+ }
+ 
+ test "standalone_elf pads .text gaps with 0xcc, keeps .rodata 0x00, aligns consts, and is deterministic" {
+--- a/compiler/emit/dev/x64.blood
++++ b/compiler/emit/dev/x64.blood
+@@ -116,7 +116,7 @@
+ /// Verify `units` can be published as a self-contained static ELF64 without the
+ /// LLVM/Clang provider, returning the deterministically ordered `StandaloneConst`
+ /// blobs transitively referenced by `units.objects`.
+-priv fn x64_scan_unit_relocs(units: DevUnits, has_exposures: bool, exposures: Set<str>) -> Result<(Set<str>, Set<str>, Set<str>), str> {
++priv fn x64_scan_unit_relocs(units: DevUnits, has_exposures: bool, exposures: Set<str>, freestanding_blame: bool) -> Result<(Set<str>, Set<str>, Set<str>), str> {
+     let native = Set.with_capacity<str>(units.objects.len())
+     for img in units.objects {
+         if !(img.target is .X86_64) || img.symbols.len() == 0u64 { return .Err("missing x64 object symbol") }
+@@ -140,6 +140,8 @@
+             if if has_exposures { exposures.contains(sym) } else { blood.dev_x64.standalone_trap_name(sym) is .Some } { continue }
+             // Standalone ELF emission supplies this read-only empty-slice sentinel itself.
+             if !has_exposures && sym == "__blood_buf_empty" { continue }
++            // Freestanding standalone ELF emission supplies this internal returning blame stub.
++            if !has_exposures && freestanding_blame && sym == "__blood_blame" { continue }
+             if r.kind is .Plt32 { let _ = called.insert_str_view(sym) }
+             let _ = needed.insert_str_view(sym)
+         }
+@@ -147,7 +149,7 @@
+     .Ok((native, needed, called))
+ }
+ 
+-priv fn x64_standalone_check(prog: blood.query.ClosedBundle, inp: DirectEmitInput, units: DevUnits, simple_main: bool) -> Result<Vec<blood.dev_x64.StandaloneConst>, str> {
++priv fn x64_standalone_check(prog: blood.query.ClosedBundle, inp: DirectEmitInput, units: DevUnits, simple_main: bool) -> Result<Vec<blood.dev_x64.StandaloneConst>, str> needs { std.os.Libc } {
+     let .Main { entry_unit, .. } = prog.entry else { return .Err("not a program entry") }
+     if entry_unit >= prog.units.len() { return .Err("unknown entry unit") }
+     if !simple_main { return .Err("main signature must be `fn main()` or `fn main() -> u8`") }
+@@ -157,7 +159,7 @@
+     if units.pool.defs.len() != 0u64 { return .Err("requires LLVM-generated type glue") }
+     let entry_id = prog.units[entry_unit].content
+     if !units.direct.contains(entry_id) { return .Err("entry function was not lowered directly") }
+-    let (native, needed, called) = match x64_scan_unit_relocs(units, false, Set.new<str>()) {
++    let (native, needed, called) = match x64_scan_unit_relocs(units, false, Set.new<str>(), blood.drive_core.standalone_freestanding()) {
+         .Ok(triple) => triple
+         .Err(why) => return .Err(why)
+     }
+@@ -279,7 +281,7 @@
+             return .Err("requires glue ${g.sym} not in layer 1")
+         }
+     }
+-    let (native, needed, called) = match x64_scan_unit_relocs(units, true, l1_idx.exposures) {
++    let (native, needed, called) = match x64_scan_unit_relocs(units, true, l1_idx.exposures, false) {
+         .Ok(triple) => triple
+         .Err(why) => return .Err(why)
+     }

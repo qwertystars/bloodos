@@ -83,7 +83,12 @@ additive `toolchain/guest-decoder-v1/` static overlay adds no orchestration
 suite either and its deferred gated runner remains outside profiles and heavy
 runs stay deferred; its independent static recheck at
 `verification/toolchain/guest-decoder-v1/` likewise adds no suite and remains
-outside profiles. The additive `boot/task-guest-v1/` lightweight scheduler/IPC
+outside profiles. The additive `toolchain/contract-provider-candidate/` static
+package likewise adds no orchestration suite; it is covered only via the
+existing `toolchain` preserve-path hash with no added heavy or gated run, while
+owner activation, cold measurement, gated validation, and independent review
+remain outside orchestration under `RC-TOOLCHAIN-CONTRACT-01`. The additive
+`boot/task-guest-v1/` lightweight scheduler/IPC
 overlay also adds no orchestration suite; its host-static runner stays
 lightweight/outside heavy orchestration and only the existing `boot` preserve
 path covers its files until an authorized fresh gated rerun is separately
@@ -158,7 +163,11 @@ or silently skipped.
     `PublicSnapshotGitTreeTests` cases in `test_orchestration.py`.
   The generator records exact per-input and combined hashes for all configured
   preserve paths, published Git head/subject, immutable snapshot tree identity,
-  and current config/orchestrator hashes. Staged/committed clean-export parity
+  and current config/orchestrator hashes. The latest refresh was generated from
+  an isolated clean hydrated tree at the intended snapshot containing tracked
+  decoder/vm/task/serial/journal lanes plus the contract-provider-candidate
+  package, excluding concurrent untracked map-guest-v1/stack-analysis overlays,
+  generated `__pycache__/`, and runner logs. Staged/committed clean-export parity
   is intentionally left for the Git owner after staging; do not edit historical
   orchestration outputs to force parity. Sanitization changed only historical
   coordination evidence private home-path text (`/home/<actual-user>` ->
@@ -184,6 +193,9 @@ or silently skipped.
   the existing `toolchain` preserve-path hash with no added suite or gated run;
   its independent static recheck at `verification/toolchain/guest-decoder-v1/`
   adds no suite and remains outside preserve profiles; the additive
+  `toolchain/contract-provider-candidate/` static package is likewise covered
+  only via the existing `toolchain` preserve-path hash with no added suite or
+  heavy run; the additive
   `boot/task-guest-v1/` static package is likewise covered only via
   the existing `boot` preserve-path hash with no added suite or heavy run; its
   independent static/public-package recheck at
@@ -430,14 +442,14 @@ after any later serial/VM integration):
    concurrent untracked overlays. Materialize a clean isolated tree from
    tracked files (`git ls-files`/`git archive` at the published commit, or
    read-only `GIT_DIR`/`GIT_WORK_TREE`) plus only intentionally unpublished
-   overlay directories (`boot/journal-guest-v1` before its own publication;
-   tracked published decoder/vm/task/serial lanes are already included by the
-   published commit). Hardlink or copy only the pinned hydrated compatibility
+   overlay directories (`boot/journal-guest-v1` or
+   `toolchain/contract-provider-candidate` before their own publication;
+   tracked published decoder/vm/task/serial/journal lanes are already included
+   by the published commit). Hardlink or copy only the pinned hydrated compatibility
    and service-provider `.deb` payloads into the same isolated paths; they
    remain Git-ignored so the public candidate excludes them. Exclude
-   `.bloodos`, `.git`, concurrent untracked trees such as `boot/map-guest-v1/`,
-   `toolchain/contract-provider-candidate/`, and
-   `verification/boot/stack-analysis/`, generated `__pycache__/`, and
+   `.bloodos`, `.git`, concurrent untracked trees such as `boot/map-guest-v1/`
+   and `verification/boot/stack-analysis/`, generated `__pycache__/`, and
    runner-owned scratch/logs such as `boot/journal-guest-v1/evidence/logs/`.
 2. Generate `coordination/evidence/orchestration/input-profiles.json` from
    that isolated hydrated root using the published generator (`--root
@@ -455,7 +467,8 @@ after any later serial/VM integration):
    include concurrent untracked overlays or `.bloodos` state. Do not label an
    absent-deb profile as hydrated.
 3. After serial publication of a new tracked lane such as
-   `toolchain/guest-decoder-v1/`, the tracked tree under preserve path
+   `toolchain/guest-decoder-v1/` or `toolchain/contract-provider-candidate/`,
+   the tracked tree under preserve path
    `toolchain` changes even before any overlay is applied, so regenerate
    `input-profiles.json` from a fresh clean tree containing the new published
    commit plus any intended public overlay, then rerun validator, profile

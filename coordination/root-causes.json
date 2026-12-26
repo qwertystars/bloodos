@@ -5221,6 +5221,105 @@
         "RC-COMP-MEM-01",
         "RC-CROSS-VERIFY-01"
       ]
+    },
+    {
+      "id": "RC-TOOLCHAIN-CONTRACT-01",
+      "title": "Contract-provider opt-in candidate is static and uncompiled; owner activation, cold measurement, and gated validation remain unrun",
+      "category": "toolchain_verification_scope_finding",
+      "layers": [
+        "L1",
+        "L2",
+        "L3",
+        "L5",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "Additive opt-in toolchain/contract-provider-candidate/ package (not applied; active compiler patch c2db3cd7..., production provisioner 899e4695..., warm compiler 5b1a8e55..., and std-store d61d7221... unchanged) ships only the portable three-file candidate delta (compiler/dev_x64/elf.blood, compiler/dev_x64/elf_tests.blood, compiler/emit/dev/x64.blood), deterministic owner generator/verifier, manifest and 52 deterministic tamper/provenance/refusal/privacy regressions. Independent static audit reproduces deterministic regeneration, exact baseline/candidate hashes, 52/52 regressions, blocked acceptance refusal (rc=1), clean privacy scan (13 files, no host/private/sibling-lane leaks), and unchanged active provisioner/baseline pins. The team-contract-privacy generalized sibling-lane detection fix is integrated and verified. Manifest remains build_status=uncompiled, acceptance=blocked_pending_cold_build_and_gated_validation with null measured hashes, gated_validation=not_run, owner_activation_performed=false; synthetic receipt mechanics are confined to disposable copies and never package evidence. Open gaps: no cold rebuild or newly measured compiler/std-store hashes, no gated contract-fixture/journal-recovery/compiler-test evidence, no independent review of activated candidate, no owner activation of tracked patch/provisioner pins or provider stale WANT_PIN_PATCH correction, and no booted-OS/runtime/release claim.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "toolchain/contract-provider-candidate/README.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/README.md",
+          "heading": "Acceptance and activation gate"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/STATUS.md",
+          "heading": "Open dependencies (all required before activation/release claim)"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/manifest.json"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/evidence/generation-check.txt",
+          "contains": "make_candidate: CHECK PASS"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/evidence/verify-candidate.txt",
+          "contains": "verify_candidate: PASS"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/evidence/patch-provenance.txt",
+          "contains": "privacy: clean scanned=13 forbidden_tokens=0 host_paths=0"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/evidence/tamper-regressions.txt",
+          "contains": "tamper_tests: PASS cases=52"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/evidence/acceptance-blocked.txt",
+          "contains": "candidate acceptance requires newly measured compiler/std hashes"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/tools/make_candidate.py",
+          "contains": "blocked_pending_cold_build_and_gated_validation"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/tools/verify_candidate.py",
+          "contains": "candidate acceptance requires newly measured"
+        }
+      ],
+      "tests": [
+        {
+          "path": "toolchain/contract-provider-candidate/evidence/tamper-regressions.txt",
+          "contains": "tamper_tests: PASS cases=52",
+          "state": "present"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/evidence/verify-candidate.txt",
+          "contains": "acceptance: BLOCKED",
+          "state": "present"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/tools/tamper_tests.py",
+          "contains": "synthetic_acceptance_mechanics",
+          "state": "present"
+        },
+        {
+          "path": "toolchain/contract-provider-candidate/tools/verify_candidate.py",
+          "contains": "candidate acceptance requires newly measured",
+          "state": "present"
+        },
+        {
+          "path": "toolchain/tests/test_contract_provider_candidate.py",
+          "symbol": "test_cold_build_gated_validation_and_owner_activation",
+          "state": "required",
+          "purpose": "Authorized serial cold rebuild under coordination/scripts/heavy_job.py must record newly measured, distinct compiler/std-store hashes and gated contract-fixture/journal-recovery/compiler-test evidence; owner activation of tracked patch/provisioner pins and independent review remain required without weakening pins, privacy checks, or acceptance refusal."
+        }
+      ],
+      "closure_criteria": [
+        "Authorized owner activates the candidate into tracked toolchain/patches/blood-freestanding.patch and production provisioner pins/cache key as a separate reviewed change, correcting stale provider WANT_PIN_PATCH and preserving published v2/v3 pins/evidence.",
+        "Cold serial heavy-gated rebuild measures new distinct compiler and sealed std-store hashes (rejecting warm pins 5b1a8e55.../d61d7221...), captures raw gated logs for contract fixtures, journal/recovery guest checks, and compiler elf_tests, and supplies a bound v2 receipt only after independent review.",
+        "Independent review verifies the activated patch, measured hashes, gated logs, privacy, and no-duplication boundaries; --accept and --require-acceptance pass only with real evidence, and no synthetic receipt, private path, build, boot, runtime, or release claim is substituted."
+      ],
+      "related": [
+        "RC-BLOOD-04",
+        "RC-COMP-JOURNAL-01",
+        "RC-CROSS-VERIFY-01"
+      ]
     }
   ]
 }

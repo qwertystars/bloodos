@@ -478,12 +478,10 @@ class JournalGuestConfigTests(unittest.TestCase):
             )
         candidate_files = gp.candidate_public_files(ROOT, expected_paths)
         # The clean public candidate contains tracked published lanes at HEAD
-        # plus the integrated journal overlay only; concurrent untracked
-        # overlays, generated pycache, and runner-owned logs must never enter
-        # the profile inputs.
+        # plus intentionally published overlays; concurrent untracked overlays,
+        # generated pycache, and runner-owned logs must never enter profile inputs.
         for forbidden in (
             "boot/map-guest-v1/",
-            "toolchain/contract-provider-candidate/",
             "verification/boot/stack-analysis/",
             "boot/task-guest-v1/tools/__pycache__/",
             "boot/journal-guest-v1/evidence/logs/",
@@ -491,6 +489,7 @@ class JournalGuestConfigTests(unittest.TestCase):
             self.assertFalse(any(rel.startswith(forbidden) for rel in candidate_files), forbidden)
         self.assertIn("boot/journal-guest-v1/README.md", candidate_files)
         self.assertIn("toolchain/guest-decoder-v1/README.md", candidate_files)
+        self.assertIn("toolchain/contract-provider-candidate/README.md", candidate_files)
         self.assertIn("boot/vm-guest-v1/README.md", candidate_files)
 
     def test_decoder_publication_regeneration_documented(self) -> None:
