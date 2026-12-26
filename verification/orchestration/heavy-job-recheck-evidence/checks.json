@@ -1,0 +1,200 @@
+{
+  "all_assertions_passed": true,
+  "assertions": {
+    "child_lock_inherited_across_exec_and_descendants": true,
+    "child_lock_metadata_role_scope_child": true,
+    "default_lock_fail_closed_without_stable_home": true,
+    "default_lock_fallback_passwd_home_env_independent": true,
+    "default_lock_uid_based_not_env_redirectable": true,
+    "fixed_scope_active_fails_closed_busy": true,
+    "fixed_scope_inactive_states_allowed": true,
+    "fixed_scope_unit_used_in_scope_command": true,
+    "fixed_scope_unverifiable_fails_closed": true,
+    "fixed_unit_name_default_and_validation": true,
+    "lock_held_by_scope_child_across_parent_death": true,
+    "preflight_cgroup_9gib_boundaries": true,
+    "preflight_exact_9gib_fields": true,
+    "preflight_host_9gib_threshold": true,
+    "preflight_host_missing_fails": true,
+    "preflight_missing_nonroot_controls_fail": true,
+    "preflight_negative_or_bad_current_fails": true,
+    "preflight_reserve_above_min_adds_to_admission": true,
+    "preflight_root_omission_allowed": true
+  },
+  "cases": {
+    "child_lock_exec_descendant": {
+      "child_result": {
+        "child_pid": 228025,
+        "grandchild_pid": 228026,
+        "inherited_lock_blocked": true
+      },
+      "grandchild_alive_at_probe": true,
+      "grandchild_alive_before_probe": true,
+      "lock_busy_while_grandchild_alive": true,
+      "lock_free_after_descendant_exit": true,
+      "parent_exit_rc": 0
+    },
+    "fixed_scope_inactive": {
+      "activating": {
+        "detail": "exit=75: heavy job lock busy: fixed per-user transient scope bloodos-heavy-1000.scope is already active; refusing to run concurrently",
+        "result": "LockBusyError"
+      },
+      "active": {
+        "detail": "exit=75: heavy job lock busy: fixed per-user transient scope bloodos-heavy-1000.scope is already active; refusing to run concurrently",
+        "result": "LockBusyError"
+      },
+      "error": {
+        "detail": "exit=77: cannot verify fixed per-user scope bloodos-heavy-1000.scope is inactive (rc=1): manager error; refusing heavy job",
+        "result": "ScopeUnavailableError"
+      },
+      "failed": {
+        "detail": "inactive",
+        "result": "ok"
+      },
+      "inactive": {
+        "detail": "inactive",
+        "result": "ok"
+      },
+      "missing_systemctl": {
+        "detail": "exit=77: systemctl not found on PATH; cannot verify fixed per-user scope; refusing heavy job",
+        "result": "ScopeUnavailableError"
+      },
+      "timeout": {
+        "detail": "exit=77: cannot verify fixed per-user scope bloodos-heavy-1000.scope: TimeoutExpired: Command '['systemctl']' timed out after 8 seconds; refusing heavy job",
+        "result": "ScopeUnavailableError"
+      },
+      "unknown": {
+        "detail": "inactive",
+        "result": "ok"
+      }
+    },
+    "parent_death_with_child_lock": {
+      "busy_after_parent_death": true,
+      "busy_while_parent_alive": true,
+      "child_alive_after_parent_death": true,
+      "fake_scope_child_pid": 228030,
+      "free_after_child_death": true,
+      "lock_metadata_while_child_runs": "{\"pid\": 228030, \"role\": \"scope_child\"}",
+      "parent_killed_rc": -9,
+      "parent_pid": 228027,
+      "scope_args": [
+        "--user",
+        "--scope",
+        "--collect",
+        "--quiet",
+        "--unit=bloodos-heavy-1000",
+        "-p",
+        "MemoryHigh=3G",
+        "-p",
+        "MemoryMax=4G",
+        "-p",
+        "MemorySwapMax=0",
+        "-p",
+        "TasksMax=256",
+        "--",
+        "/usr/bin/python3",
+        "-B",
+        "/home/srijan/development/bloodos/coordination/scripts/heavy_job.py",
+        "__scope-exec",
+        "--lock-file",
+        "/home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/parent-death.lock",
+        "--scope-unit",
+        "bloodos-heavy-1000.scope",
+        "--",
+        "/usr/bin/python3",
+        "-B",
+        "-c",
+        "pass"
+      ]
+    },
+    "preflight_memory": {
+      "ancestor_headroom_9gib_exact": {
+        "detail": "{\"admission_required_bytes\": 9663676416, \"cgroup_ancestors\": [{\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {\"memory.max\": 9663676416}, \"memory_current_bytes\": 11811160064, \"memory_high_bytes\": null, \"memory_max_bytes\": 21474836480, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": null, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": null}], \"mem_available_bytes\": 12884901888, \"reserve_bytes\": 5368709120, \"scope_budget_bytes\": 4294967296}",
+        "result": "ok"
+      },
+      "ancestor_headroom_9gib_minus_1": {
+        "detail": "insufficient cgroup ancestor headroom after 4.00 GiB (4294967296 bytes) heavy-job budget at test.slice: memory.max 20.00 GiB (21474836480 bytes) - current 11.00 GiB (11811160065 bytes) = 9.00 GiB (9663676415 bytes) < required 9.00 GiB (9663676416 bytes) (4.00 GiB (4294967296 bytes) budget + 5.00 GiB (5368709120 bytes) reserve remaining); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "current_max_headroom_9gib_exact": {
+        "detail": "{\"admission_required_bytes\": 9663676416, \"cgroup_ancestors\": [{\"finite_headroom\": {\"memory.max\": 9663676416}, \"memory_current_bytes\": 11811160064, \"memory_high_bytes\": null, \"memory_max_bytes\": 21474836480, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": null, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": null}], \"mem_available_bytes\": 12884901888, \"reserve_bytes\": 5368709120, \"scope_budget_bytes\": 4294967296}",
+        "result": "ok"
+      },
+      "current_max_headroom_9gib_minus_1": {
+        "detail": "insufficient cgroup ancestor headroom after 4.00 GiB (4294967296 bytes) heavy-job budget at test.slice/job.scope: memory.max 20.00 GiB (21474836480 bytes) - current 11.00 GiB (11811160065 bytes) = 9.00 GiB (9663676415 bytes) < required 9.00 GiB (9663676416 bytes) (4.00 GiB (4294967296 bytes) budget + 5.00 GiB (5368709120 bytes) reserve remaining); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "finite_root_max_without_current": {
+        "detail": "cgroup ancestor . has finite memory.max but memory.current is unreadable; cannot verify headroom",
+        "result": "MemoryPreflightError"
+      },
+      "host_9gib_minus_1kib": {
+        "detail": "insufficient host MemAvailable after 4.00 GiB (4294967296 bytes) heavy-job budget: 9.00 GiB (9663675392 bytes) available < required 9.00 GiB (9663676416 bytes) (4.00 GiB (4294967296 bytes) budget + 5.00 GiB (5368709120 bytes) reserve remaining); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "host_below_old_5gib_would_pass": {
+        "detail": "insufficient host MemAvailable after 4.00 GiB (4294967296 bytes) heavy-job budget: 8.50 GiB (9126805504 bytes) available < required 9.00 GiB (9663676416 bytes) (4.00 GiB (4294967296 bytes) budget + 5.00 GiB (5368709120 bytes) reserve remaining); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "host_exact_9gib": {
+        "detail": "{\"admission_required_bytes\": 9663676416, \"cgroup_ancestors\": [{\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": null, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": null}], \"mem_available_bytes\": 9663676416, \"reserve_bytes\": 5368709120, \"scope_budget_bytes\": 4294967296}",
+        "result": "ok"
+      },
+      "host_missing": {
+        "detail": "MemAvailable field missing in /home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/host-missing/meminfo",
+        "result": "MemoryPreflightError"
+      },
+      "malformed_memory_current": {
+        "detail": "unparseable memory.current at /home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/bad-current/cgroup/test.slice/job.scope/memory.current: 'oops'",
+        "result": "MemoryPreflightError"
+      },
+      "memory_high_short": {
+        "detail": "insufficient cgroup ancestor headroom after 4.00 GiB (4294967296 bytes) heavy-job budget at test.slice/job.scope: memory.high 20.00 GiB (21474836480 bytes) - current 11.00 GiB (11811160065 bytes) = 9.00 GiB (9663676415 bytes) < required 9.00 GiB (9663676416 bytes) (4.00 GiB (4294967296 bytes) budget + 5.00 GiB (5368709120 bytes) reserve remaining); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "missing_ancestor_pids_max": {
+        "detail": "missing cgroup control pids.max at non-root ancestor test.slice; refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "missing_nonroot_memory_max": {
+        "detail": "missing cgroup control memory.max at non-root ancestor test.slice/job.scope; refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "negative_memory_current": {
+        "detail": "negative memory.current at /home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/neg-current/cgroup/test.slice/job.scope/memory.current: '-1'; refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "negative_memory_max": {
+        "detail": "negative cgroup limit /home/srijan/.cache/tmp/opencode/heavy-job-recheck-20261226/preflight/neg-max/cgroup/test.slice/job.scope/memory.max='-1'",
+        "result": "MemoryPreflightError"
+      },
+      "reserve_6gib_host_10gib_pass": {
+        "detail": "{\"admission_required_bytes\": 10737418240, \"cgroup_ancestors\": [{\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": null, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": null}], \"mem_available_bytes\": 10737418240, \"reserve_bytes\": 6442450944, \"scope_budget_bytes\": 4294967296}",
+        "result": "ok"
+      },
+      "reserve_6gib_needs_10gib_host_9gib_fails": {
+        "detail": "insufficient host MemAvailable after 4.00 GiB (4294967296 bytes) heavy-job budget: 9.00 GiB (9663676416 bytes) available < required 10.00 GiB (10737418240 bytes) (4.00 GiB (4294967296 bytes) budget + 6.00 GiB (6442450944 bytes) reserve remaining); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "root_controls_omitted_allowed": {
+        "detail": "{\"admission_required_bytes\": 9663676416, \"cgroup_ancestors\": [{\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": null, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": null}], \"mem_available_bytes\": 12884901888, \"reserve_bytes\": 5368709120, \"scope_budget_bytes\": 4294967296}",
+        "result": "ok"
+      },
+      "root_headroom_short": {
+        "detail": "insufficient cgroup ancestor headroom after 4.00 GiB (4294967296 bytes) heavy-job budget at .: memory.max 20.00 GiB (21474836480 bytes) - current 11.00 GiB (11811160065 bytes) = 9.00 GiB (9663676415 bytes) < required 9.00 GiB (9663676416 bytes) (4.00 GiB (4294967296 bytes) budget + 5.00 GiB (5368709120 bytes) reserve remaining); refusing heavy job",
+        "result": "MemoryPreflightError"
+      }
+    },
+    "uid_lock_and_scope_name": {
+      "default_path_with_env_overrides": "/run/user/1000/bloodos-coordination-heavy-job.lock",
+      "expected_runtime_path": "/run/user/1000/bloodos-coordination-heavy-job.lock",
+      "fallback_path_a": "/home/srijan/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+      "fallback_path_b": "/home/srijan/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+      "invalid_unit_prefix_error": "HeavyJobError: invalid unit prefix: '../bad'",
+      "missing_passwd_error": "HeavyJobError: cannot resolve stable passwd home for uid 1000; refusing alternate lock path",
+      "passwd_home": "/home/srijan",
+      "relative_passwd_error": "HeavyJobError: passwd home for uid 1000 is not absolute (relative/home); refusing lock path",
+      "scope_unit_default": "bloodos-heavy-1000"
+    }
+  }
+}

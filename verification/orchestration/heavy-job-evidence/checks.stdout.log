@@ -1,0 +1,226 @@
+{
+  "all_assertions_passed": true,
+  "assertions": {
+    "different_HOME_breaks_user_wide_lock": true,
+    "lock_busy_while_parent_alive": true,
+    "lock_inside_repo_rejected": true,
+    "lock_path_differs_across_home_when_xdg_unavailable": true,
+    "lock_path_differs_when_xdg_differs": true,
+    "lock_path_same_when_xdg_same_existing": true,
+    "lock_released_on_parent_exit_while_child_runs": true,
+    "missing_systemd_run_fails_closed_and_releases_lock": true,
+    "preflight_ancestor_exact_passes": true,
+    "preflight_ancestor_short_fails": true,
+    "preflight_current_exact_passes": true,
+    "preflight_current_short_fails": true,
+    "preflight_finite_without_current_fails": true,
+    "preflight_high_short_fails": true,
+    "preflight_host_below_fails": true,
+    "preflight_host_exact_passes": true,
+    "preflight_host_missing_fails": true,
+    "preflight_malformed_max_fails": true,
+    "preflight_negative_max_fails": true,
+    "preflight_reserve_below_min_fails": true,
+    "preflight_root_short_fails": true,
+    "scope_return_code_propagated": true,
+    "serial_env_good_execs": true,
+    "serial_env_missing_fails_before_exec": true,
+    "serial_env_wrong_fails_before_exec": true,
+    "systemd_scope_fail_closed": true,
+    "verify_child_all_rejections_fail_closed": true,
+    "verify_child_valid_passes": true
+  },
+  "cases": {
+    "default_lock_path": {
+      "HOME_differs_XDG_missing": {
+        "a": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/home-a/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+        "b": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/home-b/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+        "same_path": false
+      },
+      "HOME_differs_XDG_non_directory": {
+        "a": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/home-a/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+        "b": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/home-b/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+        "same_path": false
+      },
+      "HOME_differs_XDG_same_existing": {
+        "a": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/xdg-a/bloodos-coordination-heavy-job.lock",
+        "b": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/xdg-a/bloodos-coordination-heavy-job.lock",
+        "same_path": true
+      },
+      "XDG_differs_existing": {
+        "a": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/xdg-a/bloodos-coordination-heavy-job.lock",
+        "b": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/xdg-b/bloodos-coordination-heavy-job.lock",
+        "same_path": false
+      }
+    },
+    "fake_scope_return_code": {
+      "rc": 42
+    },
+    "lock_different_HOME": {
+      "both_finished_total_ms": 558.18,
+      "lock_a": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/live-home-a/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+      "lock_a_exists": true,
+      "lock_b": "/home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/live-home-b/.cache/tmp/opencode/bloodos-coordination-heavy-job.lock",
+      "lock_b_exists": true,
+      "rc_a": 0,
+      "rc_b": 0,
+      "same_lock_path": false,
+      "stderr_a": "",
+      "stderr_b": ""
+    },
+    "lock_inside_repo": "HeavyJobError: heavy job lock must be outside the repository: /home/srijan/development/bloodos/forbidden-heavy.lock",
+    "lock_lifetime_parent_exit": {
+      "child_alive_after_parent_exit": true,
+      "fake_scope_child_pid": 221054,
+      "first_parent_killed_rc": -9,
+      "first_parent_pid": 221052,
+      "lock_metadata_after_parent_exit": "{\"command\": [\"/usr/bin/python3\", \"-B\", \"-c\", \"pass\"], \"pid\": 221052, \"reserve_bytes\": 5368709120, \"started_utc\": \"2026-12-26T10:31:08Z\"}",
+      "old_child_still_alive_after_second_job_acquired": true,
+      "second_job_after_parent_exit": {
+        "rc": 0,
+        "stderr": "",
+        "stdout": ""
+      },
+      "second_job_while_parent_alive": {
+        "elapsed_ms": 110.11,
+        "rc": 75,
+        "stderr": "heavy-job: heavy job lock busy: /home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/lock-lifetime.lock is held by another heavy build/test job; refusing to run concurrently"
+      }
+    },
+    "missing_systemd_run_cli": {
+      "lock_released": true,
+      "rc": 77,
+      "stderr": "heavy-job: systemd-run not found on PATH; transient user scope unavailable; refusing heavy job"
+    },
+    "preflight_memory": {
+      "ancestor_max_headroom_exact": {
+        "detail": "{\"cgroup_ancestors\": [{\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {\"memory.max\": 5368709120}, \"memory_current_bytes\": 5368709120, \"memory_high_bytes\": null, \"memory_max_bytes\": 10737418240, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": \"max\"}], \"mem_available_bytes\": 8589934592, \"reserve_bytes\": 5368709120}",
+        "result": "ok"
+      },
+      "ancestor_max_headroom_short": {
+        "detail": "insufficient cgroup ancestor headroom at test.slice: memory.max 10.00 GiB (10737418240 bytes) - current 6.00 GiB (6442450945 bytes) = 4.00 GiB (4294967295 bytes) < required reserve 5.00 GiB (5368709120 bytes); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "current_max_headroom_exact_5gib": {
+        "detail": "{\"cgroup_ancestors\": [{\"finite_headroom\": {\"memory.max\": 5368709120}, \"memory_current_bytes\": 16106127360, \"memory_high_bytes\": null, \"memory_max_bytes\": 21474836480, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": \"max\"}], \"mem_available_bytes\": 8589934592, \"reserve_bytes\": 5368709120}",
+        "result": "ok"
+      },
+      "current_max_headroom_one_byte_short": {
+        "detail": "insufficient cgroup ancestor headroom at test.slice/job.scope: memory.max 20.00 GiB (21474836480 bytes) - current 15.00 GiB (16106127361 bytes) = 5.00 GiB (5368709119 bytes) < required reserve 5.00 GiB (5368709120 bytes); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "finte_max_without_current": {
+        "detail": "cgroup ancestor test.slice/job.scope has finite memory.max but memory.current is unreadable; cannot verify headroom",
+        "result": "MemoryPreflightError"
+      },
+      "host_below_5gib": {
+        "detail": "insufficient host MemAvailable: 5.00 GiB (5368708096 bytes) available < required reserve 5.00 GiB (5368709120 bytes); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "host_exact_5gib": {
+        "detail": "{\"cgroup_ancestors\": [{\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": \"max\"}], \"mem_available_bytes\": 5368709120, \"reserve_bytes\": 5368709120}",
+        "result": "ok"
+      },
+      "host_missing_MemAvailable": {
+        "detail": "MemAvailable field missing in /home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/preflight/host-missing/meminfo",
+        "result": "MemoryPreflightError"
+      },
+      "malformed_memory_max": {
+        "detail": "unparseable cgroup limit /home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/preflight/malformed-max/cgroup/test.slice/job.scope/memory.max='not-a-number'",
+        "result": "MemoryPreflightError"
+      },
+      "memory_high_headroom_short": {
+        "detail": "insufficient cgroup ancestor headroom at test.slice/job.scope: memory.high 10.00 GiB (10737418240 bytes) - current 6.00 GiB (6442450944 bytes) = 4.00 GiB (4294967296 bytes) < required reserve 5.00 GiB (5368709120 bytes); refusing heavy job",
+        "result": "MemoryPreflightError"
+      },
+      "missing_limit_files_treated_unbounded": {
+        "detail": "{\"cgroup_ancestors\": [{\"finite_headroom\": {}, \"memory_current_bytes\": 123, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": null}, {\"finite_headroom\": {}, \"memory_current_bytes\": null, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": null}, {\"finite_headroom\": {}, \"memory_current_bytes\": null, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": null}], \"mem_available_bytes\": 8589934592, \"reserve_bytes\": 5368709120}",
+        "result": "ok"
+      },
+      "negative_memory_current_with_finite_max": {
+        "detail": "{\"cgroup_ancestors\": [{\"finite_headroom\": {\"memory.max\": 21474836481}, \"memory_current_bytes\": -1, \"memory_high_bytes\": null, \"memory_max_bytes\": 21474836480, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": \"max\"}], \"mem_available_bytes\": 8589934592, \"reserve_bytes\": 5368709120}",
+        "result": "ok"
+      },
+      "negative_memory_max": {
+        "detail": "negative cgroup limit /home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/preflight/negative-max/cgroup/test.slice/job.scope/memory.max='-1'",
+        "result": "MemoryPreflightError"
+      },
+      "reserve_below_minimum": {
+        "detail": "reserve must be at least 5 GiB host memory (5368709120 bytes)",
+        "result": "MemoryPreflightError"
+      },
+      "root_max_headroom_short": {
+        "detail": "insufficient cgroup ancestor headroom at .: memory.max 10.00 GiB (10737418240 bytes) - current 6.00 GiB (6442450944 bytes) = 4.00 GiB (4294967296 bytes) < required reserve 5.00 GiB (5368709120 bytes); refusing heavy job",
+        "result": "MemoryPreflightError"
+      }
+    },
+    "serial_env_verification": {
+      "all_serial_env_set": {
+        "calls": [],
+        "execvp_called": true,
+        "return": 127
+      },
+      "missing_MAKEFLAGS": {
+        "error": "ChildLimitError: serial build environment not verified: {'MAKEFLAGS': (None, '-j1')}; refusing heavy work",
+        "execvp_called": false,
+        "file_created": false
+      },
+      "wrong_CMAKE_LEVEL": {
+        "error": "ChildLimitError: serial build environment not verified: {'CMAKE_BUILD_PARALLEL_LEVEL': ('2', '1')}; refusing heavy work",
+        "execvp_called": false,
+        "file_created": false
+      }
+    },
+    "systemd_scope_fail_closed": {
+      "missing_systemctl": "ScopeUnavailableError: systemctl not found on PATH; cannot verify user systemd manager; refusing heavy job",
+      "missing_systemd_run": "ScopeUnavailableError: systemd-run not found on PATH; transient user scope unavailable; refusing heavy job",
+      "success": "/usr/bin/systemd-run",
+      "systemctl_failure": "ScopeUnavailableError: systemd user manager unavailable (systemctl --user show-environment rc=1): no bus; refusing heavy job",
+      "systemctl_timeout": "ScopeUnavailableError: cannot verify systemd user manager: TimeoutExpired: Command '['systemctl']' timed out after 8 seconds; refusing heavy job"
+    },
+    "verify_child_limits": {
+      "missing_dir": {
+        "detail": "child is not in the expected transient scope: cgroup=/user.slice/absent.scope expected basename=job.scope; refusing heavy work",
+        "result": "ChildLimitError"
+      },
+      "missing_memory_max": {
+        "detail": "child cgroup file missing: /home/srijan/.cache/tmp/opencode/heavy-job-review-20261226/checks/child-limits/missing-max/cgroup/user.slice/job.scope/memory.max; refusing heavy work",
+        "result": "ChildLimitError"
+      },
+      "nonzero_swap": {
+        "detail": "child cgroup limit mismatch for memory.swap.max: observed '1', expected '0'; refusing heavy work",
+        "result": "ChildLimitError"
+      },
+      "valid": {
+        "detail": "{\"cgroup\": \"/user.slice/job.scope\", \"limits\": {\"memory.high\": \"3221225472\", \"memory.max\": \"4294967296\", \"memory.swap.max\": \"0\", \"pids.max\": \"256\"}, \"memory_current\": \"12345\", \"scope\": \"job.scope\"}",
+        "result": "ok"
+      },
+      "without_dot_scope_argument": {
+        "detail": "{\"cgroup\": \"/user.slice/job.scope\", \"limits\": {\"memory.high\": \"3221225472\", \"memory.max\": \"4294967296\", \"memory.swap.max\": \"0\", \"pids.max\": \"256\"}, \"memory_current\": \"12345\", \"scope\": \"job.scope\"}",
+        "result": "ok"
+      },
+      "wrong_memory_high": {
+        "detail": "child cgroup limit mismatch for memory.high: observed '3221225473', expected '3221225472'; refusing heavy work",
+        "result": "ChildLimitError"
+      },
+      "wrong_memory_max": {
+        "detail": "child cgroup limit mismatch for memory.max: observed 'max', expected '4294967296'; refusing heavy work",
+        "result": "ChildLimitError"
+      },
+      "wrong_scope": {
+        "detail": "child is not in the expected transient scope: cgroup=/user.slice/other.scope expected basename=job.scope; refusing heavy work",
+        "result": "ChildLimitError"
+      },
+      "wrong_tasks_max": {
+        "detail": "child cgroup limit mismatch for pids.max: observed '257', expected '256'; refusing heavy work",
+        "result": "ChildLimitError"
+      }
+    }
+  },
+  "observations": {
+    "missing_limit_detail": "{\"cgroup_ancestors\": [{\"finite_headroom\": {}, \"memory_current_bytes\": 123, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": null}, {\"finite_headroom\": {}, \"memory_current_bytes\": null, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": null}, {\"finite_headroom\": {}, \"memory_current_bytes\": null, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": null}], \"mem_available_bytes\": 8589934592, \"reserve_bytes\": 5368709120}",
+    "missing_limit_files_treated_unbounded": true,
+    "negative_current_detail": "{\"cgroup_ancestors\": [{\"finite_headroom\": {\"memory.max\": 21474836481}, \"memory_current_bytes\": -1, \"memory_high_bytes\": null, \"memory_max_bytes\": 21474836480, \"memory_swap_max_bytes\": null, \"path\": \"test.slice/job.scope\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \"test.slice\", \"pids_max\": \"max\"}, {\"finite_headroom\": {}, \"memory_current_bytes\": 1000, \"memory_high_bytes\": null, \"memory_max_bytes\": null, \"memory_swap_max_bytes\": null, \"path\": \".\", \"pids_max\": \"max\"}], \"mem_available_bytes\": 8589934592, \"reserve_bytes\": 5368709120}",
+    "negative_memory_current_accepted_with_finite_max": true
+  }
+}
