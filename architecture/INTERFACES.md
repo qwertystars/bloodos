@@ -77,17 +77,26 @@ supervisor while preserving generation selection, integrity, bounded boot attemp
   root capability is implied by succeeding at boot.
 - Boot records identify exact artifacts/hashes and are usable by evaluation boot measurement.
 
-**Current evidence status (not conformance).** [verification/boot/REPORT.md](../verification/boot/REPORT.md)
-independently verifies only a reproducible QEMU exit-code smoke fixture: hand-encoded setup/GDT/page
-tables/trampoline on CPL0 RWX memory with no IDT/guard/NX/WP, multiboot `EAX`/`EBX`/mmap ignored,
-and compiler trap-helper Linux `write`/`exit_group` syscall bytes reachable on checked-overflow/trap
-paths but unexecuted on the successful traced path (no guest syscall interface; trampoline bypasses
-the startup-stub `exit_group`). No kernel/init/user mode/boot-state persistence from I1 is
-implemented. [verification/memory/REPORT.md](../verification/memory/REPORT.md) verifies the allocator
-core against an independent oracle/adversarial host tests but records unresolved guest handoff
-defects: bitmap workspace page mismatch, stack-local `[u64; 1024]` overwrites the page-table page,
-successful init zeroes the entire supplied slice, empty map needs boot refusal, and real multiboot
-mmap consumption is absent. See G2/G4.
+**Current evidence status (not conformance).** Current v2 boot artifacts are a static-reviewed and
+independently warm-rerun freestanding QEMU probe
+([verification/boot/V2-STATIC-REVIEW.md](../verification/boot/V2-STATIC-REVIEW.md),
+[verification/boot/V2-HEAVY-RERUN.md](../verification/boot/V2-HEAVY-RERUN.md),
+[boot/README.md](../boot/README.md), [boot/V2-RUNTIME-FOLLOWUP.md](../boot/V2-RUNTIME-FOLLOWUP.md)):
+syscall-clean payload (`0f 05` absent) with `ud2`/IDT `#UD` trap, multiboot `EAX`/`EBX` handoff,
+memory-map/allocator probe, and W^X/NX payload/table/stack/handoff/bitmap claims. The warm rerun
+verifies `boot/test.sh` 53/53, artifact byte equality, QEMU exits, runtime handoff magic/count 7,
+bitmap before/after samples, and `#UD` trap state; it used the validated warm toolchain only, so
+cold provisioning from source/patch remains pending. Remaining static findings: boot/IDT RWX under
+`PD[0]`, guard unhandled `#PF`, trusted multiboot pointer/RAM validation, partial reserved-range
+coverage, emitter/provisioning details. Historical v1 artifacts/report are preserved separately
+(v1 trap-helper Linux syscalls reachable on overflow paths, unexecuted on successful trace). No
+kernel/init/user mode/boot-state persistence/I1 implementation is verified.
+[verification/memory/RECHECK.md](../verification/memory/RECHECK.md) and
+[RECHECK-UPDATE.md](../verification/memory/RECHECK-UPDATE.md) verify the updated dedicated storage
+contract, two-page bitmap backing, corrected overflow boundary, and legacy-v1/provisional-v2 source
+fixtures in host tests; v2 static review confirms the mirror/layout and the warm rerun observes the
+guest probe/handoff/bitmap samples, while full booted-guest kernel memory remains unverified and
+`BitmapStorage` requires boot-owner mapping/alias validation. See G2/G4.
 
 **Versioning/failure notes:** bootloader/kernel/init message/format details are not fixed here.
 `ERR_INTEGRITY`, `ERR_UNSUPPORTED_PROFILE`, `ERR_ATTEMPTS_EXHAUSTED`, `ERR_NO_VALID_SLOT`, and
@@ -321,20 +330,17 @@ gain ambient authority or redefine BloodOS independence/all-Blood scope.
   against the pinned Ubuntu/inventory target; package metadata alone is not compatibility evidence.
 
 **Current evidence status (not conformance).** No compatibility domain/runtime exists.
-[compatibility/README.md](../compatibility/README.md) describes a hash checked static extraction of a
-pinned `.deb` slice (files, ELF/symbols, headers, service/config descriptors, licenses, behavioral
-criteria) without executing package code. Independent
-[verification/compatibility/REPORT.md](../verification/compatibility/REPORT.md) confirms static
-pinning/determinism/integrity and no-code-execution but records concrete metadata/coverage defects
-(PIE flags, copy-relocation VERNEED versions/library, udev rule counts, omitted service/config
-descriptors, misleading PIE/REL summary labels, freeform copyright wording, unresolved service Exec
-paths); current fix/recheck disposition is tracked in
-[coordination/status.json](../coordination/status.json) and
-[coordination/root-causes.json](../coordination/root-causes.json). A Contents index, full
-closure/install solver, ABI/import-export/type-layout verdict, header declarations, behavioral
-execution, VM/runtime evidence, and reviewed SPDX normalization remain missing, and authentication
-relies on the inventory pipeline. No POSIX/Linux guest compatibility is demonstrated; G5/G8 remain
-open.
+[compatibility/README.md](../compatibility/README.md) describes hash-checked static extraction of
+pinned baseline/service-provider `.deb` slices without executing package code. Independent
+[verification/compatibility/RECHECK.md](../verification/compatibility/RECHECK.md) confirms the
+historical static-schema findings closed at metadata level and leaves behavioral criteria
+static/unexecuted; [SERVICE-PROVIDERS.md](../verification/compatibility/SERVICE-PROVIDERS.md)
+statically resolves six provider targets/13 Exec refs plus admin-created `/etc/rc.local` and
+site-local `/etc/modules`. Still missing: behavioral/ABI/type-layout/VM/install-closure/guest
+compatibility, Contents index/archive-wide absence proof, solved provider closure (`libgjs.so.0`
+absent), wrapper/runtime behavior, and legal SPDX review; auth relies on inventory pipeline.
+Current mutable disposition is linked from [coordination/status.json](../coordination/status.json)
+and [coordination/root-causes.json](../coordination/root-causes.json). G5/G8 remain open.
 
 **Versioning/failure notes:** support level (syscall/personality subset), VM vs translator,
 Linux version profile, and binary interface details are intentionally open and must be measured.
@@ -401,13 +407,20 @@ actions that both human UI and agents use.
 - Every service owning state registers schema/actions/diagnostics; no shadow state that bypasses
   the contract (unknowable state is reported as such, not hidden).
 
-**Current evidence status (not conformance).** No structured-state service or implementation is
-verified; [verification/recovery/D2-RECHECK.md](../verification/recovery/D2-RECHECK.md) notes
-`MigrationReceipt`, `Checkpoint`, and structured observed-state `StateCheck` remain absent, and
-[verification/sessions/RECHECK.md](../verification/sessions/RECHECK.md) retains the residual limits
-that session generation/schema staleness, consent flows, and persisted/tamper-evident audit are
-absent from the policy model. I5/G3/G6 remain open; current mutable dispositions are linked from
-coordination status/root causes.
+**Current evidence status (not conformance).** No structured-state service/OS implementation is
+verified. The `components/introspection` policy model is independently verified only at host
+model scope by [verification/introspection/REPORT.md](../verification/introspection/REPORT.md),
+[RECHECK.md](../verification/introspection/RECHECK.md), and current
+[VERDICT.md](../verification/introspection/VERDICT.md): R1–R4 fixes and F1–F3 regressions are
+confirmed (unbound service fails closed; explicit-key isolation with key reuse as host trust
+obligation; uniform non-disclosing denials; dense caller-scoped audit projections; degraded
+`Depth.Summary` truthfulness) for the scoped query/snapshot/diagnostics/docs/evidence/pagination/
+audit subset over the sessions model. Still absent/unverified: OS enforcement/authentication/
+unforgeable handles/secret broker/durable tamper-evident audit, mutating actions/preview/apply/
+verify/undo, `watch`/events, `explain`, state/schema registry storage, partial providers, real
+concurrency, UI/guest transport; recovery `MigrationReceipt`/`Checkpoint`/`StateCheck` remain
+absent per [verification/recovery/D2-RECHECK.md](../verification/recovery/D2-RECHECK.md). I5/G3/G6
+remain open; current mutable dispositions are linked from coordination status/root causes.
 
 **Versioning/failure notes:** serialization, schema registry technology, query language, and index
 storage are experimental. Mandatory failures: `SCHEMA_UNKNOWN`, `SCOPE_DENIED`, `STALE_GENERATION`,

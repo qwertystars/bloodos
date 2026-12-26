@@ -17,22 +17,25 @@
   ubuntu-keyring/dpkg provenance and trusted gpg/gpgv, not a cryptographically signed offline root;
   default fetch/build remains repo-local keyring/lock with unsigned/lock-only manifest/list side
   files.
-- The compatibility lane has a hash-verified pinned `.deb` slice and static extraction
-  (`debs.lock.json`, files, ELF/symbols, headers, service/config descriptors, licenses/copyrights,
-  unexecuted behavior criteria) in [compatibility/README.md](../../compatibility/README.md) and
-  [compatibility/GAPS.md](../../compatibility/GAPS.md). Independent static verification
-  ([verification/compatibility/REPORT.md](../../verification/compatibility/REPORT.md)) confirms
-  pinning/determinism/integrity/no-code-execution but documents concrete metadata/coverage defects
-  (PIE flag and copy-relocation VERNEED-version extraction, udev rule counts, omitted service/
-  config descriptors, misleading PIE/REL summary labels, freeform copyright wording, unresolved
-  service Exec paths); current fix/recheck disposition is tracked in
+- The compatibility lane has hash-verified pinned baseline and service-provider `.deb` slices and
+  static extraction (`debs.lock.json`, files, ELF/symbols, headers, service/config descriptors,
+  licenses/copyrights, unexecuted behavior criteria) in
+  [compatibility/README.md](../../compatibility/README.md),
+  [compatibility/GAPS.md](../../compatibility/GAPS.md), and
+  [compatibility/service-providers/README.md](../../compatibility/service-providers/README.md).
+  Independent [verification/compatibility/RECHECK.md](../../verification/compatibility/RECHECK.md)
+  confirms historical static-schema findings closed and leaves behavioral criteria (Finding 7/
+  RC-COMPAT-07) static/unexecuted; [SERVICE-PROVIDERS.md](../../verification/compatibility/SERVICE-PROVIDERS.md)
+  statically verifies provider targets/paths/Exec references (with `/etc/rc.local` conditional admin
+  and `/etc/modules` site-local unresolved, and missing provider dependency library `libgjs.so.0`).
+  Package code is never executed; Contents index/archive-wide absence, solved closure/install solver,
+  ABI verdict/import-export/type-layout check, header declaration model, behavioral/runtime/VM
+  result, guest compatibility, and reviewed SPDX normalization remain absent, and authentication
+  relies on the inventory pipeline. Current disposition is tracked in
   [coordination/status.json](../../coordination/status.json) and
-  [coordination/root-causes.json](../../coordination/root-causes.json). Package code is never
-  executed; there is no Contents index, full closure/install solver,
-  ABI verdict/import-export/type-layout check, header declaration model, behavioral/runtime
-  result, or reviewed SPDX normalization, and authentication relies on the inventory pipeline. The
-  evaluation compatibility family checks are basic host-process POSIX/dpkg/apt-file presence, not
-  a full compatibility contract, and ran only on the host.
+  [coordination/root-causes.json](../../coordination/root-causes.json). The evaluation compatibility
+  family checks are basic host-process POSIX/dpkg/apt-file presence, not a full compatibility
+  contract, and ran only on the host.
 - Historical evidence: Hurd's userland drivers/translators still leave a multi-decade porting gap
   (~75% Debian archive build, incomplete hardware/GPU); Redox is alpha with incomplete ACPI/Wi-Fi/
   Bluetooth/GPU; Genode reuses Linux driver components/VirtualBox to broaden hardware but has a

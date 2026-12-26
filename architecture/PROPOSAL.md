@@ -8,14 +8,26 @@ architecture, claim an implemented subsystem, or authorize a stable ABI.
 [inventory/README.md](../inventory/README.md) and [inventory/GAPS.md](../inventory/GAPS.md),
 [verification/inventory/RECHECK.md](../verification/inventory/RECHECK.md) with historical
 [verification/inventory/REPORT.md](../verification/inventory/REPORT.md),
-[verification/boot/REPORT.md](../verification/boot/REPORT.md),
+[verification/boot/REPORT.md](../verification/boot/REPORT.md) (historical v1),
+[verification/boot/V2-STATIC-REVIEW.md](../verification/boot/V2-STATIC-REVIEW.md),
+[verification/boot/V2-HEAVY-RERUN.md](../verification/boot/V2-HEAVY-RERUN.md),
+[boot/MEMORY-HANDOFF.md](../boot/MEMORY-HANDOFF.md),
+[boot/V2-RUNTIME-FOLLOWUP.md](../boot/V2-RUNTIME-FOLLOWUP.md),
 [verification/memory/REPORT.md](../verification/memory/REPORT.md),
+[verification/memory/RECHECK.md](../verification/memory/RECHECK.md),
+[verification/memory/RECHECK-UPDATE.md](../verification/memory/RECHECK-UPDATE.md),
 [verification/recovery/REPORT.md](../verification/recovery/REPORT.md),
 [verification/recovery/RECHECK.md](../verification/recovery/RECHECK.md), and current
 [verification/recovery/D2-RECHECK.md](../verification/recovery/D2-RECHECK.md),
 [verification/sessions/REPORT.md](../verification/sessions/REPORT.md) and current
 [verification/sessions/RECHECK.md](../verification/sessions/RECHECK.md),
+[verification/introspection/REPORT.md](../verification/introspection/REPORT.md),
+[verification/introspection/RECHECK.md](../verification/introspection/RECHECK.md),
+[verification/introspection/VERDICT.md](../verification/introspection/VERDICT.md),
 [verification/compatibility/REPORT.md](../verification/compatibility/REPORT.md),
+[verification/compatibility/RECHECK.md](../verification/compatibility/RECHECK.md),
+[verification/compatibility/SERVICE-PROVIDERS.md](../verification/compatibility/SERVICE-PROVIDERS.md),
+[RETRIEVAL.md](../RETRIEVAL.md),
 [coordination/status.json](../coordination/status.json) and
 [coordination/root-causes.json](../coordination/root-causes.json),
 [research/t3os/REPORT.md](../research/t3os/REPORT.md), [evaluation/DESIGN.md](../evaluation/DESIGN.md),
@@ -40,15 +52,23 @@ Hard constraints from the evidence:
   libc-equivalent, or normal native freestanding target. Normal native compilation still depends
   on LLVM/Clang and libc; the native x64 seed backend is narrow; the freestanding runtime is
   Wasm32-shaped. See [research/blood/REPORT.md](../research/blood/REPORT.md) §2–§4.
-- The existing boot image is a Blood-emitted QEMU exit-code milestone, independently verified only
-  as a reproducible smoke fixture; it has no kernel/init/user mode, uses hand-encoded setup bytes
-  around compiled payload logic, maps memory RWX without an IDT/guard page, ignores multiboot
-  memory-map inputs, and its host emitter build still depends on LLVM/LLD/libc even though the
-  payload build trace uses no Clang/LLD/libLLVM load. The payload contains compiler trap-helper
-  Linux `write`/`exit_group` syscall instructions that are reachable on checked-overflow/trap paths
-  but unexecuted on the successful traced path (no guest syscall interface is enabled). See
-  [verification/boot/REPORT.md](../verification/boot/REPORT.md),
-  [REFERENCES.md](REFERENCES.md), and [ADR-0002](adr/ADR-0002-boot-and-platform.md).
+- The current boot artifacts are a Blood-emitted v2 QEMU freestanding probe: static review confirms
+  the pinned v2 image/payload (`809ddf3f…`, `fa6144fd…`), multiboot `EAX`/`EBX` handoff, `#UD`
+  trap gate, memory-map/allocator integration, and W^X/NX claims for payload/page-table/stack/
+  handoff/bitmap pages; guest artifacts contain zero `0f 05` syscall bytes. Historical v1 artifacts
+  are preserved separately; v1 trap-helper Linux syscalls were reachable on overflow paths and
+  unexecuted on the successful trace. The independent warm heavy rerun
+  ([V2-HEAVY-RERUN.md](../verification/boot/V2-HEAVY-RERUN.md)) verifies the pinned milestone from
+  an isolated snapshot under `heavy_job.py`: 53/53 `boot/test.sh` checks, artifact byte equality,
+  independent QEMU exits, GDB runtime handoff magic/count 7, bitmap before/after samples, and
+  `#UD` trap state; it used the validated warm patched toolchain only, so cold provisioning from
+  source/patch remains pending. Remaining hardening issues remain (boot/IDT page RWX under
+  `PD[0]`, guard unhandled `#PF`, trusted multiboot pointers, partial reserved-range checks,
+  emitter/provisioning details). There is still no kernel/init/user mode/scheduler/hardware boot.
+  See [verification/boot/V2-STATIC-REVIEW.md](../verification/boot/V2-STATIC-REVIEW.md),
+  [boot/V2-RUNTIME-FOLLOWUP.md](../boot/V2-RUNTIME-FOLLOWUP.md), historical
+  [verification/boot/REPORT.md](../verification/boot/REPORT.md), and
+  [ADR-0002](adr/ADR-0002-boot-and-platform.md).
 - The Ubuntu inventory is an authenticated **metadata** baseline re-verified after regeneration in
   [verification/inventory/RECHECK.md](../verification/inventory/RECHECK.md), with historical
   report/log preserved and residual trust-anchor caveat (`G-TRUST-01`/`RC-INV-08`) plus
@@ -60,24 +80,32 @@ Hard constraints from the evidence:
   [coordination/status.json](../coordination/status.json) and
   [coordination/root-causes.json](../coordination/root-causes.json). It is still not an
   interface/behavior/license/install-closure model. The compatibility lane provides a hash-verified
-  **static** interface slice with files, ELF symbols, headers, services/licenses and unexecuted
-  behavior criteria; independent verification [verification/compatibility/REPORT.md](../verification/compatibility/REPORT.md)
-  confirms static pinning/determinism/integrity but records concrete metadata/coverage defects
-  (missing PIE flags, copy-relocation symbol versions, udev rule counts, service/config omits,
-  summary-metric labels, freeform license wording, unresolved service Exec paths) and static-only
-  scope. Package code is never executed; no ABI/behavioral/runtime compatibility verdict exists.
-  Current compatibility fix/recheck disposition is tracked in coordination status/root causes.
+  **static** baseline + service-provider interface slice with files, ELF symbols/classification,
+  headers, services/licenses and unexecuted behavior criteria; independent
+  [verification/compatibility/RECHECK.md](../verification/compatibility/RECHECK.md) and
+  [SERVICE-PROVIDERS.md](../verification/compatibility/SERVICE-PROVIDERS.md) confirm the historical
+  metadata/docs findings closed at static-schema scope and statically resolve the added provider
+  targets, while behavioral criteria remain static/unexecuted and Contents/ABI/runtime/guest
+  compatibility remain absent. Current compatibility disposition is tracked in coordination
+  status/root causes.
 - Component prototypes are narrowly verified only in host Blood VM/native model runs:
-  `components/memory` passes independent oracle/adversarial allocator tests but has unresolved
-  guest handoff defects (bitmap workspace size vs reserved page, stack-local array overwrites page
-  tables, whole-slice zeroing, ignored multiboot map); `components/recovery` historical report and
-  rechecks preserve the evidence chain through the current
-  [D2-RECHECK.md](../verification/recovery/D2-RECHECK.md), covering only record/selection/replay
-  subset with full I3/durable storage/migration/checkpoint evidence absent; `components/sessions`
-  historical report and current [RECHECK.md](../verification/sessions/RECHECK.md) verify the
-  policy-model subset fixes at model scope, while OS enforcement/I2 conformance and residual
-  non-enforcement limits remain absent. See [REFERENCES.md](REFERENCES.md), the verification
-  reports, and coordination status/root causes for current mutable dispositions.
+  `components/memory` has updated dedicated-storage verification
+  ([verification/memory/RECHECK.md](../verification/memory/RECHECK.md),
+  [RECHECK-UPDATE.md](../verification/memory/RECHECK-UPDATE.md)) covering corrected rounding
+  boundary, two-page bitmap backing, storage oracle and legacy-v1/provisional-v2 source fixtures;
+  published v2 static review confirms the boot mirror and layout, and the independent warm rerun
+  observes the guest memory probe (`RAX=42`/exit 85), handoff magic/count 7, and bitmap
+  zero-before/expected-sampled-after words; cold provisioning remains pending and this is still
+  only a probe, not kernel memory management. `components/recovery` historical report/rechecks preserve the
+  chain through [D2-RECHECK.md](../verification/recovery/D2-RECHECK.md), covering only
+  record/selection/replay subset with full I3/durable evidence absent. `components/sessions`
+  historical report/current [RECHECK.md](../verification/sessions/RECHECK.md) verify the
+  policy-model subset fixes at model scope, while OS enforcement/I2 conformance gaps remain.
+  `components/introspection` historical report/recheck and current
+  [VERDICT.md](../verification/introspection/VERDICT.md) verify the query/snapshot policy-model
+  subset and R1–R4/F1–F3 model scope, while full I5 actions/watch/explain/persistence/enforcement
+  remain absent. See [REFERENCES.md](REFERENCES.md), verification reports, and coordination
+  status/root causes for current mutable dispositions.
 - The evaluation framework has only host-process/mock baseline results; no BloodOS/T3OS/Ubuntu
   guest boot has been measured and VM adapters are deferred; see
   [evaluation/results/initial-host-baseline/report.md](../evaluation/results/initial-host-baseline/report.md)
@@ -314,6 +342,19 @@ required capabilities, preview/diff, apply, verification, idempotency, and undo/
 possible. Docs/option/package indexes are pinned to the generation. This is the OS mechanism
 behind PP-2/PP-11 rather than relying on memory-based agent skills.
 
+**Current introspection prototype status (not I5 conformance).** Historical
+[verification/introspection/REPORT.md](../verification/introspection/REPORT.md) and
+[RECHECK.md](../verification/introspection/RECHECK.md) plus current
+[VERDICT.md](../verification/introspection/VERDICT.md) verify `components/introspection` only as a
+host user-space structured-query policy model over the real sessions model. The latest verdict
+confirms R1–R4 fixes and F1–F3 regressions preserved: unbound `Service.new` fails closed and strict
+isolation requires host-supplied explicit keys (`Service.new_with_key`; key reuse is a host trust
+obligation), uniform non-disclosing denials, caller-scoped dense audit projections, and degraded
+`Depth.Summary` truthfulness. Missing: mutating actions/preview/verify/undo, watch/events,
+explain, schema/state registry/persistence, partial-scope providers, real concurrency/UI/guest
+transport, durable/tamper-evident audit, authentication, secret broker, and OS enforcement; model
+only, not I5/I2/G3/G6.
+
 ## 7. Compatibility contract and Ubuntu-equivalent acceptance
 
 **Compatibility tiers (provisional):**
@@ -344,17 +385,18 @@ inventory baseline is re-verified with historical report preserved
 gaps remain tracked in [coordination/root-causes.json](../coordination/root-causes.json). The
 compatibility lane extracts a hash-verified static slice (files, ELF/symbols, headers, services,
 copyrights/licenses, unexecuted behavioral criteria) from selected `.deb` payloads without executing
-package code ([compatibility/README.md](../compatibility/README.md)). Independent verification
-([verification/compatibility/REPORT.md](../verification/compatibility/REPORT.md)) confirms static
-pinning/integrity/reproducibility but identifies concrete metadata/coverage defects (ELF PIE flag
-and copy-relocation VERNEED-version extraction, udev rule-count, omitted service/config descriptors,
-misleading PIE/REL summary metric, freeform-copyright wording, unresolved service Exec paths) and
-static-only scope; current fix/recheck disposition is tracked in coordination status/root causes. It
-still has no Contents index, full closure/solver, ABI/type-layout verdict, header declaration parse,
-or runtime/behavioral/guest compatibility results. Inventory/compatibility roles must be extended
-at their proper layers; known Ubuntu delivery elements (snaps, image seeds, multiarch, source/build
-graph) must be replaced by BloodOS equivalents or modelled with pinned origins rather than silently
-ignored.
+package code ([compatibility/README.md](../compatibility/README.md)), plus an additional
+service-provider slice. Independent
+[verification/compatibility/RECHECK.md](../verification/compatibility/RECHECK.md) closes the
+historical static-schema findings and explicitly leaves behavioral criteria/Finding 7 as static
+specifications; [SERVICE-PROVIDERS.md](../verification/compatibility/SERVICE-PROVIDERS.md) statically
+verifies six provider target paths/13 Exec references plus admin-created `/etc/rc.local` and
+site-local `/etc/modules`. Still absent: Contents index/archive-wide absence proof, solved provider
+closure (`libgjs.so.0` absent), wrapper/runtime behavior, ABI/type-layout/behavior/VM/install-rootfs
+compatibility, legal SPDX review, guest compatibility; authentication relies on the inventory
+pipeline. Inventory/compatibility roles must be extended at their proper layers; known Ubuntu
+delivery elements (snaps, image seeds, multiarch, source/build graph) must be replaced by BloodOS
+equivalents or modelled with pinned origins rather than silently ignored.
 
 ## 8. Drivers, hardware, and qualification tiers
 
@@ -379,15 +421,23 @@ If ever proposed to close a hardware gap, it must be isolated outside the Blood 
 non-Blood exception, use explicit device mediation, and pass its own independence/security gate; it
 must not be smuggled in as "all-Blood" or allowed to hold core root/hardware authority silently.
 
-**Current boot/memory handoff status (not a kernel memory subsystem).** Independent verification of
-the allocator core ([verification/memory/REPORT.md](../verification/memory/REPORT.md)) finds its
-tested logic matches an oracle/adversarial host tests, but records unresolved guest handoff
-defects: the bitmap workspace for the documented window exceeds the fixture's reserved page, a
-stack-local `[u64; 1024]` exceeds the current 4080-byte stack and overwrites page tables, successful
-init zeroes the whole supplied slice beyond managed words, and the boot path still ignores
-multiboot `EAX`/`EBX`/mmap. Those fixes, a guarded/expanded stack or reserved slice contract, real
-privilege separation, IDT/exception handling, and boot/node protocol work are prerequisites before
-any kernel/driver/hardware claim.
+**Current boot/memory handoff status (not a kernel memory subsystem).** The historical memory
+verification ([verification/memory/REPORT.md](../verification/memory/REPORT.md)) and subsequent
+rechecks ([RECHECK.md](../verification/memory/RECHECK.md),
+[RECHECK-UPDATE.md](../verification/memory/RECHECK-UPDATE.md)) verify the updated dedicated storage
+contract, corrected rounding boundaries, storage/fixture oracles, legacy-v1 and provisional v2
+source-derived layouts, and harness fixes in host VM/native runs. Published v2 static review
+confirms the boot mirror hash, two-page bitmap backing, stack/handoff page tables, and static
+reservations; the independent warm heavy rerun
+([V2-HEAVY-RERUN.md](../verification/boot/V2-HEAVY-RERUN.md)) observes the guest memory probe
+returning 42 with runtime handoff magic/reserved count 7 and expected sampled bitmap words before/
+after probe return, while warm toolchain reuse means cold provisioning remains pending. Remaining
+limits: bitmap samples bracket the probe call rather than internal allocator boundaries;
+`BitmapStorage` is metadata-only so the boot owner must validate actual writable mapping/aliasing;
+residual boot findings include trusted multiboot pointers, partial reserved-range page checks,
+boot/IDT RWX mapping, and unhandled `#PF` on the absent guard page. Real privilege separation, full
+exception handling, guarded stack/dispatch, and kernel/driver/hardware work remain before any
+kernel/driver/hardware claim.
 
 ## 9. Bootstrap, build, provenance, and licensing
 
@@ -397,17 +447,21 @@ the opposite in several places: the compiler is seeded by a pinned prebuilt Bloo
 normal native compilation loads LLVM and invokes Clang/LLD, native std code references libc in
 hundreds of files, and the native x64 backend lacks writable data/BSS, heap/type glue, runtime
 imports, and kernel entry formats (see [research/blood/REPORT.md](../research/blood/REPORT.md) §2,
-§4; raw evidence under `research/blood/evidence/`). Independent boot-verification traces add
-precision: the standalone x64 payload build invoked no Clang/LLD and loaded no `libLLVM`, while the
-`blood` driver process itself still loads host glibc. The payload contains compiler trap-helper
-Linux `write`/`exit_group` syscall instructions that are reachable on checked-overflow/trap paths
-but unexecuted on the successful traced path (the boot trampoline also bypasses the startup-stub
-`exit_group`); the host emitter build used the normal LLVM/LLD/libc path.
-[ADR-0003](adr/ADR-0003-compiler-runtime-bootstrap.md) selects the incremental
-native freestanding path and requires explicit removal criteria. The local v0.0.23 checksum
-manifest is unsigned, so local consistency is not an independent upstream signature. The allocator
-core's host oracle tests are useful verification of that algorithm, but no freestanding native
-target/runtime or guest handoff integration exists yet.
+§4; raw evidence under `research/blood/evidence/`). Published v2 boot provenance adds a Blood-only
+compiler/std patch and pinned provisioning script: the freestanding payload build uses the patched
+compiler (`5b1a8e55…`) and std-store (`d61d7221…`) with pinned source/seed/patch/Clang/LLD hashes
+and cache-reuse validation; the guest payload has zero `0f 05` syscall opcodes and `ud2` trap
+stubs, while the host emitter/toolchain build still uses host LLVM/LLD/libc. Legacy v1 preserved
+evidence records compiler trap-helper Linux `write`/`exit_group` syscalls that were reachable on
+checked-overflow/trap paths but unexecuted on the successful trace. Static review records hash
+drift between preserved early v2 provenance and the later provisioning-script hardening, plus
+remaining emitter/provisioning/runtime items. The independent warm rerun uses the validated warm
+patched toolchain (before/after manifests identical); cold provisioning from tarball+patch remains
+pending. [ADR-0003](adr/ADR-0003-compiler-runtime-bootstrap.md)
+selects the incremental native freestanding path and requires explicit removal criteria. The local
+v0.0.23 checksum manifest is unsigned, so local consistency is not an independent upstream
+signature. Memory host oracle/storage/fixture tests plus the warm probe observation are useful
+model/probe verification, but no self-hosted production runtime or kernel/booted guest exists yet.
 
 The bootstrap seed cannot be assumed trustworthy merely because the compiler self-hosts (P4, P40;
 PP-16). The plan requires: enumerate every bootstrap/seed/host dependency; minimize it; reproducible
@@ -495,20 +549,21 @@ Key dependency edges (must not be reversed):
 - **Wave 1 — make Blood able to describe and build a freestanding native target.** Native target
   profile, 64-bit freestanding runtime/allocator, no-libc runtime mode, x64 backend data/BSS/type
   glue/runtime imports, platform-intrinsic boundary, clean build trace without LLVM/Clang. Reuse
-  the independently tested allocator core while fixing its bitmap workspace/stack/slice/EBX-mmap
-  handoff contract.
+  the independently tested memory storage/allocator model while addressing boot-owner mapping/
+  reservation/alias validation and hardening items from v2 review/followup.
 - **Wave 2 — prove kernel mechanisms and handoff.** Boot contract/manifest model, privilege-mode
-  and address-space isolation, IDT/exception handling, guarded stack/memory-map consumption,
+  and address-space isolation, full IDT/exception handling, guarded stack/memory-map consumption,
   trap/syscall/event entry, kernel-to-init handoff, QEMU/OVMF tests, recovery/negative controls.
-  Keep the current multiboot exit-42 fixture as a seed only; do not build on its RWX/no-IDT/no-guard
-  assumptions or retain trap-helper Linux syscall paths reachable from overflow/trap branches
-  without an audited guest handling contract.
+  Treat v2 QEMU probe as a seed only; its pinned milestone now has an independent warm rerun
+  (53/53, QEMU/GDB handoff/bitmap/trap checks), while cold provisioning remains pending; fix
+  remaining static findings (boot/IDT RWX, guard `#PF`, loader trust, partial page checks, emitter),
+  and do not mistake freestanding probe behavior for kernel/OS privilege separation.
 - **Wave 3 — core OS services and state.** Supervisor/init, capability/IPC services, persistent
   storage/state/journal/checkpoint, authorization/session, structured state/diagnostics/actions,
-  update/recovery transactions. Retain model-scope regressions (sessions I2 enforcement gaps;
-  recovery full I3 durable/state-migration/journal contract and unmodeled ordering; current mutable
-  disposition via coordination status/root causes) and run guest red-team/fault injection before
-  claiming "core."
+  update/recovery transactions. Retain model-scope regressions and close enforcement gaps
+  (sessions I2; introspection full I5 actions/watch/explain/persistence; recovery full I3
+  durable/state-migration/journal/ordering; current mutable disposition via coordination status/
+  root causes) and run guest red-team/fault injection before claiming "core."
 - **Wave 4 — human/agent environment and compatibility.** Desktop/accessibility/settings, shell
   and source personality, agent runtime/session tooling, structured UI automation, optional
   compatibility domain behind portals; inventory interface extraction and coverage tests.
@@ -567,18 +622,23 @@ allowed claims are in [GATES.md](GATES.md).
    compare refuses mixed scopes; final decisions require sealed holdout, paired booted runs,
    matched hardware profiles, real models/humans, and reported gaps/limitations.
 9. **Prototype/boot/compatibility verification is narrow, with historical and current dispositions
-   distinct.** Independent verification confirms narrow model/fixture behaviors and static
-   extraction integrity while recording scope limits and model/static findings; latest rechecks
-   preserve historical evidence, and current mutable finding/fix dispositions live in coordination
-   status/root causes. Remaining architecture-level gaps: boot setup is hand-encoded and
-   RWX/no-IDT/no-guard/ignores multiboot info with trap-helper Linux syscalls reachable on overflow
-   paths/unexecuted on successful trace and host emitter LLVM/LLD/libc dependency; memory allocator
-   handoff has bitmap-workspace/stack-whole-slice/EBX issues; recovery covers only a record/
-   selection/replay subset with full I3/durability/migration/checkpoint/ordering absent; sessions
-   is a non-enforcement policy model lacking I2 enforcement/identity/etc.; compatibility is
-   static-only with concrete metadata/coverage defects. Guard each at its exact experiment/gate
-   (E02/E03/E05/E06/E08/E09, G1/G2/G3/G4/G5/G6/G8) and never promote model/host/fixture/static
-   checks to guest/OS evidence.
+   distinct.** Independent verification confirms narrow model/fixture/static behaviors while
+   recording scope limits; latest rechecks/verdicts preserve historical evidence, and current
+   mutable finding/fix dispositions live in coordination status/root causes. Remaining
+   architecture-level gaps: v2 boot has static review plus independent warm rerun (53/53,
+   QEMU/GDB handoff/bitmap/trap) while cold provisioning remains pending and boot/IDT RWX,
+   unhandled guard `#PF`, multiboot pointer trust, partial reservation checks, and
+   emitter/provisioning details remain (legacy-v1 historical trap syscalls reachable on overflow/
+   unexecuted on successful trace are separate preserved evidence); memory storage/fixture host
+   tests pass and the warm rerun observes the guest probe/handoff/bitmap samples, but cold
+   provisioning and kernel/booted-guest memory management remain absent; recovery covers
+   only record/selection/replay subset with full I3/durability/migration/checkpoint/ordering
+   absent; sessions and introspection are non-enforcement host policy models lacking I2/I5/
+   enforcement/identity/actions/secret/durable-audit surfaces; compatibility/service-provider
+   static rechecks close metadata/static-schema findings but behavior/runtime/ABI/guest evidence
+   and Contents/closure remain absent. Guard each at its exact experiment/gate
+   (E02/E03/E05/E06/E07/E08/E09, G1–G8) and never promote model/host/fixture/static checks to
+   guest/OS evidence.
 
 ## 14. What would change this proposal (falsifiers)
 
@@ -598,11 +658,11 @@ allowed claims are in [GATES.md](GATES.md).
   compatibility contract or scope the equivalence claim honestly.
 - If real-hardware bring-up shows the chosen boot/driver path cannot reach required devices, revise
   ADR-0002/ADR-0006; VM success does not veto a hardware failure.
-- If boot/memory handoff fixes require a different stack/bitmap/page-table/multiboot contract, or if
-  recovery/session/compatibility model or static-extraction findings expose contract ambiguity,
-  revise the relevant interface/ADR and experiments rather than loosening the invariant; model/
-  static checks do not substitute for guest tests. Current mutable dispositions are linked from
-  coordination status/root causes.
+- If v2 boot/memory handoff fixes require a different stack/bitmap/page-table/multiboot contract, or
+  if recovery/session/introspection/compatibility model or static-extraction findings expose
+  contract ambiguity, revise the relevant interface/ADR and experiments rather than loosening the
+  invariant; model/static/static review checks do not substitute for guest/runtime tests. Current
+  mutable dispositions are linked from coordination status/root causes.
 - If guest/evaluation evidence contradicts a non-claim or exposes a cheaper/simpler architecture
   meeting the same gates, change the provisional proposal and record the contradiction resolution
   in the ADR and gates.

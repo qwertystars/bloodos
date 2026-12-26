@@ -85,15 +85,21 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 - **Question:** Are architecture claims pointing to real, current local artifacts with correct
   labels/hashes, with historical reports and current recheck/open findings distinguished?
 - **Method:** Run `python3 -B architecture/check_references.py` plus existing lane tests/validator
-  as available (read-only); preserve historical verification reports while checking latest
-  rechecks (`verification/inventory/RECHECK.md`, `verification/recovery/RECHECK.md` and
-  `D2-RECHECK.md`, `verification/sessions/RECHECK.md`, `verification/compatibility/REPORT.md`);
-  link current mutable dispositions from `coordination/status.json` and
-  `coordination/root-causes.json` rather than duplicating verdicts; verify boot/memory evidence;
-  check evaluation labels/adapters; record paths as pointers rather than copied live metrics.
+  as available; use explicit modes: `--mode public-metadata-only --lightweight` for public clones
+  without ignored `.deb` payloads (reports blocked payload checks + retrieval instructions from
+  [../RETRIEVAL.md](../RETRIEVAL.md)), and `--mode hydrated` (full mode) when all baseline/service-
+  provider payloads are present for strict byte/hash validation. Preserve historical verification
+  reports while checking latest published-HEAD evidence chains: inventory RECHECK, v2 boot
+  `V2-STATIC-REVIEW.md` + `V2-HEAVY-RERUN.md` (warm rerun, cold provisioning pending) +
+  historical v1 REPORT, memory `RECHECK.md`/`RECHECK-UPDATE.md` + v2 fixture/warm probe evidence,
+  recovery REPORT/RECHECK/D2-RECHECK, sessions REPORT/RECHECK, introspection
+  REPORT/RECHECK/VERDICT, compatibility REPORT/RECHECK/SERVICE-PROVIDERS; link current mutable
+  dispositions from `coordination/status.json` and `coordination/root-causes.json`; check
+  evaluation labels/adapters; record paths/pointers rather than copied live metrics.
 - **Falsifier:** any broken link/hash, missing file, stale/contradictory claim, mislabeled evidence
-  (host baseline called OS, metadata called closure, model called enforcement, boot fixture called
-  kernel), duplicated mutable verdict, or historical finding cited as current fails E00.
+  (host baseline/static review/model called OS/enforcement, metadata called closure, boot probe
+  called kernel), public metadata-only checks mistaken for payload validation, duplicated mutable
+  verdict, or historical finding cited as current fails E00.
 - **Artifacts:** checker output/log path; contradiction list in [REFERENCES.md](REFERENCES.md).
 - **Gate:** G0.
 
@@ -120,10 +126,14 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 - **Method:** Generalize freestanding runtime to 64-bit/native page source; extend x64 standalone
   lowering for `.data`/`.bss`, relocations, type glue, runtime seams; build probes (loop/call,
   heap `Vec`, globals, traps) as static ELF; inspect dependencies and run host/QEMU-isolated where
-  applicable (host run only validates ELF/user behavior, not kernel). The allocator core has host
-  oracle/adversarial verification (`verification/memory/REPORT.md`) and can be reused as a model,
-  but its bitmap workspace/whole-slice/stack handoff defects and real multiboot mmap consumption
-  must be fixed before guest integration.
+  applicable (host run only validates ELF/user behavior, not kernel). The updated memory module
+  (`components/memory/`) has independent host oracle/storage/fixture rechecks
+  (`verification/memory/RECHECK.md`/`RECHECK-UPDATE.md`, v2 evidence) and a byte-identical boot
+  mirror; reuse it while preserving the dedicated two-page bitmap backing, caller mapping/alias
+  validation, and corrected overflow boundary. The pinned v2 probe has an independent warm rerun
+  (`V2-HEAVY-RERUN.md`, 53/53 + QEMU/GDB probe/handoff/bitmap/trap observations) while cold
+  provisioning remains pending; address v2 static findings (partial reserved page coverage, loader
+  pointer trust, unhandled guard `#PF`).
 - **Cheapest checks:** compile/IR/ELF/symbol checks, unit tests for allocator/struct/type glue,
   negative unsupported target/feature controls.
 - **Pass:** heap/global/type programs produce static ELF with no provider `.so`, libc, libm,
@@ -139,28 +149,29 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 
 - **Question:** Can a Blood privilege core enforce address-space isolation, mode transitions,
   interrupt/event entry, capability-mediated IPC, and user-mode boundaries?
-- **Requires:** E01/E02 (and E05 boot fixture if booting it); `verification/boot/REPORT.md` and
-  `verification/memory/REPORT.md` findings must be addressed or explicitly carried as preconditions.
-- **Method:** Treat the current `boot/` fixture only as a QEMU seed; replace its CPL0 RWX/no-IDT/
-  no-guard assumptions and ignored multiboot `EAX`/`EBX`/mmap with page tables enforcing non-
-  identity/user-kernel permissions, IDT/exception/NMI handling, guarded/expanded stack, reserved
-  bitmap workspace, `cld`/FPU/CPUID setup, and real memory-map consumption. Add IDT/trap/syscall/
-  event entry, scheduler/thread context switch, minimal endpoint/capability handle operation, and
-  a user-mode test task; do not rely on trap-helper Linux syscall paths reachable from overflow
-  branches without an audited handling contract or claim hand-encoded setup is compiler-generated
-  Blood semantics. Use serial/debug-exit markers plus negative tests (user
-  privileged instruction, write kernel page, unmapped access, forge/transfer unauthorized handle,
-  unchecked DMA stub).
+- **Requires:** E01/E02 (and E05 boot fixture if booting it). Treat published
+  `V2-STATIC-REVIEW.md`/`V2-HEAVY-RERUN.md`/`boot/V2-RUNTIME-FOLLOWUP.md` findings and memory
+  recheck/boot-owner obligations as preconditions; cold provisioning is pending and historical v1
+  findings remain historical evidence.
+- **Method:** Treat the current v2 `boot/` probe only as a seed; preserve its independently
+  warm-rerun-verified syscall-clean payload, #UD trap path, multiboot EAX/EBX handoff, memory-map
+  probe, and W^X/NX claims while fixing remaining issues: boot/IDT RWX mapping under `PD[0]`,
+  unhandled guard `#PF` (add handler/diagnostic or document fault), present-page/RAM validation for
+  trusted multiboot pointers, full per-page reserved-range/string/entry checks, and complete
+  IDT/exception/NMI handling. Add user/kernel permission separation, scheduler/thread context
+  switch, endpoint/capability handle operation, and a user-mode test task; the v2 probe remains
+  CPL0 with `#UD`-only IDT and is not a kernel/privilege boundary. Use serial/debug-exit markers
+  plus negative tests (user privileged instruction, write kernel page, unmapped access,
+  forge/transfer unauthorized handle, unchecked DMA stub).
 - **Cheapest checks:** host/unit model tests for page-table/capability/memory-handoff invariants
   before QEMU; static disassembly/section checks; then QEMU run.
 - **Pass:** user task reaches marker then is denied on each negative test; kernel receives only
   capability-mediated operations; no libc/foreign runtime in guest image; no RWX control data/no
   stack-to-page-table overflow; multiboot/module map is validated or refused; QEMU timings captured
   but no performance claim.
-- **Falsifier:** any negative test succeeds, marker only proves plain function call (as current
-  exit-42 fixture), guest contains foreign runtime or trap-helper Linux syscall branches unhandled
-  on overflow paths, memory handoff overwrites page tables, or failure cannot distinguish
-  user/kernel paths.
+- **Falsifier:** any negative test succeeds, marker only proves a CPL0 probe (e.g., QEMU exit
+  code/static review), guest contains foreign runtime or unhandled syscall/trap paths, memory
+  handoff overwrites page tables, or failure cannot distinguish user/kernel paths.
 - **Artifacts:** QEMU logs, serial/exit markers, page-table/trap test outputs; gates G2/G3 (partial).
 
 ### E04 — Compiler self-host closure and bootstrap trust experiment (G1/G8)
@@ -192,14 +203,14 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 - **Requires:** model can start now; booted implementation needs E01–E03.
 - **Method:** Build a deterministic boot state-machine model with virtual clock/fault injection at
   each durable write; exhaustive edge/negative tests for corrupt manifest/image, interrupted
-  write, attempt exhaustion, unready generation, recovery selection. Preserve the current
-  multiboot1 exit-42 fixture only as a fast smoke seed; incorporate `verification/boot/REPORT.md`
-  emitter/test fixes (exact exit assertions, pinned expected hashes, hermetic cache, multiboot
-  header/segment validation, stale-output/atomic-write behavior, bounded inputs, precise
-  trap-helper Linux syscall reachable-on-overflow/unexecuted-on-success caveat) before extending
-  it. Then implement Blood UEFI application path (OVMF/QEMU)
-  using the logical Boot contract without freezing its serialization; do not rely on hand-encoded
-  setup bytes as kernel semantics or ignore multiboot/loader information.
+  write, attempt exhaustion, unready generation, recovery selection. Preserve v2 QEMU probe and
+  historical v1 evidence only as seeds; the pinned v2 probe has an independent warm rerun
+  (`V2-HEAVY-RERUN.md`) with cold provisioning still pending, so complete cold source/patch
+  provisioning and fix remaining static-hardening findings (boot/IDT RWX, guard `#PF`, loader
+  pointer/per-page reservation validation, emitter/parser/provisioning details). Then implement
+  Blood UEFI application path (OVMF/QEMU) using the logical Boot contract without fixing
+  serialization; do not rely on hand-encoded setup bytes as kernel semantics or ignore loader
+  information.
 - **Cheapest checks:** state-machine/model tests and negative controls first; boot-file/format unit
   tests; then OVMF QEMU; physical hardware at E13.
 - **Pass:** model never yields unknown/unbootable commit under injected faults; OVMF boot reaches
@@ -216,20 +227,19 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 - **Question:** Can the metadata baseline + static compatibility slice become a usable
   coverage/compatibility oracle without hiding stale/dangling/scope/trust defects?
 - **Requires:** `verification/inventory/RECHECK.md` with historical `REPORT.md` preserved, static
-  compatibility slice (`compatibility/README.md`/`GAPS.md`), and independent
-  `verification/compatibility/REPORT.md` defects/limits; current fix/recheck disposition is tracked
-  in coordination status/root causes; pinned archive/payload inputs; avoid overlap with
-  inventory/compatibility owner writes.
-- **Method:** Build on the existing hash-verified static extraction: first address or explicitly
-  track the independent static verification defects (PIE flag/VERREL version/udev count/service
-  omissions/summary/license wording) via the owning lane and coordination status; add signed
-  `Contents`/global file ownership, public header declarations/generated ABI summaries, transitive
-  import/export symbol closure, build-graph source/dsc verification, and suite priority/pinning/
-  provides/conflicts solver policy; compare closures to real apt/dpkg in a controlled environment.
-  Preserve regression tests and keep the residual trust-anchor caveat (`G-TRUST-01`/`RC-INV-08`,
-  including explicit offline verifier `inventory/scripts/verify_external_trust.py` and
-  `inventory/trust/external-anchor.json` with host ubuntu-keyring/dpkg provenance limits) explicit
-  until an accepted external trust root is decided in coordination status/root causes.
+  compatibility baseline + service-provider slices (`compatibility/README.md`/`GAPS.md`,
+  `compatibility/service-providers/README.md`), and independent
+  `verification/compatibility/RECHECK.md`/`SERVICE-PROVIDERS.md`; current fix/recheck disposition
+  is tracked in coordination status/root causes; pinned archive/payload inputs (public clones use
+  RETRIEVAL.md commands; checker public metadata-only mode reports blocked payload checks).
+- **Method:** Build on the existing hash-verified static extraction: preserve the closed static
+  findings regression tests and service-provider static resolutions; add signed `Contents`/global
+  file ownership to prove archive-wide absence/ownership, executed behavioral criteria (Finding 7/
+  RC-COMPAT-07), provider closure (e.g. missing `libgjs.so.0`), public header declarations/
+  generated ABI summaries, transitive import/export symbol closure, build-graph source/dsc
+  verification, and suite priority/pinning/provides/conflicts solver policy; compare closures to
+  real apt/dpkg in a controlled environment. Keep residual trust-anchor caveat (`G-TRUST-01`/
+  `RC-INV-08`, including explicit offline verifier) explicit.
 - **Cheapest checks:** parser unit tests/negative fixtures on stored metadata/payloads; lock/hash
   verification (now including compatibility locks); only then solver/apt comparison.
 - **No writes outside owned lanes:** this experiment defines requirements/evidence and may run
@@ -252,11 +262,16 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
   action preview/apply/verify/undo, and generation-pinned docs through one contract used by humans
   and agents?
 - **Requires:** interface schema design can start with stub services; integration into guest needs
-  E03/E08.
-- **Method:** Prototype schema + conformance test harness with stub providers; simulate service
-  down/degraded, stale session/generation, partial scopes, unavailable capabilities, unsupported
-  action, secret redaction, preview/apply mismatch, idempotent replay, docs pinning; later bind to
-  real services in E08.
+  E03/E08. Current `components/introspection` + `VERDICT.md` model verifies scoped queries/snapshots/
+  diagnostics/docs/evidence/pagination/audit and R1-R4/F1-F3 model scope, but mutating actions,
+  watch/explain/persistence/partial providers and OS enforcement are absent; historical REPORT/
+  RECHECK remain preserved.
+- **Method:** Prototype schema/action contracts and conformance harness with stub providers using
+  the introspection model where applicable; simulate service down/degraded (including Summary
+  degraded truthfulness), stale session/generation, partial scopes, unavailable capabilities,
+  unsupported action, secret redaction, preview/apply mismatch, idempotent replay, docs pinning;
+  later bind to real services in E08. Do not treat the model's structured query output as OS
+  enforcement or full I5 conformance.
 - **Pass:** negative cases yield structured codes with evidence and no false success; declared vs
   observed vs running separated; human/agent clients get identical underlying facts; generation/
   schema negotiation works with unknown fields; tests run deterministically with virtual time.
@@ -269,11 +284,13 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 
 - **Question:** Do supervisor/init, authz/session, storage/state, and structured state run as
   least-privilege Blood components on the Blood kernel with no ambient root?
-- **Requires:** E03, E05 (boot readiness); E07 can inform schemas. Current
-  `verification/sessions/RECHECK.md` policy-model subset (`components/sessions`) with historical
-  `REPORT.md` preserved can inform/regress tests but is not enforcement; enforce the I2 gaps the
-  model lacks (identity, unforgeable handles, session futures, secrets, etc.) and link current
-  mutable disposition from coordination status/root causes.
+- **Requires:** E03, E05 (boot readiness); E07 can inform schemas. Preserved
+  `verification/recovery/D2-RECHECK.md`/`boot/V2-STATIC-REVIEW.md`/`V2-HEAVY-RERUN.md`/memory
+  rechecks constrain preconditions (warm probe only, cold provisioning pending); historical v1
+  report remains historical. Current `verification/sessions/RECHECK.md`
+  and `verification/introspection/VERDICT.md` policy-model subsets (with historical reports
+  preserved) can inform/regress tests but are not enforcement; enforce identity/unforgeable
+  handles/secrets/session futures in guest and link current mutable disposition from coordination.
 - **Method:** Boot kernel to supervisor/init; create service endpoints/capability grants from a
   manifest; start minimal storage/state/authz/session/structured-state services; launch human-like
   and agent-like test sessions with explicit grants; enforce identity, unforgeable kernel-backed
@@ -327,10 +344,11 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 
 - **Question:** What exact POSIX/source/filesystem/service semantics does BloodOS promise, and can
   a booted BloodOS satisfy the corresponding tests?
-- **Requires:** E06 inventory verification/extraction/scope; guest test needs E08/E05. Account
-  for independent `verification/compatibility/REPORT.md` static metadata/coverage defects and
-  current fix/recheck disposition in coordination status/root causes before relying on extracted
-  criteria.
+- **Requires:** E06 inventory verification/extraction/scope; guest test needs E08/E05. Account for
+  `verification/compatibility/RECHECK.md` (static-schema findings closed/residual behavioral),
+  `SERVICE-PROVIDERS.md` static target resolution/closure limits (`libgjs.so.0` absent, `/etc/rc.local`,
+  `/etc/modules`), and current disposition in coordination status/root causes before relying on
+  extracted criteria.
 - **Method:** Derive compatibility contract/workloads from actual requirements (not package-name
   count): shell semantics, coreutils/file ops, portable source-build conventions, users/groups/
   permissions subset, service/session conventions, package install/update semantics; compare

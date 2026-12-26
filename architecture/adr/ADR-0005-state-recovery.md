@@ -39,9 +39,21 @@
   journal sequence ownership/superseded-transaction ordering remain absent/unmodeled; FNV-1a is
   non-cryptographic. Current mutable disposition is linked from
   [coordination/status.json](../../coordination/status.json) and
-  [coordination/root-causes.json](../../coordination/root-causes.json). Memory handoff verification
-  ([verification/memory/REPORT.md](../../verification/memory/REPORT.md)) also lists unresolved
-  bitmap/stack/slice/EBX-map defects before guest integration.
+  [coordination/root-causes.json](../../coordination/root-causes.json). Memory storage/fixture
+  rechecks ([verification/memory/RECHECK.md](../../verification/memory/RECHECK.md),
+  [RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md)) verify the dedicated 2-page
+  bitmap contract and legacy-v1/provisional-v2 source layouts in host tests; published v2 static
+  review confirms mirror/layout and the independent warm rerun
+  ([verification/boot/V2-HEAVY-RERUN.md](../../verification/boot/V2-HEAVY-RERUN.md)) observes the
+  guest probe/handoff/bitmap samples and trap state (cold provisioning pending, samples at
+  probe-call granularity), while boot-owner mapping/alias/loader-trust/partial-reservation/guard
+  handling obligations and lack of kernel memory management/guest recovery remain.
+- Introspection model verification ([verification/introspection/VERDICT.md](../../verification/introspection/VERDICT.md),
+  with historical [REPORT.md](../../verification/introspection/REPORT.md) and
+  [RECHECK.md](../../verification/introspection/RECHECK.md) preserved) confirms R1-R4/F1-F3 model
+  scope for structured query/snapshot/diagnostics/docs/evidence/pagination/audit over the sessions
+  model, but not OS enforcement, authentication, secret broker, durable audit, actions/watch/explain/
+  persistence, or full I5/I2 conformance.
 
 ## Decision (provisional)
 
@@ -124,8 +136,9 @@
   without unacceptable complexity; performance/storage overhead measured in E14 fails a defined
   baseline; simpler design passes same tests with fewer moving parts.
 - **Gates:** G3, G4, G6; hardware/power tests additionally G7. No "atomic update/rollback/recovery"
-  or agent-observability claim before these pass. Current recovery model verification is limited
-  to a record/selection/replay model subset; full I3/durability/migration/checkpoint/ordering
-  behavior remains absent/unmodeled and memory handoff defects remain unresolved, so host model
-  tests never count as satisfying these gates. Current mutable dispositions live in coordination
-  status/root causes.
+  or agent-observability claim before these pass. Current recovery/introspection model verification
+  covers only record/selection/replay and query/snapshot model subsets; full I3/durability/migration/
+  checkpoint/ordering and I5 actions/watch/explain/persistence/enforcement remain absent/unmodeled;
+  the v2 warm rerun verifies only the freestanding probe (cold provisioning pending) and boot-owner
+  obligations remain. Host model/static/probe checks never count as satisfying these gates. Current
+  mutable dispositions live in coordination status/root causes.

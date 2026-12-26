@@ -21,17 +21,25 @@
 - Blood is early pre-alpha: ownership rule 15 is unimplemented, `std.Unsafe`/FFI exist, crypto/TLS
   are unaudited, and memory safety is documented as depending on compiler/runtime/std/native code.
 - The current boot emitter is built with the normal host toolchain; only the guest payload uses
-  the standalone backend. The boot image is not proof of an all-Blood production build path.
-  Independent boot verification
-  ([verification/boot/REPORT.md](../../verification/boot/REPORT.md)) confirms the payload build
-  trace performed no Clang/LLD `execve` and no `libLLVM` open, while the `blood` driver process
-  still loads host glibc and the host emitter build opened `libLLVM`/invoked LLD and linked host
-  CRT/glibc; the payload also retains compiler trap-helper Linux `write`/`exit_group` syscall
-  machine code reachable on overflow paths (unexecuted on the successful traced path, with no
-  guest syscall interface), and the local v0.0.23 archive/checksum manifest is unsigned. The memory allocator core passes
-  independent host oracle/adversarial tests ([verification/memory/REPORT.md](../../verification/memory/REPORT.md))
-  but its guest handoff (bitmap workspace/stack/whole-slice/EBX map) is unresolved; no native
-  freestanding target/runtime exists yet.
+  the patched standalone/freestanding backend. The boot image is not proof of an all-Blood
+  production build path. Published v2 static provenance
+  ([verification/boot/V2-STATIC-REVIEW.md](../../verification/boot/V2-STATIC-REVIEW.md),
+  [boot/evidence/v2-provenance.txt](../../boot/evidence/v2-provenance.txt)) pins a Blood-only
+  freestanding compiler/std patch and provisioning script with source/seed/patch/Clang/LLD/std-store
+  hashes; the host emitter/compiler build still uses host LLVM/LLD/libc/temp-deps. Current v2 guest
+  payloads are ELF64 static, freestanding (`ud2` trap stubs), with zero literal `0f 05` syscall bytes
+  and no dynamic section/libc strings; historical v1 payloads preserved separately contained
+  compiler trap-helper Linux `write`/`exit_group` syscalls reachable on overflow paths/unexecuted on
+  successful trace. Static review records provisioning hash drift from the static-hardening pass,
+  and the local v0.0.23 archive/checksum manifest is unsigned. The independent warm heavy rerun
+  ([verification/boot/V2-HEAVY-RERUN.md](../../verification/boot/V2-HEAVY-RERUN.md)) confirms the
+  pinned probe at runtime (53/53 `boot/test.sh`, QEMU/GDB handoff/bitmap/trap observations) using
+  the validated warm patched toolchain only; cold provisioning from tarball+patch remains pending,
+  and no kernel/booted-guest system or self-host closure exists yet. Memory storage rechecks verify
+  the dedicated storage contract/fixtures in host tests
+  ([verification/memory/RECHECK.md](../../verification/memory/RECHECK.md),
+  [RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md)) and the warm rerun observes the
+  guest memory probe/handoff/bitmap samples at probe-call granularity.
 
 Historical/literature evidence: trusting a self-hosting compiler without an audited/diverse
 bootstrap does not establish trust (P4, P40; PP-12/PP-16); language safety shifts TCB to compiler/

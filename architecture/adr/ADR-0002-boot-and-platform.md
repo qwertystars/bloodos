@@ -7,33 +7,40 @@
 
 ## Context and evidence
 
-The existing boot milestone (`boot/kernel/main.blood`, `toolchain/boot_emit/main.blood`,
-`boot/test.sh`, `boot/out/`) creates a static ELF32 multiboot1 image containing a Blood-emitted
-32-bit entry path, page tables, a 64-bit trampoline, and an embedded static ELF64 Blood payload.
-Independent verification ([verification/boot/REPORT.md](../../verification/boot/REPORT.md)) confirms
-two clean-cache rebuilds match checked-in hashes, QEMU enters the wrapper, switches to long mode,
-calls compiled `main`, and returns via `isa-debug-exit`; GDB/in_asm execution-path and 24 adversarial
-emitter negative controls pass. It also records: the setup/GDT/page tables/trampoline are
-hand-encoded machine-code bytes in the Blood emitter (only payload `main`/helpers are compiler-
-generated Blood logic); the payload contains compiler trap-helper Linux `write`/`exit_group` syscall
-instructions that are reachable on checked-overflow/trap paths but unexecuted on the successful
-traced path (no guest syscall interface: `EFER.SCE` off/no IDT; the trampoline bypasses the host
-startup-stub `exit_group`); the guest is CPL0 with RWX memory, no
-`CR0.WP`/NX/guard page, and page tables/stack/payload writable/executable; the 4080-byte stack sits
-above the page-directory page; multiboot `EAX`/`EBX`/memory map are ignored; observation is QEMU
-`isa-debug-exit` only; and the host emitter build uses host LLVM/LLD/libc (payload build trace
-shows no Clang/LLD/libLLVM load, but `blood` loads host glibc). Emitter parser/test gaps remain
-(dead check, partial stub-tail/flags validation, unbounded input, non-atomic write, stale output,
-weak negative assertions, no pinned hash assertion in `boot/test.sh`). The image has no dynamic
-section/libc strings, but it has no kernel/init/user mode/interrupts/syscalls/drivers/serial
-console, no UEFI/physical-hardware path, and is a fixture/seed, not an OS or all-Blood build proof.
-Memory handoff verification ([verification/memory/REPORT.md](../../verification/memory/REPORT.md))
-also finds unresolved layout defects before kernel integration: the bitmap workspace for the
-documented window needs two pages while the fixture reserves one; a local `[u64; 1024]` exceeds the
-current stack and overwrites page tables; successful init zeroes the entire supplied slice; and
-the boot path ignores real multiboot memory info and must refuse zero-usable-frame maps. Verified
-facts are in [../REFERENCES.md](../REFERENCES.md). Research shows no native bare-metal target exists
-yet and normal native builds require LLVM/Clang/libc
+The current v2 boot milestone (`boot/kernel/main.blood`, `boot/kernel/memory.blood`,
+`toolchain/boot_emit/main.blood`, `boot/test.sh`, `boot/out/`) creates a pinned static ELF32
+multiboot1 image (`809ddf3f…`) containing a Blood-emitted setup/GDT/IDT/trampoline, a 64-bit
+multiboot `EAX`/`EBX` handoff and memory-map/allocator probe, and an embedded static ELF64 Blood
+payload (`fa6144fd…`). Published static review
+([verification/boot/V2-STATIC-REVIEW.md](../../verification/boot/V2-STATIC-REVIEW.md)) confirms
+hashes/headers/provenance, zero literal `0f 05` syscall bytes in v2 artifacts, `ud2`/IDT vector-6
+`#UD` trap handling, page-table W^X/NX claims for payload/page-table/stack/handoff/bitmap pages,
+and the static reservation/handoff table. The independent warm heavy rerun
+([verification/boot/V2-HEAVY-RERUN.md](../../verification/boot/V2-HEAVY-RERUN.md), clean wrapper
+exit under `heavy_job.py`, warm validated toolchain only) verifies `boot/test.sh` 53 PASS/0 FAIL,
+artifact byte equality, independent QEMU exits (64/96/128 MiB=85; negative=83; overflow=3;
+skip-call=1; hang timeout=124; raw ELF64=1+PVH), GDB runtime handoff magic/count 7, bitmap
+zero-before/expected-sampled-after words, and `#UD` trap state; the earlier
+[V2-HEAVY-VERIFY.md](../../verification/boot/V2-HEAVY-VERIFY.md) remains preserved with its
+review-harness false negatives documented. Cold provisioning from source/patch remains pending.
+Remaining risks/follow-up ([boot/V2-RUNTIME-FOLLOWUP.md](../../boot/V2-RUNTIME-FOLLOWUP.md)): boot/
+IDT page remains RWX under `PD[0]`; absent stack guard is an unhandled `#PF` (only `#UD` has a
+gate); guest trusts multiboot pointers/RAM below 1 GiB; reserved-range/cstring/non-type-1 checks
+are partial; emitter read-size/parser/provisioning details remain. Preserved historical v1
+artifacts/evidence ([verification/boot/REPORT.md](../../verification/boot/REPORT.md),
+`boot/out/legacy-v1/`) are separate; their compiler trap-helper Linux `write`/`exit_group` syscalls
+were reachable on checked-overflow/trap paths but unexecuted on the successful traced path. The
+host emitter/toolchain build still uses host LLVM/LLD/libc (plus a pinned Blood patch/freestanding
+mode); the guest probe is not an OS, kernel, init, user-mode/scheduler, driver, serial, UEFI, or
+hardware boot.
+Memory storage/fixture rechecks ([verification/memory/RECHECK.md](../../verification/memory/RECHECK.md),
+[RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md)) verify the updated dedicated
+2-page bitmap contract, corrected overflow boundary, and legacy-v1/provisional-v2 source-derived
+layouts in host tests; v2 static review confirms mirror equality/layout and the warm rerun observes
+the guest probe/handoff/bitmap samples, while cold provisioning and boot-owner mapping/alias
+validation, partial reservation coverage/loader trust, and unhandled guard faults remain.
+Verified facts are in [../REFERENCES.md](../REFERENCES.md). Research shows normal native builds
+still require LLVM/Clang/libc and no general bare-metal target exists
 ([research/blood/REPORT.md](../../research/blood/REPORT.md)). Historical evidence shows
 firmware/boot/real hardware are part of qualification, not implied by QEMU (PP-7;
 `research/systems/historical-os.md`; `research/systems/nixos-omarchy.md` testing lesson "no machine
@@ -44,13 +51,13 @@ here is real").
 1. **Define the Boot contract (I1) independently of loader format.** A versioned boot manifest/
    selection/attempt/readiness/recovery handshake is the shared boundary; serialization/struct
    layout remains experimental. Boot is not allowed to freeze an ABI.
-2. **Keep the current multiboot1/QEMU exit-code image only as a fast development smoke fixture.**
-   Its independent verification may validate deterministic emitter/basic payload execution and
-   negative controls, but its hand-encoded setup, RWX/no-IDT/no-guard assumptions, ignored
-   multiboot info, trap-helper Linux syscall instructions reachable on overflow paths (unexecuted
-   on successful trace), and host LLVM/LLD/libc emitter build cannot satisfy G2 or be presented as
-   the production boot architecture. Fix the listed emitter/test/safety findings before extending
-   it; memory handoff defects must be fixed before guest kernel work.
+2. **Keep v2 multiboot1/QEMU probe (and preserved historical v1) only as development seeds.**
+   Static review and the independent warm heavy rerun validate the pinned probe's
+   structure/hashes/QEMU/GDB behavior and memory/provenance consistency, but cold provisioning from
+   source/patch remains pending and remaining hardening issues (boot/IDT RWX, unhandled `#PF`,
+   loader pointer trust/partial page checks, emitter/provisioning details), hand-encoded
+   bridge/dispatch, and host LLVM/LLD/libc emitter/toolchain build cannot satisfy G2 or be presented
+   as production boot architecture. Complete cold provisioning and fixes before extending the probe.
 3. **Target a Blood UEFI boot path as the production bring-up path on x86_64**, tested first under
    OVMF/QEMU with fixed profile, then physical reference hardware. The boot manager/app, kernel
    loader/handoff, and boot-state logic are Blood components. Firmware/UEFI, microcode, and hardware
@@ -96,8 +103,9 @@ here is real").
   G2/G4)
 - **Physical/hardware:** reference hardware boot/install/recovery/firmware/suspend/power paths pass
   at G7, or failures are recorded and supported claims narrowed. VM-only pass does not satisfy this.
-- **Non-hardening check:** the old exit-42 fixture remains labelled a smoke seed, never counted as
-  init/kernel/boot-equivalence evidence.
+- **Non-hardening check:** v2 static review, independent warm rerun, and preserved v1 artifacts
+  remain labelled seeds (cold provisioning pending; warm rerun is not cold provisioning or
+  kernel/init/OS evidence).
 
 ## Consequences and reopen triggers
 

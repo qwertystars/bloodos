@@ -24,21 +24,34 @@
   trusted gpg/gpgv limits, while default fetch/build still uses repo-local keyring/lock and
   manifest/list side files remain unsigned/lock-only. Inventory outputs are not pending
   regeneration.
-- Boot, memory, recovery, sessions, and compatibility verification reports/rechecks
+- Boot v2 static review + independent warm heavy rerun, historical v1 report, updated memory
+  storage/fixture rechecks, recovery REPORT/RECHECK/D2-RECHECK, sessions REPORT/RECHECK,
+  introspection REPORT/RECHECK/VERDICT, and compatibility REPORT/RECHECK/SERVICE-PROVIDERS
   ([verification/boot/REPORT.md](../../verification/boot/REPORT.md),
+  [verification/boot/V2-STATIC-REVIEW.md](../../verification/boot/V2-STATIC-REVIEW.md),
+  [verification/boot/V2-HEAVY-RERUN.md](../../verification/boot/V2-HEAVY-RERUN.md),
+  [verification/boot/V2-HEAVY-VERIFY.md](../../verification/boot/V2-HEAVY-VERIFY.md),
   [verification/memory/REPORT.md](../../verification/memory/REPORT.md),
+  [verification/memory/RECHECK.md](../../verification/memory/RECHECK.md),
+  [verification/memory/RECHECK-UPDATE.md](../../verification/memory/RECHECK-UPDATE.md),
   [verification/recovery/REPORT.md](../../verification/recovery/REPORT.md),
   [verification/recovery/RECHECK.md](../../verification/recovery/RECHECK.md),
   [verification/recovery/D2-RECHECK.md](../../verification/recovery/D2-RECHECK.md),
   [verification/sessions/REPORT.md](../../verification/sessions/REPORT.md),
   [verification/sessions/RECHECK.md](../../verification/sessions/RECHECK.md),
-  [verification/compatibility/REPORT.md](../../verification/compatibility/REPORT.md)) preserve
-  historical evidence and confirm narrow fixture/model/static behaviors while disclosing residual
-  scope limits (boot safety/emitter/host-toolchain caveats, memory handoff defects, non-enforcement/
-  full-I3 gaps, static compatibility metadata/coverage defects/static-only). Mutable finding/fix
-  dispositions live in [coordination/status.json](../../coordination/status.json) and
-  [coordination/root-causes.json](../../coordination/root-causes.json); model/fixture/static checks
-  are not guest/OS evidence.
+  [verification/introspection/REPORT.md](../../verification/introspection/REPORT.md),
+  [verification/introspection/RECHECK.md](../../verification/introspection/RECHECK.md),
+  [verification/introspection/VERDICT.md](../../verification/introspection/VERDICT.md),
+  [verification/compatibility/REPORT.md](../../verification/compatibility/REPORT.md),
+  [verification/compatibility/RECHECK.md](../../verification/compatibility/RECHECK.md),
+  [verification/compatibility/SERVICE-PROVIDERS.md](../../verification/compatibility/SERVICE-PROVIDERS.md))
+  preserve historical evidence and confirm narrow fixture/model/static/warm-probe behaviors while
+  disclosing residual scope limits (v2 boot hardening + pending cold provisioning, memory
+  boot-owner/kernel limits, non-enforcement/full I3/I5 gaps, static compatibility
+  behavioral/provider-closure limits). Mutable finding/fix dispositions live in
+  [coordination/status.json](../../coordination/status.json) and
+  [coordination/root-causes.json](../../coordination/root-causes.json); model/fixture/probe checks
+  are not kernel/OS evidence.
 - Research says no tested architecture is Ubuntu-equivalent, and microbenchmark/component evidence
   does not establish desktop/OS performance or security composition
   ([research/systems/README.md](../../research/systems/README.md),
@@ -101,15 +114,17 @@
 
 ## Falsifiable tests (meta-tests and gate enforcement)
 
-- `python3 -B architecture/check_references.py` passes: all architecture relative links/paths
-  exist, boot hashes/ELF and verification evidence are present, inventory build-lock output
-  hashes/current structural invariants (zero self-loops, active/inactive separation, snap
-  channel/revision, unique-field maps, residual trust caveat) verify, compatibility selection/debs/
-  static extraction limits and independent verification evidence verify, memory/recovery/sessions
-  report chains and preserved historical hashes verify, stable coordination status links are
-  present, and recorded claims have evidence pointers. Any broken link/hash/invariant or legacy
-  boot wording fails. Historical reports are not overwritten; latest rechecks/status links carry
-  current disposition.
+- `python3 -B architecture/check_references.py` passes in its declared payload mode: public
+  metadata-only mode in a public clone without ignored `.deb` files reports BLOCKED payload
+  byte/hash checks + RETRIEVAL.md commands and still verifies metadata/reports; hydrated mode
+  requires/hashes all baseline+provider `.deb` payloads and fails on missing/mismatch; lightweight
+  mode defers full inventory scans explicitly. It verifies v2 boot hashes/static review +
+  `V2-HEAVY-RERUN.md` warm-rerun evidence with pending cold provisioning distinguished + preserved
+  historical v1, inventory current invariants/trust artifacts, memory/recovery/sessions/
+  introspection report chains + preserved hashes, compatibility recheck/service-provider evidence,
+  stable coordination status links, and recorded evidence pointers. Any broken link/hash/invariant,
+  legacy boot wording, or stale open verdict fails. Historical reports are not overwritten; latest
+  rechecks/verdicts/status links carry current disposition.
 - Existing coordination/evaluation validators reject mismatched evidence: `compare.py` refuses
   mixed scopes/mocks/hardware/plans; deferred target adapters are not reported as executed;
   reports carry explicit non-claims. Any accepted false claim fails.

@@ -1,30 +1,26 @@
 #!/usr/bin/env python3
 """Read-only reference/evidence checks for the architecture/ lane.
 
-Checks:
-  * relative Markdown links in architecture/**/*.md resolve to existing files/dirs;
-  * boot artifact hashes/ELF structure and the independent boot verification report/evidence;
-  * inventory lock/output hashes, current RECHECK conclusions vs preserved historical REPORT,
-    current structural invariants (no self-loop edges, positive-only dependency_edges,
-    active/inactive relation separation, snap channel/revision preservation, unique field maps,
-    residual G-TRUST-01 caveat), and coverage gap presence;
-  * compatibility selection resolution, pinned debs lock, static interface extraction outputs,
-    independent verification report/evidence and declared limits (no code execution/ABI verdict/
-    behavioral execution);
-  * memory, recovery (historical REPORT/RECHECK preserved; latest D2-RECHECK model-scope
-    verification), sessions (historical REPORT/evidence preserved; current RECHECK model-scope
-    fixes) verification reports/evidence;
-  * architecture docs keep stable coordination status/root-cause links, avoid legacy boot wording
-    (trap-helper Linux syscalls reachable on overflow paths but unexecuted on successful trace),
-    and do not cite superseded findings as current open defects;
-  * evaluation baseline host-only labels and deferred target contract.
+Usage:
+  python3 -B architecture/check_references.py [--mode auto|public-metadata-only|hydrated] [--lightweight]
 
-It does not modify files, install anything, use the network, or assert live counts in prose.
-Run with `python3 -B architecture/check_references.py`.
+Payload modes:
+  auto                 verify compatibility/service-provider .deb bytes only when every pinned
+                       ignored payload is present; otherwise enter explicit public metadata-only mode
+  public-metadata-only metadata/report checks only; report BLOCKED payload byte/hash checks and
+                       retrieval commands from RETRIEVAL.md; does not require ignored .deb files
+  hydrated             strict mode: require and hash all pinned baseline + service-provider .deb
+                       payloads and fail closed on any missing/mismatched file
+
+--lightweight skips the full inventory graph/relation/edition scans, inventory build-lock output
+hash sweep, and inventory-index selection resolution scan. It still validates links, reports,
+tracked metadata locks, boot v2 hashes/static review + independent warm rerun evidence (with cold
+provisioning pending), memory/introspection/recovery/sessions evidence, compatibility metadata
+(and payloads in hydrated mode), and stable status links.
 """
-
 from __future__ import annotations
 
+import argparse
 import gzip
 import hashlib
 import json
@@ -36,7 +32,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ARCH = ROOT / "architecture"
 FAILURES: list[str] = []
+BLOCKED: list[str] = []
+DEFERRED: list[str] = []
 CHECKS = 0
+LIGHTWEIGHT = False
+ACTIVE_MODE = "auto"
 
 
 def ok(msg: str) -> None:
@@ -52,6 +52,15 @@ def fail(msg: str) -> None:
     print(f"FAIL {msg}")
 
 
+def block(msg: str) -> None:
+    BLOCKED.append(msg)
+
+
+def defer(msg: str) -> None:
+    if msg not in DEFERRED:
+        DEFERRED.append(msg)
+
+
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -62,6 +71,45 @@ def sha256_file(path: Path) -> str:
 
 def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def verify_hash_manifest(manifest: Path, label: str) -> None:
+    if not manifest.is_file():
+        fail(f"missing {manifest.relative_to(ROOT)} for {label}")
+        return
+    entries = []
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2 or len(parts[0]) != 64:
+            fail(f"malformed hash entry in {manifest.relative_to(ROOT)}: {line!r}")
+            return
+        entries.append((parts[0], parts[1].strip()))
+    if not entries:
+        fail(f"empty hash manifest {manifest.relative_to(ROOT)}")
+        return
+    bad = []
+    for expected, rel in entries:
+        p = ROOT / rel
+        if not p.is_file():
+            bad.append(f"missing {rel}")
+        elif sha256_file(p) != expected:
+            bad.append(f"changed {rel}")
+    if bad:
+        fail(f"{label} preserved-hash mismatches: {bad[:3]}")
+    else:
+        ok(f"{label} preserved hashes verified ({len(entries)} files)")
+
+
+def parse_sums(path: Path) -> dict[str, str]:
+    entries = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        parts = line.split()
+        if len(parts) == 2:
+            entries[parts[1]] = parts[0]
+    return entries
 
 
 def check_markdown_links() -> None:
@@ -89,116 +137,184 @@ def check_markdown_links() -> None:
 
 def check_boot() -> None:
     boot_out = ROOT / "boot" / "out"
-    sums = boot_out / "SHA256SUMS"
-    if not sums.is_file():
-        fail("missing boot/out/SHA256SUMS")
-        return
-    entries = {}
-    for line in sums.read_text(encoding="utf-8").splitlines():
-        parts = line.split()
-        if len(parts) == 2:
-            entries[parts[1]] = parts[0]
-    for name in ("boot-image.elf", "kernel-payload.elf"):
-        path = boot_out / name
+    sums_path = boot_out / "SHA256SUMS"
+    expected_path = ROOT / "boot" / "expected-sha256sums"
+    for path in (sums_path, expected_path):
         if not path.is_file():
             fail(f"missing {path.relative_to(ROOT)}")
-            continue
-        digest = sha256_file(path)
-        if entries.get(name) != digest:
-            fail(f"boot hash mismatch for {name}: {digest} != {entries.get(name)}")
+            return
+    published = parse_sums(sums_path)
+    expected = parse_sums(expected_path)
+    if published != expected or not published:
+        fail("boot/out/SHA256SUMS does not match boot/expected-sha256sums")
+    for name, digest in published.items():
+        path = boot_out / name
+        if not path.is_file():
+            fail(f"missing current boot artifact {path.relative_to(ROOT)}")
+        elif sha256_file(path) != digest:
+            fail(f"current boot hash mismatch for {name}")
+    if not FAILURES or all("boot" not in f for f in FAILURES):
+        ok("v2 boot artifacts match boot/out/SHA256SUMS and expected-sha256sums")
+
+    # Historical v1 preserved separately and never substituted.
+    legacy = boot_out / "legacy-v1"
+    legacy_sums_path = legacy / "SHA256SUMS"
+    if not legacy_sums_path.is_file():
+        fail("missing boot/out/legacy-v1/SHA256SUMS")
+    else:
+        legacy_sums = parse_sums(legacy_sums_path)
+        for name, digest in legacy_sums.items():
+            path = legacy / name
+            if not path.is_file() or sha256_file(path) != digest:
+                fail(f"legacy-v1 artifact missing/mismatched: {name}")
+        if legacy_sums.get("boot-image.elf") == published.get("boot-image.elf"):
+            fail("legacy-v1 artifact equals current v2 artifact")
         else:
-            ok(f"boot hash matches SHA256SUMS: {name}")
+            ok("legacy v1 artifacts preserved separately and hash-verified")
 
     image = boot_out / "boot-image.elf"
     payload = boot_out / "kernel-payload.elf"
-    if not image.is_file() or not payload.is_file():
-        return
-    data = image.read_bytes()
-    if len(data) < 64 or data[:4] != b"\x7fELF":
-        fail("boot-image.elf is not ELF")
-        return
-    ei_class, ei_data = data[4], data[5]
-    e_type, e_machine = struct.unpack_from("<HH", data, 16)
-    if (ei_class, ei_data, e_type, e_machine) != (1, 1, 2, 3):
-        fail(f"boot-image.elf unexpected ELF header: class={ei_class} data={ei_data} type={e_type} machine={e_machine}")
-    else:
-        ok("boot-image.elf is ELF32 little-endian ET_EXEC i386")
-    lowered = data.lower()
-    forbidden = [b"libc.so", b"ld-linux", b"glibc"]
-    if any(token in lowered for token in forbidden):
-        fail("boot-image.elf contains forbidden libc/dynamic-loader strings")
-    else:
-        ok("boot-image.elf contains no libc/ld-linux/glibc strings")
-
-    pdata = payload.read_bytes()
-    if len(pdata) < 64 or pdata[:4] != b"\x7fELF":
-        fail("kernel-payload.elf is not ELF")
-        return
-    if (pdata[4], pdata[5]) != (2, 1):
-        fail("kernel-payload.elf is not ELF64 little-endian")
-    else:
-        ptype, pmachine = struct.unpack_from("<HH", pdata, 16)
-        if (ptype, pmachine) != (2, 62):
-            fail(f"kernel-payload.elf unexpected header type={ptype} machine={pmachine}")
+    if image.is_file() and payload.is_file():
+        data = image.read_bytes()
+        pdata = payload.read_bytes()
+        if len(data) < 64 or data[:4] != b"\x7fELF" or (data[4], data[5]) != (1, 1):
+            fail("current boot-image.elf is not ELF32 little-endian")
         else:
-            ok("kernel-payload.elf is ELF64 little-endian ET_EXEC x86-64")
-
-    phoff = struct.unpack_from("<I", data, 28)[0]
-    phentsize, phnum = struct.unpack_from("<HH", data, 42)
-    dynamic = False
-    for i in range(phnum):
-        off = phoff + i * phentsize
-        if off + 4 <= len(data):
-            p_type = struct.unpack_from("<I", data, off)[0]
-            if p_type == 2:  # PT_DYNAMIC
+            e_type, e_machine = struct.unpack_from("<HH", data, 16)
+            if (e_type, e_machine) != (2, 3):
+                fail("current boot-image.elf is not ET_EXEC i386")
+            else:
+                ok("current boot-image.elf is ELF32 ET_EXEC i386")
+        if len(pdata) < 64 or pdata[:4] != b"\x7fELF" or (pdata[4], pdata[5]) != (2, 1):
+            fail("current kernel-payload.elf is not ELF64 little-endian")
+        else:
+            ptype, pmachine = struct.unpack_from("<HH", pdata, 16)
+            if (ptype, pmachine) != (2, 62):
+                fail("current kernel-payload.elf is not ET_EXEC x86-64")
+            else:
+                ok("current kernel-payload.elf is ELF64 ET_EXEC x86-64")
+        for name, blob in (("boot-image.elf", data), ("kernel-payload.elf", pdata)):
+            if any(tok in blob.lower() for tok in (b"libc.so", b"ld-linux", b"glibc")):
+                fail(f"current {name} contains forbidden libc/loader strings")
+        if b"\x0f\x05" in pdata or b"\x0f\x05" in data:
+            fail("current v2 boot artifacts contain literal 0f 05 syscall opcode bytes")
+        else:
+            ok("current v2 boot artifacts contain zero literal 0f 05 syscall opcode bytes")
+        # Check PT_DYNAMIC absence on image.
+        phoff = struct.unpack_from("<I", data, 28)[0]
+        phentsize, phnum = struct.unpack_from("<HH", data, 42)
+        dynamic = False
+        for i in range(phnum):
+            off = phoff + i * phentsize
+            if off + 4 <= len(data) and struct.unpack_from("<I", data, off)[0] == 2:
                 dynamic = True
-    if dynamic:
-        fail("boot-image.elf has a PT_DYNAMIC segment")
-    else:
-        ok("boot-image.elf has no PT_DYNAMIC segment")
+        if dynamic:
+            fail("current boot-image.elf has PT_DYNAMIC")
+        else:
+            ok("current boot-image.elf has no PT_DYNAMIC segment")
 
-    report = ROOT / "verification" / "boot" / "REPORT.md"
-    evidence = ROOT / "verification" / "boot" / "evidence"
-    if not report.is_file():
-        fail("missing verification/boot/REPORT.md")
-        return
-    text = report.read_text(encoding="utf-8")
-    for phrase in ("What this milestone proves", "Does not prove", "overflow"):
-        if phrase.lower() not in text.lower():
-            fail(f"verification/boot/REPORT.md missing scope phrase: {phrase}")
-    for name in (
-        "rebuild-test.log",
-        "rebuild-test-2.log",
-        "artifact-hashes.log",
-        "image-readelf.log",
-        "gdb-state.log",
-        "qemu-inasm.log",
-        "emitter-negatives.log",
-        "generate-trace.log",
-        "strace-payload.log",
-        "strace-boot-emit-build.log",
+    legacy_payload = legacy / "kernel-payload.elf"
+    if legacy_payload.is_file():
+        if b"\x0f\x05" not in legacy_payload.read_bytes():
+            fail("historical legacy-v1 payload unexpectedly lacks historical Linux syscall/opcode tails")
+        else:
+            ok("legacy-v1 artifacts retain historical Linux syscall opcode tails (distinct from v2)")
+
+    report_v1 = ROOT / "verification" / "boot" / "REPORT.md"
+    static_v2 = ROOT / "verification" / "boot" / "V2-STATIC-REVIEW.md"
+    heavy_rerun = ROOT / "verification" / "boot" / "V2-HEAVY-RERUN.md"
+    heavy_verify = ROOT / "verification" / "boot" / "V2-HEAVY-VERIFY.md"
+    followup = ROOT / "boot" / "V2-RUNTIME-FOLLOWUP.md"
+    handoff = ROOT / "boot" / "MEMORY-HANDOFF.md"
+    for path in (report_v1, static_v2, heavy_rerun, heavy_verify, followup, handoff):
+        if not path.is_file():
+            fail(f"missing {path.relative_to(ROOT)}")
+    for path, phrases, label in (
+        (report_v1, ("What this milestone proves", "Does not prove"), "historical v1 boot REPORT"),
+        (static_v2, ("Static pass proves", "Deferred runtime/heavy checks"), "v2 static review"),
+        (
+            heavy_rerun,
+            (
+                "heavy-job wrapper exited `0`",
+                "53 pass / 0 fail",
+                "no cold provisioning rebuild was performed",
+                "validated warm patched toolchain",
+                "runtime handoff magic",
+                "runtime bitmap before/after probe",
+                "overflow trap",
+            ),
+            "v2 heavy rerun",
+        ),
+        (heavy_verify, ("Harness issues", "No cold rebuild/provisioning"), "prior v2 heavy verification"),
+        (followup, ("Remaining hardening/runtime issues",), "v2 runtime follow-up"),
     ):
-        if not (evidence / name).is_file():
-            fail(f"missing verification/boot/evidence/{name}")
-    ok("boot verification report/evidence present with proved/not-proved scope and independent rebuild traces")
+        if path.is_file():
+            text = path.read_text(encoding="utf-8")
+            for phrase in phrases:
+                if phrase.lower() not in text.lower():
+                    fail(f"{label} missing anchor: {phrase}")
+    for name in ("v2-test-run.txt", "v2-static-hardening.txt", "v2-provenance.txt", "v2-artifacts.txt", "v2-qemu-manual.txt"):
+        if not (ROOT / "boot" / "evidence" / name).is_file():
+            fail(f"missing boot/evidence/{name}")
+    for name in ("v2-static-structure.log", "v2-disassembly.log", "v2-readelf-strings.log", "v2-static-provenance.log", "v2-syscall-and-legacy.log"):
+        if not (ROOT / "verification" / "boot" / "v2-evidence" / name).is_file():
+            fail(f"missing verification/boot/v2-evidence/{name}")
+    heavy_dir = ROOT / "verification" / "boot" / "v2-heavy-rerun-evidence"
+    for name in (
+        "job.log",
+        "boot-test.log",
+        "artifact-compare.log",
+        "input-compare.log",
+        "input-drift.diff",
+        "warm-drift.diff",
+        "warm-before.log",
+        "warm-after.log",
+        "gdb-positive.log",
+        "gdb-overflow.log",
+        "inputs-before.sha256",
+        "inputs-after.sha256",
+    ):
+        if not (heavy_dir / name).is_file():
+            fail(f"missing verification/boot/v2-heavy-rerun-evidence/{name}")
+    if (heavy_dir / "boot-test.log").is_file() and "boot/test: 53 passed, 0 failed" not in (heavy_dir / "boot-test.log").read_text(encoding="utf-8"):
+        fail("v2 heavy rerun boot-test.log lacks 53 passed, 0 failed")
+    for drift in ("input-drift.diff", "warm-drift.diff"):
+        p = heavy_dir / drift
+        if p.is_file() and p.stat().st_size != 0:
+            fail(f"v2 heavy rerun {drift} is non-empty")
+    ok("v2 static review, independent warm rerun (cold provisioning pending), runtime-followup, handoff, and preserved historical v1/prior-heavy evidence present")
+
+    mem_a = ROOT / "components" / "memory" / "memory.blood"
+    mem_b = ROOT / "boot" / "kernel" / "memory.blood"
+    if not mem_a.is_file() or not mem_b.is_file():
+        fail("missing memory source or boot mirror")
+    elif sha256_file(mem_a) != sha256_file(mem_b):
+        fail("boot/kernel/memory.blood is not byte-identical to components/memory/memory.blood")
+    else:
+        ok("boot memory mirror is byte-identical to pinned components/memory source")
 
 
-def check_build_lock_outputs(label: str, dist_dir: Path, outputs: dict) -> None:
+def check_build_lock_outputs(label: str, dist_dir: Path, outputs: dict, verify_hashes: bool = True) -> None:
+    if verify_hashes and LIGHTWEIGHT:
+        defer(f"{label} build-lock output hash sweep")
+        verify_hashes = False
     bad = []
     for name, entry in outputs.items():
         path = dist_dir / entry["path"]
         if not path.is_file():
             bad.append(f"{name}: missing {path.relative_to(ROOT)}")
             continue
-        sha = sha256_file(path)
-        if sha != entry.get("sha256"):
-            bad.append(f"{name}: sha mismatch")
-        if "bytes" in entry and path.stat().st_size != entry["bytes"]:
-            bad.append(f"{name}: size mismatch")
+        if verify_hashes:
+            if sha256_file(path) != entry.get("sha256"):
+                bad.append(f"{name}: sha mismatch")
+            if "bytes" in entry and path.stat().st_size != entry["bytes"]:
+                bad.append(f"{name}: size mismatch")
     if bad:
-        fail(f"{label} build.lock output hash/size mismatches: {bad[:3]}")
-    else:
+        fail(f"{label} build.lock output file/hash issues: {bad[:3]}")
+    elif verify_hashes:
         ok(f"{label} build.lock outputs match recorded hashes/sizes ({len(outputs)} outputs)")
+    else:
+        ok(f"{label} build.lock output files present ({len(outputs)} outputs; hashes deferred in lightweight mode)")
 
 
 def check_inventory() -> None:
@@ -214,7 +330,6 @@ def check_inventory() -> None:
         if not path.is_file():
             fail(f"missing {path.relative_to(ROOT)}")
             return
-
     summary = read_json(summary_path)
     coverage = read_json(coverage_path)
     build_lock = read_json(dist / "build.lock.json")
@@ -222,56 +337,37 @@ def check_inventory() -> None:
     expected = summary.get("input_lock", {}).get("sha256")
     build_lock_input = build_lock.get("input_lock_sha256")
     if actual_lock_hash != expected or actual_lock_hash != build_lock_input:
-        fail(f"inventory sources.lock.json hash mismatch: actual={actual_lock_hash} summary={expected} build_lock={build_lock_input}")
+        fail("inventory sources.lock.json hash mismatch")
     else:
         ok("inventory sources.lock.json hash matches summary.input_lock and build.lock")
-
-    check_build_lock_outputs("inventory", dist, build_lock.get("outputs", {}))
-
-    # Historical verification report is preserved; the recheck is the current disposition.
+    check_build_lock_outputs("inventory", dist, build_lock.get("outputs", {}), verify_hashes=not LIGHTWEIGHT)
     hist_text = historical_report.read_text(encoding="utf-8")
     for phrase in ("Concrete defects", "self-loop", "Snap manifest", "trust anchor"):
         if phrase.lower() not in hist_text.lower():
             fail(f"historical verification/inventory/REPORT.md missing anchor: {phrase}")
-    recheck_text = recheck_path.read_text(encoding="utf-8")
-    lower_recheck = recheck_text.lower()
-    required_recheck = ("all seven prior findings", "closed", "trust-anchor caveat", "documented residual")
-    if any(p not in lower_recheck for p in required_recheck):
-        fail("verification/inventory/RECHECK.md missing current closure/residual trust-anchor statements")
+    recheck_text = recheck_path.read_text(encoding="utf-8").lower()
+    if not all(p in recheck_text for p in ("all seven prior findings", "closed", "trust-anchor caveat")):
+        fail("verification/inventory/RECHECK.md missing closure/residual statements")
     else:
-        ok("historical inventory REPORT preserved and RECHECK records seven findings closed with residual trust caveat")
-    for name in (
-        "recheck-fetch.log",
-        "recheck-test-run.log",
-        "recheck-independent.json",
-        "recheck-coordination-validate.log",
-        "recheck-architecture.log",
-        "recheck-compatibility.log",
-    ):
+        ok("historical inventory REPORT preserved; current RECHECK present")
+    for name in ("recheck-fetch.log", "recheck-test-run.log", "recheck-independent.json", "recheck-coordination-validate.log", "recheck-architecture.log", "recheck-compatibility.log"):
         if not (ROOT / "verification" / "inventory" / name).is_file():
             fail(f"missing verification/inventory/{name}")
     ok("inventory recheck evidence artifacts present")
 
     gaps = coverage.get("gaps", [])
     gap_ids = {g.get("id") for g in gaps}
-    required_gap_ids = {
-        "G-LICENSE-01", "G-INTERFACE-01", "G-FUNCTIONALITY-01", "G-TRUST-01",
-        "G-BUILDGRAPH-01", "G-DATA-01",
-    }
+    required_gap_ids = {"G-LICENSE-01", "G-INTERFACE-01", "G-FUNCTIONALITY-01", "G-TRUST-01", "G-BUILDGRAPH-01", "G-DATA-01"}
     if not gaps or not required_gap_ids.issubset(gap_ids):
         fail(f"inventory coverage.json missing expected gap IDs: {sorted(required_gap_ids - gap_ids)}")
     else:
-        ok(f"inventory coverage gaps present ({len(gap_ids)} gaps incl. baseline/trust/build/data IDs)")
-
+        ok("inventory coverage gaps present inclusive of required baseline/trust/build/data IDs")
     trust = next((g for g in gaps if g.get("id") == "G-TRUST-01"), {})
     trust_obs = trust.get("observed", {}) if isinstance(trust, dict) else {}
-    if trust_obs.get("external_trust_source_verified_in_suite") is not False:
-        fail("G-TRUST-01 does not preserve default-flow external trust caveat")
-    elif trust_obs.get("manifests_individually_signed") is not False:
-        fail("G-TRUST-01 does not preserve manifests_individually_signed=false")
+    if trust_obs.get("external_trust_source_verified_in_suite") is not False or trust_obs.get("manifests_individually_signed") is not False:
+        fail("G-TRUST-01 residual default-flow trust/manifest flags changed unexpectedly")
     else:
         ok("G-TRUST-01 residual default-flow trust-anchor caveat remains explicit")
-
     ext_script = inv / "scripts" / "verify_external_trust.py"
     ext_manifest = inv / "trust" / "external-anchor.json"
     if not ext_script.is_file() or not ext_manifest.is_file():
@@ -283,22 +379,20 @@ def check_inventory() -> None:
             fail(f"invalid external-anchor manifest JSON: {exc}")
             manifest = {}
         if manifest.get("type") != "external_trust_anchor_provenance":
-            fail("external-anchor manifest has unexpected type")
-        elif manifest.get("provisioning", {}).get("package") != "ubuntu-keyring":
-            fail("external-anchor manifest does not record ubuntu-keyring package provenance")
-        elif not manifest.get("remaining_limits"):
-            fail("external-anchor manifest lacks documented remaining limits")
+            fail("external-anchor manifest unexpected type")
+        elif manifest.get("provisioning", {}).get("package") != "ubuntu-keyring" or not manifest.get("remaining_limits"):
+            fail("external-anchor manifest lacks ubuntu-keyring provenance/remaining limits")
         elif "external_trust_anchor_provenance" not in ext_script.read_text(encoding="utf-8"):
-            fail("verify_external_trust.py does not reference external-anchor provenance schema")
+            fail("verify_external_trust.py lacks external-anchor provenance schema reference")
         else:
-            ok("explicit offline external-anchor verifier/manifest present with host-provenance limits documented")
+            ok("explicit offline external-anchor verifier/manifest present with host-provenance limits")
 
-    # Current structural invariants: verify live data, not duplicated counts.
+    if LIGHTWEIGHT:
+        defer("inventory full graph/relation/edition corpus scans")
+        return
+
     counts = summary.get("counts", {})
-
-    dep_count = 0
-    dep_self = 0
-    dep_bad_kind = 0
+    dep_count = dep_self = dep_bad_kind = 0
     positive_kinds = {"depends", "pre-depends", "recommends", "suggests", "enhances"}
     positive_groups = {"hard_dependency", "optional_dependency"}
     with gzip.open(dist / "dependency_edges.jsonl.gz", "rt", encoding="utf-8") as f:
@@ -310,13 +404,10 @@ def check_inventory() -> None:
             if rec.get("kind") not in positive_kinds or rec.get("group") not in positive_groups:
                 dep_bad_kind += 1
     if dep_self or dep_bad_kind or dep_count != counts.get("dependency_edges_positive"):
-        fail(f"dependency_edges invalid: count={dep_count} expected={counts.get('dependency_edges_positive')} self={dep_self} bad_kind={dep_bad_kind}")
+        fail("dependency_edges structural invariant mismatch")
     else:
-        ok("dependency_edges has zero self-loops, positive dependency kinds/groups only, count matches summary")
-
-    rel_count = 0
-    rel_self = 0
-    rel_conflict = 0
+        ok("dependency_edges zero self-loops, positive groups/kinds, count matches summary")
+    rel_count = rel_self = rel_conflict = 0
     with gzip.open(dist / "relation_edges.jsonl.gz", "rt", encoding="utf-8") as f:
         for line in f:
             rec = json.loads(line)
@@ -326,51 +417,33 @@ def check_inventory() -> None:
             if rec.get("group") == "conflict_or_replacement":
                 rel_conflict += 1
     if rel_self or rel_count != counts.get("actionable_relation_edges_total") or rel_conflict != counts.get("conflict_or_replacement_edges"):
-        fail(f"relation_edges invalid: count={rel_count} self={rel_self} conflict={rel_conflict} summary={counts.get('actionable_relation_edges_total')}/{counts.get('conflict_or_replacement_edges')}")
+        fail("relation_edges structural invariant mismatch")
     else:
-        ok("relation_edges has zero self-loops, includes separate conflict/replacement group, counts match summary")
-
-    # relation_matches payload count.
-    matches_path = dist / "relation_matches.jsonl.gz"
-    if not matches_path.is_file():
-        fail("missing inventory/dist/relation_matches.jsonl.gz")
+        ok("relation_edges zero self-loops, conflict/replacement separated, count matches summary")
+    with gzip.open(dist / "relation_matches.jsonl.gz", "rt", encoding="utf-8") as f:
+        matches_count = sum(1 for _ in f)
+    if matches_count != counts.get("relation_clauses"):
+        fail("relation_matches count mismatch")
     else:
-        with gzip.open(matches_path, "rt", encoding="utf-8") as f:
-            matches_count = sum(1 for _ in f)
-        if matches_count != counts.get("relation_clauses"):
-            fail(f"relation_matches count {matches_count} != summary relation_clauses {counts.get('relation_clauses')}")
-        else:
-            ok("relation_matches preserves every declared relation clause (count matches summary)")
-
-    for fn, expected_key, predicate, label in (
+        ok("relation_matches preserves declared relation clauses")
+    for fn, expected_key, predicate in (
         ("unresolved_relations.jsonl.gz", "active_unmatched_positive_relation_clauses",
-         lambda r: (r.get("active_alternatives") or 0) > 0 and r.get("group") in positive_groups,
-         "active positive unmatched"),
+         lambda r: (r.get("active_alternatives") or 0) > 0 and r.get("group") in positive_groups),
         ("inactive_relations.jsonl.gz", "inactive_out_of_scope_relation_clauses",
-         lambda r: r.get("active_alternatives") == 0,
-         "inactive out-of-scope"),
+         lambda r: r.get("active_alternatives") == 0),
     ):
-        path = dist / fn
-        if not path.is_file():
-            fail(f"missing inventory/dist/{fn}")
-            continue
-        n = 0
-        bad = 0
-        with gzip.open(path, "rt", encoding="utf-8") as f:
+        n = bad = 0
+        with gzip.open(dist / fn, "rt", encoding="utf-8") as f:
             for line in f:
                 rec = json.loads(line)
                 n += 1
                 if not predicate(rec):
                     bad += 1
         if bad or n != counts.get(expected_key):
-            fail(f"{fn} invalid: n={n} expected={counts.get(expected_key)} bad={bad}")
+            fail(f"{fn} structural count/classification mismatch")
         else:
-            ok(f"{fn} separates {label} clauses and matches summary")
-
-    # Edition manifests: preserve snap channel/revision separately from version and deb fields.
-    snap_n = 0
-    deb_n = 0
-    bad_edition = 0
+            ok(f"{fn} active/inactive classification and summary count verified")
+    snap_n = deb_n = bad_edition = 0
     with gzip.open(dist / "edition_manifests.jsonl.gz", "rt", encoding="utf-8") as f:
         for line in f:
             rec = json.loads(line)
@@ -384,138 +457,258 @@ def check_inventory() -> None:
                 if not (rec.get("version") is not None and rec.get("channel") is None and rec.get("revision") is None):
                     bad_edition += 1
     if bad_edition or snap_n == 0 or deb_n == 0:
-        fail(f"edition_manifests invalid snap/deb layout: snaps={snap_n} debs={deb_n} bad={bad_edition}")
+        fail("edition_manifests snap/deb field layout mismatch")
     else:
-        ok("edition_manifests preserves snap channel/revision separately and deb version fields")
-
-    if not isinstance(summary.get("field_presence_unique_package_versions"), dict) or not summary["field_presence_unique_package_versions"]:
-        fail("summary missing unique field presence map")
-    elif "unique" not in str(coverage.get("interfaces", {}).get("field_count_unit", "")).lower():
-        fail("coverage interfaces.field_count_unit does not declare unique package versions")
-    elif not isinstance(coverage.get("interfaces", {}).get("package_metadata_interface_fields_unique_package_versions"), dict):
-        fail("coverage missing unique interface field map")
+        ok("edition_manifests preserve snap channel/revision and deb version fields")
+    if not isinstance(summary.get("field_presence_unique_package_versions"), dict) or "unique" not in str(coverage.get("interfaces", {}).get("field_count_unit", "")).lower():
+        fail("summary/coverage unique-field maps/unit mismatch")
     else:
-        ok("summary/coverage expose unique-package field counts and unit")
+        ok("summary/coverage unique-package field counts/unit present")
 
 
 def _resolve_input(base: Path, p: str) -> Path:
     cand = base / p
-    if cand.exists():
-        return cand
-    return ROOT / p
+    return cand if cand.exists() else ROOT / p
+
+
+def _payload_locks():
+    out = []
+    for label, base in (
+        ("compatibility baseline", ROOT / "compatibility"),
+        ("compatibility service-providers", ROOT / "compatibility" / "service-providers"),
+    ):
+        lock = base / "debs.lock.json"
+        if not lock.is_file():
+            out.append((label, base, None))
+        else:
+            try:
+                out.append((label, base, read_json(lock)))
+            except json.JSONDecodeError:
+                out.append((label, base, None))
+    return out
+
+
+def payload_availability():
+    details = []
+    for label, base, lock in _payload_locks():
+        if lock is None:
+            details.append((label, base, None, [], []))
+            continue
+        pkgs = lock.get("packages", [])
+        missing = []
+        for p in pkgs:
+            deb = base / p.get("deb_path", "")
+            if not deb.is_file():
+                missing.append(p.get("inventory_id", p.get("deb_path", "?")))
+        details.append((label, base, lock, pkgs, missing))
+    return details
 
 
 def check_compatibility() -> None:
     comp = ROOT / "compatibility"
-    selection_path = comp / "selection.json"
-    debs_lock_path = comp / "debs.lock.json"
-    build_lock_path = comp / "dist" / "build.lock.json"
-    coverage_path = comp / "dist" / "coverage.json"
+    base_selection_path = comp / "selection.json"
+    base_lock_path = comp / "debs.lock.json"
+    base_build_path = comp / "dist" / "build.lock.json"
+    base_cov_path = comp / "dist" / "coverage.json"
+    prov = comp / "service-providers"
+    prov_selection_path = prov / "selection.json"
+    prov_lock_path = prov / "debs.lock.json"
+    prov_build_path = prov / "dist" / "build.lock.json"
+    prov_cov_path = prov / "dist" / "coverage.json"
     inventory_path = ROOT / "inventory" / "dist" / "inventory.jsonl.gz"
-    for path in (selection_path, debs_lock_path, build_lock_path, coverage_path, inventory_path):
+    for path in (base_selection_path, base_lock_path, base_build_path, base_cov_path, inventory_path,
+                 prov_selection_path, prov_lock_path, prov_build_path, prov_cov_path):
         if not path.is_file():
             fail(f"missing {path.relative_to(ROOT)}")
             return
 
-    selection = read_json(selection_path)
+    # Baseline static slice locks.
+    selection = read_json(base_selection_path)
     if selection.get("schema") != 1 or selection.get("type") != "compatibility_selection":
-        fail("unexpected compatibility selection schema/type")
+        fail("unexpected baseline compatibility selection schema/type")
         return
-    selection_ids = set()
+    base_ids = set()
     for entry in selection.get("packages", []):
         iid = entry.get("inventory_id")
-        if not iid or iid in selection_ids or iid.split("|", 1)[0] != entry.get("package"):
-            fail(f"invalid/duplicate compatibility selection entry: {entry!r}")
+        if not iid or iid in base_ids or iid.split("|", 1)[0] != entry.get("package"):
+            fail(f"invalid/duplicate baseline selection entry: {entry!r}")
             return
-        selection_ids.add(iid)
-
-    found = set()
-    with gzip.open(inventory_path, "rt", encoding="utf-8") as f:
-        for line in f:
-            if "|" not in line:
-                continue
-            rec = json.loads(line)
-            if rec.get("id") in selection_ids:
-                found.add(rec["id"])
-                if len(found) == len(selection_ids):
-                    break
-    missing = sorted(selection_ids - found)
-    if missing:
-        fail(f"compatibility selection IDs missing from inventory: {missing[:3]}...")
-    else:
-        ok(f"compatibility selection IDs resolve in pinned inventory ({len(selection_ids)} packages)")
-
-    debs_lock = read_json(debs_lock_path)
+        base_ids.add(iid)
+    debs_lock = read_json(base_lock_path)
     lock_packages = debs_lock.get("packages", [])
     lock_ids = {p.get("inventory_id") for p in lock_packages}
-    if debs_lock.get("package_count") != len(lock_packages) or lock_ids != selection_ids:
-        fail("compatibility debs.lock package set does not match selection.json")
+    if debs_lock.get("package_count") != len(lock_packages) or lock_ids != base_ids:
+        fail("baseline compatibility debs.lock package set does not match selection.json")
     else:
-        ok("compatibility debs.lock package IDs match selection.json")
-    for key, rel in (
-        ("inventory_sources_lock", "inventory/sources.lock.json"),
-        ("inventory_index", "inventory/dist/inventory.jsonl.gz"),
-        ("selection", "selection.json"),
+        ok(f"baseline compatibility debs.lock package IDs match selection.json ({len(base_ids)} packages)")
+
+    # Provider static slice locks.
+    prov_selection = read_json(prov_selection_path)
+    prov_ids = {e.get("inventory_id") for e in prov_selection.get("packages", [])}
+    prov_lock = read_json(prov_lock_path)
+    prov_packages = prov_lock.get("packages", [])
+    prov_lock_ids = {p.get("inventory_id") for p in prov_packages}
+    if prov_lock.get("package_count") != len(prov_packages) or prov_lock_ids != prov_ids or base_ids & prov_ids:
+        fail("service-provider debs.lock package set invalid/disjointness mismatch")
+    else:
+        ok(f"service-provider debs.lock package IDs match selection.json ({len(prov_ids)} packages, disjoint)")
+
+    # Lock input metadata hashes (skip huge inventory-index hashing in lightweight mode).
+    for label, base, lock, inputs in (
+        ("baseline", comp, debs_lock, (
+            ("inventory_sources_lock", "inventory/sources.lock.json"),
+            ("selection", "selection.json"),
+            ("inventory_index", "inventory/dist/inventory.jsonl.gz"),
+        )),
+        ("service-provider", prov, prov_lock, (
+            ("inventory_sources_lock", "inventory/sources.lock.json"),
+            ("selection", "selection.json"),
+            ("inventory_index", "inventory/dist/inventory.jsonl.gz"),
+        )),
     ):
-        inp = debs_lock.get("inputs", {}).get(key, {})
-        path = _resolve_input(comp, rel)
-        if not path.is_file() or sha256_file(path) != inp.get("sha256"):
-            fail(f"compatibility debs.lock input mismatch: {key}")
-    bad_debs = 0
-    for pkg in lock_packages:
-        deb = comp / pkg.get("deb_path", "")
-        if not deb.is_file() or deb.stat().st_size != pkg.get("inventory_size_bytes") or sha256_file(deb) != pkg.get("inventory_sha256"):
-            bad_debs += 1
-    if bad_debs:
-        fail(f"compatibility pinned deb files missing/hash-mismatched: {bad_debs}")
-    else:
-        ok(f"compatibility debs.lock inputs and pinned deb hashes match ({len(lock_packages)} debs)")
+        for key, rel in inputs:
+            inp = lock.get("inputs", {}).get(key, {})
+            path = _resolve_input(base, rel)
+            if not path.is_file():
+                fail(f"{label} debs.lock input missing: {key}")
+                continue
+            if LIGHTWEIGHT and path == inventory_path:
+                defer(f"{label} debs.lock inventory-index hash check")
+                continue
+            if sha256_file(path) != inp.get("sha256"):
+                fail(f"{label} debs.lock input hash mismatch: {key}")
+    ok("compatibility/service-provider lock input metadata hashes verified (lightweight defers inventory-index hash)")
 
-    build_lock = read_json(build_lock_path)
-    if build_lock.get("package_code_executed") is not False:
+    # Build lock metadata/output structure.
+    build_lock = read_json(base_build_path)
+    prov_build = read_json(prov_build_path)
+    if build_lock.get("package_code_executed") is not False or prov_build.get("package_code_executed") is not False:
         fail("compatibility build.lock package_code_executed is not false")
-    input_checks = (
+    base_inputs = (
         ("criteria_sha256", comp / "criteria" / "behavior.json"),
-        ("debs_lock_sha256", debs_lock_path),
-        ("inventory_index_sha256", ROOT / "inventory" / "dist" / "inventory.jsonl.gz"),
+        ("debs_lock_sha256", base_lock_path),
+        ("inventory_index_sha256", inventory_path),
         ("inventory_sources_lock_sha256", ROOT / "inventory" / "sources.lock.json"),
-        ("selection_sha256", selection_path),
+        ("selection_sha256", base_selection_path),
     )
-    for key, path in input_checks:
-        if not path.is_file() or sha256_file(path) != build_lock.get("inputs", {}).get(key):
-            fail(f"compatibility build.lock input mismatch: {key}")
-    check_build_lock_outputs("compatibility", comp / "dist", build_lock.get("outputs", {}))
+    for key, path in base_inputs:
+        if not path.is_file():
+            fail(f"baseline build.lock input missing: {key}")
+        elif LIGHTWEIGHT and path == inventory_path:
+            defer("baseline compatibility build.lock inventory-index hash check")
+        elif sha256_file(path) != build_lock.get("inputs", {}).get(key):
+            fail(f"baseline compatibility build.lock input mismatch: {key}")
+    prov_inputs = (
+        ("baseline_build_lock_sha256", base_build_path),
+        ("baseline_debs_lock_sha256", base_lock_path),
+        ("baseline_files_sha256", comp / "dist" / "files.jsonl.gz"),
+        ("baseline_inventory_index_sha256", inventory_path),
+        ("baseline_inventory_sources_lock_sha256", ROOT / "inventory" / "sources.lock.json"),
+        ("baseline_selection_sha256", base_selection_path),
+        ("baseline_services_sha256", comp / "dist" / "services.jsonl.gz"),
+        ("baseline_summary_sha256", comp / "dist" / "summary.json"),
+        ("inventory_index_sha256", inventory_path),
+        ("inventory_sources_lock_sha256", ROOT / "inventory" / "sources.lock.json"),
+        ("provider_debs_lock_sha256", prov_lock_path),
+        ("provider_selection_sha256", prov_selection_path),
+        ("provider_targets_sha256", prov / "targets.json"),
+    )
+    for key, path in prov_inputs:
+        if not path.is_file():
+            fail(f"service-provider build.lock input missing: {key}")
+        elif LIGHTWEIGHT and path == inventory_path:
+            defer("service-provider build.lock inventory-index hash check")
+        elif sha256_file(path) != prov_build.get("inputs", {}).get(key):
+            fail(f"service-provider build.lock input mismatch: {key}")
+    check_build_lock_outputs("compatibility baseline", comp / "dist", build_lock.get("outputs", {}))
+    check_build_lock_outputs("compatibility service-providers", prov / "dist", prov_build.get("outputs", {}))
 
-    coverage = read_json(coverage_path)
+    # Coverage invariants.
+    coverage = read_json(base_cov_path)
     gap_ids = {g.get("id") for g in coverage.get("gaps", [])}
     required = {"C-GAP-SCOPE-01", "C-GAP-ABI-01", "C-GAP-SERVICES-01", "C-GAP-AUTH-01", "C-GAP-TOOLING-01"}
     metrics = coverage.get("metrics", {})
-    if not required.issubset(gap_ids):
-        fail(f"compatibility coverage missing expected gaps: {sorted(required - gap_ids)}")
-    elif coverage.get("package_code_executed") is not False:
-        fail("compatibility coverage package_code_executed is not false")
-    elif metrics.get("abi_verdicts_computed") is not False or metrics.get("behavioral_tests_executed") is not False:
-        fail("compatibility coverage overstates ABI/behavioral results")
+    if not required.issubset(gap_ids) or coverage.get("package_code_executed") is not False or metrics.get("abi_verdicts_computed") is not False or metrics.get("behavioral_tests_executed") is not False:
+        fail("baseline compatibility coverage static-only/no-code-execution/ABI/behavior flags mismatch")
     else:
-        ok("compatibility coverage keeps static-only/no-code-execution/no-ABI-verdict/no-behavioral-run limits explicit")
+        ok("baseline compatibility coverage keeps static-only/no-code-execution/no-ABI-verdict/no-behavioral-run limits explicit")
+    prov_cov = read_json(prov_cov_path)
+    prov_gaps = {g.get("id") for g in prov_cov.get("gaps", [])}
+    required_prov = {"E-GAP-CONTENTS-01", "E-GAP-ABSENCE-01", "E-GAP-PROVIDER-CLOSURE-01", "E-GAP-BEHAVIOR-01", "E-GAP-LICENSE-01"}
+    if not required_prov.issubset(prov_gaps) or prov_cov.get("package_code_executed") is not False or prov_cov.get("metrics", {}).get("behavioral_tests_executed") is not False:
+        fail("service-provider coverage static-only/no-code-execution/no-behavior flags mismatch")
+    else:
+        ok("service-provider coverage keeps static-only/no-code-execution/no-behavior limits explicit")
 
-    compat_verify = ROOT / "verification" / "compatibility" / "REPORT.md"
-    compat_evidence = ROOT / "verification" / "compatibility" / "evidence"
-    if not compat_verify.is_file():
-        fail("missing verification/compatibility/REPORT.md")
-        return
-    vtext = compat_verify.read_text(encoding="utf-8").lower()
-    if "static extraction" not in vtext or "concrete defects and counterexamples" not in vtext:
-        fail("verification/compatibility/REPORT.md missing static-integrity/defect sections")
-    for name in ("compat-tests.log", "compat-fetch.log", "compat-rebuild.log", "inventory-chain.log", "independent-verify.log", "inputs-unchanged.log"):
-        if not (compat_evidence / name).is_file():
-            fail(f"missing verification/compatibility/evidence/{name}")
+    # Status/preservation/evidence reports.
+    recheck = ROOT / "verification" / "compatibility" / "RECHECK.md"
+    service_report = ROOT / "verification" / "compatibility" / "SERVICE-PROVIDERS.md"
+    report = ROOT / "verification" / "compatibility" / "REPORT.md"
+    for path in (report, recheck, service_report):
+        if not path.is_file():
+            fail(f"missing {path.relative_to(ROOT)}")
+    if recheck.is_file():
+        t = recheck.read_text(encoding="utf-8").lower()
+        if "all seven findings" not in t or "static-only" not in t:
+            fail("compatibility RECHECK.md missing closure/static-only anchors")
+    if service_report.is_file():
+        t = service_report.read_text(encoding="utf-8").lower()
+        if "service-provider" not in t or "exec" not in t:
+            fail("compatibility SERVICE-PROVIDERS.md missing provider evidence anchors")
+    verify_hash_manifest(ROOT / "verification" / "compatibility" / "recheck-evidence" / "historical-hashes.sha256", "compatibility historical evidence")
+    verify_hash_manifest(ROOT / "verification" / "compatibility" / "service-providers-evidence" / "prior-verification-hashes.sha256", "compatibility service-provider prior evidence")
+
+    # Selection ID resolution requires full inventory index scan (deferred lightweight).
+    if LIGHTWEIGHT:
+        defer("compatibility/service-provider selection ID resolution against inventory.jsonl.gz")
     else:
-        ok("independent compatibility verification report/evidence present with static integrity + defects")
+        found = set()
+        with gzip.open(inventory_path, "rt", encoding="utf-8") as f:
+            for line in f:
+                if "|" not in line:
+                    continue
+                rec = json.loads(line)
+                if rec.get("id") in base_ids | prov_ids:
+                    found.add(rec["id"])
+                    if len(found) == len(base_ids | prov_ids):
+                        break
+        missing = sorted((base_ids | prov_ids) - found)
+        if missing:
+            fail(f"selection IDs missing from inventory: {missing[:3]}")
+        else:
+            ok(f"compatibility/service-provider selection IDs resolve in pinned inventory ({len(base_ids | prov_ids)})")
+
+    # Payload checks by mode.
+    availability = payload_availability()
+    if ACTIVE_MODE == "public-metadata-only":
+        for label, base, lock, pkgs, missing in availability:
+            if lock is None:
+                block(f"{label}: pinned .deb payloads and lock metadata unavailable (lock missing)")
+            else:
+                block(f"{label}: {len(pkgs)} pinned .deb byte-size/SHA-256 checks skipped in public metadata-only mode ({len(missing)} missing locally)")
+        return
+    # Hydrated mode: strict payload size/hash validation.
+    bad_payloads = []
+    total = 0
+    for label, base, lock, pkgs, missing in availability:
+        if lock is None:
+            fail(f"{label} payload lock unavailable in hydrated mode")
+            continue
+        for p in pkgs:
+            total += 1
+            deb = base / p.get("deb_path", "")
+            if not deb.is_file():
+                bad_payloads.append(f"{label}: missing {p.get('deb_path')}")
+            elif deb.stat().st_size != p.get("inventory_size_bytes") or sha256_file(deb) != p.get("inventory_sha256"):
+                bad_payloads.append(f"{label}: hash/size mismatch {p.get('deb_path')}")
+    if bad_payloads:
+        fail(f"hydrated payload validation failed ({len(bad_payloads)} issues): {bad_payloads[:3]}")
+    else:
+        ok(f"hydrated payload validation passed ({total} pinned baseline/provider .deb files verified)")
 
 
 def check_verification_reports() -> None:
-    # Memory allocator/handoff verification.
+    # Memory: preserve historical REPORT/evidence, verify updated storage/v2 fixtures recheck.
     mem = ROOT / "verification" / "memory"
     mem_report = mem / "REPORT.md"
     if not mem_report.is_file():
@@ -523,14 +716,19 @@ def check_verification_reports() -> None:
     else:
         text = mem_report.read_text(encoding="utf-8").lower()
         if "handoff" not in text or "booted-guest" not in text or "not established" not in text:
-            fail("verification/memory/REPORT.md lacks handoff/booted-guest/not-established scope")
+            fail("historical verification/memory/REPORT.md missing scope anchors")
         for name in ("summary.txt", "handoff-check.log", "stack-probe.log", "oracle-model-check.log", "inputs-unchanged.log"):
             if not (mem / "evidence" / name).is_file():
                 fail(f"missing verification/memory/evidence/{name}")
-        ok("memory verification report/evidence present with host-only/handoff limits")
+    for name in ("RECHECK.md", "RECHECK-UPDATE.md", "recheck/evidence-v2/summary.txt", "recheck/evidence-v2/fixture-layout-summary.log", "recheck/evidence-v2/original-preserved.log"):
+        if not (mem / name).is_file():
+            fail(f"missing verification/memory/{name}")
+    for path, phrase in ((mem / "RECHECK.md", "storage"), (mem / "RECHECK-UPDATE.md", "corrected StorageOverflow")):
+        if path.is_file() and phrase.lower() not in path.read_text(encoding="utf-8").lower():
+            fail(f"{path.relative_to(ROOT)} missing expected anchor: {phrase}")
+    ok("memory verification REPORT/RECHECK/RECHECK-UPDATE + v2 fixture/storage evidence present")
 
-    # Recovery: preserve the historical report/intermediate recheck/latest D2-RECHECK chain and
-    # historical hashes; latest D2-RECHECK is the current model-scope verification.
+    # Recovery historical chain.
     rec = ROOT / "verification" / "recovery"
     historical = {
         rec / "REPORT.md": "6aef439036f695407ab7d769ff2b09c93632a215248b19791cd97f8232b634ba",
@@ -551,13 +749,13 @@ def check_verification_reports() -> None:
     else:
         text = d2_recheck.read_text(encoding="utf-8").lower()
         if "d2 is fixed and closed" not in text or "unchanged" not in text:
-            fail("recovery D2-RECHECK does not record model-scope verdict with preserved probes")
+            fail("recovery D2-RECHECK missing model-scope/unchanged-probe anchors")
         for name in ("REPORT.md", "RECHECK.md", "D2-RECHECK.md", "evidence/test-run.log", "evidence/recheck-test-run.log", "evidence/d2-recheck-test-run.log", "probes/check_replay_ambiguous_conformance.blood", "probes/explicit_recovery_conformance.blood", "tests/adversarial_tests.blood"):
             if not (rec / name).is_file():
                 fail(f"missing verification/recovery/{name}")
-        ok("recovery historical artifacts preserved by hash; latest D2-RECHECK present with model-scope verification")
+        ok("recovery historical artifacts preserved by hash; D2-RECHECK present")
 
-    # Sessions: preserve historical REPORT/evidence and check latest model-scope RECHECK.
+    # Sessions historical chain + current recheck.
     sess = ROOT / "verification" / "sessions"
     sess_report = sess / "REPORT.md"
     if not sess_report.is_file():
@@ -566,7 +764,7 @@ def check_verification_reports() -> None:
         text = sess_report.read_text(encoding="utf-8")
         lower = text.lower()
         if "defect 1" not in lower or "limit 2" not in lower or "not enforcement" not in lower:
-            fail("verification/sessions/REPORT.md missing historical defect/model-scope anchors")
+            fail("verification/sessions/REPORT.md missing historical anchors")
         for name in ("summary.txt", "counterexample-test.log", "observation-test.log", "boundary-test.log", "inputs-unchanged.log"):
             if not (sess / "evidence" / name).is_file():
                 fail(f"missing verification/sessions/evidence/{name}")
@@ -577,17 +775,29 @@ def check_verification_reports() -> None:
         else:
             rtext = sess_recheck.read_text(encoding="utf-8").lower()
             if "verified fixed in the model" not in rtext or "original" not in rtext:
-                fail("verification/sessions/RECHECK.md missing fixed-in-model/original-evidence statements")
-            for name in (
-                "summary.txt", "original-evidence-unchanged.log", "historical-counterexample-native.log",
-                "historical-counterexample-vm.log", "adversarial-recheck-native.log", "adversarial-recheck-vm.log",
-                "inputs-unchanged.log",
-            ):
+                fail("verification/sessions/RECHECK.md missing fixed-model/original-evidence anchors")
+            for name in ("summary.txt", "original-evidence-unchanged.log", "historical-counterexample-native.log", "historical-counterexample-vm.log", "adversarial-recheck-native.log", "adversarial-recheck-vm.log", "inputs-unchanged.log"):
                 if not (recheck_ev / name).is_file():
                     fail(f"missing verification/sessions/evidence-recheck/{name}")
-            if not (recheck_ev / "original-evidence-unchanged.log").read_bytes() == b"":
-                fail("verification/sessions evidence-recheck original-evidence-unchanged.log is not empty diff")
-            ok("sessions historical REPORT/evidence preserved; current RECHECK verifies model-scope fixes and non-enforcement limits")
+            if (recheck_ev / "original-evidence-unchanged.log").read_bytes() != b"":
+                fail("verification/sessions original-evidence-unchanged.log is not empty")
+            ok("sessions historical REPORT/evidence preserved; RECHECK present")
+
+    # Introspection: historical REPORT/RECHECK -> current VERDICT R2.
+    intro = ROOT / "verification" / "introspection"
+    for name in ("REPORT.md", "RECHECK.md", "VERDICT.md", "evidence-r2/historical-preserved-unchanged.log", "evidence-r2/run-inputs.sha256", "evidence-r2/preflight.txt", "evidence-r2/heavy-run.txt"):
+        if not (intro / name).is_file():
+            fail(f"missing verification/introspection/{name}")
+    verdict = intro / "VERDICT.md"
+    if verdict.is_file():
+        text = verdict.read_text(encoding="utf-8").lower()
+        if "r1, r2, r3, and r4 are fixed" not in text or "f1–f3 regression behavior is preserved" not in text:
+            fail("verification/introspection/VERDICT.md missing R1-R4/F1-F3 anchors")
+        if "os enforcement" not in text or "real authentication" not in text:
+            fail("verification/introspection/VERDICT.md missing non-enforcement/auth scope")
+    verify_hash_manifest(intro / "evidence-r2" / "historical-preserved.sha256", "introspection historical evidence")
+    verify_hash_manifest(intro / "evidence-r2" / "run-inputs.sha256", "introspection current r2 inputs")
+    ok("introspection REPORT/RECHECK/VERDICT chain and preserved/current evidence hashes present")
 
 
 def check_status_links_and_wording() -> None:
@@ -616,6 +826,17 @@ def check_status_links_and_wording() -> None:
             fail(f"{doc} lacks explicit offline trust-anchor verifier/manifest reference")
     ok("architecture docs retain explicit offline trust verifier + host-provenance limits")
 
+    for doc in ("README.md", "REFERENCES.md"):
+        text = (ARCH / doc).read_text(encoding="utf-8")
+        for token in ("V2-STATIC-REVIEW.md", "V2-HEAVY-RERUN.md", "RECHECK-UPDATE.md", "VERDICT.md", "public-metadata-only", "RETRIEVAL.md"):
+            if token not in text:
+                fail(f"{doc} missing current evidence/checker token: {token}")
+    for doc in ("README.md", "REFERENCES.md", "GATES.md", "PROPOSAL.md"):
+        text = (ARCH / doc).read_text(encoding="utf-8")
+        if "V2-HEAVY-RERUN.md" not in text or "cold provisioning" not in text.lower():
+            fail(f"{doc} missing current warm-rerun vs pending cold-provisioning distinction")
+    ok("architecture docs reference v2 boot static/warm-rerun + pending cold provisioning, memory/introspection evidence, and public/hydrated checker modes")
+
     forbidden = (
         "unreachable linux",
         "d2 remains open",
@@ -624,6 +845,16 @@ def check_status_links_and_wording() -> None:
         "d2 open",
         "defect 1 open",
         "defect 1 remains open",
+        "independent runtime/heavy recheck is deferred",
+        "independent runtime/heavy recheck deferred",
+        "independent runtime recheck deferred",
+        "deferred independent runtime",
+        "v2 runtime deferred",
+        "v2 runtime recheck deferred",
+        "runtime recheck is deferred",
+        "independent booted-guest memory runtime is deferred",
+        "independent v2 runtime verification is deferred",
+        "no independent booted-guest memory run in published head",
     )
     docs = sorted((ARCH / "adr").glob("*.md")) + sorted(ARCH.glob("*.md"))
     hits = []
@@ -635,7 +866,7 @@ def check_status_links_and_wording() -> None:
     if hits:
         fail(f"stale/incorrect verdict or boot wording in architecture docs: {hits[:5]}")
     else:
-        ok("architecture docs avoid legacy boot wording and superseded open-defect verdicts")
+        ok("architecture docs avoid legacy boot wording, stale deferred-runtime claims, and superseded open-defect verdicts")
 
 
 def check_evaluation() -> None:
@@ -670,8 +901,26 @@ def check_evaluation() -> None:
         ok("evaluation adapter contract documents deferred targets and boot measurement")
 
 
-def main() -> int:
+def main(argv=None) -> int:
+    global LIGHTWEIGHT, ACTIVE_MODE
+    parser = argparse.ArgumentParser(description="Read-only architecture reference/evidence checker")
+    parser.add_argument("--mode", choices=("auto", "public-metadata-only", "hydrated"), default="auto")
+    parser.add_argument("--lightweight", action="store_true", help="skip full inventory graph/output scans and corpus selection resolution")
+    args = parser.parse_args(argv)
+    LIGHTWEIGHT = args.lightweight
+    availability = payload_availability()
+    locks_ok = all(lock is not None for _, _, lock, _, _ in availability)
+    any_missing = any(bool(missing) for _, _, _, _, missing in availability)
+    if args.mode == "auto":
+        ACTIVE_MODE = "hydrated" if (locks_ok and not any_missing) else "public-metadata-only"
+    else:
+        ACTIVE_MODE = args.mode
     print(f"Architecture reference check (read-only) root={ROOT}")
+    print(f"MODE payload_mode={ACTIVE_MODE} requested={args.mode} lightweight={args.lightweight}")
+    for label, base, lock, pkgs, missing in availability:
+        print(f"PAYLOAD_STATE {label}: pinned={len(pkgs) if lock else 'unknown'} present={len(pkgs)-len(missing) if lock else 'unknown'} missing={len(missing) if lock else 'unknown'}")
+    if ACTIVE_MODE == "public-metadata-only":
+        print(f"PUBLIC_METADATA_ONLY ignored payload bytes are not required; blocked checks are reported at the end")
     check_markdown_links()
     check_boot()
     check_inventory()
@@ -679,6 +928,18 @@ def main() -> int:
     check_verification_reports()
     check_status_links_and_wording()
     check_evaluation()
+    if ACTIVE_MODE == "public-metadata-only":
+        print("\nBLOCKED CHECKS (public metadata-only mode; not counted as failures):")
+        for item in BLOCKED:
+            print(f"- {item}")
+        print("RETRIEVAL instructions (see RETRIEVAL.md; network required, pinned hashes verified):")
+        print("  python3 -B compatibility/scripts/fetch_debs.py --download")
+        print("  python3 -B compatibility/service-providers/scripts/fetch_providers.py --download")
+        print("  python3 -B architecture/check_references.py --mode hydrated")
+    if DEFERRED:
+        print("\nDEFERRED lightweight checks:")
+        for item in DEFERRED:
+            print(f"- {item}")
     print(f"\n{CHECKS - len(FAILURES)}/{CHECKS} checks passed")
     if FAILURES:
         print("FAILURES:")

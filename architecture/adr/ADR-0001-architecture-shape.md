@@ -19,9 +19,10 @@ promises ignore CAP/FLP. Pain points PP-1–PP-18 in
 specific layers. Blood is pre-alpha with known ownership-checker gaps, LLVM/Clang/libc build
 dependencies, Wasm-only freestanding, and no OS stack
 ([research/blood/REPORT.md](../../research/blood/REPORT.md)). The current boot artifact is only a
-QEMU exit-code smoke fixture independently verified as such; the memory, recovery, and sessions
-verifications establish narrow host model/fixture results with latest rechecks and residual scope
-limits. Current mutable finding/fix dispositions are linked from
+QEMU boot probe (v2 static-reviewed, historical v1 preserved separately); the memory, recovery,
+sessions, introspection, and compatibility evidence establishes narrow host model/fixture/static
+results with latest rechecks/verdicts and residual scope limits. Current mutable finding/fix
+dispositions are linked from
 [coordination/status.json](../../coordination/status.json) and
 [coordination/root-causes.json](../../coordination/root-causes.json); historical reports are
 preserved. None is a booted OS result. See [../REFERENCES.md](../REFERENCES.md).
