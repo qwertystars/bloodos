@@ -18,6 +18,7 @@ against genuine log headers, exits, and ok test count summaries before success.
 from __future__ import annotations
 
 import os
+import re
 import selectors
 import shutil
 import signal
@@ -42,6 +43,20 @@ CACHE_ENV_KEYS = (
     "BLOOD_OBJ_CACHE",
     "BLOOD_STD_STORE",
 )
+ENV_STRIP_PREFIXES = ("BLOOD_", "BLOODOS_", "PYTHON", "LD_")
+ENV_STRIP_EXACT = frozenset({"BASH_ENV", "ENV"})
+
+
+def filtered_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
+    """Drop inherited cache/compiler/loader overrides outside the pinned toolchain."""
+    source = os.environ if base_env is None else base_env
+    return {
+        key: value
+        for key, value in source.items()
+        if key not in ENV_STRIP_EXACT
+        and key not in CACHE_ENV_KEYS
+        and not key.startswith(ENV_STRIP_PREFIXES)
+    }
 
 
 def copied_stage_failures(
@@ -78,14 +93,27 @@ def sanitize(text: str, scratch: Path) -> str:
         (str(scratch), "<scratch>"),
         (str(WORK), "<lane>"),
         (str(ROOT), "<checkout>"),
-        (str(Path.home()), "<home>"),
     ]
-    user = os.environ.get("USER")
+    for home in sorted(lib.host_identity_paths(), key=len, reverse=True):
+        replacements.append((home, "<home>"))
+    user = lib.host_username()
     if user:
-        replacements.append((user, "<user>"))
+        replacements.extend(
+            [
+                (f"/home/{user}", "/home/<user>"),
+                (f"/Users/{user}", "/Users/<user>"),
+                (f"~{user}", "~<user>"),
+            ]
+        )
     for old, new in replacements:
         if old:
             text = text.replace(old, new)
+    if (
+        user
+        and len(user) >= 4
+        and user.lower() not in lib.GENERIC_HOST_USER_NAMES
+    ):
+        text = re.sub(rf"\b{re.escape(user)}\b", "<user>", text)
     return text
 
 
@@ -151,10 +179,12 @@ def run_cmd(
     stage_sha: str,
 ) -> tuple[int, float, str, bool]:
     start = time.monotonic()
+    child_env = dict(env)
+    child_env["PWD"] = str(cwd)
     proc = subprocess.Popen(
         argv,
         cwd=str(cwd),
-        env=env,
+        env=child_env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         start_new_session=True,
@@ -306,6 +336,7 @@ def main() -> int:
     verified = subprocess.run(
         [sys.executable, "-B", str(WORK / "scripts" / "verify_lightweight.py")],
         cwd=str(ROOT),
+        env=filtered_env(),
         capture_output=True,
         text=True,
         check=False,
@@ -351,9 +382,7 @@ def main() -> int:
         path.chmod(0o700)
     scratch.chmod(0o700)
 
-    env = os.environ.copy()
-    for key in CACHE_ENV_KEYS:
-        env.pop(key, None)
+    env = filtered_env()
     env.update(
         {
             "TMPDIR": str(scratch / "tmp"),

@@ -30,11 +30,15 @@ compile/type/lint/test failure stops at first failure and remains a blocker.
 No QEMU/guest phase is part of this handoff.
 
 Pre-handoff lightweight/mocked regression check (no real compiler execution;
-mock scratch is checkout-local and removed):
+mock scratch is checkout-local and removed; gate-like HOME basename `home` is
+supported and real host path/username negative controls remain refused):
 
 ```sh
-python3 -B verification/sessions/bounded-storage/scripts/verify_lightweight.py
+mkdir -p "$PWD/.bloodos/tmp/gate-home/home"
+HOME="$PWD/.bloodos/tmp/gate-home/home" \
+  python3 -B verification/sessions/bounded-storage/scripts/verify_lightweight.py
 python3 -B verification/sessions/bounded-storage/tests/test_mocked_gated.py
+python3 -B verification/sessions/bounded-storage/tests/test_portability_regressions.py
 ```
 
 ## Non-claims

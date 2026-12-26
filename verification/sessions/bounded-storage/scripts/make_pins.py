@@ -32,6 +32,12 @@ def main() -> int:
     comp = lib.load_manifest()
     if comp.get("schema") != lib.COMPARISON_SCHEMA:
         raise SystemExit("make_pins: comparison manifest schema mismatch")
+    _identity_records, identity_failures = lib.expected_test_identities(comp)
+    if identity_failures:
+        raise SystemExit(
+            "make_pins: comparison manifest test identities invalid: "
+            + "; ".join(identity_failures[:5])
+        )
     inputs = lib.collect_inputs(comp)
     provenance = lib.collect_provenance(comp)
     compiler = lib.current_compiler()
@@ -68,6 +74,7 @@ def main() -> int:
             variant["name"]: variant["expected_tests"]
             for variant in comp["variants"]
         },
+        "test_identities_sha256": lib.test_identities_sha(comp),
         "inputs_sha256": inputs,
         "provenance_sha256": provenance,
         "oracle_outputs_sha256": oracle_outputs,

@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -196,9 +197,20 @@ def main() -> int:
         WORK / "snapshot" / "MANIFEST.sha256",
         WORK / "pins.json",
         WORK / "tests" / "test_mocked_gated.py",
+        WORK / "tests" / "test_portability_regressions.py",
     ]
     for path in required:
         require(path.is_file() and not path.is_symlink(), f"required:{path.relative_to(WORK)}")
+    for script_name in ("make_snapshot.py", "verify_snapshot.py"):
+        script_path = SCRIPTS / script_name
+        executable = False
+        if script_path.is_file() and not script_path.is_symlink():
+            executable = bool(stat.S_IMODE(script_path.stat().st_mode) & stat.S_IXUSR)
+        require(
+            executable,
+            f"executable_mode:{script_name}",
+            "tracked direct-executable script lost owner executable bit",
+        )
     for script in sorted(SCRIPTS.glob("*.py")):
         try:
             compile(script.read_text(encoding="utf-8"), str(script), "exec")
@@ -213,8 +225,6 @@ def main() -> int:
             require(False, f"python_syntax:tests/{test_script.name}", str(exc))
     pycaches = [str(p.relative_to(WORK)) for p in WORK.rglob("__pycache__")]
     require(not pycaches, "no_pycache_in_lane", ",".join(pycaches))
-    home = str(Path.home())
-    user = Path.home().name
     private_refs: list[str] = []
     for tree in ("scripts", "fixtures", "inputs", "tests"):
         for path in sorted((WORK / tree).rglob("*")):
@@ -232,7 +242,7 @@ def main() -> int:
                 private_refs.append(f"scratch-path:{rel_name}")
             if "team-session" + "-portable" in text:
                 private_refs.append(f"sibling-lane:{rel_name}")
-            if home in text or (user and user in text):
+            if lib.contains_host_identity(text):
                 private_refs.append(f"host-path:{rel_name}")
     require(
         not private_refs,
@@ -507,6 +517,23 @@ def main() -> int:
         pins.get("expected_tests")
         == {v["name"]: v["expected_tests"] for v in comp["variants"]},
         "pinned_expected_tests",
+    )
+    try:
+        _identity_records, identity_failures = lib.expected_test_identities(comp)
+        identity_sha = lib.test_identities_sha(comp)
+        identity_error = "; ".join(identity_failures[:5])
+    except Exception as exc:  # noqa: BLE001
+        identity_sha = None
+        identity_error = str(exc)
+    require(
+        identity_sha is not None and not identity_error,
+        "manifest_full_test_identities",
+        identity_error,
+    )
+    require(
+        identity_sha is not None and pins.get("test_identities_sha256") == identity_sha,
+        "pinned_test_identities_fresh",
+        f"pins={pins.get('test_identities_sha256')!r} actual={identity_sha!r}",
     )
     require(
         all(
@@ -2230,8 +2257,6 @@ def main() -> int:
     )
 
     # Evidence hygiene after writing generated files.
-    home = str(Path.home())
-    user = Path.home().name
     for path in sorted(EVIDENCE.rglob("*")):
         if not path.is_file() or path.is_symlink():
             continue
@@ -2239,7 +2264,7 @@ def main() -> int:
             text = path.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             continue
-        if home in text or (user and user in text):
+        if lib.contains_host_identity(text):
             require(False, f"evidence_sanitized:{path.relative_to(EVIDENCE)}", "host path/user leak")
 
     pycaches = [str(p.relative_to(WORK)) for p in WORK.rglob("__pycache__")]

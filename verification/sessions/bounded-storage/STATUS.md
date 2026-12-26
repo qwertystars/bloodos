@@ -41,6 +41,16 @@ VM/native test, build, QEMU/guest boot, heavy scope, or release claim exists.
   staged injection, and warm-only execution safeguards (no real compiler, VM/
   native, build, QEMU, scope, or external scratch). Regenerated
   `snapshot/MANIFEST.sha256` via owning `scripts/make_snapshot.py`.
+- Reproduced and integrated the postpublish portability/audit corrections:
+  complete exact 111 test-identity pinning (`test_identities_sha256` and exact
+  discovery set equality), closed `evidence/gated/` entry allowlist, log header
+  elapsed binding to recorded `elapsed_s`, symlinked result/base refusal,
+  filtered inherited compiler/loader/BLOODOS/PYTHON env plus pinned child `PWD`,
+  account-database host-identity privacy accepted under gate-like/synthetic HOME
+  with real host path/username negative controls still refused, and owner
+  executable-bit self-check. Added permanent mutation regressions in
+  `tests/test_portability_regressions.py`; regenerated snapshot, pins, stage,
+  evidence, and lightweight output only via owning scripts.
 
 ## Evidence
 
@@ -49,6 +59,8 @@ VM/native test, build, QEMU/guest boot, heavy scope, or release claim exists.
 - `snapshot/MANIFEST.sha256`, `pins.json`, `stage/MANIFEST.sha256`.
 - `tests/test_mocked_gated.py` (synthetic mocked controls only; no gated
   runtime evidence).
+- `tests/test_portability_regressions.py` (permanent isolated mutation and
+  negative privacy/layout controls only; no gated runtime evidence).
 
 ## Deferred (exact gated handoff)
 

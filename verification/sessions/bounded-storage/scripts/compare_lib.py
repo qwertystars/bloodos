@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import pwd
 import re
 import shutil
 import sys
@@ -91,6 +93,104 @@ def rel(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
 
 
+GENERIC_HOST_USER_NAMES = frozenset(
+    {
+        "root",
+        "home",
+        "user",
+        "users",
+        "admin",
+        "guest",
+        "test",
+        "runner",
+        "ubuntu",
+        "nobody",
+    }
+)
+
+
+def account_username() -> str:
+    """Authoritative host account name from UID database; never a HOME basename."""
+    try:
+        return pwd.getpwuid(os.getuid()).pw_name
+    except (KeyError, OSError):
+        for key in ("LOGNAME", "USER", "USERNAME"):
+            value = os.environ.get(key, "")
+            if value:
+                return value
+        try:
+            return Path.home().name
+        except (RuntimeError, KeyError):
+            return ""
+
+
+def host_username() -> str:
+    return account_username()
+
+
+def _add_home_path(homes: set[str], value: str) -> None:
+    if not value:
+        return
+    candidate = Path(value)
+    if not candidate.is_absolute():
+        return
+    for path in (candidate,):
+        text = str(path)
+        if text in ("/", "/tmp", "/var/tmp"):
+            continue
+        homes.add(text.rstrip("/") or "/")
+    try:
+        resolved = candidate.resolve()
+    except (OSError, RuntimeError):
+        resolved = None
+    if resolved is not None:
+        text = str(resolved)
+        if text not in ("/", "/tmp", "/var/tmp"):
+            homes.add(text.rstrip("/") or "/")
+
+
+def host_identity_paths() -> set[str]:
+    """Return host home paths (including aliases) forbidden in public artifacts."""
+    homes: set[str] = set()
+    try:
+        env_home = str(Path.home())
+    except (RuntimeError, KeyError):
+        env_home = ""
+    _add_home_path(homes, env_home)
+    try:
+        account_home = pwd.getpwuid(os.getuid()).pw_dir
+    except (KeyError, OSError):
+        account_home = ""
+    _add_home_path(homes, account_home)
+    return homes
+
+
+def contains_host_identity(text: str) -> bool:
+    """Detect host home paths/usernames without matching redirected HOME prose."""
+    if not isinstance(text, str) or not text:
+        return False
+    for home in host_identity_paths():
+        if home in text:
+            return True
+    user = account_username()
+    if user:
+        markers = (
+            f"/home/{user}",
+            f"/Users/{user}",
+            f"\\Users\\{user}",
+            f"~{user}",
+            f"{user}@",
+            f"USER={user}",
+            f"LOGNAME={user}",
+        )
+        if any(marker in text for marker in markers):
+            return True
+        if len(user) >= 4 and user.lower() not in GENERIC_HOST_USER_NAMES:
+            if re.search(rf"\b{re.escape(user)}\b", text):
+                return True
+    return False
+
+
 def safe_relative(rel_path: str) -> bool:
     p = Path(rel_path)
     return (
@@ -152,6 +252,60 @@ def extract_tests(text: str) -> dict[str, str]:
         end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
         result[match.group(1)] = text[start:end]
     return result
+
+
+def expected_test_identities(comp: dict) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """Return the complete pinned (variant, file, test-name) identity set."""
+    failures: list[str] = []
+    records: list[tuple[str, str, str]] = []
+    for variant in comp.get("variants", []):
+        name = str(variant.get("name", ""))
+        seen: set[tuple[str, str, str]] = set()
+        for group in variant.get("test_groups", []):
+            filename = str(group.get("file", ""))
+            expected = group.get("expected_tests")
+            required = group.get("required_test_names")
+            if (
+                not isinstance(expected, int)
+                or isinstance(expected, bool)
+                or expected <= 0
+            ):
+                failures.append(f"{name}:{filename}: invalid expected_tests")
+                expected = 0
+            if not isinstance(required, list) or not all(
+                isinstance(item, str) and item for item in required
+            ):
+                failures.append(
+                    f"{name}:{filename}: required_test_names must be a complete string list"
+                )
+                required = []
+            if len(required) != len(set(required)):
+                failures.append(f"{name}:{filename}: duplicate required_test_names")
+            if len(required) != expected:
+                failures.append(
+                    f"{name}:{filename}: required_test_names count {len(required)} != expected {expected}"
+                )
+            for item in required:
+                key = (name, filename, item)
+                if key in seen:
+                    failures.append(f"{name}:{filename}: duplicate test identity {item!r}")
+                seen.add(key)
+                records.append(key)
+    if len(records) != len(set(records)):
+        failures.append("duplicate test identities in comparison manifest")
+    return sorted(records), failures
+
+
+def test_identities_sha(comp: dict) -> str:
+    records, failures = expected_test_identities(comp)
+    if failures:
+        raise ValueError("; ".join(failures[:5]))
+    payload = json.dumps(
+        [[variant, filename, test] for variant, filename, test in records],
+        ensure_ascii=True,
+        separators=(",", ":"),
+    )
+    return sha256_bytes(payload.encode("utf-8"))
 
 
 def parse_counts(text: str) -> dict[str, int] | None:
@@ -535,7 +689,8 @@ def verify_stage(comp: dict | None = None, stage_root: Path = STAGE) -> list[str
 
 def expected_test_inventory(comp: dict | None = None, stage_root: Path = STAGE) -> tuple[dict, list[str]]:
     comp = load_manifest() if comp is None else comp
-    failures: list[str] = []
+    _identity_records, identity_failures = expected_test_identities(comp)
+    failures: list[str] = list(identity_failures)
     inventory: dict[str, dict] = {}
     for variant in comp["variants"]:
         name = variant["name"]
@@ -554,13 +709,18 @@ def expected_test_inventory(comp: dict | None = None, stage_root: Path = STAGE) 
             if names is None:
                 failures.append(f"{name}: missing test group file {filename}")
                 names = []
+            required_names = group.get("required_test_names")
+            if not isinstance(required_names, list):
+                required_names = []
             if len(names) != group["expected_tests"]:
                 failures.append(
                     f"{name}:{filename}: discovered {len(names)} tests, expected {group['expected_tests']}"
                 )
-            for required in group.get("required_test_names", []):
+            for required in required_names:
                 if required not in names:
                     failures.append(f"{name}:{filename}: missing discovered test {required!r}")
+            for extra in sorted(set(names) - set(required_names)):
+                failures.append(f"{name}:{filename}: unexpected discovered test {extra!r}")
             all_names.extend(names)
             group_report[filename] = {
                 "count": len(names),
@@ -575,11 +735,9 @@ def expected_test_inventory(comp: dict | None = None, stage_root: Path = STAGE) 
             failures.append(
                 f"{name}: total discovered tests {len(all_names)} != expected {variant['expected_tests']}"
             )
-        if len(all_names) != len(set((name, n) for n in all_names)):
-            # duplicate bare test names across files are reported deterministically
+        if len(all_names) != len(set(all_names)):
             duplicates = sorted({n for n in all_names if all_names.count(n) > 1})
-            if duplicates:
-                failures.append(f"{name}: duplicate test names {duplicates}")
+            failures.append(f"{name}: duplicate test names {duplicates}")
         inventory[name] = {
             "expected_total": variant["expected_tests"],
             "discovered_total": len(all_names),
@@ -769,10 +927,7 @@ def _safe_log_label(value) -> bool:
         return False
     if value.startswith(".bloodos/private"):
         return False
-    if str(Path.home()) in value:
-        return False
-    user = Path.home().name
-    if user and user in value:
+    if contains_host_identity(value):
         return False
     return True
 
@@ -969,14 +1124,46 @@ def validate_log_files(
         return [
             "unsafe_result_layout: evidence base must stay inside verification/sessions/bounded-storage"
         ]
+    work_abs = Path(os.path.abspath(WORK))
+    base_abs = Path(os.path.abspath(base))
+    try:
+        rel_base = base_abs.relative_to(work_abs)
+    except ValueError:
+        return [
+            "unsafe_result_layout: evidence base must stay inside verification/sessions/bounded-storage"
+        ]
+    cursor = work_abs
+    for part in rel_base.parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            return ["unsafe_result_layout: result evidence base contains a symlink"]
+    gated_dir = results_path.parent
+    evidence_dir = results_path.parents[1]
+    if (
+        results_path.is_symlink()
+        or base.is_symlink()
+        or evidence_dir.is_symlink()
+        or gated_dir.is_symlink()
+    ):
+        return ["unsafe_result_layout: result evidence/gated directory is a symlink"]
+    expected_entries = {"results.json"} | {
+        Path(expected_log_label(variant["name"], command)).name
+        for variant in comp["variants"]
+        for command in REQUIRED_COMMANDS
+    }
+    try:
+        actual_entries = sorted(path.name for path in gated_dir.iterdir())
+    except OSError:
+        return ["unsafe_result_layout: cannot list result gated directory"]
+    extra_entries = [name for name in actual_entries if name not in expected_entries]
+    if extra_entries:
+        refusals.append(f"unexpected_log_entry: {', '.join(extra_entries[:5])}")
     variants = doc.get("variants")
     if not isinstance(variants, dict):
         return ["missing_variant: variants object missing"]
     compiler = doc.get("compiler")
     compiler_sha = compiler.get("sha256") if isinstance(compiler, dict) else None
     stage_sha = doc.get("stage_manifest_sha256")
-    home = str(Path.home())
-    user = Path.home().name
     for variant in comp["variants"]:
         name = variant["name"]
         record = variants.get(name)
@@ -1020,7 +1207,7 @@ def validate_log_files(
             except UnicodeDecodeError:
                 refusals.append(f"malformed_log: {name}/{command} not utf-8")
                 continue
-            if home and home in text or (user and user in text):
+            if contains_host_identity(text):
                 refusals.append(f"unsafe_log_content: {name}/{command} host path/user leak")
             prefix = f"{LOG_HEADER_START}\n"
             if not text.startswith(prefix):
@@ -1048,12 +1235,23 @@ def validate_log_files(
                 refusals.append(f"log_header_mismatch: {name}/{command} unexpected header lines")
             exit_lines = [line for line in header_lines if line.startswith("exit=")]
             exit_match = (
-                re.fullmatch(r"exit=(-?\d+) elapsed_s=\d+\.\d+", exit_lines[0])
+                re.fullmatch(r"exit=(-?\d+) elapsed_s=(\d+\.\d+)", exit_lines[0])
                 if len(exit_lines) == 1
                 else None
             )
             if exit_match is None or int(exit_match.group(1)) != cmd.get("exit"):
                 refusals.append(f"log_exit_mismatch: {name}/{command}")
+            if exit_match is not None:
+                recorded_elapsed = cmd.get("elapsed_s")
+                if (
+                    isinstance(recorded_elapsed, (int, float))
+                    and not isinstance(recorded_elapsed, bool)
+                ):
+                    header_elapsed = float(exit_match.group(2))
+                    if abs(header_elapsed - float(recorded_elapsed)) > 0.006:
+                        refusals.append(
+                            f"log_elapsed_mismatch: {name}/{command}"
+                        )
             if (LOG_STDERR_MARK + "\n") not in text:
                 refusals.append(f"malformed_log: {name}/{command} missing stderr marker")
             has_trunc_marker = "... [truncated " in text
