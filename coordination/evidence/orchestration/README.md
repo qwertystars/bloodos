@@ -81,7 +81,11 @@ independent static recheck at `verification/boot/serial-guest-v1/` adds no suite
 and remains outside profiles; the
 additive `toolchain/guest-decoder-v1/` static overlay adds no orchestration
 suite either and its deferred gated runner remains outside profiles and heavy
-runs stay deferred.
+runs stay deferred. The additive `boot/task-guest-v1/` lightweight scheduler/IPC
+overlay also adds no orchestration suite; its host-static runner stays
+lightweight/outside heavy orchestration and only the existing `boot` preserve
+path covers its files until an authorized fresh gated rerun is separately
+published.
 Suites requiring downloaded `.deb` payloads (`elf-model`, `compatibility-tests`,
 `verification-compatibility`) require `hydrated:compatibility/debs.lock.json`;
 on a public checkout without hydrated payloads they are `blocked`, never passed
@@ -155,7 +159,9 @@ or silently skipped.
   independent static recheck at `verification/boot/serial-guest-v1/` is outside
   preserve profiles, and
   the additive `toolchain/guest-decoder-v1/` static package is covered only via
-  the existing `toolchain` preserve-path hash with no added suite or gated run.
+  the existing `toolchain` preserve-path hash with no added suite or gated run;
+  the additive `boot/task-guest-v1/` static package is likewise covered only via
+  the existing `boot` preserve-path hash with no added suite or heavy run.
 - `historical-opt-in-diagnostics.json` / `.log` — preserved earlier v1.1.0
   snapshot (`2026-12-26T09:26:53Z`, 5 failures), kept only as historical
   evidence. Updated ELF `RECHECK.md` attributes the old `elf-model` failure to

@@ -266,6 +266,19 @@ The validator is stdlib-only, offline, and read-only. It checks:
   with prior scratch runtime attempt4 staged sources, not a rerun,
   independent review, compiler build, boot, or release claim; its deferred
   gated runner and open decoder scope limits remain under `RC-BOOT-DECODER-01`.
+  The additive opt-in [`boot/task-guest-v1/`](../boot/task-guest-v1/README.md)
+  overlay (not auto-applied; preserved v3/v2/legacy pins/artifacts unchanged)
+  records lightweight host-static scheduler/IPC staging/parity/tamper checks,
+  exact six-file parity with the published guest-decoder strict sources, and
+  reconciled frozen self-run team-task-runtime QEMU evidence: exit:179 x3 guest
+  status 89 bucket 12800 B bounds 12289..12800 B, guard exit:135, empty stderr,
+  strict runtime emitter `765879c1…` distinct from recorded-only relaxed
+  `b8b3663b…`; the 50-event/78-assertion oracle is host-static model output,
+  not a QEMU event trace, and conservative static stack remains `UNKNOWN`
+  (`full_stack_safety_pass=false`). Fresh gated rerun, independent review,
+  boot/kernel integration and remaining decoder/stack limits stay open under
+  `RC-BOOT-TASK-01` without booted-OS, enforcement, security, stack-safety,
+  hardware, or release claim.
   Temporary Blood
   seed/host toolchain remains tracked in
   [`temporary-dependencies.json`](temporary-dependencies.json).
@@ -361,10 +374,13 @@ default-enabled; published `verification/serial` model evidence at `8ab3163` is
 outside orchestration preserve profiles and cold work is excluded. The
 standalone `boot/serial-guest-v1/` overlay adds no orchestration suite, and its
 independent static recheck under `verification/boot/serial-guest-v1/` is
-likewise outside orchestration/profile coverage. The
-additive `toolchain/guest-decoder-v1/` static overlay also adds no orchestration
-suite; its deferred `gated_repro.sh` runner remains outside orchestration and
-heavy execution stays deferred. Structured introspection F1-F3/R1-R4
+likewise outside orchestration/profile coverage. The additive
+`toolchain/guest-decoder-v1/` static overlay also adds no orchestration suite;
+its deferred `gated_repro.sh` runner remains outside orchestration and heavy
+execution stays deferred. The additive `boot/task-guest-v1/` lightweight
+scheduler/IPC overlay adds no orchestration suite; it is covered only via the
+existing `boot` preserve-path hash with no heavy run, and its fresh gated rerun
+remains outside this publication under `RC-BOOT-TASK-01`. Structured introspection F1-F3/R1-R4
 implementation and scope rechecks are independently verified closed at host
 policy-model scope under `RC-COMP-INTRO-01`, while historical probes/reports
 remain preserved and superseded expectations are not claimed green. Evidence,
@@ -393,7 +409,8 @@ the mandatory gate (none were run for this update).
    and the referenced frozen evidence (boot v2/v3 pins+review, serial component
    lane, standalone `boot/serial-guest-v1/` overlay, independent
    `verification/boot/serial-guest-v1/` static recheck, additive
-   `toolchain/guest-decoder-v1/` static overlay, frozen evaluation
+   `toolchain/guest-decoder-v1/` static overlay, additive portable
+   `boot/task-guest-v1/` task overlay, frozen evaluation
    results/V2+V3 handoffs/schema, and manifests). Do not stage `.bloodos/`,
    unrelated concurrent untracked overlays, ongoing cold-provisioning work, or
    superseded failed evaluation attempt directories; published `verification/serial`

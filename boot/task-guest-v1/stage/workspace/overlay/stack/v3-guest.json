@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "bloodos-v3-guest-normal-stack",
+  "provenance": {
+    "pinned_artifacts": "boot/out/v3/SHA256SUMS (sha256 321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790)",
+    "boot_review": "verification/boot/v3/REPORT.md (TSS64 RSP0 0x2004ff0 / IST1 0x2013ff0; absent guards 0x2000000 and 0x200f000)",
+    "layout_specs": [
+      "boot/hardening-specs/01-full-wx-page-permissions.md",
+      "boot/hardening-specs/02-exception-stack-safe-faults.md",
+      "boot/hardening-specs/04-qemu-controls.md"
+    ],
+    "notes": "Normal stack mapped [0x2001000,0x2005000), absent guard below [0x2000000,0x2001000). TSS64 RSP0=0x2004ff0; the boot trampoline call pushes an 8-byte return address so the payload entry RSP is 0x2004fe8. Exception guard/stack [0x200f000,0x2014000) is recorded as reserved for the exception path and does not overlap the normal stack."
+  },
+  "stack_mapped": ["0x02001000", "0x02005000"],
+  "entry_rsp": "0x02004fe8",
+  "rsp0": "0x02004ff0",
+  "guard_ranges": [
+    ["0x02000000", "0x02001000"],
+    ["0x0200f000", "0x02010000"]
+  ],
+  "reserved_ranges": [
+    ["0x02005000", "0x02006000"],
+    ["0x0200f000", "0x02014000"]
+  ]
+}

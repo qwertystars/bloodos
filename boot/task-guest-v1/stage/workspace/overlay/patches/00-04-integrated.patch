@@ -1,0 +1,1322 @@
+--- a/toolchain/boot_emit/main.blood
++++ b/toolchain/boot_emit/main.blood
+@@ -146,6 +146,25 @@
+     }
+ }
+ 
++/// Read one little-endian u64 from a non-executable, file-backed payload segment at `addr`.
++/// Used only to resolve canonical `ff 15 disp32` RIP-relative indirect call slots to explicit
++/// target addresses for instruction-boundary validation.
++priv fn payload_u64_at(pay: [u8], segs: Vec<Segment>, addr: u64) -> (u64, bool) {
++    for i in 0..segs.len() {
++        let s = segs[i]
++        if (s.flags & PF_X) == 0u32 && addr >= s.vaddr && addr < s.vaddr + s.size {
++            let off: u64 = addr - s.vaddr
++            if off <= s.size && s.size - off >= 8u64 {
++                let at: u64 = s.file_off + off
++                if at <= pay.len() && pay.len() - at >= 8u64 {
++                    return (std.bytes.load_u64_le(pay, at), true)
++                }
++            }
++        }
++    }
++    (0u64, false)
++}
++
+ priv fn parse_payload(pay: [u8]) -> Payload fails { EmitError } {
+     let n: u64 = pay.len();
+     if n > MAX_PAYLOAD_BYTES {
+@@ -276,15 +295,95 @@
+     if !main_ok || !main_exec || main_addr < entry + 23u64 || (main_addr % 16u64) != 0u64 {
+         fail EmitError { reason: "payload main $main_addr is not an aligned executable target after the start stub" }
+     }
+-    // Freestanding guest invariant: no Linux syscall opcode anywhere in executable segments.
+-    for i in 0..segs.len() {
+-        let s = segs[i];
+-        if (s.flags & PF_X) != 0u32 {
+-            for k in 0..s.size {
+-                if k + 1u64 < s.size && pay[s.file_off + k] == 0x0fu8 && pay[s.file_off + k + 1u64] == 0x05u8 {
+-                    fail EmitError { reason: "payload executable segment contains a Linux syscall opcode" }
+-                }
+-            }
++    // Freestanding guest invariant: decode every executable instruction linearly instead of
++    // scanning raw bytes. Opcode bytes inside immediates/displacements are data; actual
++    // syscall instructions, ambiguous/invalid/unsupported/truncated encodings, indirect
++    // jumps, and direct/canonical indirect call targets outside decoded instruction
++    // boundaries are rejected fail-closed.
++    let all_starts: Vec<u64> = Vec.new()
++    let all_targets: Vec<u64> = Vec.new()
++    let indirect_slots: Vec<u64> = Vec.new()
++    let have_last: bool = false
++    let last_va: u64 = 0u64
++    let scanned: u64 = 0u64
++    while scanned < segs.len() {
++        let chosen: u64 = 0u64
++        let chosen_va: u64 = 0u64
++        let found: bool = false
++        for i in 0..segs.len() {
++            let s = segs[i]
++            if (s.flags & PF_X) != 0u32 && (!have_last || s.vaddr > last_va)
++                && (!found || s.vaddr < chosen_va) {
++                chosen = i
++                chosen_va = s.vaddr
++                found = true
++            }
++        }
++        if !found { break }
++        let s = segs[chosen]
++        let code: [u8] = pay[s.file_off..s.file_off + s.size]
++        let scan: x86.SegmentScan = x86.scan_segment(code, s.vaddr)
++        if scan.error is .Syscall {
++            fail EmitError {
++                reason: "payload executable segment contains a Linux syscall opcode at ${scan.at_va}"
++            }
++        }
++        if scan.error is .Ambiguous66 {
++            fail EmitError {
++                reason: "payload executable segment contains an ambiguous 66-prefixed near branch (unsupported instruction) at ${scan.at_va}"
++            }
++        }
++        if scan.error is .InvalidForm {
++            fail EmitError {
++                reason: "payload executable segment contains an invalid instruction form (unsupported instruction) at ${scan.at_va}"
++            }
++        }
++        if scan.error is .IndirectBranch {
++            fail EmitError {
++                reason: "payload executable segment contains an unsupported indirect branch at ${scan.at_va}"
++            }
++        }
++        if scan.error is .Unsupported {
++            fail EmitError {
++                reason: "payload executable segment contains an unsupported instruction at ${scan.at_va}"
++            }
++        }
++        if scan.error is .Truncated {
++            fail EmitError {
++                reason: "payload executable segment contains a truncated instruction at ${scan.at_va}"
++            }
++        }
++        if scan.error is .TooLong {
++            fail EmitError {
++                reason: "payload executable segment contains an overlong instruction at ${scan.at_va}"
++            }
++        }
++        if scan.error is .BranchTarget {
++            fail EmitError {
++                reason: "payload executable direct branch target ${scan.target} is not an instruction boundary"
++            }
++        }
++        for k in 0..scan.boundaries.len() { all_starts.push(scan.boundaries[k]) }
++        for k in 0..scan.direct_targets.len() { all_targets.push(scan.direct_targets[k]) }
++        for k in 0..scan.indirect_slots.len() { indirect_slots.push(scan.indirect_slots[k]) }
++        have_last = true
++        last_va = chosen_va
++        scanned = scanned + 1u64
++    }
++    for k in 0..indirect_slots.len() {
++        let slot: u64 = indirect_slots[k]
++        let (resolved, resolved_ok) = payload_u64_at(pay, segs, slot)
++        if !resolved_ok {
++            fail EmitError {
++                reason: "payload executable indirect call target slot ${slot} is not file-backed in a non-executable segment"
++            }
++        }
++        all_targets.push(resolved)
++    }
++    let target_scan: x86.ExecScan = x86.validate_targets(all_starts, all_targets)
++    if target_scan.error is .BranchTarget {
++        fail EmitError {
++            reason: "payload executable direct/indirect call target ${target_scan.target} is not an instruction boundary"
+         }
+     }
+     Payload { entry, main_addr, segs }
+--- /dev/null
++++ b/toolchain/boot_emit/x86.blood
+@@ -0,0 +1,454 @@
++/// Strict x86-64 executable-code decoder for the freestanding boot emitter.
++///
++/// The scanner walks every executable segment instruction by instruction so `0f 05` bytes
++/// inside immediates or displacements are data, not syscalls. It tracks legacy prefixes and
++/// REX, ModRM/SIB/displacement widths, and immediate widths, rejects unsupported/truncated/
++/// overlong instructions, rejects actual `syscall` instructions, and checks every direct
++/// branch/call target against the decoded instruction-boundary set (so a branch cannot land
++/// inside an immediate or displacement that contains embedded syscall bytes).
++///
++/// This intentionally supports the integer/control-flow and baseline scalar SSE encodings
++/// emitted by the direct x64 backend, plus fixed fixture/probe instructions. VEX/EVEX/XOP,
++/// 3DNow, and unknown opcode maps fail closed instead of being skipped.
++namespace x86;
++
++@derive(Copy, Eq, Show)
++pub enum DecodeError {
++    Ok,
++    Unsupported,
++    InvalidForm,
++    Ambiguous66,
++    IndirectBranch,
++    Truncated,
++    TooLong,
++}
++
++@derive(Copy)
++pub struct DecodedInstruction {
++    pub len: u64,
++    pub opcode: u16,
++    /// 0 = none, 1 = direct rel8, 2 = direct rel32,
++    /// 3 = canonical RIP-relative indirect call slot (`ff 15 disp32`).
++    pub branch_kind: u8,
++    /// Sign-extended displacement in two's-complement u64 form.
++    pub branch_disp: u64,
++    pub error: DecodeError,
++}
++
++@derive(Copy, Eq, Show)
++pub enum ScanError {
++    Ok,
++    Unsupported,
++    InvalidForm,
++    Ambiguous66,
++    IndirectBranch,
++    Truncated,
++    TooLong,
++    Syscall,
++    BranchTarget,
++    UnresolvedIndirect,
++}
++
++@derive(Copy)
++pub struct ExecScan {
++    pub error: ScanError,
++    pub at_va: u64,
++    pub target: u64,
++    pub instructions: u64,
++}
++
++/// One linearly decoded executable segment, including decoded instruction-boundary
++/// addresses and direct/indirect-call target references for global validation.
++pub struct SegmentScan {
++    pub error: ScanError,
++    pub at_va: u64,
++    pub target: u64,
++    pub instructions: u64,
++    pub boundaries: Vec<u64>,
++    pub direct_targets: Vec<u64>,
++    pub indirect_slots: Vec<u64>,
++}
++
++priv const MAX_INSTR_LEN: u64 = 15u64;
++
++// Legacy prefix / REX LUT. Bits: 1=other legacy, 2=66, 4=F2, 8=F3, 16=67,
++// 32=REX, 64=REX.W. A later legacy prefix clears an earlier REX.W.
++priv const PREFIX_LUT: [u8; 256] = [
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8,
++    32u8, 32u8, 32u8, 32u8, 32u8, 32u8, 32u8, 32u8, 96u8, 96u8, 96u8, 96u8, 96u8, 96u8, 96u8, 96u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 1u8, 1u8, 2u8, 16u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++    1u8, 0u8, 4u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8,
++]
++
++// One-byte opcode length tags:
++// 0=unsupported, 1..5=fixed total length, 6=opcode+imm16/32, 7=moffs (addr32?5:9),
++// 8=B8..BF imm (REX.W?10 : op16?4 : 6), 9=ModRM, 10=ModRM+imm8,
++// 11=ModRM+imm16/32, 12=F6 group, 13=F7 group, 14=0F escape, 19=x87 ModRM,
++// 20=8F POP r/m64 /0 group. C4/C5 (VEX) and 62 (EVEX) are forced to 0 so
++// unsupported vector encodings fail closed instead of being guessed.
++priv const OP1_LUT: [u8; 256] = [
++    9u8, 9u8, 9u8, 9u8, 2u8, 6u8, 0u8, 0u8, 9u8, 9u8, 9u8, 9u8, 2u8, 6u8, 0u8, 14u8,
++    9u8, 9u8, 9u8, 9u8, 2u8, 6u8, 0u8, 0u8, 9u8, 9u8, 9u8, 9u8, 2u8, 6u8, 0u8, 0u8,
++    9u8, 9u8, 9u8, 9u8, 2u8, 6u8, 9u8, 0u8, 9u8, 9u8, 9u8, 9u8, 2u8, 6u8, 9u8, 0u8,
++    9u8, 9u8, 9u8, 9u8, 2u8, 6u8, 9u8, 0u8, 9u8, 9u8, 9u8, 9u8, 2u8, 6u8, 9u8, 0u8,
++    9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8,
++    1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8,
++    0u8, 0u8, 0u8, 9u8, 9u8, 9u8, 9u8, 9u8, 6u8, 11u8, 2u8, 10u8, 1u8, 1u8, 1u8, 1u8,
++    2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8,
++    10u8, 11u8, 0u8, 10u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 9u8, 20u8,
++    1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 0u8, 1u8, 1u8, 1u8, 1u8, 1u8,
++    7u8, 7u8, 7u8, 7u8, 1u8, 1u8, 1u8, 1u8, 2u8, 6u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8,
++    2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8, 8u8,
++    10u8, 10u8, 3u8, 1u8, 0u8, 0u8, 10u8, 11u8, 4u8, 1u8, 3u8, 1u8, 1u8, 2u8, 0u8, 1u8,
++    9u8, 9u8, 9u8, 9u8, 0u8, 0u8, 0u8, 1u8, 9u8, 9u8, 9u8, 19u8, 9u8, 19u8, 9u8, 19u8,
++    2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 2u8, 5u8, 5u8, 0u8, 2u8, 1u8, 1u8, 1u8, 1u8,
++    9u8, 1u8, 9u8, 9u8, 1u8, 1u8, 12u8, 13u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 9u8, 9u8,
++]
++
++// ModRM shape LUT indexed by ((m >> 3) & 0x18) | (m & 7). 0 means ModRM+SIB+disp32.
++priv const MODRM_LUT: [u8; 32] = [
++    1u8, 1u8, 1u8, 1u8, 0u8, 5u8, 1u8, 1u8, 2u8, 2u8, 2u8, 2u8, 3u8, 2u8, 2u8, 2u8,
++    5u8, 5u8, 5u8, 5u8, 6u8, 5u8, 5u8, 5u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8, 1u8,
++]
++
++/// The bytes implied by a ModRM byte at `at`: ModRM + optional SIB + displacement.
++/// Returns 0 when the encoding is truncated inside ModRM/SIB.
++@inline(always) @overflow(wrap)
++pub fn modrm_bytes(code: [u8], at: u64) -> u64 {
++    if at >= code.len { return 0u64 }
++    let m: u8 = code[at]
++    let v: u8 = MODRM_LUT[(((m >> 3u8) & 0x18u8) | (m & 7u8)).to_u64()]
++    if v != 0u8 {
++        if (m & 7u8) == 4u8 && m < 0xC0u8 && at + 1u64 >= code.len { return 0u64 }
++        return v.to_u64()
++    }
++    if at + 1u64 >= code.len { return 0u64 }
++    if (code[at + 1u64] & 7u8) == 5u8 { 6u64 } else { 2u64 }
++}
++
++/// Strict two-byte `0F` opcode tag. 0=unsupported; 1=ModRM; 2=ModRM+imm8;
++/// 3=fixed 2-byte; 4=fixed rel32 branch (6-byte instruction). Only instruction families the
++/// emitter accepts are listed; unknown/privileged/vector maps fail closed.
++priv fn op2_tag(op: u8) -> u8 {
++    if op == 0x05u8 || op == 0x0bu8 || (op >= 0xc8u8 && op <= 0xcfu8) {
++        return 3u8
++    }
++    if op >= 0x80u8 && op <= 0x8fu8 { return 4u8 }
++    if (op >= 0x10u8 && op <= 0x17u8)
++        || op == 0x1fu8
++        || (op >= 0x28u8 && op <= 0x2fu8)
++        || (op >= 0x40u8 && op <= 0x4fu8)
++        || (op >= 0x50u8 && op <= 0x5fu8)
++        || op == 0x6eu8 || op == 0x6fu8 || op == 0x7eu8 || op == 0x7fu8
++        || (op >= 0x90u8 && op <= 0x9fu8)
++        || op == 0xa3u8 || op == 0xa5u8 || op == 0xabu8 || op == 0xadu8 || op == 0xaeu8 || op == 0xafu8
++        || op == 0xb0u8 || op == 0xb1u8 || op == 0xb3u8 || op == 0xb6u8 || op == 0xb7u8
++        || op == 0xbbu8 || op == 0xbcu8 || op == 0xbdu8
++        || op == 0xbeu8 || op == 0xbfu8 || op == 0xc0u8 || op == 0xc1u8 {
++        return 1u8
++    }
++    if (op >= 0x70u8 && op <= 0x73u8)
++        || op == 0xa4u8 || op == 0xacu8
++        || op == 0xbau8
++        || op == 0xc2u8 || op == 0xc4u8 || op == 0xc5u8 || op == 0xc6u8 {
++        return 2u8
++    }
++    0u8
++}
++
++priv fn decode_fail(error: DecodeError, opcode: u16) -> DecodedInstruction {
++    DecodedInstruction {
++        len: 0u64,
++        opcode,
++        branch_kind: 0u8,
++        branch_disp: 0u64,
++        error,
++    }
++}
++
++priv fn sign_extend8(v: u8) -> u64 {
++    if v >= 0x80u8 { 0xffffffffffffff00u64 | v.to_u64() } else { v.to_u64() }
++}
++
++priv fn sign_extend32(v: u32) -> u64 {
++    if (v & 0x80000000u32) != 0u32 { 0xffffffff00000000u64 | v.to_u64() } else { v.to_u64() }
++}
++
++/// Decode exactly one instruction at `at` in `code` (which should be the executable segment).
++/// Malformed/truncated/unsupported/ambiguous encodings return `len = 0` and a non-Ok error.
++@inline(always) @overflow(wrap)
++pub fn decode_instruction(code: [u8], at: u64) -> DecodedInstruction {
++    if at >= code.len { return decode_fail(.Truncated, 0u16) }
++    let rem: u64 = code.len - at
++    let p: u64 = at
++    let pflags: u8 = 0u8
++    let op: u8 = 0u8
++    loop {
++        if p >= code.len { return decode_fail(.Truncated, 0u16) }
++        if p - at >= MAX_INSTR_LEN { return decode_fail(.TooLong, 0u16) }
++        op = code[p]
++        let pf: u8 = PREFIX_LUT[op.to_u64()]
++        if pf == 0u8 { break }
++        let add: u8 = if (pf & 32u8) != 0u8 { pf & 64u8 } else { pf }
++        pflags = (pflags & 0xBFu8) | add
++        p = p + 1u64
++    }
++    let prefix: u64 = p - at
++    let tag: u8 = OP1_LUT[op.to_u64()]
++    if tag == 0u8 { return decode_fail(.Unsupported, op.to_u16()) }
++    let op16: bool = (pflags & 66u8) == 2u8
++    let op2: u8 = 0u8
++    let opcode: u16 = if tag == 14u8 { 0x0f00u16 } else { op.to_u16() }
++    let body: u64 = 0u64
++    let has_modrm: bool = false
++    let modrm_at: u64 = 0u64
++    let modrm_val: u8 = 0u8
++    let modrm_reg: u8 = 0u8
++    if tag == 14u8 {
++        if p + 1u64 >= code.len { return decode_fail(.Truncated, 0x0f00u16) }
++        op2 = code[p + 1u64]
++        opcode = 0x0f00u16 | op2.to_u16()
++        let k: u8 = op2_tag(op2)
++        if k == 0u8 { return decode_fail(.Unsupported, opcode) }
++        if k == 3u8 {
++            body = 2u64
++        } else if k == 4u8 {
++            body = 6u64
++        } else {
++            let m: u64 = modrm_bytes(code, p + 2u64)
++            if m == 0u64 { return decode_fail(.Truncated, opcode) }
++            modrm_at = p + 2u64
++            modrm_val = code[modrm_at]
++            modrm_reg = (modrm_val >> 3u8) & 7u8
++            has_modrm = true
++            body = 2u64 + m + (if k == 2u8 { 1u64 } else { 0u64 })
++        }
++    } else if (tag >= 9u8 && tag <= 13u8) || tag == 19u8 || tag == 20u8 {
++        let m: u64 = modrm_bytes(code, p + 1u64)
++        if m == 0u64 { return decode_fail(.Truncated, opcode) }
++        modrm_at = p + 1u64
++        modrm_val = code[modrm_at]
++        modrm_reg = (modrm_val >> 3u8) & 7u8
++        has_modrm = true
++        let imm: u64 = if tag == 9u8 || tag == 19u8 || tag == 20u8 { 0u64 }
++            else if tag == 10u8 { 1u64 }
++            else if tag == 11u8 { if op16 { 2u64 } else { 4u64 } }
++            else if modrm_reg <= 1u8 {
++                if tag == 12u8 { 1u64 } else if op16 { 2u64 } else { 4u64 }
++            } else { 0u64 }
++        body = 1u64 + m + imm
++    } else if tag <= 5u8 {
++        body = tag.to_u64()
++    } else if tag == 6u8 {
++        body = if op16 { 3u64 } else { 5u64 }
++    } else if tag == 7u8 {
++        body = if (pflags & 16u8) != 0u8 { 5u64 } else { 9u64 }
++    } else if tag == 8u8 {
++        body = if (pflags & 64u8) != 0u8 { 9u64 } else if op16 { 3u64 } else { 5u64 }
++    } else {
++        return decode_fail(.Unsupported, opcode)
++    }
++    let total: u64 = prefix + body
++    if total > MAX_INSTR_LEN { return decode_fail(.TooLong, opcode) }
++    if total > rem { return decode_fail(.Truncated, opcode) }
++
++    // ModRM/group form validation: fail closed for invalid/reserved forms rather than
++    // accepting every ModRM byte. 8F is POP r/m64 only for /0; XOP/reserved groups reject.
++    if has_modrm {
++        if tag == 14u8 {
++            if op2 == 0x1fu8 && modrm_reg != 0u8 { return decode_fail(.InvalidForm, opcode) }
++            if op2 == 0xbau8 && modrm_reg < 4u8 { return decode_fail(.InvalidForm, opcode) }
++        } else {
++            if op == 0x8du8 && modrm_val >= 0xc0u8 { return decode_fail(.InvalidForm, opcode) }
++            if op == 0x8fu8 && modrm_reg != 0u8 { return decode_fail(.InvalidForm, opcode) }
++            if (op == 0xc6u8 || op == 0xc7u8) && modrm_reg != 0u8 { return decode_fail(.InvalidForm, opcode) }
++            if op == 0xfeu8 && modrm_reg > 1u8 { return decode_fail(.InvalidForm, opcode) }
++            if op == 0xffu8 {
++                if modrm_reg == 4u8 || modrm_reg == 5u8 { return decode_fail(.IndirectBranch, opcode) }
++                if modrm_reg == 2u8 {
++                    // Canonical compiler GOT form is plain RIP-relative `ff 15 disp32`.
++                    // Any legacy prefix changes addressing/operand/branch semantics
++                    // (67 -> EIP-relative, segment overrides -> base, 66 -> callw, F0/F2/F3),
++                    // so reject it fail-closed. REX-only prefixes preserve RIP-relative here.
++                    if modrm_val != 0x15u8 || (pflags & 0x1fu8) != 0u8 {
++                        return decode_fail(.IndirectBranch, opcode)
++                    }
++                } else if modrm_reg != 0u8 && modrm_reg != 1u8 && modrm_reg != 6u8 {
++                    return decode_fail(.Unsupported, opcode)
++                }
++            }
++        }
++    }
++
++    // 66-prefixed near rel branches have vendor-dependent rel16/rel32 boundaries (Intel
++    // ignores 66 on near branches; AMD/binutils decode rel16). Reject them as ambiguous.
++    if tag == 14u8 {
++        if op2 >= 0x80u8 && op2 <= 0x8fu8 && (pflags & 2u8) != 0u8 {
++            return decode_fail(.Ambiguous66, opcode)
++        }
++    } else if (op == 0xe8u8 || op == 0xe9u8) && (pflags & 2u8) != 0u8 {
++        return decode_fail(.Ambiguous66, opcode)
++    }
++    // Canonical C3 near return only; ret imm16 and far returns are unsupported forms.
++    if op == 0xc2u8 || op == 0xcau8 || op == 0xcbu8 || op == 0xcfu8 {
++        return decode_fail(.Unsupported, opcode)
++    }
++
++    let branch_kind: u8 = 0u8
++    let branch_disp: u64 = 0u64
++    if tag == 14u8 {
++        if op2 >= 0x80u8 && op2 <= 0x8fu8 {
++            branch_kind = 2u8
++            branch_disp = sign_extend32(std.bytes.load_u32_le(code, p + 2u64))
++        }
++    } else if op == 0xe8u8 || op == 0xe9u8 {
++        branch_kind = 2u8
++        branch_disp = sign_extend32(std.bytes.load_u32_le(code, p + 1u64))
++    } else if op == 0xebu8 || (op >= 0x70u8 && op <= 0x7fu8)
++        || (op >= 0xe0u8 && op <= 0xe3u8) {
++        branch_kind = 1u8
++        branch_disp = sign_extend8(code[p + 1u64])
++    } else if op == 0xffu8 && modrm_val == 0x15u8 {
++        branch_kind = 3u8
++        branch_disp = sign_extend32(std.bytes.load_u32_le(code, modrm_at + 1u64))
++    }
++    DecodedInstruction {
++        len: total,
++        opcode,
++        branch_kind,
++        branch_disp,
++        error: .Ok,
++    }
++}
++
++@overflow(wrap)
++priv fn boundary_found(starts: Vec<u64>, target: u64) -> bool {
++    let lo: u64 = 0u64
++    let hi: u64 = starts.len()
++    while lo < hi {
++        let mid: u64 = lo + (hi - lo) / 2u64
++        let cur: u64 = starts[mid]
++        if target == cur {
++            return true
++        }
++        if target < cur {
++            hi = mid
++        } else {
++            lo = mid + 1u64
++        }
++    }
++    false
++}
++
++priv fn segment_fail(error: ScanError, at_va: u64, target: u64, instructions: u64) -> SegmentScan {
++    SegmentScan {
++        error,
++        at_va,
++        target,
++        instructions,
++        boundaries: Vec.new(),
++        direct_targets: Vec.new(),
++        indirect_slots: Vec.new(),
++    }
++}
++
++/// Linear-decode one executable segment and collect instruction-boundary and branch-reference
++/// addresses. Does not resolve cross-segment target membership; the caller validates all
++/// executable segments together with [[validate_targets]].
++@overflow(wrap)
++pub fn scan_segment(code: [u8], start_va: u64) -> SegmentScan {
++    let boundaries: Vec<u64> = Vec.new()
++    let direct_targets: Vec<u64> = Vec.new()
++    let indirect_slots: Vec<u64> = Vec.new()
++    let at: u64 = 0u64
++    while at < code.len {
++        let va: u64 = start_va + at
++        let ins: DecodedInstruction = decode_instruction(code, at)
++        if ins.error is .Unsupported {
++            return segment_fail(.Unsupported, va, 0u64, boundaries.len())
++        }
++        if ins.error is .InvalidForm {
++            return segment_fail(.InvalidForm, va, 0u64, boundaries.len())
++        }
++        if ins.error is .Ambiguous66 {
++            return segment_fail(.Ambiguous66, va, 0u64, boundaries.len())
++        }
++        if ins.error is .IndirectBranch {
++            return segment_fail(.IndirectBranch, va, 0u64, boundaries.len())
++        }
++        if ins.error is .Truncated {
++            return segment_fail(.Truncated, va, 0u64, boundaries.len())
++        }
++        if ins.error is .TooLong {
++            return segment_fail(.TooLong, va, 0u64, boundaries.len())
++        }
++        if ins.len == 0u64 {
++            return segment_fail(.Unsupported, va, 0u64, boundaries.len())
++        }
++        if ins.opcode == 0x0f05u16 {
++            return segment_fail(.Syscall, va, 0u64, boundaries.len())
++        }
++        boundaries.push(va)
++        if ins.branch_kind == 1u8 || ins.branch_kind == 2u8 {
++            direct_targets.push(va + ins.len + ins.branch_disp)
++        } else if ins.branch_kind == 3u8 {
++            indirect_slots.push(va + ins.len + ins.branch_disp)
++        }
++        at = at + ins.len
++    }
++    SegmentScan {
++        error: .Ok,
++        at_va: 0u64,
++        target: 0u64,
++        instructions: boundaries.len(),
++        boundaries,
++        direct_targets,
++        indirect_slots,
++    }
++}
++
++/// Check every target (direct branch/call or resolved canonical indirect call target) lies
++/// on a decoded instruction boundary in the union of all executable segments. `starts` must
++/// be sorted in ascending VA order (the emitter scans RX segments in ascending vaddr order).
++@overflow(wrap)
++pub fn validate_targets(starts: Vec<u64>, targets: Vec<u64>) -> ExecScan {
++    for i in 0..targets.len() {
++        let target: u64 = targets[i]
++        if !boundary_found(starts, target) {
++            return ExecScan { error: .BranchTarget, at_va: 0u64, target, instructions: starts.len() }
++        }
++    }
++    ExecScan { error: .Ok, at_va: 0u64, target: 0u64, instructions: starts.len() }
++}
++
++/// Single-segment convenience wrapper used by unit tests/simple scans. Indirect call slots
++/// require file-backed resolution across segments, so this wrapper reports them unresolved
++/// rather than guessing; the emitter resolves them with payload data.
++@overflow(wrap)
++pub fn scan_executable(code: [u8], start_va: u64) -> ExecScan {
++    let seg: SegmentScan = scan_segment(code, start_va)
++    if !(seg.error is .Ok) {
++        return ExecScan { error: seg.error, at_va: seg.at_va, target: seg.target, instructions: seg.instructions }
++    }
++    if seg.indirect_slots.len() > 0u64 {
++        return ExecScan {
++            error: .UnresolvedIndirect,
++            at_va: seg.indirect_slots[0],
++            target: 0u64,
++            instructions: seg.instructions,
++        }
++    }
++    validate_targets(seg.boundaries, seg.direct_targets)
++}
+--- /dev/null
++++ b/toolchain/boot_emit/x86_decode_tests.blood
+@@ -0,0 +1,327 @@
++namespace x86.tests;
++
++/// Real regression: bytes at the reported false-positive site are `jmp rel32` whose
++/// displacement contains `0f 05`; decoding must treat them as data and produce len 5.
++test "real jump displacement containing 0f05 decodes as data" {
++    let code = [0xE9u8, 0x0Fu8, 0x05u8, 0x00u8, 0x00u8, 0xC3u8]
++    let ins = x86.decode_instruction(code, 0u64)
++    assert ins.error is .Ok
++    assert ins.len == 5u64
++    assert ins.opcode == 0x00E9u16
++    assert ins.branch_kind == 2u8
++    assert ins.branch_disp == 0x50Fu64
++
++    let call = [0xE8u8, 0x0Fu8, 0x05u8, 0x00u8, 0x00u8, 0xC3u8]
++    let call_ins = x86.decode_instruction(call, 0u64)
++    assert call_ins.error is .Ok
++    assert call_ins.len == 5u64
++    assert call_ins.opcode == 0x00E8u16
++    assert call_ins.branch_kind == 2u8
++    assert call_ins.branch_disp == 0x50Fu64
++}
++
++test "valid executable with 0f05 bytes in branch displacement is accepted" {
++    // E9 0F 05 00 00 => target = next(5) + 0x50f = 0x514. Pad the target and every
++    // intervening byte with int3 (one-byte instructions) so target 0x514 is a boundary.
++    let code = [0xCCu8; 1301]
++    code[0] = 0xE9u8
++    code[1] = 0x0Fu8
++    code[2] = 0x05u8
++    code[3] = 0x00u8
++    code[4] = 0x00u8
++    let scan = x86.scan_executable(code, 0x1000u64)
++    assert scan.error is .Ok
++    assert scan.instructions == 1297u64
++}
++
++test "0f05 and unsupported bytes inside immediates or displacements are data" {
++    // movabs rax, 0x0000000000050f00; ret
++    let movabs = [
++        0x48u8, 0xB8u8, 0x00u8, 0x0Fu8, 0x05u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8,
++        0xC3u8,
++    ]
++    let scan1 = x86.scan_executable(movabs, 0x2000u64)
++    assert scan1.error is .Ok
++    assert scan1.instructions == 2u64
++
++    // mov rax, [rbp-?+disp32 00 0f 05 00]; ret: ModRM=85 (mod=10, rm=5 -> disp32).
++    let disp = [0x48u8, 0x8Bu8, 0x85u8, 0x00u8, 0x0Fu8, 0x05u8, 0x00u8, 0xC3u8]
++    let scan2 = x86.scan_executable(disp, 0x3000u64)
++    assert scan2.error is .Ok
++    assert scan2.instructions == 2u64
++
++    // Unsupported/invalid opcode bytes can also be immediate payload.
++    let embedded = [
++        0x48u8, 0xB8u8, 0x06u8, 0xC4u8, 0x0Fu8, 0x04u8, 0xE2u8, 0xF1u8, 0xBAu8, 0xC3u8,
++        0xC3u8,
++    ]
++    let scan3 = x86.scan_executable(embedded, 0x4000u64)
++    assert scan3.error is .Ok
++    assert scan3.instructions == 2u64
++}
++
++test "actual syscall instructions are rejected at instruction boundaries" {
++    let plain = [0x0Fu8, 0x05u8, 0xC3u8]
++    let scan1 = x86.scan_executable(plain, 0x1000u64)
++    assert scan1.error is .Syscall
++    assert scan1.at_va == 0x1000u64
++
++    // Prefixes before syscall do not make it data.
++    let prefixed = [0xF3u8, 0x0Fu8, 0x05u8, 0xC3u8]
++    let scan2 = x86.scan_executable(prefixed, 0x1000u64)
++    assert scan2.error is .Syscall
++    assert scan2.at_va == 0x1000u64
++
++    // A syscall replacing the trap stub's ud2 is also rejected.
++    let bad_trap = [
++        0xBFu8, 0x01u8, 0x00u8, 0x00u8, 0x00u8, 0x0Fu8, 0x05u8, 0xF4u8, 0xEBu8, 0xFEu8,
++    ]
++    let scan3 = x86.scan_executable(bad_trap, 0x5000u64)
++    assert scan3.error is .Syscall
++    assert scan3.at_va == 0x5005u64
++}
++
++test "direct branch targets into embedded bytes or outside the segment are rejected" {
++    // E9 rel32 = 2 targets offset 7, inside BF's imm32 (which contains 0f 05).
++    let into_imm = [
++        0xE9u8, 0x02u8, 0x00u8, 0x00u8, 0x00u8,
++        0xBFu8, 0x00u8, 0x0Fu8, 0x05u8, 0x00u8,
++        0x0Fu8, 0x0Bu8, 0xC3u8,
++    ]
++    let scan1 = x86.scan_executable(into_imm, 0x1000u64)
++    assert scan1.error is .BranchTarget
++    assert scan1.target == 0x1007u64
++
++    // Target outside the executable segment is not an instruction boundary.
++    let outside = [0xE9u8, 0x10u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let scan2 = x86.scan_executable(outside, 0x1000u64)
++    assert scan2.error is .BranchTarget
++    assert scan2.target == 0x1015u64
++
++    // A branch to an actual instruction boundary (the ud2 start) is accepted.
++    let good_target = [0xE9u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x0Fu8, 0x0Bu8]
++    let scan3 = x86.scan_executable(good_target, 0x1000u64)
++    assert scan3.error is .Ok
++    assert scan3.instructions == 2u64
++}
++
++test "unsupported and truncated instructions fail closed" {
++    let vex = [0xC4u8, 0xE2u8, 0xF1u8, 0xBAu8, 0xC3u8]
++    let scan_vex = x86.scan_executable(vex, 0x1000u64)
++    assert scan_vex.error is .Unsupported
++    assert scan_vex.at_va == 0x1000u64
++
++    let unknown_0f = [0x0Fu8, 0x04u8, 0xC3u8]
++    let scan_0f = x86.scan_executable(unknown_0f, 0x1000u64)
++    assert scan_0f.error is .Unsupported
++    assert scan_0f.at_va == 0x1000u64
++
++    let invalid_64 = [0x06u8]
++    let scan_invalid = x86.scan_executable(invalid_64, 0x1000u64)
++    assert scan_invalid.error is .Unsupported
++
++    let truncated_movabs = [0x48u8, 0xB8u8, 0x00u8, 0x00u8]
++    let scan_movabs = x86.scan_executable(truncated_movabs, 0x1000u64)
++    assert scan_movabs.error is .Truncated
++    assert scan_movabs.at_va == 0x1000u64
++
++    let truncated_trap = [0xBFu8, 0x01u8, 0x00u8]
++    let scan_trap = x86.scan_executable(truncated_trap, 0x1000u64)
++    assert scan_trap.error is .Truncated
++
++    let truncated_0f = [0x0Fu8]
++    let scan_escape = x86.scan_executable(truncated_0f, 0x1000u64)
++    assert scan_escape.error is .Truncated
++}
++
++test "canonical startup tail and freestanding trap stubs are accepted" {
++    // Startup tail: ud2; hlt; jmp $.
++    let tail = [0x0Fu8, 0x0Bu8, 0xF4u8, 0xEBu8, 0xFEu8]
++    let scan_tail = x86.scan_executable(tail, 0x1000u64)
++    assert scan_tail.error is .Ok
++    assert scan_tail.instructions == 3u64
++
++    // Fixture trap stub: mov edi, 0x7f; ud2.
++    let fixture_trap = [0xBFu8, 0x7Fu8, 0x00u8, 0x00u8, 0x00u8, 0x0Fu8, 0x0Bu8]
++    let scan_fixture = x86.scan_executable(fixture_trap, 0x1000u64)
++    assert scan_fixture.error is .Ok
++    assert scan_fixture.instructions == 2u64
++
++    // Compiler freestanding trap stub padded to 41 bytes with int3:
++    // mov edi,1; ud2; hlt; jmp $; 31x int3.
++    let stub = [0xCCu8; 41]
++    stub[0] = 0xBFu8
++    stub[1] = 0x01u8
++    stub[2] = 0x00u8
++    stub[3] = 0x00u8
++    stub[4] = 0x00u8
++    stub[5] = 0x0Fu8
++    stub[6] = 0x0Bu8
++    stub[7] = 0xF4u8
++    stub[8] = 0xEBu8
++    stub[9] = 0xFEu8
++    let scan_stub = x86.scan_executable(stub, 0x1000u64)
++    assert scan_stub.error is .Ok
++    assert scan_stub.instructions == 35u64
++}
++
++test "legacy-prefixed FF15 indirect calls reject as noncanonical" {
++    let plain = [0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_plain = x86.scan_segment(plain, 0x1000u64)
++    assert s_plain.error is .Ok
++    assert s_plain.indirect_slots.len() == 1u64
++    assert s_plain.indirect_slots[0] == 0x1006u64
++
++    // REX-only prefix does not alter RIP-relative slot semantics.
++    let rex = [0x48u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_rex = x86.scan_segment(rex, 0x1000u64)
++    assert s_rex.error is .Ok
++    assert s_rex.indirect_slots[0] == 0x1007u64
++
++    // Address-size, segment, operand-size, lock/rep prefixes are noncanonical here.
++    let p67 = [0x67u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_67 = x86.scan_segment(p67, 0x1000u64)
++    assert s_67.error is .IndirectBranch
++    let fs = [0x64u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_fs = x86.scan_segment(fs, 0x1000u64)
++    assert s_fs.error is .IndirectBranch
++    let p66 = [0x66u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_66 = x86.scan_segment(p66, 0x1000u64)
++    assert s_66.error is .IndirectBranch
++    let lock = [0xF0u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_lock = x86.scan_segment(lock, 0x1000u64)
++    assert s_lock.error is .IndirectBranch
++    let bnd = [0xF2u8, 0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s_bnd = x86.scan_segment(bnd, 0x1000u64)
++    assert s_bnd.error is .IndirectBranch
++}
++
++test "indirect jumps reject while canonical GOT calls record a resolution slot" {
++    let jmp_rax = [0xFFu8, 0xE0u8, 0xC3u8]
++    let scan_jmp = x86.scan_executable(jmp_rax, 0x1000u64)
++    assert scan_jmp.error is .IndirectBranch
++    assert scan_jmp.at_va == 0x1000u64
++
++    let call_rax = [0xFFu8, 0xD0u8, 0xC3u8]
++    let scan_call = x86.scan_executable(call_rax, 0x1000u64)
++    assert scan_call.error is .IndirectBranch
++
++    let got_call = [0xFFu8, 0x15u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let seg = x86.scan_segment(got_call, 0x1000u64)
++    assert seg.error is .Ok
++    assert seg.instructions == 2u64
++    assert seg.indirect_slots.len() == 1u64
++    assert seg.indirect_slots[0] == 0x1006u64
++    // The single-segment convenience wrapper cannot resolve file-backed slots.
++    let unresolved = x86.scan_executable(got_call, 0x1000u64)
++    assert unresolved.error is .UnresolvedIndirect
++}
++
++test "66-prefixed near branches fail closed as vendor-ambiguous" {
++    let call_rel = [0x66u8, 0xE8u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s1 = x86.scan_executable(call_rel, 0x1000u64)
++    assert s1.error is .Ambiguous66
++
++    let jcc_rel = [0x66u8, 0x0Fu8, 0x84u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0xC3u8]
++    let s2 = x86.scan_executable(jcc_rel, 0x1000u64)
++    assert s2.error is .Ambiguous66
++
++    // The ambiguous form is rejected before either Intel or AMD boundary could read 0f05.
++    let jcc_syscall = [0x66u8, 0x0Fu8, 0x84u8, 0x00u8, 0x00u8, 0x0Fu8, 0x05u8, 0xC3u8]
++    let s3 = x86.scan_executable(jcc_syscall, 0x1000u64)
++    assert s3.error is .Ambiguous66
++}
++
++test "invalid ModRM forms reject while 8F /0 POP r/m64 is accepted" {
++    let invalid_lea = [0x8Du8, 0xC0u8, 0xC3u8]
++    let s_lea = x86.scan_executable(invalid_lea, 0x1000u64)
++    assert s_lea.error is .InvalidForm
++
++    let pop_rax = [0x8Fu8, 0xC0u8, 0xC3u8]
++    let s_pop = x86.scan_executable(pop_rax, 0x1000u64)
++    assert s_pop.error is .Ok
++    assert s_pop.instructions == 2u64
++
++    let bad_pop = [0x8Fu8, 0xC8u8, 0xC3u8]
++    let s_bad_pop = x86.scan_executable(bad_pop, 0x1000u64)
++    assert s_bad_pop.error is .InvalidForm
++
++    let bad_c6 = [0xC6u8, 0xC8u8, 0x00u8]
++    let s_c6 = x86.scan_executable(bad_c6, 0x1000u64)
++    assert s_c6.error is .InvalidForm
++
++    let bad_fe = [0xFEu8, 0xD0u8]
++    let s_fe = x86.scan_executable(bad_fe, 0x1000u64)
++    assert s_fe.error is .InvalidForm
++
++    let ret_imm = [0xC2u8, 0x00u8, 0x00u8]
++    let s_ret = x86.scan_executable(ret_imm, 0x1000u64)
++    assert s_ret.error is .Unsupported
++
++    let jmp_mem = [0xFFu8, 0x25u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8]
++    let s_jmp_mem = x86.scan_executable(jmp_mem, 0x1000u64)
++    assert s_jmp_mem.error is .IndirectBranch
++}
++
++test "prefix truncation, maximum length, overlong and prefixed syscalls are exact" {
++    let lone = [0x66u8]
++    let s1 = x86.scan_executable(lone, 0x1000u64)
++    assert s1.error is .Truncated
++
++    let max15 = [
++        0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8,
++        0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0xC3u8,
++    ]
++    let s2 = x86.scan_executable(max15, 0x1000u64)
++    assert s2.error is .Ok
++    assert s2.instructions == 1u64
++
++    let over16 = [
++        0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8,
++        0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0x66u8, 0xC3u8,
++    ]
++    let s3 = x86.scan_executable(over16, 0x1000u64)
++    assert s3.error is .TooLong
++
++    let rex_syscall = [0x48u8, 0x0Fu8, 0x05u8, 0xC3u8]
++    let s4 = x86.scan_executable(rex_syscall, 0x1000u64)
++    assert s4.error is .Syscall
++
++    let p66_syscall = [0x66u8, 0x0Fu8, 0x05u8, 0xC3u8]
++    let s5 = x86.scan_executable(p66_syscall, 0x1000u64)
++    assert s5.error is .Syscall
++}
++
++test "cross-RX direct calls validate globally and prefix-sequence targets reject" {
++    // Segment A at 0x1000: call rel32 target 0x2000 (next 0x1005 + 0xFFB); ret.
++    let seg_a = [0xE8u8, 0xFBu8, 0x0Fu8, 0x00u8, 0x00u8, 0xC3u8]
++    let seg_b = [0xC3u8]
++    let sa = x86.scan_segment(seg_a, 0x1000u64)
++    let sb = x86.scan_segment(seg_b, 0x2000u64)
++    assert sa.error is .Ok && sb.error is .Ok
++    let starts: Vec<u64> = Vec.new()
++    let targets: Vec<u64> = Vec.new()
++    for k in 0..sa.boundaries.len() { starts.push(sa.boundaries[k]) }
++    for k in 0..sb.boundaries.len() { starts.push(sb.boundaries[k]) }
++    for k in 0..sa.direct_targets.len() { targets.push(sa.direct_targets[k]) }
++    let ok = x86.validate_targets(starts, targets)
++    assert ok.error is .Ok
++
++    // Branch target 7 lands inside the 66 66 C3 prefix sequence starting at 5.
++    let into_prefix = [0xE9u8, 0x02u8, 0x00u8, 0x00u8, 0x00u8, 0x66u8, 0x66u8, 0xC3u8]
++    let s_prefix = x86.scan_executable(into_prefix, 0x1000u64)
++    assert s_prefix.error is .BranchTarget
++    assert s_prefix.target == 0x1007u64
++
++    // Negative rel32 target returns to segment padding instruction boundary (offset 0x10).
++    let backward = [0xCCu8; 38]
++    let start = 0x20u64
++    backward[start] = 0xE9u8
++    backward[start + 1u64] = 0xEBu8
++    backward[start + 2u64] = 0xFFu8
++    backward[start + 3u64] = 0xFFu8
++    backward[start + 4u64] = 0xFFu8
++    backward[start + 5u64] = 0xC3u8
++    let s_back = x86.scan_executable(backward, 0x402000u64)
++    assert s_back.error is .Ok
++}
+--- a/boot/test.sh
++++ b/boot/test.sh
+@@ -281,9 +281,11 @@
+     "$PATCHED_BLOOD" build --dev boot.emit.main -o "$S/boot-emit" >"$S/build-emit.log" 2>&1
+ ); then ok "build Blood image emitter"; else bad "build Blood image emitter"; fi
+ 
+-# 6. Guest payload purity: ELF64 static, no Linux syscall opcodes, expected trap stub bytes.
+-if python3 - "$S/kernel-payload.elf" "$S/negative-payload.elf" "$S/overflow-payload.elf" <<'PY'
+-import struct, sys
++# 6. Guest payload purity: ELF64 static, instruction-aware syscall exclusion,
++# expected trap stub bytes. The Blood emitter owns the instruction-boundary check.
++if python3 - "$S/boot-emit" "$S" "$S/kernel-payload.elf" "$S/negative-payload.elf" "$S/overflow-payload.elf" <<'PY'
++import os, struct, subprocess, sys
++emitter, scratch = sys.argv[1], sys.argv[2]
+ def check(path, want_trap):
+     b = open(path, 'rb').read()
+     assert b[:4] == b'\x7fELF' and b[4] == 2 and b[5] == 1
+@@ -293,12 +295,18 @@
+     for i in range(phnum):
+         off = phoff + i * phent
+         p_type, p_flags, p_off, _, _, p_filesz = struct.unpack_from('<IIQQQQ', b, off)
+-        if p_type == 1 and (p_flags & 1):
+-            seg = b[p_off:p_off + p_filesz]
+-            assert b'\x0f\x05' not in seg, f'Linux syscall opcode in executable segment of {path}'
++        if p_type == 1:
++            assert p_off + p_filesz <= len(b)
+     if want_trap:
+         assert b'\xbf\x01\x00\x00\x00\x0f\x0b' in b, 'missing freestanding integer_overflow trap stub'
+-for arg in sys.argv[1:]:
++    out = os.path.join(scratch, 'purity-' + os.path.basename(path) + '-image.elf')
++    if os.path.exists(out):
++        os.unlink(out)
++    proc = subprocess.run([emitter, path, out], stdout=subprocess.PIPE,
++                          stderr=subprocess.STDOUT, text=True, timeout=8)
++    assert proc.returncode == 0 and os.path.isfile(out), \
++        f'instruction-aware emitter rejected {path}: {proc.stdout.strip()}'
++for arg in sys.argv[3:]:
+     check(arg, 'overflow' in arg)
+ PY
+ then ok "guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present"; else bad "guest payload purity/trap-stub check"; fi
+--- a/evaluation/bloodos_eval/blood_smoke.py
++++ b/evaluation/bloodos_eval/blood_smoke.py
+@@ -37,6 +37,7 @@
+ from typing import Any, Dict, List, Optional, Tuple
+ 
+ from . import FRAMEWORK_NAME, FRAMEWORK_VERSION, RESULT_SCHEMA_VERSION
++from . import x86_code_purity
+ from .publicize import publicize_evidence_dir
+ from .qemu_boot import QEMU_BINARY, _qemu_version
+ from .sandbox import build_command, effective_sandbox_mode, sandbox_availability
+@@ -3141,12 +3142,17 @@
+             segments.append({"index": i, "offset": p_offset, "vaddr": p_vaddr, "filesz": p_filesz, "memsz": p_memsz, "flags": p_flags, "align": p_align})
+     if segments and segments[0]["offset"] != 0x1000:
+         issues.append(f"first_segment_offset_{hex(segments[0]['offset'])}_expected_0x1000")
+-    # Executable segment syscall-opcode exclusion.
+-    for seg in segments:
+-        if seg["flags"] & 1:
+-            data = image_bytes[seg["offset"]:seg["offset"] + seg["filesz"]]
+-            if b"\x0f\x05" in data:
+-                issues.append(f"syscall_opcode_0f05_in_exec_segment_{seg['index']}")
++    # Compiler-generated payload-window executable segments use the independent
++    # instruction-aware scanner so valid 0f05 bytes inside immediates/displacements are
++    # data, not false-positive syscall opcodes. The fixed hand-encoded boot-bridge/table
++    # segment is outside this payload decoder and remains a documented version-check boundary.
++    for kind, seg_index in x86_code_purity.scan_segments(
++        image_bytes, [s for s in segments if s["vaddr"] >= 0x400000]
++    ):
++        if kind == "syscall":
++            issues.append(f"syscall_opcode_0f05_in_exec_segment_{seg_index}")
++        else:
++            issues.append(f"exec_code_{kind}_in_segment_{seg_index}")
+     summary["segments"] = segments
+     summary["valid_header_v2"] = len(issues) == 0
+     summary["issues"] = issues
+@@ -3161,6 +3167,7 @@
+     issues = list(summary.get("issues", []))
+     if summary.get("e_entry") != 0x402000:
+         issues.append(f"entry_{summary.get('e_entry')}_expected_0x402000")
++    code_segments: List[Dict[str, int]] = []
+     if len(payload_bytes) >= 64:
+         e_phoff = struct.unpack_from("<Q", payload_bytes, 32)[0]
+         e_phentsize, e_phnum = struct.unpack_from("<HH", payload_bytes, 54)
+@@ -3181,10 +3188,13 @@
+                     issues.append(f"payload_phdr_{i}_flags_{p_flags}")
+                 if p_offset + p_filesz > len(payload_bytes):
+                     issues.append(f"payload_phdr_{i}_past_eof")
+-                if p_flags & 1:
+-                    if b"\x0f\x05" in payload_bytes[p_offset:p_offset + p_filesz]:
+-                        issues.append(f"payload_syscall_opcode_in_exec_segment_{i}")
++                code_segments.append({"index": i, "offset": p_offset, "vaddr": p_vaddr, "filesz": p_filesz, "flags": p_flags})
+                 loads.append({"vaddr": p_vaddr, "filesz": p_filesz, "flags": p_flags, "offset": p_offset})
++            for kind, seg_index in x86_code_purity.scan_segments(payload_bytes, code_segments):
++                if kind == "syscall":
++                    issues.append(f"payload_syscall_opcode_in_exec_segment_{seg_index}")
++                else:
++                    issues.append(f"payload_exec_code_{kind}_in_segment_{seg_index}")
+         summary["load_segments"] = loads
+         # Freestanding startup stub/tail and overflow trap stub bytes.
+         if summary.get("e_entry") == 0x402000:
+@@ -3605,11 +3615,13 @@
+             segments.append({"index": i, "offset": p_offset, "vaddr": p_vaddr, "filesz": p_filesz, "memsz": p_memsz, "flags": p_flags, "align": p_align})
+     if segments and segments[0]["offset"] != 0x1000:
+         issues.append(f"first_segment_offset_{hex(segments[0]['offset'])}_expected_0x1000")
+-    for seg in segments:
+-        if seg["flags"] & 1:
+-            data = image_bytes[seg["offset"]:seg["offset"] + seg["filesz"]]
+-            if b"\x0f\x05" in data:
+-                issues.append(f"syscall_opcode_0f05_in_exec_segment_{seg['index']}")
++    for kind, seg_index in x86_code_purity.scan_segments(
++        image_bytes, [s for s in segments if s["vaddr"] >= 0x400000]
++    ):
++        if kind == "syscall":
++            issues.append(f"syscall_opcode_0f05_in_exec_segment_{seg_index}")
++        else:
++            issues.append(f"exec_code_{kind}_in_segment_{seg_index}")
+     expected_layout = [
+         (0x100000, 5),
+         (0x1000000, 6),
+--- /dev/null
++++ b/evaluation/bloodos_eval/x86_code_purity.py
+@@ -0,0 +1,281 @@
++"""Independent instruction-aware executable-code scanner for evaluation structural checks.
++
++This is deliberately independent of the Blood emitter implementation: evaluation keeps its
++own instruction-length decoder over the supported direct-x64 baseline surface. It rejects
++actual 0f05 syscall instructions, unsupported/invalid/ambiguous forms, indirect jumps,
++unresolved indirect call slots, and direct/indirect call targets that are not instruction
++boundaries across the union of executable segments. Bytes inside immediates/displacements
++are decoded as data, not rejected by raw substring matching.
++"""
++from __future__ import annotations
++
++import struct
++
++PREFIX_LUT = [
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0,
++    0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0,
++    32, 32, 32, 32, 32, 32, 32, 32, 96, 96, 96, 96, 96, 96, 96, 96,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 1, 1, 2, 16, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    1, 0, 4, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++]
++
++OP1_LUT = [
++    9, 9, 9, 9, 2, 6, 0, 0, 9, 9, 9, 9, 2, 6, 0, 14,
++    9, 9, 9, 9, 2, 6, 0, 0, 9, 9, 9, 9, 2, 6, 0, 0,
++    9, 9, 9, 9, 2, 6, 9, 0, 9, 9, 9, 9, 2, 6, 9, 0,
++    9, 9, 9, 9, 2, 6, 9, 0, 9, 9, 9, 9, 2, 6, 9, 0,
++    9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
++    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
++    0, 0, 0, 9, 9, 9, 9, 9, 6, 11, 2, 10, 1, 1, 1, 1,
++    2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
++    10, 11, 0, 10, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 20,
++    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1,
++    7, 7, 7, 7, 1, 1, 1, 1, 2, 6, 1, 1, 1, 1, 1, 1,
++    2, 2, 2, 2, 2, 2, 2, 2, 8, 8, 8, 8, 8, 8, 8, 8,
++    10, 10, 3, 1, 0, 0, 10, 11, 4, 1, 3, 1, 1, 2, 0, 1,
++    9, 9, 9, 9, 0, 0, 0, 1, 9, 9, 9, 19, 9, 19, 9, 19,
++    2, 2, 2, 2, 2, 2, 2, 2, 5, 5, 0, 2, 1, 1, 1, 1,
++    9, 1, 9, 9, 1, 1, 12, 13, 1, 1, 1, 1, 1, 1, 9, 9,
++]
++
++MODRM_LUT = [
++    1, 1, 1, 1, 0, 5, 1, 1, 2, 2, 2, 2, 3, 2, 2, 2,
++    5, 5, 5, 5, 6, 5, 5, 5, 1, 1, 1, 1, 1, 1, 1, 1,
++]
++
++
++def _modrm_bytes(code: bytes, at: int) -> int:
++    if at >= len(code):
++        return 0
++    m = code[at]
++    v = MODRM_LUT[((m >> 3) & 0x18) | (m & 7)]
++    if v:
++        if (m & 7) == 4 and m < 0xC0 and at + 1 >= len(code):
++            return 0
++        return v
++    if at + 1 >= len(code):
++        return 0
++    return 6 if (code[at + 1] & 7) == 5 else 2
++
++
++def _op2_tag(op: int) -> int:
++    if op in (0x05, 0x0B) or 0xC8 <= op <= 0xCF:
++        return 3
++    if 0x80 <= op <= 0x8F:
++        return 4
++    if (
++        (0x10 <= op <= 0x17) or op == 0x1F or (0x28 <= op <= 0x2F)
++        or (0x40 <= op <= 0x4F) or (0x50 <= op <= 0x5F)
++        or op in (0x6E, 0x6F, 0x7E, 0x7F) or (0x90 <= op <= 0x9F)
++        or op in (0xA3, 0xA5, 0xAB, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1,
++                  0xB3, 0xB6, 0xB7, 0xBB, 0xBC, 0xBD, 0xBE, 0xBF, 0xC0, 0xC1)
++    ):
++        return 1
++    if (0x70 <= op <= 0x73) or op in (0xA4, 0xAC, 0xBA, 0xC2, 0xC4, 0xC5, 0xC6):
++        return 2
++    return 0
++
++
++def _sign(value: int, bits: int) -> int:
++    return value - (1 << bits) if value >= (1 << (bits - 1)) else value
++
++
++def decode_instruction(code: bytes, at: int = 0):
++    if at >= len(code):
++        return 0, "truncated", 0, None
++    rem = len(code) - at
++    p = at
++    pf = 0
++    while True:
++        if p >= len(code):
++            return 0, "truncated", 0, None
++        if p - at >= 15:
++            return 0, "overlong", 0, None
++        op = code[p]
++        x = PREFIX_LUT[op]
++        if x == 0:
++            break
++        pf = ((pf & 0xBF) | ((x & 64) if (x & 32) else x)) & 0xFF
++        p += 1
++    prefix = p - at
++    tag = OP1_LUT[op]
++    if tag == 0:
++        return 0, "unsupported", op, None
++    op16 = (pf & 66) == 2
++    addr32 = bool(pf & 16)
++    rexw = bool(pf & 64)
++    has_modrm = False
++    modrm_at = 0
++    modrm_val = 0
++    modrm_reg = 0
++    op2 = 0
++    branch_kind = 0
++    branch_disp = 0
++    if tag == 14:
++        if p + 1 >= len(code):
++            return 0, "truncated", 0x0F00, None
++        op2 = code[p + 1]
++        opcode = 0x0F00 | op2
++        k = _op2_tag(op2)
++        if k == 0:
++            return 0, "unsupported", opcode, None
++        if k == 3:
++            body = 2
++        elif k == 4:
++            body = 6
++        else:
++            m = _modrm_bytes(code, p + 2)
++            if m == 0:
++                return 0, "truncated", opcode, None
++            modrm_at = p + 2
++            modrm_val = code[modrm_at]
++            modrm_reg = (modrm_val >> 3) & 7
++            has_modrm = True
++            body = 2 + m + (1 if k == 2 else 0)
++    else:
++        opcode = op
++        if (9 <= tag <= 13) or tag in (19, 20):
++            m = _modrm_bytes(code, p + 1)
++            if m == 0:
++                return 0, "truncated", opcode, None
++            modrm_at = p + 1
++            modrm_val = code[modrm_at]
++            modrm_reg = (modrm_val >> 3) & 7
++            has_modrm = True
++            if tag in (9, 19, 20):
++                imm = 0
++            elif tag == 10:
++                imm = 1
++            elif tag == 11:
++                imm = 2 if op16 else 4
++            elif modrm_reg <= 1:
++                imm = 1 if tag == 12 else (2 if op16 else 4)
++            else:
++                imm = 0
++            body = 1 + m + imm
++        elif tag <= 5:
++            body = tag
++        elif tag == 6:
++            body = 3 if op16 else 5
++        elif tag == 7:
++            body = 5 if addr32 else 9
++        elif tag == 8:
++            body = 9 if rexw else (3 if op16 else 5)
++        else:
++            return 0, "unsupported", opcode, None
++    total = prefix + body
++    if total > 15:
++        return 0, "overlong", opcode, None
++    if total > rem:
++        return 0, "truncated", opcode, None
++    if has_modrm:
++        if tag == 14:
++            if op2 == 0x1F and modrm_reg != 0:
++                return 0, "invalid_form", opcode, None
++            if op2 == 0xBA and modrm_reg < 4:
++                return 0, "invalid_form", opcode, None
++        else:
++            if op == 0x8D and modrm_val >= 0xC0:
++                return 0, "invalid_form", opcode, None
++            if op == 0x8F and modrm_reg != 0:
++                return 0, "invalid_form", opcode, None
++            if op in (0xC6, 0xC7) and modrm_reg != 0:
++                return 0, "invalid_form", opcode, None
++            if op == 0xFE and modrm_reg > 1:
++                return 0, "invalid_form", opcode, None
++            if op == 0xFF:
++                if modrm_reg in (4, 5):
++                    return 0, "indirect_branch", opcode, None
++                if modrm_reg == 2:
++                    # Canonical compiler GOT form is plain RIP-relative ff 15 disp32.
++                    # Legacy prefixes alter addressing/operand/branch semantics; REX-only
++                    # prefixes preserve RIP-relative semantics and remain accepted.
++                    if modrm_val != 0x15 or (pf & 0x1F):
++                        return 0, "indirect_branch", opcode, None
++                elif modrm_reg not in (0, 1, 6):
++                    return 0, "unsupported", opcode, None
++    if tag == 14:
++        if 0x80 <= op2 <= 0x8F and (pf & 2):
++            return 0, "ambiguous66", opcode, None
++    elif op in (0xE8, 0xE9) and (pf & 2):
++        return 0, "ambiguous66", opcode, None
++    if op in (0xC2, 0xCA, 0xCB, 0xCF):
++        return 0, "unsupported", opcode, None
++    if tag == 14 and 0x80 <= op2 <= 0x8F:
++        branch_kind = 2
++        branch_disp = _sign(struct.unpack_from("<I", code, p + 2)[0], 32)
++    elif op in (0xE8, 0xE9):
++        branch_kind = 2
++        branch_disp = _sign(struct.unpack_from("<I", code, p + 1)[0], 32)
++    elif op == 0xEB or 0x70 <= op <= 0x7F or 0xE0 <= op <= 0xE3:
++        branch_kind = 1
++        branch_disp = _sign(code[p + 1], 8)
++    elif op == 0xFF and modrm_val == 0x15:
++        branch_kind = 3
++        branch_disp = _sign(struct.unpack_from("<I", code, modrm_at + 1)[0], 32)
++    return total, "ok", opcode, (branch_kind, branch_disp)
++
++
++def _scan_segment(code: bytes, start_va: int):
++    starts, direct, slots = [], [], []
++    at = 0
++    while at < len(code):
++        ln, err, op, branch = decode_instruction(code, at)
++        if err != "ok":
++            return err, starts, direct, slots
++        if op == 0x0F05:
++            return "syscall", starts, direct, slots
++        va = start_va + at
++        starts.append(va)
++        if branch and branch[0] in (1, 2):
++            direct.append(va + ln + branch[1])
++        elif branch and branch[0] == 3:
++            slots.append(va + ln + branch[1])
++        at += ln
++    return "ok", starts, direct, slots
++
++
++def _payload_u64_at(data: bytes, segments, addr: int):
++    for seg in segments:
++        if not (seg["flags"] & 1) and seg["vaddr"] <= addr < seg["vaddr"] + seg["filesz"]:
++            off = seg["offset"] + (addr - seg["vaddr"])
++            if seg["vaddr"] + seg["filesz"] - addr >= 8 and len(data) - off >= 8:
++                return struct.unpack_from("<Q", data, off)[0], True
++    return 0, False
++
++
++def scan_segments(data: bytes, segments):
++    """Return [(issue_kind, segment_index), ...] for executable code in `segments`."""
++    exec_segs = sorted((s for s in segments if s["flags"] & 1), key=lambda s: s["vaddr"])
++    starts, targets, slots = [], [], []
++    for seg in exec_segs:
++        code = data[seg["offset"]:seg["offset"] + seg["filesz"]]
++        err, st, dt, sl = _scan_segment(code, seg["vaddr"])
++        if err != "ok":
++            return [(err, seg["index"])]
++        starts.extend(st)
++        for t in dt:
++            targets.append((t, seg["index"]))
++        for slot in sl:
++            slots.append((slot, seg["index"]))
++    for slot, origin in slots:
++        target, ok = _payload_u64_at(data, segments, slot)
++        if not ok:
++            return [("unresolved_indirect", origin)]
++        targets.append((target, origin))
++    boundaries = set(starts)
++    for target, origin in targets:
++        if target not in boundaries:
++            return [("branch_target", origin)]
++    return []
