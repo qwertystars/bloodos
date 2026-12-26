@@ -2156,6 +2156,178 @@
           "state": "present"
         }
       ]
+    },
+    {
+      "id": "boot-journal-guest-v1",
+      "workstream_node": "boot-next-iteration",
+      "status": "partial",
+      "maturity": "public_safe_standalone_guest_experiment_blocked_ram_only_lightweight_static_only_guest_runtime_pending_missing_standalone_provider___blood_blame_volatile_ram_only",
+      "summary": "Blocked RAM experiment: volatile-RAM-only standalone journal/recovery guest experiment published at boot/journal-guest-v1 over the frozen boot v3 candidate, real components/journal/journal.blood and components/recovery/recovery.blood, and pinned boot emitter/toolchain inputs. Delivered evidence is lightweight static/oracle/staging/layout only: independent host byte oracle reproducing all 16 stale-retention boundaries plus sequence-exhaustion/fixed controls, clean tracked-input staging with tamper rejection and path containment, canonical input hash keys, and bounded static stack/storage/layout checks (two bounded 104-byte slots in the fixed non-stack scratch window) with guest_runtime_verified=false; lane self-check evidence is captured in evidence/self-check.txt, evidence/bounds.json, and sanitized failed-attempt evidence evidence/failed-attempt.txt. Guest runtime is pending and blocked before emit/W^X/QEMU by the pinned standalone freestanding x64 toolchain missing provider symbol __blood_blame for dev Requires/Ensures reached from components/recovery frame_checksum; a sanitized public-safe failed-attempt record with honest provenance (and explicit absent later-step logs, no invented runtime evidence) is published at evidence/failed-attempt.txt. The gated runner verifies pinned inputs and a warm freestanding cache read-only before staging, fails closed without parent writes or cold provisioning, and sanitizes parent checkout/toolchain paths plus provision stderr. Exact post-attempt source provenance (main sha256 ff298415... and byte-identical staging) is preserved, the final scratch build attempt status is failed, and lane-local negative tests cover workspace containment, missing PROJECT.md, stale hashes, failed build status propagation, warm-cache/missing-input fail-closed with no parent writes, and parent path/provision-stderr sanitization. Storage is volatile guest RAM only: no block device, filesystem, fsync/barrier ordering, atomic sector, reset persistence, disk durability, or data-recovery claim. Guest build/emit, emitted W^X run, QEMU success/exit 181, runtime payload/check_evidence verification, and compiled frame/stack headroom remain deferred/pending and were not run in this lightweight pass; no QEMU success, no recovery, no booted-OS, no hardware, security, performance, or release claim is made.",
+      "evidence": [
+        {
+          "path": "boot/journal-guest-v1/README.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "boot/journal-guest-v1/README.md",
+          "heading": "Isolated gated command (deferred; not run in this pass)"
+        },
+        {
+          "path": "boot/journal-guest-v1/PUBLICATION-HANDOFF.md",
+          "heading": "What is enforced"
+        },
+        {
+          "path": "boot/journal-guest-v1/PUBLICATION-HANDOFF.md",
+          "heading": "Deferred / open"
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/self-check.txt",
+          "contains": "static_review: PASS"
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/failed-attempt.txt",
+          "contains": "Sanitized failed-attempt record"
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/self-check.txt",
+          "contains": "Ran 30 tests"
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/failed-attempt.txt",
+          "contains": "Sanitized failed-attempt record"
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/failed-attempt.txt",
+          "contains": "__blood_blame"
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/failed-attempt.txt",
+          "contains": "qemu-status.txt: absent"
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/bounds.json",
+          "json_pointer": "/scope/guest_runtime_verified",
+          "json_contains": false
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/bounds.json",
+          "json_pointer": "/storage/storage_scope",
+          "json_contains": "volatile guest RAM only; no block device, filesystem, fsync ordering, reset persistence, or disk durability"
+        },
+        {
+          "path": "boot/journal-guest-v1/pins.json"
+        },
+        {
+          "path": "boot/journal-guest-v1/generated/frames.json"
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-JOURNAL-01",
+        "RC-COMP-REC-01",
+        "RC-CROSS-UPDATE-01"
+      ],
+      "tests": [
+        {
+          "path": "boot/journal-guest-v1/tests/test_static.py",
+          "symbol": "test_generated_files_match_owning_generator",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_static.py",
+          "symbol": "test_bounded_layout_and_v3_image_checks",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_static.py",
+          "symbol": "test_future_runner_is_syntax_valid_and_gated",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_fix.py",
+          "symbol": "test_clean_tracked_input_staging_and_tamper_rejection",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_fix.py",
+          "symbol": "test_runner_and_checker_hash_keys_align_and_reject_tamper",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_fix.py",
+          "symbol": "test_public_safe_no_private_or_sibling_references",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_isolation.py",
+          "symbol": "test_post_attempt_source_provenance_blocker_and_volatile_scope",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_isolation.py",
+          "symbol": "test_workspace_containment_rejects_escapes_and_parent_toolchain",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_isolation.py",
+          "symbol": "test_missing_project_md_blocks_root_discovery_in_runner_and_stager",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_isolation.py",
+          "symbol": "test_stale_runner_staging_and_manifest_hashes_are_rejected",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_isolation.py",
+          "symbol": "test_failed_build_status_propagates_before_emit_and_sanitizes_logs",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_isolation.py",
+          "symbol": "test_failed_build_sanitizes_parent_checkout_and_toolchain_paths",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_isolation.py",
+          "symbol": "test_provision_failure_stderr_is_sanitized",
+          "state": "present"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_isolation.py",
+          "symbol": "test_missing_warm_cache_and_missing_inputs_fail_closed_without_writes",
+          "state": "present"
+        },
+        {
+          "path": "coordination/tests/test_guest_profiles.py",
+          "symbol": "test_suite_closure_contains_project_md_and_exact_minimal_paths",
+          "state": "present"
+        },
+        {
+          "path": "coordination/tests/test_guest_profiles.py",
+          "symbol": "test_runner_template_staging_manifest_hash_identity",
+          "state": "present"
+        },
+        {
+          "path": "coordination/tests/test_guest_profiles.py",
+          "symbol": "test_runner_containment_refuses_escapes_and_allows_parent_toolchain",
+          "state": "present"
+        },
+        {
+          "path": "coordination/tests/test_guest_profiles.py",
+          "symbol": "test_gate_nesting_refused_before_heavy_steps",
+          "state": "present"
+        },
+        {
+          "path": "coordination/tests/test_guest_profiles.py",
+          "symbol": "test_recorded_profiles_clean_public_parity_and_hash_identity",
+          "state": "present"
+        },
+        {
+          "path": "coordination/tests/test_guest_profiles.py",
+          "symbol": "test_decoder_publication_regeneration_documented",
+          "state": "present"
+        }
+      ]
     }
   ],
   "compatibility": {

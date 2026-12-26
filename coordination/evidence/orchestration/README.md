@@ -354,3 +354,110 @@ security claims. Public/hydrated profile matches and immutable snapshot
 identity checks do not convert historical results into current-source or
 independent verification results; deferred heavy validations are explicitly
 marked and not claimed complete.
+
+## Journal/recovery guest opt-in suite and safe profile refresh
+
+`journal-guest-v1` is an explicit opt-in (`default_enabled: false`) isolated
+orchestration suite for the blocked RAM experiment at
+`boot/journal-guest-v1/` over the frozen boot v3 candidate, real
+`components/journal` and `components/recovery` sources, and pinned
+emitter/toolchain inputs. Its exact `copies`/`preserve_paths` list includes
+`PROJECT.md` plus only those inputs (never broad `boot`), so isolated root
+discovery cannot climb into the live checkout and unrelated published or
+concurrent overlays such as `boot/serial-guest-v1/`, `boot/vm-guest-v1/`,
+`boot/map-guest-v1/`, or `verification/serial` trees are not copied or hashed
+by the suite. Work scratch is
+`{workspace_root}/.bloodos/work/journal-guest-work` inside the isolated copy,
+and the runner accepts the parent checkout `.bloodos` warm toolchain read-only
+while confining work/scratch to the isolated root. Before staging it verifies
+pinned provision inputs and an existing verified warm freestanding cache
+(stamp plus pinned compiler/std-store hashes) read-only, fails closed (exit 2)
+without staging/logs or parent-toolchain writes when absent/invalid, isolates
+provisioning behind a runner-scratch symlink view of the verified cache, and
+sanitizes `<toolchain>`/`<parent-checkout>` paths including provision stderr.
+It is a heavy-gated path only, and the first step refuses a nested heavy gate
+(exit 77) before preflight/run:
+
+```sh
+python3 -B coordination/scripts/orchestrate.py run --suite journal-guest-v1
+# equivalent direct gated path (not run in the lightweight pass):
+python3 -B coordination/scripts/heavy_job.py preflight
+python3 -B coordination/scripts/heavy_job.py run -- ./boot/journal-guest-v1/staging/run.sh
+```
+
+Lightweight evidence in `boot/journal-guest-v1/evidence/self-check.txt` and
+`evidence/bounds.json` is static/oracle/staging/layout evidence only:
+`guest_runtime_verified` is false. Guest runtime is pending and blocked before
+emit/W^X/QEMU by the pinned standalone freestanding x64 toolchain missing
+provider symbol `__blood_blame` for dev `Requires/Ensures` reached from
+`components/recovery` `frame_checksum`; a sanitized failed-attempt record with
+honest provenance (and explicit absent later-step logs) is published at
+`boot/journal-guest-v1/evidence/failed-attempt.txt`. Exact post-attempt source
+provenance (main sha256 `ff298415...`, byte-identical staging), the failed
+final scratch build attempt status, and lane-local isolation negative tests
+(workspace containment, missing `PROJECT.md`, stale hash, failed build status
+propagation, warm-cache/missing-input fail-closed with no parent writes, parent
+path/provision-stderr sanitization) are preserved. Guest build/emit, emitted
+W^X, QEMU success/exit 181, runtime `check_evidence`, and compiled frame/stack
+headroom remain deferred/pending; no QEMU success or recovery claim is made.
+Storage is volatile guest RAM only (two bounded 104-byte slots in the v3
+non-stack scratch window); there is no block device, filesystem, fsync
+ordering, reset persistence, disk durability, data-recovery, booted-OS,
+hardware, security, performance, or release claim. The opt-in suite is not run
+in this pass and this profile/registration does not promote it. Source hash
+identity is fail-closed: `tools/run_gated.sh`, regenerated `staging/run.sh`,
+and `staging/MANIFEST.sha256` must match via `tools/stage.py`, recorded profile
+hashes must match the hydrated/public fresh matrices, and the original strict
+hydration detector assertion is retained.
+
+Safe profile refresh (after this publication, after decoder publication, and
+after any later serial/VM integration):
+
+1. Do not run `generate_profiles.py` on a dirty checkout that contains
+   concurrent untracked overlays. Materialize a clean isolated tree from
+   tracked files (`git ls-files`/`git archive` at the published commit, or
+   read-only `GIT_DIR`/`GIT_WORK_TREE`) plus only intentionally unpublished
+   overlay directories (`boot/journal-guest-v1` before its own publication;
+   tracked published decoder/vm/task/serial lanes are already included by the
+   published commit). Hardlink or copy only the pinned hydrated compatibility
+   and service-provider `.deb` payloads into the same isolated paths; they
+   remain Git-ignored so the public candidate excludes them. Exclude
+   `.bloodos`, `.git`, concurrent untracked trees such as `boot/map-guest-v1/`,
+   `toolchain/contract-provider-candidate/`, and
+   `verification/boot/stack-analysis/`, generated `__pycache__/`, and
+   runner-owned scratch/logs such as `boot/journal-guest-v1/evidence/logs/`.
+2. Generate `coordination/evidence/orchestration/input-profiles.json` from
+   that isolated hydrated root using the published generator (`--root
+   <isolated>` and read-only Git metadata pointing at the checkout's `.git`
+   with `GIT_WORK_TREE=<isolated>` and `GIT_OPTIONAL_LOCKS=0`). Never
+   hand-edit profile hashes. Verify `hydrated_inputs_present=true` with the
+   real hydrated `compatibility/primary/debs` hash and `hydrated_inputs`
+   per-path/combined hashes equal fresh `profile_matrices` live results,
+   while `public_checkout` equals fresh deb-free public results; keep the
+   original strict `test_orchestration.py` hydration detector assertion
+   unchanged. `generate_profiles.py --check` and coordination tests run on
+   that hydrated isolated tree; the profile must not include concurrent
+   untracked overlays or `.bloodos` state. Do not label an absent-deb profile
+   as hydrated.
+3. After serial publication of a new tracked lane such as
+   `toolchain/guest-decoder-v1/`, the tracked tree under preserve path
+   `toolchain` changes even before any overlay is applied, so regenerate
+   `input-profiles.json` from a fresh clean tree containing the new published
+   commit plus any intended public overlay, then rerun validator, profile
+   check, and coordination tests. If the decoder overlay is later applied to
+   tracked `toolchain/boot_emit/{main,x86,x86_decode_tests}.blood`, the journal
+   lane's pinned emitter hash and copied emitter source set are stale: update
+   `pins.json`/input keys/copy list through the owning generation and
+   regeneration commands (`tools/stage.py`, `tools/check_bounds.py`,
+   `tools/self_check.sh`) and recapture static evidence; never hand-edit pins,
+   generated evidence, or runner/staging hashes.
+4. If serial/VM/map overlays are integrated later, add each only as its own
+   opt-in disabled suite with exact minimal copies/preserve paths and its own
+   evidence/limits, regenerate profiles after the tracked tree is clean, and
+   rerun validation/tests. Do not copy broad `boot` into a guest-only suite and
+   do not let one guest profile substitute for another.
+5. Run lightweight `python3 -B coordination/scripts/validate.py`,
+   `python3 -B coordination/scripts/generate_profiles.py --check`, and
+   `TMPDIR=$PWD/.bloodos/tmp python3 -B -m unittest discover -s coordination/tests -v`.
+   Heavy gated suites remain deferred until explicitly authorized under
+   `coordination/scripts/heavy_job.py`.

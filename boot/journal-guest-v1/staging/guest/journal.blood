@@ -1,0 +1,713 @@
+/// Journal sequence ownership over the native Blood recovery record model.
+///
+/// This package does not define a frame format, checksum, store classifier, recovery
+/// decision, or replay rule: every persisted byte is a `recovery.Record` encoded, decoded,
+/// selected, and replayed by `components/recovery`. On top of those actual recovery
+/// functions this package owns journal sequence monotonicity, current-writer ownership,
+/// bounded transaction status transitions, concurrent-writer base conflicts, and explicit
+/// rollback to a verified terminal record still present in the two-slot store.
+///
+/// Scope honesty: this is a deterministic byte/model layer over two serialized slot images.
+/// It does not provide a block device, filesystem, journal file, fsync/barrier ordering,
+/// atomic sector, real multi-process lock, guest boot, or hardware power-cut survival.
+namespace journal;
+
+/// Why a journal operation was refused. Recovery frame/decode errors, recovery blocks, and
+/// replay conflicts keep their typed `recovery` vocabulary instead of being re-defined here.
+@derive(Eq, Show, Copy)
+pub enum JournalError {
+    Record { error: recovery.RecordError },
+    RecoveryBlocked { reason: recovery.RecoveryReason },
+    ReplayConflict { reason: recovery.ReplayConflict },
+    InvalidIdentity,
+    ClaimMismatch,
+    SequenceNotNext,
+    SequenceOverflow,
+    WriterConflict { expected_base: u64, observed_head: u64 },
+    SupersededTransaction { transaction: u64, owner: u64, owner_sequence: u64 },
+    TransactionInProgress,
+    TransactionFinalized,
+    TransactionNotNew,
+    NewTransactionNotPrepared,
+    InvalidTransition { from: recovery.TxStatus, to: recovery.TxStatus },
+    NoRollbackTarget,
+    RollbackTargetIsCurrent,
+    RollbackTargetMismatch,
+    RollbackRequiresVerifiedTarget,
+}
+
+/// A writer's claim on the next journal sequence. `base_sequence` is the head the writer
+/// observed; `sequence` is always `base_sequence + 1` and is reserved for `transaction` /
+/// `idempotency`. A claim is not persisted and does not reserve the slot: another writer may
+/// commit first, in which case committing this stale claim fails with `WriterConflict`.
+@derive(Eq, Show, Copy)
+pub struct Claim {
+    pub writer: u64,
+    pub transaction: u64,
+    pub idempotency: u64,
+    pub base_sequence: u64,
+    pub sequence: u64,
+}
+
+/// Proof of the record currently owned by a writer after a successful append/rollback.
+@derive(Eq, Show, Copy)
+pub struct Ownership {
+    pub writer: u64,
+    pub transaction: u64,
+    pub idempotency: u64,
+    pub sequence: u64,
+    pub slot: recovery.Slot,
+    pub status: recovery.TxStatus,
+}
+
+/// Result of a journal mutation: the two new serialized slot images, the target slot,
+/// the exact recovery record written, and the new ownership proof.
+pub struct AppendResult {
+    pub slot_a: Vec<u8>,
+    pub slot_b: Vec<u8>,
+    pub slot: recovery.Slot,
+    pub record: recovery.Record,
+    pub ownership: Ownership,
+}
+
+/// Private typed snapshot derived from one actual `recovery.recover` call plus decoded slots.
+@derive(Eq, Show, Copy)
+priv struct Snapshot {
+    report: recovery.RecoveryReport,
+    head: Option<recovery.Record>,
+    head_slot: recovery.Slot,
+    other: Option<recovery.Record>,
+    other_slot: recovery.Slot,
+    malformed: bool,
+}
+
+/// Private pair of result slot images.
+priv struct SlotPair {
+    slot_a: Vec<u8>,
+    slot_b: Vec<u8>,
+}
+
+/// Journal-level terminal ownership states. `Failed` is not a recovery boot terminal (recovery
+/// falls back to an older terminal pair), but the failed transaction cannot continue or be
+/// revived; a later transaction or explicit rollback may supersede it.
+priv fn journal_terminal(status: recovery.TxStatus) -> bool {
+    match status {
+        .Committed | .RolledBack | .Failed => true,
+        _ => false,
+    }
+}
+
+/// Bounded legal status graph for an in-progress transaction. Rollback and recovery markers
+/// are explicit operations/superseded terminal paths, not ordinary transitions.
+pub fn transition_allowed(
+    from: recovery.TxStatus,
+    to: recovery.TxStatus,
+) -> bool {
+    match from {
+        .Prepared => match to {
+            .Staged | .Failed => true,
+            _ => false,
+        },
+        .Staged => match to {
+            .Activating | .Failed => true,
+            _ => false,
+        },
+        .Activating => match to {
+            .Ready | .Failed => true,
+            _ => false,
+        },
+        .Ready => match to {
+            .Committed | .Failed => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+priv fn opposite_slot(slot: recovery.Slot) -> recovery.Slot {
+    if slot is recovery.Slot.A {
+        recovery.Slot.B
+    } else {
+        recovery.Slot.A
+    }
+}
+
+priv fn health_malformed(health: recovery.SlotHealth) -> bool {
+    match health {
+        .Malformed { .. } => true,
+        _ => false,
+    }
+}
+
+priv fn copy_bytes(data: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(data.len)
+    for i in 0..data.len {
+        out.push(data[i])
+    }
+    out
+}
+
+priv fn replace_slot(
+    slot_a: [u8],
+    slot_b: [u8],
+    target: recovery.Slot,
+    move raw: Vec<u8>,
+) -> SlotPair {
+    match target {
+        .A => SlotPair {
+            slot_a: raw,
+            slot_b: copy_bytes(slot_b),
+        },
+        .B => SlotPair {
+            slot_a: copy_bytes(slot_a),
+            slot_b: raw,
+        },
+    }
+}
+
+priv fn slot_record(raw: [u8]) -> Option<recovery.Record> {
+    if raw.len() == 0u64 {
+        return Option.None
+    }
+    match (try recovery.decode(raw)) {
+        .Ok(record) => Option.Some(record),
+        .Err(_) => Option.None,
+    }
+}
+
+/// Collects the actual recovery decision and the newest/other decoded records without
+/// re-implementing frame validation or store classification.
+priv fn analyze(slot_a: [u8], slot_b: [u8]) -> Snapshot {
+    let report = recovery.recover(slot_a, slot_b)
+    let rec_a = slot_record(slot_a)
+    let rec_b = slot_record(slot_b)
+    let malformed = health_malformed(report.slot_a) || health_malformed(report.slot_b)
+    let head_slot: recovery.Slot = match (rec_a, rec_b) {
+        (.Some(ra), .Some(rb)) => {
+            if ra.sequence >= rb.sequence {
+                recovery.Slot.A
+            } else {
+                recovery.Slot.B
+            }
+        }
+        (.Some(_), .None) => recovery.Slot.A,
+        (.None, .Some(_)) => recovery.Slot.B,
+        (.None, .None) => recovery.Slot.A,
+    }
+    let other_slot = opposite_slot(head_slot)
+    let head = if head_slot is recovery.Slot.A { rec_a } else { rec_b }
+    let other = if head_slot is recovery.Slot.A { rec_b } else { rec_a }
+    Snapshot {
+        report,
+        head,
+        head_slot,
+        other,
+        other_slot,
+        malformed,
+    }
+}
+
+/// Normal mutations require the actual recovery decision to be writable (empty or a valid
+/// clean/fallback store with no malformed companion). Active explicit recovery, corrupt,
+/// ambiguous, and damaged stores fail closed.
+priv fn check_normal_writes(snap: Snapshot) -> () fails { JournalError } {
+    if snap.malformed {
+        fail JournalError.RecoveryBlocked {
+            reason: recovery.RecoveryReason.CorruptStore,
+        }
+    }
+    match snap.report.decision {
+        .BootSelected { diagnosis, .. } => match diagnosis {
+            .DamagedSlotIgnored { .. } => fail JournalError.RecoveryBlocked {
+                reason: recovery.RecoveryReason.CorruptStore,
+            },
+            _ => {}
+        },
+        .RecoveryRequired { reason } => match reason {
+            .EmptyStore => {}
+            .NoCommittedRecord => {}
+            .CorruptStore => fail JournalError.RecoveryBlocked { reason },
+            .AmbiguousSequence => fail JournalError.RecoveryBlocked { reason },
+            .ExplicitRecovery => fail JournalError.RecoveryBlocked { reason },
+        },
+    }
+}
+
+/// Rollback may also supersede an active explicit recovery marker or an interrupted
+/// transaction, but still refuses malformed, corrupt, and ambiguous stores.
+priv fn check_rollback_store(snap: Snapshot) -> () fails { JournalError } {
+    if snap.malformed {
+        fail JournalError.RecoveryBlocked {
+            reason: recovery.RecoveryReason.CorruptStore,
+        }
+    }
+    match snap.report.decision {
+        .BootSelected { diagnosis, .. } => match diagnosis {
+            .DamagedSlotIgnored { .. } => fail JournalError.RecoveryBlocked {
+                reason: recovery.RecoveryReason.CorruptStore,
+            },
+            _ => {}
+        },
+        .RecoveryRequired { reason } => match reason {
+            .CorruptStore => fail JournalError.RecoveryBlocked { reason },
+            .AmbiguousSequence => fail JournalError.RecoveryBlocked { reason },
+            .EmptyStore | .NoCommittedRecord | .ExplicitRecovery => {}
+        },
+    }
+}
+
+/// New transactions write the opposite slot so the current committed terminal stays intact;
+/// continuation/failed/recovery-head writes replace the non-bootable head slot so an older
+/// committed baseline in the other slot stays intact.
+priv fn write_slot_for(snap: Snapshot) -> recovery.Slot {
+    match snap.head {
+        .None => recovery.Slot.A,
+        .Some(head) => {
+            if head.status.is_terminal() {
+                snap.other_slot
+            } else {
+                snap.head_slot
+            }
+        }
+    }
+}
+
+priv fn other_transaction_matches(snap: Snapshot, transaction: u64) -> bool {
+    match snap.other {
+        .Some(record) => record.transaction == transaction,
+        .None => false,
+    }
+}
+
+priv fn any_idempotency_matches(snap: Snapshot, idempotency: u64) -> bool {
+    let head_match = match snap.head {
+        .Some(record) => record.idempotency == idempotency,
+        .None => false,
+    }
+    if head_match {
+        return true
+    }
+    match snap.other {
+        .Some(record) => record.idempotency == idempotency,
+        .None => false,
+    }
+}
+
+priv fn encode_record(record: recovery.Record) -> Vec<u8> fails { JournalError } {
+    match (try recovery.encode(record)) {
+        .Ok(raw) => raw,
+        .Err(error) => fail JournalError.Record { error },
+    }
+}
+
+priv fn check_claim_shape(claim: Claim) -> () fails { JournalError } {
+    if claim.writer == 0u64 || claim.transaction == 0u64 || claim.idempotency == 0u64 {
+        fail JournalError.InvalidIdentity
+    }
+    if claim.base_sequence == std.u64.MAX {
+        fail JournalError.SequenceOverflow
+    }
+    if claim.sequence != claim.base_sequence + 1u64 {
+        fail JournalError.SequenceNotNext
+    }
+}
+
+/// Reuses the actual recovery replay checker for identity/idempotency consistency after the
+/// journal ownership checks have already rejected finalized, superseded, and illegal cases.
+priv fn require_fresh_replay(
+    slot_a: [u8],
+    slot_b: [u8],
+    record: recovery.Record,
+) -> () fails { JournalError } {
+    let check = match (try recovery.check_replay(slot_a, slot_b, record)) {
+        .Ok(value) => value,
+        .Err(error) => fail JournalError.Record { error },
+    }
+    match check {
+        .Fresh => {}
+        .Replay { .. } => fail JournalError.TransactionFinalized,
+        .Conflict { reason } => fail JournalError.ReplayConflict { reason },
+    }
+}
+
+/// Claims the next sequence for a new transaction (at an empty or terminal head) or for
+/// continuing the current non-terminal owner (same transaction/idempotency). Older/superseded
+/// transaction identities and reused idempotency keys are refused here, before any write.
+pub fn claim(
+    slot_a: [u8],
+    slot_b: [u8],
+    writer: u64,
+    transaction: u64,
+    idempotency: u64,
+) -> Claim fails { JournalError } {
+    if writer == 0u64 || transaction == 0u64 || idempotency == 0u64 {
+        fail JournalError.InvalidIdentity
+    }
+    let snap = analyze(slot_a, slot_b)
+    check_normal_writes(snap)?
+    let base = match snap.head {
+        .Some(head) => head.sequence,
+        .None => 0u64,
+    }
+    if base == std.u64.MAX {
+        fail JournalError.SequenceOverflow
+    }
+    match snap.head {
+        .None => {}
+        .Some(head) => {
+            if journal_terminal(head.status) {
+                if transaction == head.transaction {
+                    fail JournalError.TransactionFinalized
+                }
+                if other_transaction_matches(snap, transaction) {
+                    fail JournalError.SupersededTransaction {
+                        transaction,
+                        owner: head.transaction,
+                        owner_sequence: head.sequence,
+                    }
+                }
+                if any_idempotency_matches(snap, idempotency) {
+                    fail JournalError.ReplayConflict {
+                        reason: recovery.ReplayConflict.IdempotencyReused,
+                    }
+                }
+            } else if transaction == head.transaction {
+                if idempotency != head.idempotency {
+                    fail JournalError.ReplayConflict {
+                        reason: recovery.ReplayConflict.TransactionIdentityMismatch,
+                    }
+                }
+            } else {
+                if other_transaction_matches(snap, transaction) {
+                    fail JournalError.SupersededTransaction {
+                        transaction,
+                        owner: head.transaction,
+                        owner_sequence: head.sequence,
+                    }
+                }
+                fail JournalError.TransactionInProgress
+            }
+        }
+    }
+    Claim {
+        writer,
+        transaction,
+        idempotency,
+        base_sequence: base,
+        sequence: base + 1u64,
+    }
+}
+
+/// Atomically validates and writes `record` at its claimed sequence. The candidate frame is
+/// validated through `recovery.encode` first; the observed head must still match the claim's
+/// base sequence; ownership, bounded transitions, replay identity, and monotonic sequence are
+/// checked before one slot image is replaced.
+pub fn append(
+    slot_a: [u8],
+    slot_b: [u8],
+    claim: Claim,
+    record: recovery.Record,
+) -> AppendResult fails { JournalError } {
+    let raw = encode_record(record)?
+    check_claim_shape(claim)?
+    let snap = analyze(slot_a, slot_b)
+    let head_sequence = match snap.head {
+        .Some(head) => head.sequence,
+        .None => 0u64,
+    }
+    if head_sequence != claim.base_sequence {
+        fail JournalError.WriterConflict {
+            expected_base: claim.base_sequence,
+            observed_head: head_sequence,
+        }
+    }
+    check_normal_writes(snap)?
+    if record.sequence != claim.sequence
+        || record.transaction != claim.transaction
+        || record.idempotency != claim.idempotency
+    {
+        fail JournalError.ClaimMismatch
+    }
+    match snap.head {
+        .None => {
+            if !(record.status is recovery.TxStatus.Prepared) {
+                fail JournalError.NewTransactionNotPrepared
+            }
+        }
+        .Some(head) => {
+            if record.transaction == head.transaction {
+                if journal_terminal(head.status) {
+                    fail JournalError.TransactionFinalized
+                }
+                if !transition_allowed(head.status, record.status) {
+                    fail JournalError.InvalidTransition {
+                        from: head.status,
+                        to: record.status,
+                    }
+                }
+            } else {
+                if !journal_terminal(head.status) {
+                    if other_transaction_matches(snap, record.transaction) {
+                        fail JournalError.SupersededTransaction {
+                            transaction: record.transaction,
+                            owner: head.transaction,
+                            owner_sequence: head.sequence,
+                        }
+                    }
+                    fail JournalError.TransactionInProgress
+                }
+                if !(record.status is recovery.TxStatus.Prepared) {
+                    fail JournalError.NewTransactionNotPrepared
+                }
+                if other_transaction_matches(snap, record.transaction) {
+                    fail JournalError.SupersededTransaction {
+                        transaction: record.transaction,
+                        owner: head.transaction,
+                        owner_sequence: head.sequence,
+                    }
+                }
+            }
+        }
+    }
+    require_fresh_replay(slot_a, slot_b, record)?
+    let target = write_slot_for(snap)
+    let slots = replace_slot(slot_a, slot_b, target, move raw)
+    AppendResult {
+        slot_a: slots.slot_a,
+        slot_b: slots.slot_b,
+        slot: target,
+        record,
+        ownership: Ownership {
+            writer: claim.writer,
+            transaction: record.transaction,
+            idempotency: record.idempotency,
+            sequence: record.sequence,
+            slot: target,
+            status: record.status,
+        },
+    }
+}
+
+/// Convenience: claim a new transaction and write its `Prepared` record.
+pub fn begin(
+    slot_a: [u8],
+    slot_b: [u8],
+    writer: u64,
+    transaction: u64,
+    idempotency: u64,
+    pair: recovery.Pair,
+    min_schema: recovery.SchemaVersion,
+    max_schema: recovery.SchemaVersion,
+    tick: u64,
+) -> AppendResult fails { JournalError } {
+    let claim = claim(slot_a, slot_b, writer, transaction, idempotency)?
+    let record = recovery.Record {
+        sequence: claim.sequence,
+        status: recovery.TxStatus.Prepared,
+        verified: false,
+        transaction,
+        idempotency,
+        generation: pair.generation,
+        state: pair.state,
+        min_schema,
+        max_schema,
+        tick,
+    }
+    append(slot_a, slot_b, claim, record)?
+}
+
+/// Convenience: continue the caller-owned transaction at the next sequence with the same
+/// identity/pair/schema range and a bounded next status. Stale ownership is a writer conflict;
+/// a terminal head is `TransactionFinalized`; an illegal step is `InvalidTransition`.
+pub fn advance(
+    slot_a: [u8],
+    slot_b: [u8],
+    ownership: Ownership,
+    status: recovery.TxStatus,
+    verified: bool,
+    tick: u64,
+) -> AppendResult fails { JournalError } {
+    let snap = analyze(slot_a, slot_b)
+    let observed_head = match snap.head {
+        .Some(head) => head.sequence,
+        .None => 0u64,
+    }
+    if observed_head != ownership.sequence {
+        fail JournalError.WriterConflict {
+            expected_base: ownership.sequence,
+            observed_head,
+        }
+    }
+    let head = match snap.head {
+        .Some(value) => value,
+        .None => fail JournalError.WriterConflict {
+            expected_base: ownership.sequence,
+            observed_head,
+        },
+    }
+    if head.transaction != ownership.transaction
+        || head.idempotency != ownership.idempotency
+        || head.status != ownership.status
+    {
+        fail JournalError.ClaimMismatch
+    }
+    let claim = claim(
+        slot_a,
+        slot_b,
+        ownership.writer,
+        ownership.transaction,
+        ownership.idempotency,
+    )?
+    let record = recovery.Record {
+        sequence: claim.sequence,
+        status,
+        verified,
+        transaction: head.transaction,
+        idempotency: head.idempotency,
+        generation: head.generation,
+        state: head.state,
+        min_schema: head.min_schema,
+        max_schema: head.max_schema,
+        tick,
+    }
+    append(slot_a, slot_b, claim, record)?
+}
+
+/// Claims the next sequence for an explicit rollback transaction targeting a verified
+/// terminal pair still present in the other slot. Refuses active final owners, reused
+/// transaction/idempotency identities, missing/mismatched/current targets, and damaged stores.
+pub fn claim_rollback(
+    slot_a: [u8],
+    slot_b: [u8],
+    writer: u64,
+    transaction: u64,
+    idempotency: u64,
+    target: recovery.Pair,
+) -> Claim fails { JournalError } {
+    if writer == 0u64 || transaction == 0u64 || idempotency == 0u64 {
+        fail JournalError.InvalidIdentity
+    }
+    let snap = analyze(slot_a, slot_b)
+    check_rollback_store(snap)?
+    let head = match snap.head {
+        .Some(value) => value,
+        .None => fail JournalError.NoRollbackTarget,
+    }
+    if transaction == head.transaction {
+        if journal_terminal(head.status) {
+            fail JournalError.TransactionFinalized
+        }
+        fail JournalError.TransactionNotNew
+    }
+    if other_transaction_matches(snap, transaction) {
+        fail JournalError.SupersededTransaction {
+            transaction,
+            owner: head.transaction,
+            owner_sequence: head.sequence,
+        }
+    }
+    if any_idempotency_matches(snap, idempotency) {
+        fail JournalError.ReplayConflict {
+            reason: recovery.ReplayConflict.IdempotencyReused,
+        }
+    }
+    let target_record = match snap.other {
+        .Some(value) => value,
+        .None => fail JournalError.NoRollbackTarget,
+    }
+    if !target_record.status.is_terminal() {
+        fail JournalError.NoRollbackTarget
+    }
+    if !target_record.verified {
+        fail JournalError.RollbackRequiresVerifiedTarget
+    }
+    if target_record.sequence >= head.sequence {
+        fail JournalError.NoRollbackTarget
+    }
+    if head.status.is_terminal() && head.pair() == target {
+        fail JournalError.RollbackTargetIsCurrent
+    }
+    if target_record.pair() != target {
+        fail JournalError.RollbackTargetMismatch
+    }
+    if head.sequence == std.u64.MAX {
+        fail JournalError.SequenceOverflow
+    }
+    Claim {
+        writer,
+        transaction,
+        idempotency,
+        base_sequence: head.sequence,
+        sequence: head.sequence + 1u64,
+    }
+}
+
+/// Atomically writes an explicit verified `RolledBack` terminal record at the claimed next
+/// sequence. The record carries the target generation/mutable-state pair and the target
+/// record's schema range; the current writer is superseded and cannot continue afterward.
+pub fn rollback(
+    slot_a: [u8],
+    slot_b: [u8],
+    claim: Claim,
+    target: recovery.Pair,
+    tick: u64,
+) -> AppendResult fails { JournalError } {
+    check_claim_shape(claim)?
+    let snap = analyze(slot_a, slot_b)
+    let head_sequence = match snap.head {
+        .Some(head) => head.sequence,
+        .None => 0u64,
+    }
+    if head_sequence != claim.base_sequence {
+        fail JournalError.WriterConflict {
+            expected_base: claim.base_sequence,
+            observed_head: head_sequence,
+        }
+    }
+    let checked = claim_rollback(
+        slot_a,
+        slot_b,
+        claim.writer,
+        claim.transaction,
+        claim.idempotency,
+        target,
+    )?
+    if checked.base_sequence != claim.base_sequence
+        || checked.sequence != claim.sequence
+    {
+        fail JournalError.ClaimMismatch
+    }
+    let target_record = match snap.other {
+        .Some(value) => value,
+        .None => fail JournalError.NoRollbackTarget,
+    }
+    let record = recovery.Record {
+        sequence: claim.sequence,
+        status: recovery.TxStatus.RolledBack,
+        verified: true,
+        transaction: claim.transaction,
+        idempotency: claim.idempotency,
+        generation: target.generation,
+        state: target.state,
+        min_schema: target_record.min_schema,
+        max_schema: target_record.max_schema,
+        tick,
+    }
+    let raw = encode_record(record)?
+    let target_slot = write_slot_for(snap)
+    let slots = replace_slot(slot_a, slot_b, target_slot, move raw)
+    AppendResult {
+        slot_a: slots.slot_a,
+        slot_b: slots.slot_b,
+        slot: target_slot,
+        record,
+        ownership: Ownership {
+            writer: claim.writer,
+            transaction: record.transaction,
+            idempotency: record.idempotency,
+            sequence: record.sequence,
+            slot: target_slot,
+            status: record.status,
+        },
+    }
+}

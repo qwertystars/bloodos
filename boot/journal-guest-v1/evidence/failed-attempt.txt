@@ -1,0 +1,85 @@
+# Sanitized failed-attempt record - boot/journal-guest-v1
+
+## Provenance and honest scope
+
+- Source: runner-authored logs from the fourth logged gated attempt, preserved only in ignored checkout scratch (not tracked and not redistributed raw); private path omitted
+- Processing: exact copies of the logs actually present, with absolute host/checkout
+  paths replaced by tokens; no log line was added or fabricated.
+- Gated command documented for the attempt:
+  `python3 -B coordination/scripts/heavy_job.py run -- ./boot/journal-guest-v1/staging/run.sh`
+- Outcome: failed before emit/W^X/QEMU at guest build. Blocker: pinned standalone
+  freestanding x64 toolchain missing provider symbol `__blood_blame` for dev
+  Requires/Ensures reached from `components/recovery` `frame_checksum`.
+- Checker status: the canonical input hash log below has 21 keys and matches the
+  current lane/published input hashes (21 pinned files verified).
+- Runtime status: NOT reached. No compiled payload, emit, W^X, QEMU exit 181, or
+  runtime check_evidence artifact exists in this record; absent logs listed below
+  are absent evidence, never a pass.
+- `guest_runtime_verified=false`; storage remains volatile guest RAM only.
+
+## Captured logs (sanitized)
+
+### stage-check.log
+
+stage: PASS staged=staging files=6 pinned=21 (clean tracked inputs; no build/QEMU run)
+
+### manifest-check.log
+
+guest/frames.blood: OK
+guest/journal.blood: OK
+guest/main.blood: OK
+guest/package.blood: OK
+guest/recovery.blood: OK
+run.sh: OK
+
+### record-inputs.log
+
+record_inputs: PASS entries=21 keys=canonical
+
+### input-sha256.txt
+
+101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6  boot/expected-sha256sums
+321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790  boot/expected-sha256sums.v3
+101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6  boot/out/SHA256SUMS
+809ddf3f7e2dc13acb41e4512986f200c2268050e7662275bcabab2345994340  boot/out/boot-image.elf
+fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a  boot/out/kernel-payload.elf
+321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790  boot/out/v3/SHA256SUMS
+bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988  boot/out/v3/boot-image.elf
+67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6  boot/out/v3/kernel-payload.elf
+ce382c6a3ec546bdab01b8bb26444b463779d7b9ab3705ff8ba0586d02438ac0  boot/tests/hardening/check_emitted_wx.py
+89a082187721598602eebae3b87a85a68716d71d2858078bd364051644bdb5a5  boot/tests/hardening/qemu_status.py
+7865062929e765de2005d31ceac49037d19765649ef0a4a2371222327b394096  components/journal/journal.blood
+82e8b1563df991658c912a1641da99f57bc7522b5f1c2affb051ba91d3338fce  components/recovery/recovery.blood
+ce60ae90f42a40a809ff2e83e715afe53d254fb0cff4f7e7acdc9f08c0006a6e  components/recovery/recovery_tests.blood
+78353c34c3ec1690f305e2934e5f11f25c7d91d2d11b4f43757a4669605c7848  overlay/pins.json
+bec5bd8d9947d7b5d66385d72b5d33eead3577300832858f2591d6c6edb6c5de  overlay/source/guest/frames.blood
+ff298415509483a9c8ae61543fa37ecf43387640b0150d817c09581ae19e7203  overlay/source/guest/main.blood
+54858b27a016c09174e8f03a82fa4f91e9da07998c8d7379672f1d25802a81d2  overlay/source/guest/package.blood
+66a66480d8d4253321181264582ae48616cf7cac231b6abc492632cfef611abf  toolchain/boot_emit/main.blood
+c1a1b4ac90d29437afdc8306886c7ed1c9e2cf4ac32ad4430e9f6a45ce319ec1  toolchain/boot_emit/package.blood
+c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0  toolchain/patches/blood-freestanding.patch
+899e469592d2f2765794480f9f37fe8f06829635b87a8375a21447ec0c61b3d1  toolchain/scripts/provision_patched_toolchain.sh
+
+### bounds-check.log
+
+check_bounds: PASS checks=18 storage_bytes=208/16384 stack_available=16360 scope=static+pinned-v3-layout RAM-only
+
+### check-guest.log
+
+ok: check
+
+### check-emit.log
+
+ok: check
+
+### build-guest.log
+
+error: [lower] rejected emit: standalone x64: requires provider symbol __blood_blame (dev)
+
+## Expected later-step logs absent on failure
+
+- emit-guest.log: absent
+- wx-check.log: absent
+- artifact-sha256.txt: absent
+- qemu-status.txt: absent
+- check-evidence.log: absent

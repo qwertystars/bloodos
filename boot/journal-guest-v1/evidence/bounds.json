@@ -1,0 +1,132 @@
+{
+  "checks": [
+    "layout_ranges_disjoint",
+    "rsp_bounded_in_stack",
+    "stack_available_bytes_match",
+    "stack_guard_adjacent_below_stack",
+    "slots_fit_bounded_scratch",
+    "scratch_size_matches_pin",
+    "source_constants_match_pinned_layout",
+    "guest_excludes_heap_host_and_disk_tokens",
+    "no_local_stack_array_literals",
+    "ram_vs_disk_scope_labels_present",
+    "no_guest_call_cycles",
+    "reachable_call_graph_acyclic",
+    "v3_pt_stack_guards_absent",
+    "v3_pt_stack_all_non_guard_entries_rw_nx",
+    "v3_scratch_window_maps_pt_stack_entries_8_11_rw_nx",
+    "v3_tss_rsp0_matches_stack_layout",
+    "v3_tss_ist1_matches_exception_stack",
+    "v3_tss_iomap_base_matches"
+  ],
+  "checks_passed": 18,
+  "layout": {
+    "available_stack_bytes_entry": 16360,
+    "available_stack_bytes_rsp0": 16368,
+    "entry_rsp": "0x2004fe8",
+    "ranges_hex": {
+      "bitmap": [
+        "0x2006000",
+        "0x2008000"
+      ],
+      "exception_guard": [
+        "0x200f000",
+        "0x2010000"
+      ],
+      "handoff": [
+        "0x2005000",
+        "0x2006000"
+      ],
+      "ist1_stack": [
+        "0x2010000",
+        "0x2014000"
+      ],
+      "scratch_window": [
+        "0x2008000",
+        "0x200c000"
+      ],
+      "stack_guard": [
+        "0x2000000",
+        "0x2001000"
+      ],
+      "stack_mapped": [
+        "0x2001000",
+        "0x2005000"
+      ]
+    },
+    "record_bytes": 104,
+    "rsp0": "0x2004ff0",
+    "scratch_bytes": 16384,
+    "slot_count": 2,
+    "slot_offsets": [
+      0,
+      104
+    ],
+    "source_constants": {
+      "BITMAP_VADDR": "0x2006000",
+      "HANDOFF_SLICE_HEADER": "0x2005180",
+      "PASS_STATUS": "0x5a",
+      "SCRATCH_BASE": "0x2008000",
+      "SCRATCH_BYTES": "0x4000",
+      "SLOT_A_OFF": "0x0",
+      "SLOT_B_OFF": "0x68"
+    },
+    "used_slot_bytes": 208
+  },
+  "pinned_files_checked": 21,
+  "pins_sha256": "78353c34c3ec1690f305e2934e5f11f25c7d91d2d11b4f43757a4669605c7848",
+  "schema": "bloodos.journal-overlay.bounds.v1",
+  "scope": {
+    "compiled_frame_stack_verified": false,
+    "deferred": "compiled guest frame sizes, runtime stack headroom, W^X emit check, and QEMU exit 181 remain for the isolated gated run",
+    "guest_runtime_verified": false,
+    "kind": "static host checks plus published v3 boot-image page-table/TSS parse",
+    "ram_vs_disk": "guest slots are volatile RAM only; no disk, block device, filesystem, fsync ordering, reset persistence, or durability claim"
+  },
+  "stack": {
+    "available_stack_bytes_entry": 16360,
+    "available_stack_bytes_rsp0": 16368,
+    "guest_functions": 35,
+    "heap_or_allocation_tokens": [],
+    "local_stack_array_literals": 0,
+    "max_guest_call_depth_functions": 5,
+    "reachable_staged_functions": 36,
+    "recursive_cycles": [],
+    "static_policy": "acyclic call graph, no local stack array literals, no heap/host/disk tokens; runtime stack headroom deferred to gated run"
+  },
+  "storage": {
+    "block_device": false,
+    "capacity_bound": "2 * 104 = 208 bytes inside 16384-byte non-stack scratch window",
+    "filesystem": false,
+    "fsync": false,
+    "persistence_claim": false,
+    "scratch_bytes": 16384,
+    "slot_bytes": 104,
+    "slots": 2,
+    "storage_scope": "volatile guest RAM only; no block device, filesystem, fsync ordering, reset persistence, or disk durability",
+    "used_bytes": 208
+  },
+  "v3_image": {
+    "checks": [
+      "v3_pt_stack_guards_absent",
+      "v3_pt_stack_all_non_guard_entries_rw_nx",
+      "v3_scratch_window_maps_pt_stack_entries_8_11_rw_nx",
+      "v3_tss_rsp0_matches_stack_layout",
+      "v3_tss_ist1_matches_exception_stack",
+      "v3_tss_iomap_base_matches"
+    ],
+    "image_sha256": "bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988",
+    "iomap_base": 104,
+    "ist1": "0x2013ff0",
+    "pt_stack_guards_absent": [
+      0,
+      15
+    ],
+    "rsp0": "0x2004ff0",
+    "scratch_pt_stack_entries": [
+      8,
+      11
+    ],
+    "segment_count": 6
+  }
+}

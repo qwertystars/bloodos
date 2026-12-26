@@ -1,0 +1,48 @@
+gen_frames: generated fixtures match golden vector and current output
+stage: PASS staged=staging files=6 pinned=21 (clean tracked inputs; no build/QEMU run)
+analyze_guest: fixtures match independent oracle reproduction and fixed controls
+check_bounds: PASS checks=18 storage_bytes=208/16384 stack_available=16360 scope=static+pinned-v3-layout RAM-only
+python_syntax: ok
+test_all_16_hidden_boundaries_stale_mutations_detected (test_fix.DeliberateMutationTests.test_all_16_hidden_boundaries_stale_mutations_detected) ... ok
+test_fixed_controls_oracle_and_full_retained_bytes (test_fix.DeliberateMutationTests.test_fixed_controls_oracle_and_full_retained_bytes) ... ok
+test_fixed_guest_source_integrates_reviewed_fixes (test_fix.DeliberateMutationTests.test_fixed_guest_source_integrates_reviewed_fixes) ... ok
+test_fixed_frames_match_oracle_and_exhaustion_fixture (test_fix.IndependentOracleTests.test_fixed_frames_match_oracle_and_exhaustion_fixture) ... ok
+test_golden_vector_roundtrip (test_fix.IndependentOracleTests.test_golden_vector_roundtrip) ... ok
+test_oracle_reproduces_all_16_hidden_boundaries (test_fix.IndependentOracleTests.test_oracle_reproduces_all_16_hidden_boundaries) ... ok
+test_sequence_exhaustion_oracle_no_wrap_and_torn_max (test_fix.IndependentOracleTests.test_sequence_exhaustion_oracle_no_wrap_and_torn_max) ... ok
+test_clean_tracked_input_staging_and_tamper_rejection (test_fix.StandaloneStagingTamperTests.test_clean_tracked_input_staging_and_tamper_rejection) ... ok
+test_public_safe_no_private_or_sibling_references (test_fix.StandaloneStagingTamperTests.test_public_safe_no_private_or_sibling_references) ... ok
+test_runner_and_checker_hash_keys_align_and_reject_tamper (test_fix.StandaloneStagingTamperTests.test_runner_and_checker_hash_keys_align_and_reject_tamper) ... ok
+test_staging_manifest_sources_and_no_heavy_outputs (test_fix.StandaloneStagingTamperTests.test_staging_manifest_sources_and_no_heavy_outputs) ... ok
+test_failed_build_sanitizes_parent_checkout_and_toolchain_paths (test_isolation.IsolationNegativeTests.test_failed_build_sanitizes_parent_checkout_and_toolchain_paths) ... ok
+test_failed_build_status_propagates_before_emit_and_sanitizes_logs (test_isolation.IsolationNegativeTests.test_failed_build_status_propagates_before_emit_and_sanitizes_logs) ... ok
+test_missing_project_md_blocks_root_discovery_in_runner_and_stager (test_isolation.IsolationNegativeTests.test_missing_project_md_blocks_root_discovery_in_runner_and_stager) ... ok
+test_missing_warm_cache_and_missing_inputs_fail_closed_without_writes (test_isolation.IsolationNegativeTests.test_missing_warm_cache_and_missing_inputs_fail_closed_without_writes) ... ok
+test_provision_failure_stderr_is_sanitized (test_isolation.IsolationNegativeTests.test_provision_failure_stderr_is_sanitized) ... ok
+test_stale_runner_staging_and_manifest_hashes_are_rejected (test_isolation.IsolationNegativeTests.test_stale_runner_staging_and_manifest_hashes_are_rejected) ... ok
+test_workspace_containment_rejects_escapes_and_parent_toolchain (test_isolation.IsolationNegativeTests.test_workspace_containment_rejects_escapes_and_parent_toolchain) ... ok
+test_post_attempt_source_provenance_blocker_and_volatile_scope (test_isolation.ProvenanceAndScopeTests.test_post_attempt_source_provenance_blocker_and_volatile_scope) ... ok
+test_frames_decode_and_match_specs (test_static.GeneratedFixtureTests.test_frames_decode_and_match_specs) ... ok
+test_generated_files_match_owning_generator (test_static.GeneratedFixtureTests.test_generated_files_match_owning_generator) ... ok
+test_golden_vector_matches_authoritative_recovery_test (test_static.GeneratedFixtureTests.test_golden_vector_matches_authoritative_recovery_test) ... ok
+test_main_scenario_model_agrees_with_guest_assertions (test_static.ScenarioModelTests.test_main_scenario_model_agrees_with_guest_assertions) ... ok
+test_bounded_ram_layout_and_ram_persistence_distinction (test_static.SourceInvariantTests.test_bounded_ram_layout_and_ram_persistence_distinction) ... ok
+test_calls_real_staged_sources_and_no_duplicate_policy (test_static.SourceInvariantTests.test_calls_real_staged_sources_and_no_duplicate_policy) ... ok
+test_failure_codes_are_bounded_and_do_not_collide_with_pass_or_catch (test_static.SourceInvariantTests.test_failure_codes_are_bounded_and_do_not_collide_with_pass_or_catch) ... ok
+test_interruption_loops_cover_every_serialized_byte_boundary (test_static.SourceInvariantTests.test_interruption_loops_cover_every_serialized_byte_boundary) ... ok
+test_bounded_layout_and_v3_image_checks (test_static.StagingTests.test_bounded_layout_and_v3_image_checks) ... ok
+test_future_runner_is_syntax_valid_and_gated (test_static.StagingTests.test_future_runner_is_syntax_valid_and_gated) ... ok
+test_staged_sources_are_byte_identical_and_manifest_current (test_static.StagingTests.test_staged_sources_are_byte_identical_and_manifest_current) ... ok
+
+----------------------------------------------------------------------
+Ran 30 tests in 3.577s
+
+OK
+static_review: PASS
+checks: 352
+reachable_staged_functions: analyze, any_idempotency_matches, at_least, boot_selected_decision, check_normal_writes, check_replay, check_replay_pair, check_rollback_store, claim, claim_rollback, classify_store, decode, decode_status, effective_decision, frame_checksum, health_is_malformed, health_malformed, is_terminal, is_zero, journal_terminal, opposite_slot, other_transaction_matches, pair, parse_slot, recover, replay_against, replay_is_conflict, replay_is_fresh, replay_store_records, requires_verified, selected_pair, single_record_decision, slot_record, transition_allowed, two_record_decision, validate
+staged_journal_sha256: 7865062929e765de2005d31ceac49037d19765649ef0a4a2371222327b394096
+staged_recovery_sha256: 82e8b1563df991658c912a1641da99f57bc7522b5f1c2affb051ba91d3338fce
+frames_blood_sha256: bec5bd8d9947d7b5d66385d72b5d33eead3577300832858f2591d6c6edb6c5de
+main_blood_sha256: ff298415509483a9c8ae61543fa37ecf43387640b0150d817c09581ae19e7203
+scope: static checks only; guest QEMU runtime deferred; storage is volatile RAM not disk

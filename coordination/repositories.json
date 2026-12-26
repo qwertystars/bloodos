@@ -2063,6 +2063,46 @@
           "path": "verification/boot/vm-guest-v1/verify_rerun.py"
         }
       ]
+    },
+    {
+      "id": "boot-journal-guest-v1",
+      "name": "Blocked RAM experiment: standalone journal/recovery guest overlay (v3 candidate; lightweight static evidence only)",
+      "kind": "actual_local",
+      "status": "actual",
+      "path": "boot/journal-guest-v1",
+      "exists": true,
+      "scope": "Blocked RAM experiment: volatile-RAM-only self-contained public-safe guest experiment over frozen boot v3 candidate, real components/journal/journal.blood, components/recovery/recovery.blood, and pinned boot emitter/toolchain inputs. Lightweight evidence reproduces stale-retention boundaries/exhaustion/fixed controls via independent host oracle, stages clean tracked inputs with tamper rejection and path containment, aligns canonical hash keys, and verifies bounded static stack/storage layout (two bounded 104-byte slots in the fixed non-stack scratch window) with guest_runtime_verified=false. Exact post-attempt source provenance (main sha256 ff298415... and byte-identical staging) is preserved, the final scratch build attempt status is failed, and lane-local negative tests cover workspace containment, missing PROJECT.md, stale hashes, failed build status propagation, warm-cache/missing-input fail-closed with no parent writes, and parent path/provision stderr sanitization. Storage is volatile guest RAM only, not disk: no block device, filesystem, fsync ordering, reset persistence, disk durability, or data-recovery claim. Guest runtime is pending and blocked before emit/W^X/QEMU by the pinned standalone freestanding x64 toolchain missing provider symbol __blood_blame for dev Requires/Ensures reached from components/recovery frame_checksum (sanitized failed-attempt evidence with honest provenance at evidence/failed-attempt.txt; absent later-step logs explicit). The gated runner verifies pinned inputs and the warm freestanding cache read-only before staging, fails closed without parent writes or cold provisioning, and sanitizes logs/provision stderr. Guest build/emit, W^X run, QEMU success/exit 181, runtime check_evidence, and compiled stack headroom remain deferred/pending; no QEMU success, no recovery, no booted-OS, no hardware, security, performance, or release claim.",
+      "evidence": [
+        {
+          "path": "boot/journal-guest-v1/README.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "boot/journal-guest-v1/PUBLICATION-HANDOFF.md",
+          "heading": "What is enforced"
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/self-check.txt",
+          "contains": "static_review: PASS"
+        },
+        {
+          "path": "boot/journal-guest-v1/evidence/bounds.json",
+          "json_pointer": "/storage",
+          "json_contains": "volatile guest RAM only; no block device, filesystem, fsync ordering, reset persistence, or disk durability"
+        },
+        {
+          "path": "boot/journal-guest-v1/pins.json"
+        },
+        {
+          "path": "boot/journal-guest-v1/review/static_review.py"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_fix.py"
+        },
+        {
+          "path": "boot/journal-guest-v1/tests/test_isolation.py"
+        }
+      ]
     }
   ]
 }

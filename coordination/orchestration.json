@@ -1271,6 +1271,112 @@
         }
       ],
       "scope": "explicit_warm_v3_tracked_source_evaluation_only_not_archived_v2_cold_provisioning_synthetic_guest_or_os_claim"
+    },
+    {
+      "id": "journal-guest-v1",
+      "title": "Opt-in gated standalone journal/recovery guest experiment (volatile RAM only; static evidence; guest runtime pending/blocked by pinned standalone freestanding x64 toolchain missing __blood_blame provider)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "PROJECT.md",
+        "boot/journal-guest-v1",
+        "boot/out/v3",
+        "boot/out/boot-image.elf",
+        "boot/out/kernel-payload.elf",
+        "boot/out/SHA256SUMS",
+        "boot/expected-sha256sums.v3",
+        "boot/expected-sha256sums",
+        "boot/tests/hardening/qemu_status.py",
+        "boot/tests/hardening/check_emitted_wx.py",
+        "components/journal",
+        "components/recovery",
+        "toolchain",
+        "coordination/scripts/heavy_job.py"
+      ],
+      "preserve_paths": [
+        "PROJECT.md",
+        "boot/journal-guest-v1",
+        "boot/out/v3",
+        "boot/out/boot-image.elf",
+        "boot/out/kernel-payload.elf",
+        "boot/out/SHA256SUMS",
+        "boot/expected-sha256sums.v3",
+        "boot/expected-sha256sums",
+        "boot/tests/hardening/qemu_status.py",
+        "boot/tests/hardening/check_emitted_wx.py",
+        "components/journal",
+        "components/recovery",
+        "toolchain",
+        "coordination/scripts/heavy_job.py"
+      ],
+      "workdir": "{repo}",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "llvm-bin",
+        "tool:qemu-system-x86_64",
+        "tool:systemd-run",
+        "tool:systemctl",
+        "tool:sha256sum",
+        "tool:timeout",
+        "tool:readelf",
+        "tool:strings",
+        "tool:objdump",
+        "tool:sed",
+        "tool:awk",
+        "tool:cmp",
+        "tool:cp",
+        "tool:rm",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:grep",
+        "tool:realpath",
+        "tool:patch",
+        "tool:tar"
+      ],
+      "optional_prerequisites": [],
+      "timeout_s": 180,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_PATCHED_TOOLCHAIN": "{toolchain}/freestanding-toolchain",
+        "BLOODOS_JOURNAL_GUEST_WORK": "{workspace_root}/.bloodos/work/journal-guest-work",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "steps": [
+        {
+          "name": "refuse-nested-gate",
+          "argv": [
+            "{python}",
+            "-B",
+            "-c",
+            "import os,sys; nested=any(os.environ.get(k)=='1' for k in ('BLOODOS_HEAVY_SERIAL','BLOODOS_BUILD_JOBS')); sys.stderr.write('journal-guest-v1: nested heavy gate refused; invoke this opt-in suite directly (its steps own the single scope)\\n') if nested else None; raise SystemExit(77 if nested else 0)"
+          ]
+        },
+        {
+          "name": "heavy-gate-preflight",
+          "argv": [
+            "{python}",
+            "-B",
+            "coordination/scripts/heavy_job.py",
+            "preflight"
+          ]
+        },
+        {
+          "name": "journal-guest-gated-run",
+          "argv": [
+            "{python}",
+            "-B",
+            "coordination/scripts/heavy_job.py",
+            "run",
+            "--",
+            "./boot/journal-guest-v1/staging/run.sh"
+          ]
+        }
+      ],
+      "scope": "opt_in_gated_standalone_journal_recovery_guest_experiment_only_static_lightweight_evidence_pending_guest_runtime_blocked_by_pinned_toolchain_missing___blood_blame_provider_volatile_ram_not_disk_or_durability_no_os_hardware_security_performance_release_claim"
     }
   ],
   "input_profiles": {
