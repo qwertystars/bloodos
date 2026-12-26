@@ -13,8 +13,6 @@ namespace elf.placement;
 pub const MAX_RESERVATIONS: u64 = 64u64;
 
 priv const U64_MAX: u64 = 0xffffffffffffffffu64;
-priv const PAGE_MASK: u64 = 0xfffffffffffff000u64;
-priv const VALID_SEGMENT_FLAGS: u32 = 0x00000007u32;
 
 /// Half-open page-aligned user-address interval `[start, end)` in which an image may be
 /// placed. `end` must not exceed `elf.USER_ADDR_LIMIT` (the 47-bit lower canonical user
@@ -100,22 +98,6 @@ priv struct PlanFacts {
     all_exec_file_backed: bool,
 }
 
-priv fn page_down(x: u64) -> u64 {
-    x & PAGE_MASK
-}
-
-priv fn page_up(x: u64) -> Option<u64> {
-    if x > U64_MAX - (elf.PAGE_SIZE - 1u64) {
-        .None
-    } else {
-        .Some((x + elf.PAGE_SIZE - 1u64) & PAGE_MASK)
-    }
-}
-
-priv fn is_power_of_two(x: u64) -> bool {
-    x != 0u64 && (x & (x - 1u64)) == 0u64
-}
-
 priv fn checked_add(a: u64, b: u64) -> Option<u64> {
     if b > U64_MAX - a {
         .None
@@ -125,7 +107,7 @@ priv fn checked_add(a: u64, b: u64) -> Option<u64> {
 }
 
 priv fn align_up(x: u64, a: u64) -> Option<u64> {
-    if !is_power_of_two(a) {
+    if !elf.is_power_of_two(a) {
         return .None
     }
     let mask = a - 1u64
@@ -136,15 +118,23 @@ priv fn align_up(x: u64, a: u64) -> Option<u64> {
     }
 }
 
-priv fn ranges_overlap(a_start: u64, a_end: u64, b_start: u64, b_end: u64) -> bool {
-    a_start < b_end && b_start < a_end
-}
-
 priv fn analyze_plan(plan: elf.LoadPlan, file_len: u64) -> PlanFacts fails { PlacementError } {
     if plan.segment_count == 0u64 || plan.segment_count > elf.MAX_LOAD_SEGMENTS {
         fail PlacementError.InvalidPlan
     }
+    if !elf.valid_osabi(plan.osabi) {
+        fail PlacementError.InvalidPlan
+    }
+    if !elf.Interpreter.metadata_consistent(plan.interpreter, file_len) {
+        fail PlacementError.InvalidPlan
+    }
     if plan.kind is elf.ElfKind.Exec && !plan.has_entry {
+        fail PlacementError.InvalidPlan
+    }
+    if plan.has_entry != (plan.entry != 0u64) {
+        fail PlacementError.InvalidPlan
+    }
+    if plan.kind is elf.ElfKind.Dyn && plan.interpreter.present && !plan.has_entry {
         fail PlacementError.InvalidPlan
     }
     let alignment = elf.PAGE_SIZE
@@ -163,10 +153,10 @@ priv fn analyze_plan(plan: elf.LoadPlan, file_len: u64) -> PlanFacts fails { Pla
         if s.mem_size == 0u64 || s.file_size > s.mem_size {
             fail PlacementError.InvalidPlan
         }
-        if (s.flags & (VALID_SEGMENT_FLAGS ^ 0xffffffffu32)) != 0u32 {
+        if !elf.segment_flags_supported(s.flags) {
             fail PlacementError.InvalidPlan
         }
-        if (s.flags & (elf.PF_W | elf.PF_X)) == (elf.PF_W | elf.PF_X) {
+        if elf.segment_flags_write_exec(s.flags) {
             fail PlacementError.InvalidPlan
         }
         if i > 0u64 && plan.segments[i - 1u64].vaddr >= s.vaddr {
@@ -187,7 +177,7 @@ priv fn analyze_plan(plan: elf.LoadPlan, file_len: u64) -> PlanFacts fails { Pla
             fail PlacementError.InvalidPlan
         }
         if s.align != 0u64 && s.align != 1u64 {
-            if !is_power_of_two(s.align) {
+            if !elf.is_power_of_two(s.align) {
                 fail PlacementError.InvalidPlan
             }
             if s.vaddr % s.align != s.file_offset % s.align {
@@ -200,8 +190,8 @@ priv fn analyze_plan(plan: elf.LoadPlan, file_len: u64) -> PlanFacts fails { Pla
         if (s.vaddr & (elf.PAGE_SIZE - 1u64)) != (s.file_offset & (elf.PAGE_SIZE - 1u64)) {
             fail PlacementError.InvalidPlan
         }
-        let ps = page_down(s.vaddr)
-        let pe = match page_up(vend) {
+        let ps = elf.page_down(s.vaddr)
+        let pe = match elf.page_up(vend) {
             .Some(v) => v,
             .None => fail PlacementError.ArithmeticOverflow,
         }
@@ -236,6 +226,36 @@ priv fn analyze_plan(plan: elf.LoadPlan, file_len: u64) -> PlanFacts fails { Pla
     if !has_exec {
         fail PlacementError.InvalidPlan
     }
+    // Shared validator invariant: page-rounded load intervals must not overlap
+    // (including two permissions such as RW+RX on one page).
+    for i in 0..plan.segment_count {
+        let si = plan.segments[i]
+        let si_start = elf.page_down(si.vaddr)
+        let si_end = match elf.page_up(si.vaddr + si.mem_size) {
+            .Some(v) => v,
+            .None => fail PlacementError.ArithmeticOverflow,
+        }
+        for j in i + 1u64..plan.segment_count {
+            let sj = plan.segments[j]
+            let sj_start = elf.page_down(sj.vaddr)
+            let sj_end = match elf.page_up(sj.vaddr + sj.mem_size) {
+                .Some(v) => v,
+                .None => fail PlacementError.ArithmeticOverflow,
+            }
+            if elf.ranges_overlap(si_start, si_end, sj_start, sj_end) {
+                fail PlacementError.InvalidPlan
+            }
+        }
+    }
+    if plan.has_entry && !elf.entry_in_exec_file_segment(plan.entry, plan.segments, plan.segment_count) {
+        fail PlacementError.InvalidPlan
+    }
+    // Shared validator invariant: fixed-array slots past segment_count stay zeroed.
+    for i in plan.segment_count..elf.MAX_LOAD_SEGMENTS {
+        if !elf.LoadSegment.is_zero(plan.segments[i]) {
+            fail PlacementError.InvalidPlan
+        }
+    }
     if plan.span_start != min_page || plan.span_end != max_page || min_page >= max_page {
         fail PlacementError.InvalidPlan
     }
@@ -264,7 +284,7 @@ priv fn conflicts_with_reservations(start: u64, end: u64, reservations: [Reserva
     let conflict = false
     for i in 0..reservations.len() {
         let r = reservations[i]
-        if ranges_overlap(start, end, r.start, r.end) {
+        if elf.ranges_overlap(start, end, r.start, r.end) {
             conflict = true
         }
     }
@@ -377,7 +397,7 @@ pub fn Placement.place(
             let jump_target = 0u64
             for j in 0..reservations.len() {
                 let r = reservations[j]
-                if ranges_overlap(map_start, map_end, r.start, r.end) {
+                if elf.ranges_overlap(map_start, map_end, r.start, r.end) {
                     blocked = true
                     // Overlap implies r.end > map_start >= facts.span_start.
                     let target = r.end - facts.span_start
@@ -423,7 +443,7 @@ pub fn Placement.place(
                 .None => fail PlacementError.ArithmeticOverflow,
             }
             if e < map_start || e >= map_end {
-                fail PlacementError.ArithmeticOverflow
+                fail PlacementError.InvalidPlan
             }
             e
         } else {

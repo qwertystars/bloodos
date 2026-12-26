@@ -1,0 +1,219 @@
+/// Independent recheck tests for updated placement metadata invariants and shared
+/// validator helpers. Host-process Blood VM policy tests only; no mapping/execution.
+namespace elf.placement.recheck;
+
+priv fn zero_seg() -> elf.LoadSegment {
+    elf.LoadSegment {
+        file_offset: 0u64,
+        vaddr: 0u64,
+        file_size: 0u64,
+        mem_size: 0u64,
+        align: 0u64,
+        flags: 0u32,
+    }
+}
+
+priv fn rx_seg() -> elf.LoadSegment {
+    elf.LoadSegment {
+        file_offset: 0u64,
+        vaddr: 0u64,
+        file_size: 0x100u64,
+        mem_size: 0x100u64,
+        align: elf.PAGE_SIZE,
+        flags: elf.PF_R | elf.PF_X,
+    }
+}
+
+priv fn interp(present: bool, off: u64, length: u64) -> elf.Interpreter {
+    elf.Interpreter { present: present, file_offset: off, length: length }
+}
+
+priv fn no_interp() -> elf.Interpreter {
+    interp(false, 0u64, 0u64)
+}
+
+priv fn one_seg_plan(
+    kind: elf.ElfKind,
+    osabi: u8,
+    entry: u64,
+    has_entry: bool,
+    it: elf.Interpreter,
+) -> elf.LoadPlan {
+    let segments = [zero_seg(); 16]
+    segments[0] = rx_seg()
+    elf.LoadPlan {
+        kind: kind,
+        osabi: osabi,
+        entry: entry,
+        has_entry: has_entry,
+        interpreter: it,
+        segment_count: 1u64,
+        segments: segments,
+        min_vaddr: 0u64,
+        max_vaddr: 0x100u64,
+        span_start: 0u64,
+        span_end: 0x1000u64,
+        total_mem_bytes: 0x100u64,
+    }
+}
+
+priv fn allow_policy() -> elf.placement.PlacementPolicy {
+    elf.placement.PlacementPolicy {
+        max_file_bytes: 0xffffffffffffffffu64,
+        max_memory_bytes: 0xffffffffffffffffu64,
+        executable: elf.placement.ExecutablePolicy.AllowBssOnlyExec,
+    }
+}
+
+priv fn win() -> elf.placement.AddressWindow {
+    elf.placement.AddressWindow { start: 0x10000000u64, end: 0x10010000u64 }
+}
+
+test "historical forged metadata observations are refused as InvalidPlan" {
+    let no_res: [elf.placement.Reservation] = []
+    let bad_osabi = one_seg_plan(
+        elf.ElfKind.Dyn, 255u8, 0u64, false, no_interp(),
+    )
+    assert (try elf.placement.Placement.place(
+        bad_osabi, 0xffffffffffffffffu64, win(), allow_policy(), no_res,
+    )) is .Err(elf.placement.PlacementError.InvalidPlan)
+
+    let absent_off_len = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_SYSV, 0u64, false, interp(false, 0x200u64, 5u64),
+    )
+    assert (try elf.placement.Placement.place(
+        absent_off_len, 0xffffffffffffffffu64, win(), allow_policy(), no_res,
+    )) is .Err(elf.placement.PlacementError.InvalidPlan)
+
+    let absent_off_only = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_SYSV, 0u64, false, interp(false, 0x200u64, 0u64),
+    )
+    assert (try elf.placement.Placement.place(
+        absent_off_only, 0xffffffffffffffffu64, win(), allow_policy(), no_res,
+    )) is .Err(elf.placement.PlacementError.InvalidPlan)
+
+    let absent_len_only = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_SYSV, 0u64, false, interp(false, 0u64, 5u64),
+    )
+    assert (try elf.placement.Placement.place(
+        absent_len_only, 0xffffffffffffffffu64, win(), allow_policy(), no_res,
+    )) is .Err(elf.placement.PlacementError.InvalidPlan)
+
+    // Valid absent interpreter metadata remains accepted.
+    let valid_absent = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_GNU, 0u64, false, no_interp(),
+    )
+    let placed_zero = match (try elf.placement.Placement.place(
+        valid_absent, 0x1000u64, win(), allow_policy(), no_res,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert placed_zero.bias == 0x10000000u64 && !placed_zero.has_entry
+}
+
+test "present interpreter metadata boundaries are enforced against file_len" {
+    let no_res: [elf.placement.Reservation] = []
+    // Minimum valid present path length is 2 (e.g. "/a"), maximum is 255.
+    let min_ok = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_SYSV, 0x50u64, true, interp(true, 0x200u64, 2u64),
+    )
+    let pmin = match (try elf.placement.Placement.place(
+        min_ok, 0x1000u64, win(), allow_policy(), no_res,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert pmin.bias == 0x10000000u64 && pmin.entry == 0x10000050u64
+
+    let max_ok = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_GNU, 0x50u64, true, interp(true, 0x200u64, 255u64),
+    )
+    let pmax = match (try elf.placement.Placement.place(
+        max_ok, 0x1000u64, win(), allow_policy(), no_res,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert pmax.bias == 0x10000000u64 && pmax.entry == 0x10000050u64
+
+    // Exact offset + length + NUL == file_len boundary is accepted.
+    let exact_end = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_SYSV, 0x50u64, true, interp(true, 0xffdu64, 2u64),
+    )
+    let pexact = match (try elf.placement.Placement.place(
+        exact_end, 0x1000u64, win(), allow_policy(), no_res,
+    )) {
+        .Ok(p) => p,
+        .Err(_) => { assert false; return },
+    }
+    assert pexact.bias == 0x10000000u64
+
+    let too_short = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_SYSV, 0x50u64, true, interp(true, 0x200u64, 1u64),
+    )
+    assert (try elf.placement.Placement.place(
+        too_short, 0x1000u64, win(), allow_policy(), no_res,
+    )) is .Err(elf.placement.PlacementError.InvalidPlan)
+
+    let too_long = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_SYSV, 0x50u64, true, interp(true, 0x200u64, 256u64),
+    )
+    assert (try elf.placement.Placement.place(
+        too_long, 0x1000u64, win(), allow_policy(), no_res,
+    )) is .Err(elf.placement.PlacementError.InvalidPlan)
+
+    let past_file = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_SYSV, 0x50u64, true, interp(true, 0xff0u64, 0x20u64),
+    )
+    assert (try elf.placement.Placement.place(
+        past_file, 0x1000u64, win(), allow_policy(), no_res,
+    )) is .Err(elf.placement.PlacementError.InvalidPlan)
+
+    let overflow_offset = one_seg_plan(
+        elf.ElfKind.Dyn, elf.OSABI_SYSV, 0x50u64, true,
+        interp(true, 0xfffffffffffffffeu64, 2u64),
+    )
+    assert (try elf.placement.Placement.place(
+        overflow_offset, 0xffffffffffffffffu64, win(), allow_policy(), no_res,
+    )) is .Err(elf.placement.PlacementError.InvalidPlan)
+}
+
+test "shared validator helpers preserve valid boundary semantics" {
+    assert elf.valid_osabi(elf.OSABI_SYSV) && elf.valid_osabi(elf.OSABI_GNU)
+    assert !elf.valid_osabi(1u8) && !elf.valid_osabi(255u8)
+
+    assert elf.segment_flags_supported(0u32)
+    assert elf.segment_flags_supported(elf.PF_R | elf.PF_W | elf.PF_X)
+    assert !elf.segment_flags_supported(8u32)
+    assert elf.segment_flags_write_exec(elf.PF_W | elf.PF_X)
+    assert !elf.segment_flags_write_exec(elf.PF_R | elf.PF_W)
+    assert !elf.segment_flags_write_exec(elf.PF_R | elf.PF_X)
+
+    assert elf.ranges_overlap(0x1000u64, 0x2000u64, 0x1f00u64, 0x2100u64)
+    assert !elf.ranges_overlap(0x1000u64, 0x2000u64, 0x2000u64, 0x3000u64)
+    assert !elf.ranges_overlap(0x1000u64, 0x2000u64, 0x500u64, 0x1000u64)
+
+    assert elf.page_down(0x1234u64) == 0x1000u64
+    assert elf.page_up(0x1234u64) is .Some(0x2000u64)
+    assert elf.is_power_of_two(elf.PAGE_SIZE)
+    assert !elf.is_power_of_two(0u64) && !elf.is_power_of_two(3u64)
+
+    let z = zero_seg()
+    assert elf.LoadSegment.is_zero(z)
+    let nz = elf.LoadSegment {
+        file_offset: 0u64,
+        vaddr: 0x1000u64,
+        file_size: 0u64,
+        mem_size: 0u64,
+        align: 0u64,
+        flags: 0u32,
+    }
+    assert !elf.LoadSegment.is_zero(nz)
+
+    let ok_meta = interp(true, 0x200u64, 27u64)
+    assert elf.Interpreter.metadata_consistent(ok_meta, 0x400u64)
+    assert !elf.Interpreter.metadata_consistent(ok_meta, 0x21au64)
+    assert elf.Interpreter.metadata_consistent(no_interp(), 0x40u64)
+    assert !elf.Interpreter.metadata_consistent(interp(false, 0x200u64, 0u64), 0x400u64)
+}

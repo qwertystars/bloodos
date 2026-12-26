@@ -1,0 +1,31 @@
+== inputs, provider lock, inventory ties, raw Packages ==
+provider build.lock 12 outputs + 13th build.lock, 7 debs/2,277,108 B, 7 canonical record/raw Packages ties, baseline pins and inventory locks verified
+== /etc/modules vs /etc/missing_modules reconciliation ==
+raw symlink bytes ../modules (hex 2e2e2f6d6f64756c6573) from /etc/modules-load.d resolve to /etc/modules; /etc/modules and /etc/missing_modules absent from extracted providers and dpkg-deb --contents of all 44 baseline debs
+host dpkg-query -S /etc/modules -> no owner
+unit conditions verified: systemd-modules-load.service conditions gate CAP_SYS_MODULE, ConditionDirectoryNotEmpty on /etc/modules-load.d (among other dirs), and kernel cmdline; no unit condition references /etc/modules or /etc/missing_modules; kmod.service is alias
+== provider payload index, controls, licenses ==
+provider payload 542 files vs index 542 exact; 7 control records/hashes/members/conffiles verified; 6 license payloads/stored copies + kmod->libkmod2 doc resolution verified; 10 common-license refs resolve
+== six executable providers, 14 references, conditions, classifications ==
+exec provider /bin/kill -> procps|2:4.0.4-9ubuntu1|amd64 /usr/bin/kill (elf, mode 0755, size 22992, sha a69ef60bd986…) verified
+exec provider /usr/bin/gjs -> gjs|1.88.0-1|amd64 /usr/bin/gjs-console (elf, mode 0755, size 23256, sha afa278afb2d2…) verified
+exec provider /usr/bin/gnome-extensions-app -> gnome-shell-extension-prefs|50.1-0ubuntu1.5|amd64 /usr/bin/gnome-extensions-app (script, mode 0755, size 75, sha 0dce225f8436…) verified
+exec provider /usr/bin/kmod -> kmod|34.2-2ubuntu2|amd64 /usr/bin/kmod (elf, mode 0755, size 174472, sha 6edf62330978…) verified
+exec provider /usr/sbin/agetty -> util-linux|2.41.3-3ubuntu2.4|amd64 /usr/sbin/agetty (elf, mode 0755, size 63968, sha d13d8b334b16…) verified
+exec provider /usr/sbin/quotaon -> quota|4.09-1build1|amd64 /usr/sbin/quotaon (elf, mode 0755, size 55784, sha 4fafe8b8e130…) verified
+14/14 baseline unresolved Exec refs covered exactly {'/bin/kill': 1, '/usr/bin/gjs': 4, '/usr/bin/gnome-extensions-app': 1, '/usr/sbin/agetty': 4, '/usr/bin/kmod': 1, '/usr/sbin/quotaon': 2, '/etc/rc.local': 1}; six executable providers: {'/bin/kill': 'elf', '/usr/bin/gjs': 'elf', '/usr/bin/gnome-extensions-app': 'script', '/usr/bin/kmod': 'elf', '/usr/sbin/agetty': 'elf', '/usr/sbin/quotaon': 'elf'}; /etc/rc.local=1 conditional_admin; /etc/modules=config_link not an Exec ref
+== static executable dependency limitations ==
+static dependency check /bin/kill: missing NEEDED/script deps in combined baseline+providers = []
+static dependency check /usr/bin/gjs: missing NEEDED/script deps in combined baseline+providers = [('libgjs.so.0', '/usr/lib/x86_64-linux-gnu/libgjs.so.0')]
+static dependency check /usr/bin/gnome-extensions-app: missing NEEDED/script deps in combined baseline+providers = []
+static dependency check /usr/sbin/agetty: missing NEEDED/script deps in combined baseline+providers = []
+static dependency check /usr/bin/kmod: missing NEEDED/script deps in combined baseline+providers = []
+static dependency check /usr/sbin/quotaon: missing NEEDED/script deps in combined baseline+providers = []
+FINDING: provider closure limitation confirmed: /usr/bin/gjs -> gjs-console NEEDED libgjs.so.0 is absent from combined baseline+provider payloads; shell provider gnome-extensions-app dependencies (/bin/sh, /usr/bin/gjs, /usr/share/gnome-shell/org.gnome.Extensions) are present
+== no package code execution scan ==
+service-providers scripts/tests AST scan: no subprocess/pty/exec/extractall/dpkg tools; no pycache
+private scratch removed: /home/srijan/.cache/tmp/opencode/verify-services-m8smupmg
+
+SERVICE-PROVIDERS VERIFY: PASS
+RESIDUALS:
+- provider closure limitation confirmed: /usr/bin/gjs -> gjs-console NEEDED libgjs.so.0 is absent from combined baseline+provider payloads; shell provider gnome-extensions-app dependencies (/bin/sh, /usr/bin/gjs, /usr/share/gnome-shell/org.gnome.Extensions) are present

@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+# Independent recheck of updated components/elf/ (validator + placement).
+# - preserves all historical verification/elf files/evidence (hash-checked)
+# - writes only new evidence/recheck-* files
+# - uses the cached Blood compiler read-only in private scratch
+# - never executes Ubuntu package payloads, maintainer scripts, or extracted binaries
+# - no system changes, no Git writes, no delegation
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+EVID="$HERE/evidence"
+mkdir -p "$EVID"
+
+BLOOD_BIN="${BLOOD:-$HOME/.cache/tmp/opencode/bloodos-toolchain/v0.0.23/blood}"
+LLVM_BIN="$HOME/.cache/tmp/opencode/bloodos-toolchain/temp-deps/root/usr/lib/llvm-21/bin"
+if [ ! -x "$BLOOD_BIN" ]; then
+    echo "cached Blood compiler not found at $BLOOD_BIN" >&2
+    exit 1
+fi
+
+mkdir -p "$HOME/.cache/tmp/opencode"
+SCR="$(mktemp -d "$HOME/.cache/tmp/opencode/verif-elf-recheck.XXXXXX")"
+cleanup() { rm -rf "$SCR"; }
+trap cleanup EXIT
+chmod 700 "$SCR"
+export PYTHONDONTWRITEBYTECODE=1
+
+# Snapshot every input and every historical verification/elf file (new recheck evidence
+# is excluded so logs written below do not trip the integrity check).
+snapshot_inputs() {
+    (
+        cd "$ROOT"
+        find components/elf -type f -print0 | sort -z | xargs -0 sha256sum
+        sha256sum compatibility/debs.lock.json compatibility/dist/elf.jsonl.gz \
+                  compatibility/primary/debs/*.deb
+        find verification/elf -type f ! -path 'verification/elf/evidence/recheck-*' -print0 \
+            | sort -z | xargs -0 sha256sum
+    )
+}
+snapshot_inputs > "$SCR/inputs.before"
+(
+    cd "$ROOT"
+    echo "# git HEAD $(git rev-parse HEAD)"
+    python3 --version
+    "$BLOOD_BIN" --version
+    sha256sum "$BLOOD_BIN"
+    cat "$SCR/inputs.before"
+) > "$EVID/recheck-inputs-sha256.log"
+
+fail=0
+note() { echo "$*" | tee -a "$EVID/recheck-summary.txt"; }
+
+: > "$EVID/recheck-summary.txt"
+note "verification/elf updated-component independent recheck"
+note "scratch=$SCR (removed on exit)"
+note "blood=$BLOOD_BIN python=$(python3 --version 2>&1)"
+note "historical verification/elf files/evidence hash-checked unchanged"
+
+prepare_suite() {
+    local name="$1"; shift
+    local dir="$SCR/$name"
+    mkdir -p "$dir/work" "$dir/cache" "$dir/db" "$dir/pkg"
+    chmod 700 "$dir" "$dir/cache" "$dir/db" "$dir/pkg"
+    cp -a "$ROOT/components/elf/." "$dir/work/"
+    rm -f "$dir/work/elf_tests.blood" "$dir/work/placement_tests.blood" \
+          "$dir/work/placement_invariants_tests.blood" "$dir/work/test.sh"
+    cp "$@" "$dir/work/"
+}
+run_blood_suite() {
+    local name="$1"
+    local dir="$SCR/$name"
+    local rc=0
+    (
+        export PATH="$LLVM_BIN:$PATH"
+        export BLOOD_CACHE_DIR="$dir/cache" BLOOD_PKG_CACHE="$dir/pkg"
+        cd "$dir/work"
+        "$BLOOD_BIN" --db "$dir/db" check . > "$EVID/recheck-$name-check.log" 2>&1
+        timeout 240 "$BLOOD_BIN" --db "$dir/db" test --engine vm . > "$EVID/recheck-$name-vm.log" 2>&1
+    ) || rc=$?
+    return "$rc"
+}
+
+# 0. Independent Python validator oracle/fixtures/generated files + old placement tooling.
+if python3 -B "$HERE/tools/elf_oracle.py" --check > "$EVID/recheck-validator-oracle-check.log" 2>&1; then
+    note "PASS independent validator oracle/fixture/generated check"
+else
+    fail=1; note "FAIL independent validator oracle check"
+fi
+if (cd "$ROOT" && python3 -B -m unittest discover -s verification/elf/tests -v) > "$EVID/recheck-python-tests.log" 2>&1; then
+    note "PASS historical Python tooling tests"
+else
+    fail=1; note "FAIL historical Python tooling tests"
+fi
+if python3 -B "$HERE/tools/check_placement.py" > "$EVID/recheck-placement-tool-check.log" 2>&1; then
+    note "PASS historical placement oracle/tooling self-checks"
+else
+    fail=1; note "FAIL historical placement oracle self-checks"
+fi
+
+# 1. Updated component's own test.sh in private scratch.
+mkdir -p "$SCR/baseline/components"
+cp -a "$ROOT/components/elf" "$SCR/baseline/components/elf"
+ln -s "$ROOT/compatibility" "$SCR/baseline/compatibility"
+if (
+    export BLOOD="$BLOOD_BIN"
+    export BLOODOS_TOOLCHAIN="$HOME/.cache/tmp/opencode/bloodos-toolchain"
+    export BLOODOS_ELF_WORK="$SCR/baseline/elf-work"
+    cd "$SCR/baseline/components/elf"
+    ./test.sh
+) > "$EVID/recheck-baseline-test-run.log" 2>&1 && \
+   grep -q "elf/test: all checks passed" "$EVID/recheck-baseline-test-run.log" && \
+   grep -q "passed=14 failed=0" "$EVID/recheck-baseline-test-run.log"; then
+    note "PASS updated components/elf test.sh (14/14 VM tests, extractor tests, standalone demo)"
+else
+    fail=1
+    note "FAIL updated components/elf test.sh (see recheck-baseline-test-run.log)"
+fi
+
+# 2. Historical 9 forged-plan counterexamples against updated placement: now expected green.
+prepare_suite counterexamples "$HERE/tests/placement_counterexamples.blood"
+if run_blood_suite counterexamples && \
+   grep -q "picked=9 executed=9 passed=9 failed=0" "$EVID/recheck-counterexamples-vm.log"; then
+    note "PASS all 9 historical forged-plan counterexamples now reject as InvalidPlan (9/9)"
+else
+    fail=1; note "FAIL historical 9 counterexamples on updated component"
+fi
+
+# 3. Valid bounded exhaustive placement oracle + adversarial controls (73 blocks).
+prepare_suite valid73 "$HERE/tests/placement_generated_tests.blood" \
+                      "$HERE/tests/placement_adversarial_tests.blood"
+if run_blood_suite valid73 && \
+   grep -q "picked=73 executed=73 passed=73 failed=0" "$EVID/recheck-valid73-vm.log"; then
+    note "PASS valid placement oracle + adversarial controls (73/73 blocks; 1,501 bounded cases)"
+else
+    fail=1; note "FAIL valid placement oracle suite (see recheck-valid73-vm.log)"
+fi
+
+# 4. Historical full green suite including 2 metadata observation blocks: 75 picked = 73 pass + 2 expected-red.
+prepare_suite full75 "$HERE/tests/placement_generated_tests.blood" \
+                     "$HERE/tests/placement_adversarial_tests.blood" \
+                     "$HERE/tests/placement_observations.blood"
+full75_rc=0
+run_blood_suite full75 || full75_rc=$?
+if [ "$full75_rc" -ne 0 ] && \
+   grep -q "picked=75 executed=75 passed=73 failed=2" "$EVID/recheck-full75-vm.log"; then
+    note "OBSERVED full historical green suite: picked=75 passed=73 failed=2 (75 = 73 valid + 2 fixed metadata observations now expected-red)"
+else
+    fail=1; note "UNEXPECTED full75 result (rc=$full75_rc; see recheck-full75-vm.log)"
+fi
+prepare_suite observations "$HERE/tests/placement_observations.blood"
+obs_rc=0
+run_blood_suite observations || obs_rc=$?
+if [ "$obs_rc" -ne 0 ] && \
+   grep -q "picked=2 executed=2 passed=0 failed=2" "$EVID/recheck-observations-vm.log"; then
+    note "OBSERVED both historical forged-metadata observations now fail as expected (2/2 rejected by component)"
+else
+    fail=1; note "UNEXPECTED observations result (rc=$obs_rc; see recheck-observations-vm.log)"
+fi
+
+# 5. New updated-metadata invariant tests: strict refusal + valid boundary controls.
+prepare_suite metadata "$HERE/tests/placement_recheck_metadata_tests.blood"
+if run_blood_suite metadata && \
+   grep -q "picked=3 executed=3 passed=3 failed=0" "$EVID/recheck-metadata-vm.log"; then
+    note "PASS updated metadata invariant tests (3/3: OSABI/interpreter rejection + valid boundaries + helpers)"
+else
+    fail=1; note "FAIL updated metadata invariant tests (see recheck-metadata-vm.log)"
+fi
+
+# 6. Independent validator suite (32 blocks) against updated elf.blood.
+prepare_suite validator32 "$HERE/tests/adversarial_tests.blood" \
+                          "$HERE/tests/generated_conformance_tests.blood"
+if run_blood_suite validator32 && \
+   grep -q "picked=32 executed=32 passed=32 failed=0" "$EVID/recheck-validator32-vm.log"; then
+    note "PASS independent validator suite against updated elf.blood (32/32 blocks)"
+else
+    fail=1; note "FAIL independent validator suite (see recheck-validator32-vm.log)"
+fi
+
+# 7. Empty-slice vs concurrent-edit diagnosis reproduction (scratch-only experiments).
+if PATH="/usr/bin:/bin" command -v clang >/dev/null 2>&1; then
+    note "NOTE clang unexpectedly present on stripped PATH; diagnosis reproduction may be weaker"
+fi
+# 7a. Current demo strict standalone build with stripped PATH should succeed.
+mkdir -p "$SCR/empty-current/work" "$SCR/empty-current/cache" "$SCR/empty-current/db" "$SCR/empty-current/pkg"
+chmod 700 "$SCR/empty-current/cache" "$SCR/empty-current/db" "$SCR/empty-current/pkg"
+cp -a "$ROOT/components/elf/." "$SCR/empty-current/work/"
+rm -f "$SCR/empty-current/work/elf_tests.blood" "$SCR/empty-current/work/placement_tests.blood" \
+      "$SCR/empty-current/work/placement_invariants_tests.blood" "$SCR/empty-current/work/test.sh"
+cur_rc=0
+(
+    cd "$SCR/empty-current/work"
+    echo '$ PATH=/usr/bin:/bin BLOOD_DEV_STRICT=1 BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1 blood build --dev elf.demo.main'
+    PATH="/usr/bin:/bin" BLOOD_DEV_STRICT=1 BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1 \
+      BLOOD_CACHE_DIR="$SCR/empty-current/cache" BLOOD_PKG_CACHE="$SCR/empty-current/pkg" \
+      "$BLOOD_BIN" --db "$SCR/empty-current/db" build --dev elf.demo.main -o "$SCR/empty-current/demo"
+    file "$SCR/empty-current/demo"
+    "$SCR/empty-current/demo"
+    echo "demo_exit=$?"
+) > "$EVID/recheck-empty-slice-current.log" 2>&1 || cur_rc=$?
+if [ "$cur_rc" -eq 0 ] && grep -q "statically linked" "$EVID/recheck-empty-slice-current.log" && \
+   grep -q "demo_exit=0" "$EVID/recheck-empty-slice-current.log"; then
+    note "PASS current demo strict standalone build succeeds without Clang (nonempty reservation slice)"
+else
+    fail=1; note "FAIL current demo strict standalone build (see recheck-empty-slice-current.log)"
+fi
+# 7b. Scratch-only mutant replacing demo's nonempty slice with empty slice reproduces old failure.
+mkdir -p "$SCR/empty-mutant/work" "$SCR/empty-mutant/cache" "$SCR/empty-mutant/db" "$SCR/empty-mutant/pkg"
+chmod 700 "$SCR/empty-mutant/cache" "$SCR/empty-mutant/db" "$SCR/empty-mutant/pkg"
+cp -a "$ROOT/components/elf/." "$SCR/empty-mutant/work/"
+rm -f "$SCR/empty-mutant/work/elf_tests.blood" "$SCR/empty-mutant/work/placement_tests.blood" \
+      "$SCR/empty-mutant/work/placement_invariants_tests.blood" "$SCR/empty-mutant/work/test.sh"
+python3 - "$SCR/empty-mutant/work/demo.blood" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p, encoding='utf-8').read()
+old = '    let outside = [elf.placement.Reservation { start: 0x30000000u64, end: 0x30001000u64 }]'
+new = '    let outside: [elf.placement.Reservation] = []'
+if old not in s:
+    raise SystemExit('expected demo reservation line not found')
+open(p, 'w', encoding='utf-8').write(s.replace(old, new))
+PY
+mut_rc=0
+(
+    cd "$SCR/empty-mutant/work"
+    echo '$ strict build with empty slice literal mutant'
+    set +e
+    PATH="/usr/bin:/bin" BLOOD_DEV_STRICT=1 BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1 \
+      BLOOD_CACHE_DIR="$SCR/empty-mutant/cache" BLOOD_PKG_CACHE="$SCR/empty-mutant/pkg" \
+      "$BLOOD_BIN" --db "$SCR/empty-mutant/db" build --dev elf.demo.main -o "$SCR/empty-mutant/demo1"
+    echo "strict_rc=$?"
+    echo '$ non-strict build with empty slice literal mutant (historical fallback mode)'
+    rm -rf "$SCR/empty-mutant/cache"; mkdir -p "$SCR/empty-mutant/cache"; chmod 700 "$SCR/empty-mutant/cache"
+    PATH="/usr/bin:/bin" BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1 \
+      BLOOD_CACHE_DIR="$SCR/empty-mutant/cache" BLOOD_PKG_CACHE="$SCR/empty-mutant/pkg" \
+      "$BLOOD_BIN" --db "$SCR/empty-mutant/db" build --dev elf.demo.main -o "$SCR/empty-mutant/demo2"
+    echo "nonstrict_rc=$?"
+    set -e
+) > "$EVID/recheck-empty-slice-mutant.log" 2>&1 || true
+if grep -q "standalone x64: requires provider symbol __blood_buf_empty" "$EVID/recheck-empty-slice-mutant.log" && \
+   grep -q "could not start clang" "$EVID/recheck-empty-slice-mutant.log"; then
+    note "OBSERVED empty-slice mutant reproduces strict __blood_buf_empty rejection + non-strict Clang fallback failure"
+else
+    fail=1; note "UNEXPECTED empty-slice mutant result (see recheck-empty-slice-mutant.log)"
+fi
+
+# 8. Current isolated opt-in elf-model orchestration suite in private scratch/out paths.
+orch_rc=0
+python3 -B "$ROOT/coordination/scripts/orchestrate.py" run --suite elf-model \
+    --out "$SCR/elf-model.json" --log "$SCR/elf-model.log" > "$SCR/orch.stdout" 2>&1 || orch_rc=$?
+cp "$SCR/elf-model.log" "$EVID/recheck-isolated-elf-model.log" 2>/dev/null || cp "$SCR/orch.stdout" "$EVID/recheck-isolated-elf-model.log"
+cp "$SCR/elf-model.json" "$EVID/recheck-isolated-elf-model.json" 2>/dev/null || true
+if [ "$orch_rc" -eq 0 ] && grep -q "overall=pass" "$EVID/recheck-isolated-elf-model.log" && \
+   grep -q "summary pass=1 failure=0" "$EVID/recheck-isolated-elf-model.log" && \
+   grep -q "unchanged=True" "$EVID/recheck-isolated-elf-model.log"; then
+    note "PASS current isolated elf-model suite (orchestrator pass, source unchanged, scratch removed)"
+else
+    fail=1; note "FAIL current isolated elf-model suite (rc=$orch_rc; see recheck-isolated-elf-model.log)"
+fi
+
+# 9. Prove all inputs and historical evidence unchanged.
+if (cd "$ROOT" && sha256sum -c "$SCR/inputs.before") > "$EVID/recheck-inputs-unchanged.log" 2>&1; then
+    note "PASS components/elf, compatibility pins, prior evidence/report/tooling/tests, and compiler unchanged"
+else
+    fail=1; note "FAIL input/historical-evidence hash changed (see recheck-inputs-unchanged.log)"
+fi
+
+if [ "$fail" -eq 0 ]; then
+    note "VERDICT: all nine counterexamples + two metadata observations fixed; 73 valid placement blocks pass; historical 75 = 73 pass + 2 expected-red observations; validator 32/32; empty-slice diagnosis reproduced, concurrent-edit diagnosis not supported for elf-model; isolated elf-model passes"
+else
+    note "VERDICT: recheck found unexpected failures; inspect recheck evidence logs"
+fi
+exit "$fail"

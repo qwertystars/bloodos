@@ -23,6 +23,7 @@ are created.
 | [`elf_tests.blood`](elf_tests.blood) | Blood VM-engine tests: real hash-pinned Ubuntu headers plus malformed controls |
 | [`placement.blood`](placement.blood) | Separate pure Blood placement policy consuming validated `LoadPlan`: window/alignment/reservation/budget/executable-policy decisions |
 | [`placement_tests.blood`](placement_tests.blood) | Blood VM-engine tests for real-header placement, fixed ET_EXEC, aligned ET_DYN bias, reservations, budgets, policies, checked boundary arithmetic and failure atomicity |
+| [`placement_invariants_tests.blood`](placement_invariants_tests.blood) | Regressions for forged/inconsistent plan rejection: page overlap incl RW+RX, entry/interpreter consistency, unused slots, OSABI/interpreter metadata, and valid controls |
 | [`demo.blood`](demo.blood) | No-`std`, no-heap standalone direct-x64 self-test (`elf.demo.main`) exercising both validator and placement |
 | [`package.blood`](package.blood) | Standalone package `elf`, entry `elf.demo.main`, `caps: []` |
 | [`fixtures/examples.json`](fixtures/examples.json) | Pinned deb/ELF SHA-256, length, metadata length and expected facts for four real examples |
@@ -34,7 +35,9 @@ are created.
 | [`AGENTS.md`](AGENTS.md) | Lane ownership, purity, verification, scratch and dependency rules |
 | [`evidence/test-run.txt`](evidence/test-run.txt) | Captured output of `./test.sh` |
 | [`evidence/fixture-verification.txt`](evidence/fixture-verification.txt) | Captured hash-pin verification summary for the real Ubuntu fixtures |
-| [`evidence/placement-followup.md`](evidence/placement-followup.md) | Verification-report observations mapped to placement policy behavior and test symbols |
+| [`evidence/placement-followup.md`](evidence/placement-followup.md) | Verification/placement-report observations and forged-plan hardening mapped to placement behavior and test symbols |
+| [`evidence/placement-regressions.txt`](evidence/placement-regressions.txt) | Captured scratch-suite results: original counterexamples, valid placement oracle cases, old observation controls, and independent validator oracle |
+| [`evidence/isolated-elf-model-diagnosis.md`](evidence/isolated-elf-model-diagnosis.md) | Isolated `elf-model` harness drift diagnosis, lane-local fix, and passing rerun evidence |
 
 Temporary work uses private cache/scratch under
 `~/.cache/tmp/opencode/bloodos-elf-lane/` (or `$BLOODOS_ELF_WORK`); `test.sh` removes it
@@ -103,12 +106,25 @@ relocation, symbol resolution, interpreter execution, or syscall.
   may be supplied. Reservations outside the candidate window are still checked against
   placed spans. `PlacementPolicy` carries inclusive `max_file_bytes`,
   `max_memory_bytes`, and an explicit `ExecutablePolicy`.
-- **Plan sanity and checked arithmetic:** placement rechecks the validated plan's
-  bounded segment count, flags/W^X shape, sorted virtual ranges, file/virtual range
-  arithmetic, alignment congruence, span/min/max/total consistency, and maximum
-  file-backed end; it rejects inconsistent plans with `InvalidPlan` or overflow with
-  `ArithmeticOverflow`. All additions, subtractions, page rounding, alignment rounding
-  and bias walk steps are checked before use.
+- **Plan sanity and shared invariants:** placement rechecks plan consistency using
+  helper invariants shared with the validator (`elf.valid_osabi`,
+  `elf.segment_flags_supported`, `elf.segment_flags_write_exec`, `elf.page_down`,
+  `elf.page_up`, `elf.is_power_of_two`, `elf.ranges_overlap`,
+  `elf.entry_in_exec_file_segment`, `elf.LoadSegment.is_zero`,
+  `elf.Interpreter.metadata_consistent`): bounded segment count, accepted OSABI
+  (SYSV/GNU), interpreter metadata (absent fields zero; present path length 2..=255
+  bytes fitting `file_len`), flags/W^X, ascending virtual ranges, file/virtual range
+  arithmetic, alignment congruence, pairwise **page-rounded** segment overlap
+  (including RW+RX or BSS spill sharing a page), `has_entry == (entry != 0)`, ET_EXEC
+  entry presence, ET_DYN interpreter/entry consistency, entry inside an executable
+  file-backed segment, zeroed unused fixed-array slots, span/min/max/total consistency,
+  and maximum file-backed end. It rejects inconsistent plans with `InvalidPlan` or
+  overflow with `ArithmeticOverflow`; all additions, subtractions, page rounding,
+  alignment rounding and bias walk steps are checked before use. This closes all nine
+  forged-plan counterexamples and both forged-metadata observations in
+  [`verification/elf/PLACEMENT-REPORT.md`](../../verification/elf/PLACEMENT-REPORT.md);
+  validator decisions are preserved (the independent validator oracle suite still
+  passes 32/32 in [`evidence/placement-regressions.txt`](evidence/placement-regressions.txt)).
 - **File and memory budgets:** `file_len` must cover every segment's
   `file_offset + file_size` (`FileLengthMismatch`) and be `<= max_file_bytes`
   (`FileBudgetExceeded`). `content_bytes` is the sum of segment `mem_size` (payload plus
@@ -149,7 +165,11 @@ The pinned Ubuntu fixtures are placed successfully with exact budgets and aligne
 ET_DYN bias; synthetic edge cases cover fixed ET_EXEC, reservation jumps/blocking,
 2 MiB alignment, 2^63 unplaceable alignment, exact `USER_ADDR_LIMIT` boundary,
 window/reservation syntax, file/memory budgets, BSS-only executable policy, and repeat
-atomic failures in [`placement_tests.blood`](placement_tests.blood).
+atomic failures in [`placement_tests.blood`](placement_tests.blood). Forged-plan
+regressions in [`placement_invariants_tests.blood`](placement_invariants_tests.blood)
+cover page-rounded overlap (RW+RX and BSS spill), non-exec/BSS/outside/zero/stale
+entries, interpreter-without-entry, nonzero unused slots, invalid OSABI, and absent or
+out-of-range interpreter metadata, plus valid entry/metadata boundary controls.
 
 ## Actual hash-pinned examples and safe fixture preparation
 
@@ -222,8 +242,9 @@ interpreter paths. Placement tests add real-header placement with exact file/mem
 budgets, fixed ET_EXEC window/conflict refusal, ET_DYN aligned-bias selection and
 reservation skipping, 2 MiB vs unplaceable 2^63 alignment, exact upper user-limit
 placement, window/reservation syntax and count limits, file-length/budget boundaries,
-BSS-only executable policy (strict and explicit opt-in), and atomic repeat-failure
-behavior.
+BSS-only executable policy (strict and explicit opt-in), atomic repeat-failure
+behavior, and forged/inconsistent plan refusals (page overlap incl RW+RX, entry/
+interpreter consistency, unused slots, and OSABI/interpreter metadata).
 
 ## Limits and non-claims
 
@@ -276,10 +297,13 @@ behavior.
 - **Host Blood compiler:** pinned Blood v0.0.23 under the preserved scratch cache
   (`~/.cache/tmp/opencode/bloodos-toolchain/`) is a host build/test tool only (MIT, see
   `toolchain/LICENSE.blood`); `blood test --engine vm` and standalone build need no
-  Clang. Removal: once the Blood toolchain is self-hosted/native in the guest, replace
-  the host compiler path; keep the core source unchanged. The temporary extracted
-  Clang/LLD directory is only prepended for normal host build paths and is not used by
-  the VM tests or stripped-PATH standalone build.
+  Clang. The standalone `demo.blood` must stay free of runtime helper dependencies such
+  as empty slice literals (`[]` required `__blood_buf_empty` and fell back to a native
+  Clang link in the isolated `elf-model` harness); it passes a nonempty out-of-window
+  reservation slice instead. Removal: once the Blood toolchain is self-hosted/native in
+  the guest, replace the host compiler path; keep the core source unchanged. The
+  temporary extracted Clang/LLD directory is only prepended for normal host build paths
+  and is not used by the VM tests or stripped-PATH standalone build.
 - **Fixture tooling:** Python 3.14 stdlib (host Python license, preinstalled; no
   redistribution) plus read-only pinned compatibility debs are used only to regenerate/
   verify `fixtures/ubuntu_fixtures.blood`. Removal path: after compatibility publishes a

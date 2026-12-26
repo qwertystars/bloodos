@@ -17,7 +17,14 @@
   user window with the whole mapped span reservation-free. Keep reservations bounded
   and page-aligned, budgets inclusive for both file length and content/page-rounded
   memory, unplaceable alignments explicitly refused, and `ExecutablePolicy.RequireFileBacked`
-  rejecting every `PF_X` segment with `file_size == 0`. Preserve checked arithmetic,
+  rejecting every `PF_X` segment with `file_size == 0`. Reject forged/inconsistent plans
+  using the shared validator invariants (`elf.valid_osabi`,
+  `segment_flags_supported`, `segment_flags_write_exec`, `ranges_overlap`,
+  `page_down/up`, `is_power_of_two`, `entry_in_exec_file_segment`,
+  `LoadSegment.is_zero`, `Interpreter.metadata_consistent`): page-rounded segment
+  overlap including RW+RX, `has_entry == (entry != 0)`, ET_EXEC entry presence, ET_DYN
+  interpreter/entry consistency, entry inside an executable file-backed segment, zeroed
+  unused slots, OSABI and interpreter metadata consistency. Preserve checked arithmetic,
   deterministic refusal order, and atomic failure. Placement is policy only—never claim
   mapping, execution, isolation, or loader integration.
 - **No execution / no wrappers:** never execute Ubuntu binaries, package maintainer
@@ -45,7 +52,11 @@
   4. `blood test --engine vm .`;
   5. `./test.sh` (includes standalone direct-x64 build/run exercising validator and
      placement plus binary inspection) and inspect evidence logs. Keep placement edge
-     cases covered for real pinned headers and independent boundary/malformed controls.
+     cases covered for real pinned headers, independent boundary/malformed controls, and
+     forged-plan regressions; keep the standalone demo free of runtime helper symbols
+     (e.g. no empty slice literal) so it builds Clang-free under stripped `PATH`. When
+     touching `test.sh`/`demo.blood`/harness behavior, rerun the isolated opt-in
+     orchestration `elf-model` suite in private scratch.
 - **Evidence and scopes:** keep evidence under `components/elf/evidence/`; label VM
   tests, host-run standalone core, and static extracted headers separately from
   booted-guest/loader/runtime evidence. Do not claim Ubuntu compatibility, execution,

@@ -48,6 +48,26 @@ priv const U64_MAX: u64 = 0xffffffffffffffffu64;
 priv const PAGE_MASK: u64 = 0xfffffffffffff000u64;
 priv const VALID_SEGMENT_FLAGS: u32 = 0x00000007u32;
 
+/// True for the two ELF OSABI values accepted by the pinned Ubuntu profile.
+pub fn valid_osabi(osabi: u8) -> bool {
+    osabi == OSABI_SYSV || osabi == OSABI_GNU
+}
+
+/// True when `flags` contains only the supported PT_LOAD R/W/X bits.
+pub fn segment_flags_supported(flags: u32) -> bool {
+    (flags & (VALID_SEGMENT_FLAGS ^ 0xffffffffu32)) == 0u32
+}
+
+/// True when a segment is both writable and executable (forbidden by W^X policy).
+pub fn segment_flags_write_exec(flags: u32) -> bool {
+    (flags & PF_W) != 0u32 && (flags & PF_X) != 0u32
+}
+
+/// True when two half-open byte/page intervals overlap.
+pub fn ranges_overlap(a_start: u64, a_end: u64, b_start: u64, b_end: u64) -> bool {
+    a_start < b_end && b_start < a_end
+}
+
 /// Distinguished ELF container type. `Exec` is fixed at link addresses (load bias 0);
 /// `Dyn` is position independent (PIE executable or shared object) and requires a
 /// loader-chosen base. Whether an ET_DYN has an entry and/or interpreter is in the plan.
@@ -120,6 +140,28 @@ pub struct Interpreter {
     pub length: u64,
 }
 
+/// True when a fixed-array segment slot is the zeroed placeholder used past `segment_count`.
+pub fn LoadSegment.is_zero(s: LoadSegment) -> bool {
+    s.file_offset == 0u64 && s.vaddr == 0u64 && s.file_size == 0u64
+        && s.mem_size == 0u64 && s.align == 0u64 && s.flags == 0u32
+}
+
+/// Shared plan-metadata invariant for interpreter fields: absent metadata must be
+/// zero/flags-free and present metadata must describe a bounded, file-contained path
+/// payload (excluding the terminal NUL, at least 2 bytes and at most 255 bytes).
+pub fn Interpreter.metadata_consistent(i: Interpreter, file_len: u64) -> bool {
+    if !i.present {
+        return i.file_offset == 0u64 && i.length == 0u64
+    }
+    if i.length < 2u64 || i.length > MAX_INTERPRETER_BYTES - 1u64 {
+        return false
+    }
+    if i.file_offset > U64_MAX - (i.length + 1u64) {
+        return false
+    }
+    i.file_offset + i.length + 1u64 <= file_len
+}
+
 /// A bounded load plan returned by validation. No heap allocation is performed; the
 /// fixed `segments` array holds at most `MAX_LOAD_SEGMENTS` entries and entries
 /// `segment_count..MAX_LOAD_SEGMENTS` are zeroed placeholders.
@@ -182,11 +224,11 @@ priv fn empty_plan() -> LoadPlan {
     }
 }
 
-priv fn page_down(x: u64) -> u64 {
+pub fn page_down(x: u64) -> u64 {
     x & PAGE_MASK
 }
 
-priv fn page_up(x: u64) -> Option<u64> {
+pub fn page_up(x: u64) -> Option<u64> {
     if x > U64_MAX - (PAGE_SIZE - 1u64) {
         .None
     } else {
@@ -194,7 +236,7 @@ priv fn page_up(x: u64) -> Option<u64> {
     }
 }
 
-priv fn is_power_of_two(x: u64) -> bool {
+pub fn is_power_of_two(x: u64) -> bool {
     x != 0u64 && (x & (x - 1u64)) == 0u64
 }
 
@@ -242,7 +284,7 @@ priv fn valid_interp_path(bytes: [u8], off: u64, path_len: u64) -> bool {
     true
 }
 
-priv fn entry_in_exec_file_segment(
+pub fn entry_in_exec_file_segment(
     entry: u64,
     segments: [LoadSegment],
     count: u64,
@@ -286,7 +328,7 @@ pub fn LoadPlan.validate(bytes: [u8], file_len: u64) -> LoadPlan fails { ElfErro
         fail ElfError.BadIdentVersion
     }
     let osabi = bytes[7]
-    if osabi != OSABI_SYSV && osabi != OSABI_GNU {
+    if !valid_osabi(osabi) {
         fail ElfError.UnsupportedOsAbi
     }
     if bytes[8] != 0u8 {
@@ -359,10 +401,10 @@ pub fn LoadPlan.validate(bytes: [u8], file_len: u64) -> LoadPlan fails { ElfErro
             if segment_count >= MAX_LOAD_SEGMENTS {
                 fail ElfError.TooManyLoadSegments
             }
-            if (p_flags & (VALID_SEGMENT_FLAGS ^ 0xffffffffu32)) != 0u32 {
+            if !segment_flags_supported(p_flags) {
                 fail ElfError.BadSegmentPermissions
             }
-            if (p_flags & PF_W) != 0u32 && (p_flags & PF_X) != 0u32 {
+            if segment_flags_write_exec(p_flags) {
                 fail ElfError.WritableExecutableSegment
             }
             if p_memsz == 0u64 {
@@ -411,7 +453,7 @@ pub fn LoadPlan.validate(bytes: [u8], file_len: u64) -> LoadPlan fails { ElfErro
             if interp.present {
                 fail ElfError.DuplicateInterpreter
             }
-            if (p_flags & (VALID_SEGMENT_FLAGS ^ 0xffffffffu32)) != 0u32 {
+            if !segment_flags_supported(p_flags) {
                 fail ElfError.BadSegmentPermissions
             }
             if (p_flags & PF_R) == 0u32 {
@@ -489,7 +531,7 @@ pub fn LoadPlan.validate(bytes: [u8], file_len: u64) -> LoadPlan fails { ElfErro
                 .Some(v) => v,
                 .None => fail ElfError.SegmentAddressOverflow,
             }
-            if si_start < sj_end && sj_start < si_end {
+            if ranges_overlap(si_start, si_end, sj_start, sj_end) {
                 fail ElfError.OverlappingSegments
             }
         }

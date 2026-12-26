@@ -45,3 +45,10 @@ window and disjoint from caller reservations. `MAX_RESERVATIONS = 64`, inclusive
 file/memory budgets, and `ExecutablePolicy.RequireFileBacked` (no `PF_X` segment with
 `file_size == 0`) are lane policy choices, not new claims about gABI/psABI mapping
 semantics. No mapping, relocation, execution, or loader integration is performed here.
+
+Shared plan invariants (`valid_osabi`, `segment_flags_supported`,
+`segment_flags_write_exec`, `ranges_overlap`, `page_down/up`,
+`is_power_of_two`, `entry_in_exec_file_segment`, `LoadSegment.is_zero`,
+`Interpreter.metadata_consistent`) live in the validator namespace and are reused by
+the placement policy so forged/inconsistent plans cannot bypass page-overlap,
+entry/interpreter, unused-slot, or metadata invariants.
