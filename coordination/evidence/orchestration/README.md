@@ -81,7 +81,9 @@ independent static recheck at `verification/boot/serial-guest-v1/` adds no suite
 and remains outside profiles; the
 additive `toolchain/guest-decoder-v1/` static overlay adds no orchestration
 suite either and its deferred gated runner remains outside profiles and heavy
-runs stay deferred. The additive `boot/task-guest-v1/` lightweight scheduler/IPC
+runs stay deferred; its independent static recheck at
+`verification/toolchain/guest-decoder-v1/` likewise adds no suite and remains
+outside profiles. The additive `boot/task-guest-v1/` lightweight scheduler/IPC
 overlay also adds no orchestration suite; its host-static runner stays
 lightweight/outside heavy orchestration and only the existing `boot` preserve
 path covers its files until an authorized fresh gated rerun is separately
@@ -160,7 +162,9 @@ or silently skipped.
   preserve profiles, and
   the additive `toolchain/guest-decoder-v1/` static package is covered only via
   the existing `toolchain` preserve-path hash with no added suite or gated run;
-  the additive `boot/task-guest-v1/` static package is likewise covered only via
+  its independent static recheck at `verification/toolchain/guest-decoder-v1/`
+  adds no suite and remains outside preserve profiles; the additive
+  `boot/task-guest-v1/` static package is likewise covered only via
   the existing `boot` preserve-path hash with no added suite or heavy run.
 - `historical-opt-in-diagnostics.json` / `.log` — preserved earlier v1.1.0
   snapshot (`2026-12-26T09:26:53Z`, 5 failures), kept only as historical
