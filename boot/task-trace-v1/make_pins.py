@@ -113,6 +113,7 @@ RESERVATION_FILES = [
 LANE_CODE_FILES = [
     "tools/trace_paths.py",
     "tools/blood_model.py",
+    "tools/verify_reproduced_evidence.py",
     "tools/trace_lib.py",
     "tools/source_audit.py",
     "tools/preserve.py",
@@ -212,14 +213,83 @@ FROZEN_TEAM_TRACE_PUBLIC = {
 # Overlay/reservation sources integrated byte-identically from the frozen input.
 FROZEN_UNCHANGED_SOURCE = {
     rel: FROZEN_TEAM_TRACE_PUBLIC[rel] for rel in (
-        "overlay/guest/source/guest/main.blood",
         "overlay/guest/source/guest/trace.blood",
         "overlay/toolchain/boot_emit/main.blood",
         "overlay/trace_abi.json",
         "overlay/stack/v3-guest.json",
-        "reservation/guest/main.blood",
         "reservation/guest/package.blood",
     )
+}
+
+# Isolated runtime correction to the frozen pre-integration reservation fixture:
+# removes the single unreachable wildcard catch arm refused by the pinned strict
+# compiler. The frozen original hash remains recorded in FROZEN_TEAM_TRACE_PUBLIC;
+# the corrected source is still anchored to an exact fixed digest.
+CORRECTED_FROZEN_SOURCE = {
+    "overlay/guest/source/guest/main.blood":
+        "ee7227428aeb7ef681b8789b644f057f1b4d3fbee0cc92052d2a2617aa340004",
+    "reservation/guest/main.blood":
+        "fcf33f0311eac283fb3d85a031ae24f87107457aa53cd7f0eab370c1559509e9",
+}
+
+# Archived sanitized independently reproduced warm QEMU/GDB evidence. Fixed
+# digests fail closed on substitution even if pins are regenerated; two failure
+# logs are deterministic path-sanitized copies of preserved earliest failures.
+RUNTIME_EVIDENCE = {
+    "README.md":
+        "39943c5cb8e917fb0ff2b4cf54fd8a218df751ab9a36ffde1a6d389a67cb15ce",
+    "capture/capture.json":
+        "f42017c7ccf6ccabfac5a2fbabc530abd4a35929c88220e973bdc5bcd9a12d95",
+    "capture/gdb.cmd":
+        "545f1f670b5671e785a9177a0a4f935dd7c286e8c24b038f33808385141bbf3f",
+    "capture/gdb.log":
+        "845f9451afd39381254dfb799300dcb1b2609580e66e4a1674a84486223c8d3c",
+    "capture/raw-exit.txt":
+        "239c6dd810a1ffd66a5e9f4a0aa666f36dc01edb37a803cc9eb7439d16b1ecbb",
+    "capture/trace.bin":
+        "49d4ffc510f3ebd057c87727ea2c805643ca48a9914a3eb8b6a5d65b871c84d5",
+    "failures/attempt01-cache-env.log":
+        "7a83813285a3947ea5be97e98e857c8ffd6d695184bca251c30451269db35132",
+    "failures/attempt02-unreachable-catch.log":
+        "e06f3b75044037a8545c6fb5b746ab0d7a23fa5e16f9aa903adc4aca45fc0146",
+    "failures/attempt03-unsafe-stack.log":
+        "8d1e1ee5a37b26ad4ce280454828e5060c1216137b8e49adfedbe01ba96f5df1",
+    "failures/attempt04-preserve-flag.log":
+        "4a29c8c9c598f257e0b10a878acb519ab3efd9372eaae3f1a8862eb327c0f07d",
+    "failures/first-failure.txt":
+        "f887f1b8cefc205311763c3956be2375c746138a91c30ce413963068df11a820",
+    "helper-audit-mutations.json":
+        "d019b564ad8487bc79ea2fcb5f0de13f44d8d9f5bcd32c46c001c46f8f08cf7a",
+    "independent-verify.json":
+        "af454ae34ea0bcfa4024a15bdf7d2fde3a0a479fd2b9c7c2f29176d77db9a4b6",
+    "logs/artifact-sha256.txt":
+        "db710b23d98055f3e24d8ec8c2b348ca01e69f018f3f1b7868027aa7a99207ec",
+    "logs/boot-emit-build-sha256.txt":
+        "87cd9d2bdaa24c97ad88f073156f9a705cc082429f81b10c82b7859ae3a0400c",
+    "logs/capture-verify.log":
+        "c76d7ebd3c97d91dbf67ec7ec7bd8d7e918fa4b1e3fb8e968f3f9fe597a83fb9",
+    "logs/fresh-preserve.log":
+        "1f2098f62c4b86101ae02f48072ac0d4bad4ad46a5b6ed2dac7b07a0fab2abc8",
+    "logs/qemu-guard64.err":
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "logs/qemu-reservation64.err":
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "logs/qemu-status.txt":
+        "4eb478cfea4a424f86cc1c17fd2df637f9aa0bbbeedf78abf72453500fa1d718",
+    "logs/reservation-check.log":
+        "7b2c92d0eec79232c399204222153c7d860c7436764bef0a527488224fa3cf75",
+    "logs/source-audit.log":
+        "3478e5277e7ed3ea23dceaedf64ae47dedbc78f32efe32d0096a5a6b1ef18cc8",
+    "logs/stackcheck.log":
+        "a595506e39edb5314aac7544b395063b7473621f50c0f5b32bd81e25197f7427",
+    "provenance-check.json":
+        "84aa5f8140e2abc8efa83cefdd678059f47e8b7a1f65cd5e1fe2bfe8a75ae20d",
+    "reviewed-corrections.json":
+        "1b8171afe26062a90529fb5780a60432c9f1f326c8b4e312ed8adfe47f7ac0e6",
+    "run-console.txt":
+        "304a7bc0e3994893c8d122ac9ba096b9480715e4be4fbf66836e6ec670cef7ab",
+    "stack.json":
+        "52420950e96a66b4517e2fecf88b0cc5bbed7e2b4d71ade8750c7a5a97b7e7bc",
 }
 
 # Historical input documents/manifest/evidence preserved byte-identically in lane.
@@ -265,6 +335,47 @@ EXPECTATIONS = {
         "fixed_x86_decode_tests_sha256":
             "7542b2cdd24cdd6a133b9bb34688ac00eb09a4c639cc29f88bfcf5ba424c3253",
         "warm_cache_key": "c2db3cd77746466d-18d244b5a0ae0c4c",
+    },
+    "reproduced_runtime": {
+        "scope": "archived sanitized warm QEMU 10.2.1/GDB independently "
+                 "reproduced evidence; not executed in this publisher integration pass",
+        "trace_blob_sha256":
+            "49d4ffc510f3ebd057c87727ea2c805643ca48a9914a3eb8b6a5d65b871c84d5",
+        "events_canonical_sha256":
+            "b619c2aa8a8b29defc2881f4f97c881ec48630efe0ad7d4c6c039ab9e66386f8",
+        "guest_image_sha256":
+            "6708161225f1007793195e42da7d23ef9735f6303bac2931eda2fd767faa5089",
+        "guest_payload_sha256":
+            "9394aeb793c54f258d800afbbb8627778472ecee36cab37a273ceda32abf70b8",
+        "guard_image_sha256":
+            "ef67dd72415a29e4ad6ab7ffdb33f7eb08f141ea34a02ff892775f1b38ebe8ff",
+        "guard_payload_sha256":
+            "ff231d094a82bf6e27fe4a3b863990e14619439fff274d7f05a5cd0079f85089",
+        "reservation_payload_sha256":
+            "0b5dd966976340ab7b51ec93105c27ecb75a0a8bcd9285b097c1dcf526522911",
+        "reservation_image_sha256":
+            "8b70fd80835b0e07dffd5b8aa83a8ffc3d65170e060b3c58cc10549c42f47fcc",
+        "boot_emit_sha256":
+            "f12ce5c42e7ea8ca2c796633501537f11702b614a1a0b80aafd2afd02310380a",
+        "gdb_rip": "0x100320",
+        "gdb_rax": 89,
+        "gdb_rdx": "0x501",
+        "gdb_rsp": "0x2004ff0",
+        "stack_max_depth_bytes": 12623,
+        "stack_memory_reference_bytes": 12615,
+        "stack_available_bytes": 16360,
+        "stack_headroom_bytes": 3737,
+        "stack_unknown_reachable_count": 7,
+        "reviewed_runner_sha256":
+            "950be3cb8c9c015e6f875ee77ebb65aa44e168238c60345f1a65875cd7010ab9",
+        "reviewed_reservation_main_sha256":
+            "fcf33f0311eac283fb3d85a031ae24f87107457aa53cd7f0eab370c1559509e9",
+        "reviewed_guest_main_sha256":
+            "ee7227428aeb7ef681b8789b644f057f1b4d3fbee0cc92052d2a2617aa340004",
+        "reviewed_source_audit_sha256":
+            "cca388184a5a9e2bc1699a5a15d0476e978fbadf0e9573c343d2df870c490ebd",
+        "reviewed_preserve_sha256":
+            "018de7de048b518120079a996d026c8015676c741b885c254c3738726ea7b3e9",
     },
     "preserved_archive": PRESERVED_ARCHIVE,
 }
@@ -342,6 +453,45 @@ def verify_frozen_history(lane: Path) -> None:
         if got != want:
             raise AssertionError(
                 f"frozen unchanged overlay source drifted: {rel}: {got} != {want}")
+    expected_frozen_sources = set(FROZEN_UNCHANGED_SOURCE) | set(CORRECTED_FROZEN_SOURCE)
+    all_frozen_sources = set(FROZEN_UNCHANGED_SOURCE)
+    for rel in CORRECTED_FROZEN_SOURCE:
+        if rel in FROZEN_UNCHANGED_SOURCE:
+            raise AssertionError(f"corrected frozen source duplicated unchanged set: {rel}")
+        all_frozen_sources.add(rel)
+    if len(all_frozen_sources) != 7 or not expected_frozen_sources:
+        raise AssertionError("frozen package source accounting incomplete")
+    if not all(rel in FROZEN_TEAM_TRACE_PUBLIC for rel in CORRECTED_FROZEN_SOURCE):
+        raise AssertionError("corrected frozen source lacks historical anchor")
+    for rel, want in sorted(CORRECTED_FROZEN_SOURCE.items()):
+        path = resolve_source(lane, lane, "root", rel)
+        got = sha_file(path)
+        if got != want:
+            raise AssertionError(
+                f"corrected frozen source drifted: {rel}: {got} != {want}")
+        if want == FROZEN_TEAM_TRACE_PUBLIC[rel]:
+            raise AssertionError(f"corrected frozen source is not distinct: {rel}")
+
+
+def verify_runtime_evidence(lane: Path) -> None:
+    """Verify archived sanitized reproduced runtime evidence exact set/digests."""
+    lane = lane.resolve()
+    runtime_dir = lane / "evidence/runtime"
+    if runtime_dir.is_symlink() or not runtime_dir.is_dir():
+        raise AssertionError("runtime evidence directory missing/symlink")
+    actual = sorted(
+        p.relative_to(runtime_dir).as_posix()
+        for p in runtime_dir.rglob("*") if p.is_file() or p.is_symlink()
+    )
+    if actual != sorted(RUNTIME_EVIDENCE):
+        raise AssertionError(f"runtime evidence file set mismatch: {actual}")
+    for rel, want in sorted(RUNTIME_EVIDENCE.items()):
+        path = resolve_source(lane, lane, "root", f"evidence/runtime/{rel}")
+        got = sha_file(path)
+        if got != want:
+            raise AssertionError(
+                f"runtime evidence stale/substituted: evidence/runtime/{rel}: "
+                f"{got} != {want}")
 
 
 def build(root: Path, lane: Path, include_lane: bool = True) -> dict:
@@ -350,6 +500,7 @@ def build(root: Path, lane: Path, include_lane: bool = True) -> dict:
     files = verify_published(root)
     if include_lane:
         verify_frozen_history(lane)
+        verify_runtime_evidence(lane)
         actual_overlay = sorted(
             p.relative_to(lane).as_posix()
             for p in (lane / "overlay").rglob("*") if p.is_file() or p.is_symlink()
@@ -367,6 +518,10 @@ def build(root: Path, lane: Path, include_lane: bool = True) -> dict:
             for rel in group:
                 path = resolve_source(root, lane, "lane", rel)
                 files[f"{LANE_REL}/{rel}"] = sha_file(path)
+        for rel, want in sorted(RUNTIME_EVIDENCE.items()):
+            full = f"evidence/runtime/{rel}"
+            path = resolve_source(root, lane, "lane", full)
+            files[f"{LANE_REL}/{full}"] = sha_file(path)
     return {
         "schema": 1,
         "type": "task_trace_v1_pins",
@@ -375,9 +530,11 @@ def build(root: Path, lane: Path, include_lane: bool = True) -> dict:
             "published components/toolchain support, preserved v3/v2/legacy archives, "
             "boot/task-trace-v1 trace/reservation overlay delta (50 state-derived events, "
             "scratch+trace handoff reservations, real-allocator fixture, fixed GDB capture), "
-            "and preserved frozen team-trace-public historical input anchors."
+            "preserved frozen team-trace-public historical input anchors, and archived "
+            "sanitized independently reproduced warm QEMU/GDB runtime evidence."
         ),
-        "scope": "source-only-unbuilt-static-tested; no build/QEMU/GDB executed",
+        "scope": ("lightweight-static-plus-archived-reproduced-warm-qemu-gdb-evidence; "
+                  "no build/QEMU/GDB executed in this publisher integration pass"),
         "files": files,
         "expectations": EXPECTATIONS,
     }
@@ -391,6 +548,13 @@ def build_provenance(root: Path, lane: Path, pins: dict, pins_text: str) -> dict
         for rel, digest in pins["files"].items()
         if rel.startswith(LANE_REL + "/")
     }
+    runtime_evidence = {}
+    for rel, want in sorted(RUNTIME_EVIDENCE.items()):
+        path = resolve_source(lane, lane, "root", f"evidence/runtime/{rel}")
+        runtime_evidence[f"evidence/runtime/{rel}"] = {
+            "bytes": path.stat().st_size,
+            "sha256": want,
+        }
     published = {
         rel: pins["files"][rel] for rel in sorted(PUBLISHED_FIXED)
     }
@@ -398,16 +562,28 @@ def build_provenance(root: Path, lane: Path, pins: dict, pins_text: str) -> dict
         "schema": 1,
         "type": "task_trace_v1_provenance",
         "namespace": "task-trace-v1",
-        "status": "static-lightweight-only-runtime-pending",
+        "status": "lightweight-static-plus-reproduced-warm-qemu-gdb-evidence",
         "overlay_root": LANE_REL,
         "runtime": {
-            "state": "pending",
+            "state": "reproduced-warm-qemu-gdb-evidence-integrated",
             "artifacts_published": False,
             "artifact_namespace": None,
             "independent_review": "pending",
             "compiler_or_emitter_built_here": False,
             "qemu_executed_here": False,
             "gdb_executed_here": False,
+            "evidence_mode": (
+                "archived sanitized independently reproduced warm QEMU 10.2.1/GDB "
+                "capture, fresh artifact preserve/exit/stack evidence, and reviewed "
+                "correction records; publisher integration did not rebuild or rerun"
+            ),
+            "evidence_scope": (
+                "warm pinned toolchain/emulator own-check and independent reproduction "
+                "only; not booted-OS, kernel enforcement, security, hardware, cold build, "
+                "independent review, or release evidence"
+            ),
+            "static_stack_status": "UNKNOWN",
+            "runtime_trace_resolves_static_unknown": False,
         },
         "pins_sha256": hashlib.sha256(pins_text.encode()).hexdigest(),
         "source_origin": {
@@ -420,15 +596,40 @@ def build_provenance(root: Path, lane: Path, pins: dict, pins_text: str) -> dict
             },
             "published_base_files": published,
             "preserved_archive": dict(PRESERVED_ARCHIVE),
+            "corrected_frozen_sources": {
+                rel: {
+                    "frozen_sha256": FROZEN_TEAM_TRACE_PUBLIC[rel],
+                    "corrected_sha256": want,
+                }
+                for rel, want in sorted(CORRECTED_FROZEN_SOURCE.items())
+            },
+        },
+        "runtime_evidence": {
+            "directory": "evidence/runtime",
+            "binding": (
+                "SHA-256 and byte size of archived sanitized independently reproduced "
+                "warm QEMU/GDB evidence; two earliest-failure logs are deterministic "
+                "path-sanitized copies; no evidence bytes hand-edited"
+            ),
+            "scope": (
+                "warm pinned toolchain/emulator own-check reproduction only; static "
+                "stack UNKNOWN; not booted-OS, kernel enforcement, security, hardware, "
+                "independent review, or release evidence"
+            ),
+            "files": runtime_evidence,
         },
         "overlay_files": dict(sorted(lane_files.items())),
         "expectations": EXPECTATIONS,
         "non_claims": [
-            "source-only static/staging/fixture verification; no compiler, emitter build, "
-            "Blood VM execution, QEMU, or GDB run occurred here",
-            "static stack remains UNKNOWN (full_stack_safety_pass=false); a future runtime "
-            "trace does not resolve the static stack unknown",
-            "no booted-OS, kernel enforcement, preemption, security, hardware, or release claim",
+            "lightweight static/staging/fixture verification plus archived sanitized "
+            "independently reproduced warm QEMU/GDB evidence; publisher integration did "
+            "not compile, build, execute Blood, QEMU, GDB, or a heavy scope",
+            "archived runtime evidence is warm pinned toolchain/emulator own-check and "
+            "independent reproduction only; no booted-OS, kernel enforcement, preemption, "
+            "security, hardware, cold build, independent review, or release claim",
+            "static stack remains UNKNOWN (full_stack_safety_pass=false; "
+            "runtime_trace_resolves_static_unknown=false); a runtime trace never resolves "
+            "the static stack unknown",
             "published task-guest-v1/guest-decoder-v1 and preserved v3/v2/legacy pins/artifacts "
             "are read-only and unchanged; no task-trace-v1 artifact namespace is published",
         ],

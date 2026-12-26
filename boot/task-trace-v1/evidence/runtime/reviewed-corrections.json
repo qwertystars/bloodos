@@ -1,0 +1,137 @@
+{
+  "correction1_runner_cache_env": {
+    "baseline_exports_inside_checkout": true,
+    "cause": "baseline runner exported explicit BLOOD_CACHE_DIR under checkout scratch; pinned compiler rejects cache dirs inside checkout (boot/README.md; attempt01 check-emit log)",
+    "fixed_unsets_cache_env": true,
+    "safeguards_preserved": true,
+    "single_line_diff": [
+      "-export BLOOD_CACHE_DIR=\"$SCR/cache\" BLOOD_PKG_CACHE=\"$SCR/cache/pkgcache\"",
+      "+unset BLOOD_CACHE_DIR BLOOD_PKG_CACHE BLOOD_OBJ_CACHE"
+    ]
+  },
+  "correction2_reservation_catch": {
+    "baseline_has_unreachable_wildcard_after_only_error": true,
+    "cause": "baseline catch had a wildcard arm after GuestError when try block only fails GuestError; strict compiler rejects unreachable_catch_arm (attempt02 check-reservation log)",
+    "failure_codes_preserved": true,
+    "fixed_removes_only_wildcard": true
+  },
+  "correction3_main_stack_helpers": {
+    "attempt03_headroom_bytes": -5607,
+    "attempt03_max_depth_bytes": 21967,
+    "attempt03_max_path_local_peaks": [
+      23,
+      160,
+      10048,
+      10320,
+      832,
+      256,
+      208,
+      248
+    ],
+    "attempt03_status": "UNSAFE",
+    "attempt04_headroom_bytes": 3737,
+    "attempt04_max_depth_bytes": 12623,
+    "attempt04_max_path_local_peaks": [
+      23,
+      160,
+      704,
+      10320,
+      832,
+      256,
+      208,
+      248
+    ],
+    "attempt04_status": "UNKNOWN",
+    "baseline_source_direct_config_calls": true,
+    "cause": "Scheduler.config(s: Scheduler)/Realm.config(r: Realm) take large source structs by value; direct calls in run_scenario materialized ~10 KB config-copy temporaries in run_scenario's frame overlapping phase frames (21967 B > 16360 B). Helper calls confine the copy to a sibling call frame, restoring honest static UNKNOWN (12623 B <= 16360 B, 7 reachable unknowns).",
+    "fixed_source_helpers_exact": true
+  },
+  "correction4_preserve_flag": {
+    "cases": [
+      {
+        "baseline_error": null,
+        "baseline_ok": true,
+        "baseline_value": null,
+        "case": "attempt04_unknown_absent_flag",
+        "fixed_error": null,
+        "fixed_ok": true,
+        "fixed_value": false
+      },
+      {
+        "baseline_error": null,
+        "baseline_ok": true,
+        "baseline_value": null,
+        "case": "gated5_unknown_absent_flag",
+        "fixed_error": null,
+        "fixed_ok": true,
+        "fixed_value": false
+      },
+      {
+        "baseline_error": null,
+        "baseline_ok": true,
+        "baseline_value": false,
+        "case": "unknown_explicit_false",
+        "fixed_error": null,
+        "fixed_ok": true,
+        "fixed_value": false
+      },
+      {
+        "baseline_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "baseline_ok": false,
+        "baseline_value": null,
+        "case": "unknown_explicit_true",
+        "fixed_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "fixed_ok": false,
+        "fixed_value": null
+      },
+      {
+        "baseline_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "baseline_ok": false,
+        "baseline_value": null,
+        "case": "unknown_numeric_zero",
+        "fixed_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "fixed_ok": false,
+        "fixed_value": null
+      },
+      {
+        "baseline_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "baseline_ok": false,
+        "baseline_value": null,
+        "case": "unknown_string_false",
+        "fixed_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "fixed_ok": false,
+        "fixed_value": null
+      },
+      {
+        "baseline_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "baseline_ok": false,
+        "baseline_value": null,
+        "case": "status_pass_false",
+        "fixed_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "fixed_ok": false,
+        "fixed_value": null
+      },
+      {
+        "baseline_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "baseline_ok": false,
+        "baseline_value": null,
+        "case": "missing_status",
+        "fixed_error": "CheckError: fresh static stack check must remain honest UNKNOWN",
+        "fixed_ok": false,
+        "fixed_value": null
+      }
+    ],
+    "cause": "stackcheck emits UNKNOWN without full_stack_safety_pass when absent; strategy already rejects non-false but baseline copied None into result, failing gated_run's `is not False` check. Normalizing only the reported flag to bool(value, default False) preserves the UNKNOWN/false gate and rejects true/0/'false'/PASS/missing-status.",
+    "gate_unchanged_strict_is_false": true
+  },
+  "fixed_hashes_verified": {
+    "make_pins.py": "a0fa8a2a302b0e45fd365e21b68ecb405d43d88ebe70706bb4defc9d781c9051",
+    "overlay/guest/source/guest/main.blood": "ee7227428aeb7ef681b8789b644f057f1b4d3fbee0cc92052d2a2617aa340004",
+    "reservation/guest/main.blood": "fcf33f0311eac283fb3d85a031ae24f87107457aa53cd7f0eab370c1559509e9",
+    "runner/gated_run.sh": "950be3cb8c9c015e6f875ee77ebb65aa44e168238c60345f1a65875cd7010ab9",
+    "tests/test_integration.py": "6ab0e575ea579405dd075466e46f70982c64279aa40ca34db839dabc41cd0fa4",
+    "tools/preserve.py": "018de7de048b518120079a996d026c8015676c741b885c254c3738726ea7b3e9",
+    "tools/source_audit.py": "cca388184a5a9e2bc1699a5a15d0476e978fbadf0e9573c343d2df870c490ebd"
+  },
+  "status": "PASS"
+}

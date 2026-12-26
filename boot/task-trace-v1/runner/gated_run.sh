@@ -115,7 +115,7 @@ rm -rf "$SCR" "$EVID"
 mkdir -p -m 0700 "$SCR/cache/pkgcache" "$SCR/tmp" "$SCR/xdg-cache" "$LOG" "$ART"
 export TMPDIR="$SCR/tmp" TMP="$SCR/tmp" TEMP="$SCR/tmp"
 export XDG_CACHE_HOME="$SCR/xdg-cache"
-export BLOOD_CACHE_DIR="$SCR/cache" BLOOD_PKG_CACHE="$SCR/cache/pkgcache"
+unset BLOOD_CACHE_DIR BLOOD_PKG_CACHE BLOOD_OBJ_CACHE
 export BLOOD_JOBS=1 BLOOD_THREADS=1 PYTHONDONTWRITEBYTECODE=1
 cleanup() { rm -rf "$SCR"; }
 trap cleanup EXIT

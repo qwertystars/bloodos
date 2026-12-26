@@ -434,14 +434,26 @@ def audit_call_provenance(main_text: str, calls: list[dict]) -> dict:
         if name == "init_sched":
             require(_defined(code, r"let\s+sc\s*=\s*cells\[0\]\.sched\.config\(\)"),
                     "init_sched config not read from scheduler")
-            _require_binding(before_local, "sc", r"cells\[0\]\.sched\.config\(\)", name)
+            helper = mask_non_code(extract_function_body(main_text, "scheduler_config"))
+            require(len(re.findall(r"(?m)^\s*let\s+sc\s*=", helper)) == 1
+                    and re.search(r"let\s+sc\s*=\s*cells\[0\]\.sched\.config\(\)",
+                                  helper) is not None
+                    and re.search(r"(?m)^\s*sc\s*$", helper) is not None,
+                    "scheduler_config helper must read cells[0].sched.config() and return sc")
+            _require_binding(before_local, "sc", r"scheduler_config\(cells\)", name)
             require(nargs == [f"sc.{f}" for f in (
                 "max_tasks", "base_slice", "wakeup_credit", "starvation_threshold")],
                 f"init_sched args not scheduler config fields: {nargs}")
         elif name == "init_ipc":
             require(_defined(code, r"let\s+ic\s*=\s*cells\[0\]\.realm\.config\(\)"),
                     "init_ipc config not read from ipc realm")
-            _require_binding(before_local, "ic", r"cells\[0\]\.realm\.config\(\)", name)
+            helper = mask_non_code(extract_function_body(main_text, "realm_config"))
+            require(len(re.findall(r"(?m)^\s*let\s+ic\s*=", helper)) == 1
+                    and re.search(r"let\s+ic\s*=\s*cells\[0\]\.realm\.config\(\)",
+                                  helper) is not None
+                    and re.search(r"(?m)^\s*ic\s*$", helper) is not None,
+                    "realm_config helper must read cells[0].realm.config() and return ic")
+            _require_binding(before_local, "ic", r"realm_config\(cells\)", name)
             require(nargs == [f"ic.{f}" for f in (
                 "max_endpoints", "max_handles", "max_messages", "max_waiters",
                 "word_budget", "max_queue_depth", "max_message_words")],

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Run lightweight clean-staging, provenance, reservation, capture-sequencing, and
-negative-fixture checks for boot/task-trace-v1.
+"""Run lightweight clean-staging, provenance, reservation, capture-sequencing,
+reproduced-evidence, and negative-fixture checks for boot/task-trace-v1.
 
 Writes evidence/lightweight.txt. Scratch stays under checkout
 `.bloodos/work/team-trace-integration/` and temporary files are removed. No
@@ -90,7 +90,8 @@ def main() -> int:
     transcript = [
         "# boot/task-trace-v1 lightweight verification",
         "# portable opt-in trace/reservation overlay over published task-guest-v1 and "
-        "guest-decoder-v1; no build/QEMU/GDB/heavy scope/external scratch/Git writes",
+        "guest-decoder-v1 plus archived sanitized reproduced warm runtime evidence; "
+        "no build/QEMU/GDB/heavy scope/external scratch/Git writes",
         "",
     ]
     failed = False
@@ -145,6 +146,8 @@ def main() -> int:
             ("frozen-oracle",
              ["python3", "-B", f"{BASE}/tools/compare_oracle.py", "--root", ".",
               "--pins", f"{BASE}/pins.json"]),
+            ("reproduced-runtime-evidence-independent-verify",
+             ["python3", "-B", f"{BASE}/tools/verify_reproduced_evidence.py"]),
             ("warm-only-read-only-preflight",
              ["python3", "-B", f"{BASE}/tools/warm_preflight.py", "--root", ".",
               "--lane", BASE]),
@@ -184,6 +187,13 @@ def main() -> int:
                 "evidence/frozen-team-trace-public/REPORT.md",
                 "evidence/frozen-team-trace-public/pins.json",
                 "evidence/frozen-team-trace-public/lightweight.txt",
+                "evidence/runtime/README.md",
+                "evidence/runtime/capture/capture.json",
+                "evidence/runtime/capture/gdb.log",
+                "evidence/runtime/capture/raw-exit.txt",
+                "evidence/runtime/capture/trace.bin",
+                "evidence/runtime/stack.json",
+                "evidence/runtime/independent-verify.json",
                 "overlay/guest/source/guest/main.blood",
                 "overlay/guest/source/guest/trace.blood",
                 "overlay/toolchain/boot_emit/main.blood",

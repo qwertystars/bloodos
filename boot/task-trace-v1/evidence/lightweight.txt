@@ -1,5 +1,5 @@
 # boot/task-trace-v1 lightweight verification
-# portable opt-in trace/reservation overlay over published task-guest-v1 and guest-decoder-v1; no build/QEMU/GDB/heavy scope/external scratch/Git writes
+# portable opt-in trace/reservation overlay over published task-guest-v1 and guest-decoder-v1 plus archived sanitized reproduced warm runtime evidence; no build/QEMU/GDB/heavy scope/external scratch/Git writes
 
 == Python syntax ==
 exit=0
@@ -17,23 +17,24 @@ syntax: PASS tools/reservation_check.py
 syntax: PASS tools/source_audit.py
 syntax: PASS tools/trace_lib.py
 syntax: PASS tools/trace_paths.py
+syntax: PASS tools/verify_reproduced_evidence.py
 syntax: PASS tools/warm_preflight.py
 syntax: PASS verify_lightweight.py
 
 == pins-and-provenance-check ==
 $ python3 -B boot/task-trace-v1/make_pins.py --check
 exit=0
-make_pins: PASS current files=73 historical=5 frozen=26
+make_pins: PASS current files=101 historical=5 frozen=26
 
 == stage-build ==
 $ python3 -B boot/task-trace-v1/stage.py
 exit=0
-stage: PASS clean entries=19 manifest_sha256=85bc555096a25a5162089878016664988f3fac348ad267286c1f7a1d072e56a7
+stage: PASS clean entries=19 manifest_sha256=6b2085f167142cc509f44ed1b2068dac4d8de9a6a9c2ea7170a8ebf460f0fedf
 
 == stage-verify ==
 $ python3 -B boot/task-trace-v1/stage.py --verify-only
 exit=0
-stage: PASS verify-only entries=19 manifest_sha256=85bc555096a25a5162089878016664988f3fac348ad267286c1f7a1d072e56a7
+stage: PASS verify-only entries=19 manifest_sha256=6b2085f167142cc509f44ed1b2068dac4d8de9a6a9c2ea7170a8ebf460f0fedf
 
 == static-source-audit ==
 $ python3 -B boot/task-trace-v1/tools/source_audit.py --root . --pins boot/task-trace-v1/pins.json
@@ -54,6 +55,11 @@ preserve: PASS wx=True guards_absent=True static_stack=UNKNOWN raw_qemu_exit=179
 $ python3 -B boot/task-trace-v1/tools/compare_oracle.py --root . --pins boot/task-trace-v1/pins.json
 exit=0
 compare_oracle: oracle PASS events=50 trace_sha256=b619c2aa8a8b29defc2881f4f97c881ec48630efe0ad7d4c6c039ab9e66386f8
+
+== reproduced-runtime-evidence-independent-verify ==
+$ python3 -B boot/task-trace-v1/tools/verify_reproduced_evidence.py
+exit=0
+verify_reproduced_evidence: PASS events=50/50 guest_status=89 raw_qemu_exit=179 guard_status=67 reservation_status=100 stack=UNKNOWN image_sha256=6708161225f1007793195e42da7d23ef9735f6303bac2931eda2fd767faa5089 trace_sha256=49d4ffc510f3ebd057c87727ea2c805643ca48a9914a3eb8b6a5d65b871c84d5
 
 == warm-only-read-only-preflight ==
 $ python3 -B boot/task-trace-v1/tools/warm_preflight.py --root . --lane boot/task-trace-v1
@@ -111,15 +117,20 @@ test_nonloopback_listener_not_mistaken_for_gdbstub (test_trace_regressions.Trace
 test_notguest_prefix_refused (test_trace_regressions.TraceRegressionTests.test_notguest_prefix_refused) ... ok
 test_preserved_stale_image_refused (test_trace_regressions.TraceRegressionTests.test_preserved_stale_image_refused) ... ok
 test_qemu_10_2_10_status_refused (test_trace_regressions.TraceRegressionTests.test_qemu_10_2_10_status_refused) ... ok
+test_reproduced_evidence_archive_completeness_and_readme_rejected (test_trace_regressions.TraceRegressionTests.test_reproduced_evidence_archive_completeness_and_readme_rejected) ... ok
+test_reproduced_evidence_capture_preservation_and_comparison_rejected (test_trace_regressions.TraceRegressionTests.test_reproduced_evidence_capture_preservation_and_comparison_rejected) ... ok
+test_reproduced_evidence_mismatched_artifacts_rejected (test_trace_regressions.TraceRegressionTests.test_reproduced_evidence_mismatched_artifacts_rejected) ... ok
+test_reproduced_evidence_observation_identity_exit_and_oracle_substitution (test_trace_regressions.TraceRegressionTests.test_reproduced_evidence_observation_identity_exit_and_oracle_substitution) ... ok
 test_shadowed_wait_key_refused (test_trace_regressions.TraceRegressionTests.test_shadowed_wait_key_refused) ... ok
 test_stack_layout_missing_trace_range_refused (test_trace_regressions.TraceRegressionTests.test_stack_layout_missing_trace_range_refused) ... ok
+test_stage_metadata_and_manifest_tampering_rejected (test_trace_regressions.TraceRegressionTests.test_stage_metadata_and_manifest_tampering_rejected) ... ok
 test_symlinked_scratch_dir_refused (test_trace_regressions.TraceRegressionTests.test_symlinked_scratch_dir_refused) ... ok
 test_symlinked_work_dir_refused (test_trace_regressions.TraceRegressionTests.test_symlinked_work_dir_refused) ... ok
 test_trace_write_bound_refused (test_trace_regressions.TraceRegressionTests.test_trace_write_bound_refused) ... ok
 test_weakened_partial_overlap_branch_refused (test_trace_regressions.TraceRegressionTests.test_weakened_partial_overlap_branch_refused) ... ok
 
 ----------------------------------------------------------------------
-Ran 46 tests in 4.874s
+Ran 51 tests in 5.462s
 
 OK
 
@@ -132,15 +143,22 @@ runner direct refusal: PASS rc=2 (no writes)
 
 == generated-and-frozen-hashes ==
 exit=0
-0b256b34515e5ca0928e8734d190bb4d31458e692a3c18a94b44c87565b97757  pins.json
-96c42c478ceab2c48fb7f224928ef92ca81c76f77d0156081e3527b28636e52b  PROVENANCE.json
-85bc555096a25a5162089878016664988f3fac348ad267286c1f7a1d072e56a7  stage/MANIFEST.sha256
+2dba41cecd60b1937d7936173a90fc104fe8429f7dc1bb26444860194058e72d  pins.json
+1612a9565215f23df3bd7dbc2e1c482123ca40b47c9e67629e9fa8e96c27b829  PROVENANCE.json
+6b2085f167142cc509f44ed1b2068dac4d8de9a6a9c2ea7170a8ebf460f0fedf  stage/MANIFEST.sha256
 a44c714253220d4c7f0d073d74fbf25c83deb7062a96f6c3d9c5410f594386f1  evidence/frozen-team-trace-public/README.md
 32867f674f9f63735a41c6aa14c2dd7f5be748d3e99fb8818f2080efa7a4485e  evidence/frozen-team-trace-public/STATUS.md
 4c3086394740b46aac2473bc3c04292a6ee195790bb686846cdab557db4af37a  evidence/frozen-team-trace-public/REPORT.md
 6f61b99c1d385f71827bc771abf4ca0801eb32126240302a9cab7a151729d263  evidence/frozen-team-trace-public/pins.json
 3af65ac9d07883e69709f1771202f1846c1a3840f7d07cd33bcf4c35320d5e34  evidence/frozen-team-trace-public/lightweight.txt
-f8a13119b13f14eb4ad6891a8b0b171f1c2398892023a30c5b08782c32066af4  overlay/guest/source/guest/main.blood
+39943c5cb8e917fb0ff2b4cf54fd8a218df751ab9a36ffde1a6d389a67cb15ce  evidence/runtime/README.md
+f42017c7ccf6ccabfac5a2fbabc530abd4a35929c88220e973bdc5bcd9a12d95  evidence/runtime/capture/capture.json
+845f9451afd39381254dfb799300dcb1b2609580e66e4a1674a84486223c8d3c  evidence/runtime/capture/gdb.log
+239c6dd810a1ffd66a5e9f4a0aa666f36dc01edb37a803cc9eb7439d16b1ecbb  evidence/runtime/capture/raw-exit.txt
+49d4ffc510f3ebd057c87727ea2c805643ca48a9914a3eb8b6a5d65b871c84d5  evidence/runtime/capture/trace.bin
+52420950e96a66b4517e2fecf88b0cc5bbed7e2b4d71ade8750c7a5a97b7e7bc  evidence/runtime/stack.json
+af454ae34ea0bcfa4024a15bdf7d2fde3a0a479fd2b9c7c2f29176d77db9a4b6  evidence/runtime/independent-verify.json
+ee7227428aeb7ef681b8789b644f057f1b4d3fbee0cc92052d2a2617aa340004  overlay/guest/source/guest/main.blood
 62494ea3bac56c12d847fd16f519ec93bdbe3903ae35b3eed8248258ee53503b  overlay/guest/source/guest/trace.blood
 60beb138025d8a6ccacae79d3b3efd13d18c45f244a58070763d27be2429fc6d  overlay/toolchain/boot_emit/main.blood
 f544f102172e949823b7aa20a9376afc9fe23523df4e1750feff72ccbf527ad4  overlay/trace_abi.json

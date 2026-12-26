@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Portable regression tests for the independent trace audit findings.
+"""Portable regression tests for independent trace audit and archive findings.
 
-Covers the 28 previously accepted source/ABI/path/capture mutations: comment and
-string-blind provenance, ordering/bounds spoofing, incomplete reservation/ABI
-pins, symlinked scratch roots, stale/invalid capture inputs, non-loopback port
-detection, and GDB dump path quoting.
+Covers the previously accepted source/ABI/path/capture mutations plus archive
+completeness, capture baseline preservation/exit/comparison, and stage metadata/
+manifest tampering: comment and string-blind provenance, ordering/bounds
+spoofing, incomplete reservation/ABI pins, symlinked scratch roots,
+stale/invalid capture inputs, non-loopback port detection, and GDB dump path
+quoting.
 
 Lightweight/static only; no compiler, build, QEMU, GDB, heavy scope, external
 scratch, network, Git write, delegation, or real wait. Scratch stays under
@@ -18,6 +20,7 @@ import io
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -39,7 +42,9 @@ import capture_trace  # noqa: E402
 import compare_oracle  # noqa: E402
 import preserve  # noqa: E402
 import source_audit  # noqa: E402
+import stage as stage_mod  # noqa: E402
 import trace_lib  # noqa: E402
+import verify_reproduced_evidence as reproduced  # noqa: E402
 
 
 class TraceRegressionTests(unittest.TestCase):
@@ -356,6 +361,253 @@ class TraceRegressionTests(unittest.TestCase):
         self.assertEqual(
             line,
             'dump binary memory "/lane with space/trace.bin" 0x200c000 0x200e000')
+
+    # ---------- archived reproduced evidence: observation/identity/exit ----------
+    def _evidence_copy(self, label: str) -> Path:
+        dst = self.td / f"evidence-{label}"
+        shutil.copytree(LANE / "evidence/runtime", dst)
+        return dst
+
+    @staticmethod
+    def _rewrite_json(path: Path, transform) -> None:
+        data = json.loads(path.read_text())
+        transform(data)
+        path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+    def test_reproduced_evidence_observation_identity_exit_and_oracle_substitution(self):
+        abi_path = LANE / "overlay/trace_abi.json"
+        good = reproduced.verify_evidence_dir(self._evidence_copy("good"), abi_path)
+        self.assertEqual(good["status"], "PASS")
+        self.assertEqual(good["observation"]["events"], 50)
+        self.assertEqual(good["observation"]["trace_blob_sha256"],
+                         "49d4ffc510f3ebd057c87727ea2c805643ca48a9914a3eb8b6a5d65b871c84d5")
+        self.assertEqual(good["exit"]["raw_qemu_exit"], 179)
+        self.assertEqual(good["exit"]["guest_status"], 89)
+        self.assertEqual(good["stack"]["status"], "UNKNOWN")
+
+        # Substituted oracle assertion/trace hash in otherwise intact evidence.
+        oracle_dir = self._evidence_copy("oracle-sub")
+        self._rewrite_json(
+            oracle_dir / "capture/capture.json",
+            lambda c: c["oracle"].__setitem__("expected_sha256", "0" * 64))
+        with self.assertRaises(reproduced.EvidenceError) as cm:
+            reproduced.verify_evidence_dir(oracle_dir, abi_path)
+        self.assertIn("oracle", str(cm.exception).lower())
+
+        # A checksum-valid substituted trace blob plus self-consistent rewritten
+        # capture/independent hashes still cannot override the fixed source-derived
+        # observation identity.
+        trace_dir = self._evidence_copy("trace-sub")
+        blob = bytearray((trace_dir / "capture/trace.bin").read_bytes())
+        words = list(struct.unpack("<1024Q", blob))
+        at = 8 + 2 * 16
+        words[at + 4] = 9
+        words[at + 15] = reproduced.fnv_words(words[at:at + 15])
+        new_blob = struct.pack("<1024Q", *words)
+        new_events, _ = reproduced.decode_events(self.abi, new_blob)
+        self.assertNotEqual(new_events, reproduced.EXPECTED_EVENTS)
+        new_sha = hashlib.sha256(new_blob).hexdigest()
+        new_canonical = hashlib.sha256(json.dumps(
+            new_events, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        (trace_dir / "capture/trace.bin").write_bytes(new_blob)
+
+        def rewrite_capture(c):
+            c["trace"]["sha256"] = new_sha
+            c["trace"]["events_sha256"] = new_canonical
+            c["oracle"]["expected_sha256"] = new_canonical
+            c["oracle"]["trace_sha256"] = new_canonical
+
+        self._rewrite_json(trace_dir / "capture/capture.json", rewrite_capture)
+        self._rewrite_json(
+            trace_dir / "independent-verify.json",
+            lambda d: d.update({"blob_sha256": new_sha,
+                                "events_canonical_sha256": new_canonical}))
+        with self.assertRaises(reproduced.EvidenceError) as cm:
+            reproduced.verify_evidence_dir(trace_dir, abi_path)
+        self.assertIn("trace blob identity mismatch", str(cm.exception))
+
+    def test_reproduced_evidence_mismatched_artifacts_rejected(self):
+        abi_path = LANE / "overlay/trace_abi.json"
+
+        def rejected(label: str, mutate, needle: str):
+            evidence = self._evidence_copy(label)
+            mutate(evidence)
+            with self.assertRaises(reproduced.EvidenceError) as cm:
+                reproduced.verify_evidence_dir(evidence, abi_path)
+            self.assertIn(needle, str(cm.exception))
+
+        rejected(
+            "bad-capture-image",
+            lambda e: self._rewrite_json(
+                e / "capture/capture.json",
+                lambda c: c["artifact"].__setitem__("image_sha256", "1" * 64)),
+            "capture artifact/pins identity mismatch")
+        rejected(
+            "bad-frozen-image",
+            lambda e: self._rewrite_json(
+                e / "capture/capture.json",
+                lambda c: c["artifact"].__setitem__(
+                    "image_sha256",
+                    "027fa9b6d2ef215fa3dd3a872d3dc0a74c858b9b1c7484645b35960d2baab9e8")),
+            "capture artifact/pins identity mismatch")
+        rejected(
+            "bad-fresh-image",
+            lambda e: self._rewrite_json(
+                e / "logs/fresh-preserve.log",
+                lambda d: d["guest_image"].__setitem__("image_sha256", "2" * 64)),
+            "fresh preserve artifact/stack mismatch")
+        rejected(
+            "bad-trace-hash",
+            lambda e: self._rewrite_json(
+                e / "capture/capture.json",
+                lambda c: c["trace"].__setitem__("sha256", "3" * 64)),
+            "capture trace observation mismatch")
+        rejected(
+            "bad-gdb",
+            lambda e: self._rewrite_json(
+                e / "capture/capture.json",
+                lambda c: c["gdb"].__setitem__("rax", 90)),
+            "capture GDB identity mismatch")
+        rejected(
+            "bad-qemu",
+            lambda e: (e / "logs/qemu-status.txt").write_text(
+                (e / "logs/qemu-status.txt").read_text().replace(
+                    "guard64 exit:135", "guard64 exit:137")),
+            "QEMU exit fixture statuses mismatch")
+        rejected(
+            "bad-stack",
+            lambda e: self._rewrite_json(
+                e / "stack.json",
+                lambda s: s["analysis"].__setitem__("max_stack_depth_bytes", 12624)),
+            "static stack JSON UNKNOWN/bounds mismatch")
+        rejected(
+            "bad-artifact-hash",
+            lambda e: (e / "logs/artifact-sha256.txt").write_text(
+                (e / "logs/artifact-sha256.txt").read_text().replace(
+                    "6708161225f1007793195e42da7d23ef9735f6303bac2931eda2fd767faa5089",
+                    "4" * 64)),
+            "fresh artifact hash manifest mismatch")
+
+    def test_reproduced_evidence_capture_preservation_and_comparison_rejected(self):
+        abi_path = LANE / "overlay/trace_abi.json"
+        cases = [
+            ("capture-baseline-guest-payload",
+             lambda e: self._rewrite_json(
+                 e / "capture/capture.json",
+                 lambda c: c["preservation"]["guest_image"].__setitem__(
+                     "payload_sha256", "0" * 64)),
+             "capture baseline preservation image mismatch"),
+            ("capture-baseline-guard-payload",
+             lambda e: self._rewrite_json(
+                 e / "capture/capture.json",
+                 lambda c: c["preservation"]["guard_image"].__setitem__(
+                     "payload_sha256", "0" * 64)),
+             "capture baseline preservation image mismatch"),
+            ("capture-baseline-frozen-status",
+             lambda e: self._rewrite_json(
+                 e / "capture/capture.json",
+                 lambda c: c["preservation"]["frozen_qemu_evidence"]["statuses"].__setitem__(
+                     "guest64a", "exit:1")),
+             "capture baseline frozen QEMU evidence mismatch"),
+            ("capture-baseline-reservation-bytes",
+             lambda e: self._rewrite_json(
+                 e / "capture/capture.json",
+                 lambda c: c["preservation"]["trace_reservation"].__setitem__(
+                     "trace_handoff_bytes", 1)),
+             "capture baseline trace reservation mismatch"),
+            ("capture-baseline-stack-headroom",
+             lambda e: self._rewrite_json(
+                 e / "capture/capture.json",
+                 lambda c: c["preservation"]["static_stack"].__setitem__(
+                     "headroom_bytes", 0)),
+             "capture baseline static stack UNKNOWN/bounds mismatch"),
+            ("capture-exit-formula",
+             lambda e: self._rewrite_json(
+                 e / "capture/capture.json",
+                 lambda c: c["exit_decode"].__setitem__(
+                     "encoding_formula", "wrong")),
+             "capture exit decode mismatch"),
+            ("capture-comparison-count",
+             lambda e: self._rewrite_json(
+                 e / "capture/capture.json",
+                 lambda c: c["trace"]["comparison"].__setitem__(
+                     "observed_events", 49)),
+             "capture trace observation mismatch"),
+        ]
+        for label, mutate, needle in cases:
+            with self.subTest(case=label):
+                evidence = self._evidence_copy(label)
+                mutate(evidence)
+                with self.assertRaises(reproduced.EvidenceError) as cm:
+                    reproduced.verify_evidence_dir(evidence, abi_path)
+                self.assertIn(needle, str(cm.exception))
+
+    def test_reproduced_evidence_archive_completeness_and_readme_rejected(self):
+        abi_path = LANE / "overlay/trace_abi.json"
+
+        def rejected(label: str, mutate, needle: str):
+            evidence = self._evidence_copy(label)
+            mutate(evidence)
+            with self.assertRaises(reproduced.EvidenceError) as cm:
+                reproduced.verify_evidence_dir(evidence, abi_path)
+            self.assertIn(needle, str(cm.exception))
+
+        rejected(
+            "missing-archive-readme",
+            lambda e: (e / "README.md").unlink(),
+            "archive completeness mismatch: missing=['README.md']")
+        rejected(
+            "extra-archive-file",
+            lambda e: (e / "extra.txt").write_text("x\n"),
+            "archive completeness mismatch: missing=[] extra=['extra.txt']")
+        rejected(
+            "symlinked-archive-entry",
+            lambda e: ((e / "run-console.txt").unlink(),
+                       (e / "run-console.txt").symlink_to(e / "README.md")),
+            "symlinked archive entry refused")
+        rejected(
+            "readme-unknown-nonclaim-missing",
+            lambda e: (e / "README.md").write_text("runtime evidence only\n"),
+            "runtime evidence README UNKNOWN non-claim missing")
+
+    def test_stage_metadata_and_manifest_tampering_rejected(self):
+        stage_dir = self.td / "stage-gated"
+        info = stage_mod.build(ROOT, LANE, stage_dir)
+        self.assertEqual(info["entries"], 19)
+        self.assertEqual(stage_mod.verify_stage(ROOT, LANE, stage_dir)["entries"], 19)
+        stage_json = stage_dir / "stage.json"
+        manifest = stage_dir / "MANIFEST.sha256"
+        orig_stage = stage_json.read_text()
+        orig_manifest = manifest.read_text()
+        mutations = [
+            ("stage-metadata-scope", lambda d: d.__setitem__("scope", "released")),
+            ("stage-metadata-copy-map",
+             lambda d: d["copy_map"].__setitem__("guest/main.blood", ["root", "x"])),
+            ("stage-metadata-source-provenance",
+             lambda d: d["source_provenance"]["guest/main.blood"].__setitem__(
+                 "origin", "root")),
+            ("stage-metadata-staged-hash",
+             lambda d: d["staged_files"].__setitem__("guest/main.blood", "0" * 64)),
+        ]
+        for label, transform in mutations:
+            with self.subTest(case=label):
+                data = json.loads(orig_stage)
+                transform(data)
+                stage_json.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+                try:
+                    with self.assertRaises(AssertionError) as cm:
+                        stage_mod.verify_stage(ROOT, LANE, stage_dir)
+                    self.assertIn("stage.json stale or tampered metadata mismatch",
+                                  str(cm.exception))
+                finally:
+                    stage_json.write_text(orig_stage)
+        manifest.write_text(orig_manifest + "\n")
+        try:
+            with self.assertRaises(AssertionError) as cm:
+                stage_mod.verify_stage(ROOT, LANE, stage_dir)
+            self.assertIn("stage manifest content/order mismatch", str(cm.exception))
+        finally:
+            manifest.write_text(orig_manifest)
 
 
 if __name__ == "__main__":

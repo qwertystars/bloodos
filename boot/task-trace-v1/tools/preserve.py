@@ -435,7 +435,7 @@ def verify_built_artifacts(abi: dict, guest_image: Path, guest_payload: Path,
         result["static_stack"] = {
             "status": stack.get("status"),
             "reason": stack.get("reason"),
-            "full_stack_safety_pass": stack.get("full_stack_safety_pass"),
+            "full_stack_safety_pass": bool(stack.get("full_stack_safety_pass", False)),
             "runtime_trace_resolves_static_unknown": False,
         }
     return result

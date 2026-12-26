@@ -1,9 +1,11 @@
 # Report — boot/task-trace-v1
 
-Integrated the opt-in trace/reservation overlay over published task-guest-v1
-and guest-decoder-v1, preserving historical inputs and fixed provenance.
-Verified 50 state-derived events, handoff ordering, GDB capture sequencing,
-warm-only refusal, clean staging, strict provenance, audit hardening, and 27
-portable mutation regressions. Static stack remains **UNKNOWN**; no runtime
-claim. Gated runner prepared, unrun (see STATUS.md). No compiler, build, QEMU,
-GDB, scope, external scratch, delegation, or Git write.
+Integrated reviewed archive-gate corrections: clean-stage full metadata/exact
+manifest validation and archived-evidence exact 27-file completeness, README
+**UNKNOWN** non-claim, capture baseline preservation, exit, and comparison
+checks. Added portable negative regressions (32 regression tests; 51 total).
+Independent derivation and clean-copy lightweight plus fixture suites pass;
+frozen captures, guest identities, and static stack **UNKNOWN** unchanged. No
+compiler, build, Blood, QEMU, GDB, heavy scope, external scratch, or Git write
+ran; warm evidence remains reproduction only. Fresh gated rerun and independent
+review deferred.

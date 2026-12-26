@@ -61,6 +61,18 @@ priv struct GuestCell {
     sched: scheduler.Scheduler,
 }
 
+/// Read each config through a small helper so the large by-value config access
+/// temporary is not live in the same frame as the phase calls on the bounded stack.
+priv fn scheduler_config(cells: [GuestCell]) -> scheduler.Config {
+    let sc = cells[0].sched.config()
+    sc
+}
+
+priv fn realm_config(cells: [GuestCell]) -> ipc.Config {
+    let ic = cells[0].realm.config()
+    ic
+}
+
 priv fn init_cell(mut cells: [GuestCell]) -> () fails { scheduler.SchedulerError, ipc.Failure } {
     ipc.Realm.init_guest(mut cells[0].realm, ipc.Config {
         max_endpoints: 2u64,
@@ -418,14 +430,14 @@ priv fn run_scenario() -> () needs { std.Unsafe } fails { GuestError, scheduler.
     let cells: [GuestCell] = std.phys_words_mut_at<GuestCell>(BITMAP_VADDR)
     need(guest.trace.init(), 64u8)?
     init_cell(mut cells)?
-    let sc = cells[0].sched.config()
+    let sc = scheduler_config(cells)
     guest.trace.init_sched(
         sc.max_tasks,
         sc.base_slice,
         sc.wakeup_credit,
         sc.starvation_threshold,
     )
-    let ic = cells[0].realm.config()
+    let ic = realm_config(cells)
     guest.trace.init_ipc(
         ic.max_endpoints,
         ic.max_handles,

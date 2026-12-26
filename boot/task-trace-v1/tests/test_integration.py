@@ -122,12 +122,38 @@ class IntegrationTests(unittest.TestCase):
         self.assertEqual(json.dumps(provenance, indent=2, sort_keys=True) + "\n",
                          (LANE / "PROVENANCE.json").read_text())
         self.assertEqual(provenance["type"], "task_trace_v1_provenance")
-        self.assertEqual(provenance["runtime"]["state"], "pending")
+        self.assertEqual(
+            provenance["status"],
+            "lightweight-static-plus-reproduced-warm-qemu-gdb-evidence",
+        )
+        self.assertEqual(
+            provenance["runtime"]["state"],
+            "reproduced-warm-qemu-gdb-evidence-integrated",
+        )
         self.assertFalse(provenance["runtime"]["artifacts_published"])
         self.assertIsNone(provenance["runtime"]["artifact_namespace"])
+        self.assertEqual(provenance["runtime"]["independent_review"], "pending")
         self.assertFalse(provenance["runtime"]["qemu_executed_here"])
         self.assertFalse(provenance["runtime"]["gdb_executed_here"])
         self.assertFalse(provenance["runtime"]["compiler_or_emitter_built_here"])
+        self.assertEqual(provenance["runtime"]["static_stack_status"], "UNKNOWN")
+        self.assertFalse(provenance["runtime"]["runtime_trace_resolves_static_unknown"])
+        evidence = provenance["runtime_evidence"]
+        self.assertEqual(evidence["directory"], "evidence/runtime")
+        self.assertEqual(set(evidence["files"]),
+                         {f"evidence/runtime/{rel}" for rel in make_pins.RUNTIME_EVIDENCE})
+        for rel, bound in evidence["files"].items():
+            path = LANE / rel
+            self.assertTrue(path.is_file(), rel)
+            self.assertEqual(path.stat().st_size, bound["bytes"], rel)
+            self.assertEqual(make_pins.sha_file(path), bound["sha256"], rel)
+        reproduced = provenance["expectations"]["reproduced_runtime"]
+        self.assertEqual(reproduced["guest_image_sha256"],
+                         "6708161225f1007793195e42da7d23ef9735f6303bac2931eda2fd767faa5089")
+        self.assertEqual(reproduced["trace_blob_sha256"],
+                         "49d4ffc510f3ebd057c87727ea2c805643ca48a9914a3eb8b6a5d65b871c84d5")
+        self.assertEqual(reproduced["stack_max_depth_bytes"], 12623)
+        self.assertEqual(reproduced["stack_headroom_bytes"], 3737)
         frozen = provenance["source_origin"]["frozen_team_trace_public"]
         self.assertEqual(set(frozen["files"]), set(make_pins.FROZEN_TEAM_TRACE_PUBLIC))
         self.assertEqual(set(frozen["preserved_historical_evidence_files"]),
@@ -162,12 +188,38 @@ class IntegrationTests(unittest.TestCase):
                 "tampered historical evidence", "frozen historical evidence")
             hist.write_bytes(hist_bytes)
 
+            runtime_readme = lane / "evidence/runtime/README.md"
+            runtime_bytes = runtime_readme.read_bytes()
+            runtime_readme.write_bytes(runtime_bytes + b"\ntamper\n")
+            self.assert_fail(
+                self.run_py(checkout, lane, env, "make_pins.py", "--check"),
+                "tampered runtime evidence", "runtime evidence stale/substituted")
+            runtime_readme.write_bytes(runtime_bytes)
+
+            capture_json = lane / "evidence/runtime/capture/capture.json"
+            capture_bytes = capture_json.read_bytes()
+            capture_json.write_bytes(capture_bytes.replace(
+                b'"image_sha256": "6708161225f1007793195e42da7d23ef9735f6303bac2931eda2fd767faa5089"',
+                b'"image_sha256": "' + b"1" * 64 + b'"', 1))
+            self.assert_fail(
+                self.run_py(checkout, lane, env, "make_pins.py", "--check"),
+                "substituted capture artifact evidence", "runtime evidence stale/substituted")
+            capture_json.write_bytes(capture_bytes)
+
+            trace = lane / "overlay/guest/source/guest/trace.blood"
+            trace_bytes = trace.read_bytes()
+            trace.write_bytes(trace_bytes + b"\n// substituted\n")
+            self.assert_fail(
+                self.run_py(checkout, lane, env, "make_pins.py", "--check"),
+                "frozen unchanged source drift", "frozen unchanged overlay source")
+            trace.write_bytes(trace_bytes)
+
             main = lane / "overlay/guest/source/guest/main.blood"
             main_bytes = main.read_bytes()
             main.write_bytes(main_bytes + b"\n// substituted\n")
             self.assert_fail(
                 self.run_py(checkout, lane, env, "make_pins.py", "--check"),
-                "frozen unchanged source drift", "frozen unchanged overlay source")
+                "corrected frozen source drift", "corrected frozen source drifted")
             main.write_bytes(main_bytes)
 
             base_main = checkout / "boot/task-guest-v1/overlay/guest/source/guest/main.blood"
@@ -250,7 +302,8 @@ class IntegrationTests(unittest.TestCase):
         self.assertIn("capture_trace.py\" capture", runner)
         status = (LANE / "STATUS.md").read_text()
         self.assertIn("**UNKNOWN**", status)
-        self.assertIn("no runtime", status.lower())
+        self.assertIn("reproduced warm", status.lower())
+        self.assertIn("not executed in this integration pass", status.lower())
         self.assertTrue((LANE / "PROVENANCE.json").is_file())
         self.assertFalse((LANE / "PROVENANCE.json").is_symlink())
         readme = (LANE / "README.md").read_text()

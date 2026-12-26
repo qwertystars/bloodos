@@ -194,6 +194,8 @@ def verify_stage(root: Path, lane: Path, stage_dir=None) -> dict:
         manifest[name] = digest
     if sorted(manifest) != sorted(COPY_MAP):
         raise AssertionError("stage manifest set mismatch")
+    expected_staged = {}
+    expected_provenance = {}
     for dst_rel, (origin, src_rel) in sorted(COPY_MAP.items()):
         src, pin_key = _source_and_pin_key(root, lane, origin, src_rel)
         src_sha = sha_file(src)
@@ -202,13 +204,30 @@ def verify_stage(root: Path, lane: Path, stage_dir=None) -> dict:
             raise AssertionError(f"stale/tampered staged file: {dst_rel}")
         if pins["files"].get(pin_key) != src_sha:
             raise AssertionError(f"source/pin mismatch: {dst_rel}")
+        expected_staged[dst_rel] = src_sha
+        expected_provenance[dst_rel] = {
+            "origin": origin,
+            "source": src_rel,
+            "pin_key": pin_key,
+        }
+    expected_manifest = "".join(
+        f"{expected_staged[rel]}  {rel}\n" for rel in sorted(expected_staged))
+    if (stage / "MANIFEST.sha256").read_text() != expected_manifest:
+        raise AssertionError("stage manifest content/order mismatch")
     info = json.loads((stage / "stage.json").read_text())
-    if info.get("schema") != 1 or info.get("type") != "task_trace_v1_stage":
-        raise AssertionError("stage.json schema/type mismatch")
-    if info.get("pins_sha256") != sha_file(lane / "pins.json"):
-        raise AssertionError("stage pins binding stale")
-    if info.get("entries") != len(COPY_MAP) or set(info.get("staged_files", {})) != set(COPY_MAP):
-        raise AssertionError("stage.json entries mismatch")
+    expected_info = {
+        "schema": 1,
+        "type": "task_trace_v1_stage",
+        "scope": "source-only isolated stage staged from published task-guest-v1 and "
+                 "guest-decoder-v1 plus boot/task-trace-v1 delta; no build/QEMU/GDB executed",
+        "pins_sha256": sha_file(lane / "pins.json"),
+        "copy_map": {k: list(v) for k, v in sorted(COPY_MAP.items())},
+        "source_provenance": expected_provenance,
+        "staged_files": expected_staged,
+        "entries": len(COPY_MAP),
+    }
+    if info != expected_info:
+        raise AssertionError("stage.json stale or tampered metadata mismatch")
     if (stage / MARKER).read_text() != "task-trace-v1-stage\n":
         raise AssertionError("stage marker mismatch")
     return {
