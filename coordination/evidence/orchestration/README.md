@@ -93,8 +93,9 @@ The additive `boot/vm-guest-v1/` pure mapping-plan overlay adds no orchestration
 suite; it is covered only via the existing `boot` preserve-path hash with no
 added heavy run, and its independent warm gated rerun at
 `verification/boot/vm-guest-v1/` adds no suite and remains outside profile
-coverage; owner stack-bound reconciliation, integration, and publication
-metadata stay open under `RC-BOOT-VM-01`.
+coverage; its dated stack-bound correction and portable regressions are
+published, while integration, independent review, and publication metadata
+stay open under `RC-BOOT-VM-01`.
 Suites requiring downloaded `.deb` payloads (`elf-model`, `compatibility-tests`,
 `verification-compatibility`) require `hydrated:compatibility/debs.lock.json`;
 on a public checkout without hydrated payloads they are `blocked`, never passed

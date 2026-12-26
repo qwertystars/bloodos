@@ -309,16 +309,19 @@ The validator is stdlib-only, offline, and read-only. It checks:
   W^X static check, zero decoded/raw syscalls, QEMU 10.2.1 exit:201 x3) plus a
   second serial gated direct-QEMU/exec-trace verification (7705 guest IPs
   covering 19 entry points and all 9 helpers) and provenance/stage/input
-  binding. Stack-bound caveat is explicit in that report: preserved rerun logs
-  keep the original 12048 B subset frame-sum estimate unchanged, while a later
-  non-public scratch review reports 15392 B static reachable-call-path and
-  15304 B trace-observed bounds; 12048 B is not an established maximum, no
-  static stack-safety claim is made, and owner reconciliation/tracked
-  regression coverage remain pending. Independent source/integration review,
-  boot/kernel integration, overlay publication metadata, and artifact
-  namespace/pin remain open under `RC-BOOT-VM-01`; mapping-plan-model warm
-  emulator evidence only, not loader/enforcement/hardware/cold/booted-OS/
-  security/performance/release evidence.
+  binding. Historical stack-bound caveat remains explicit in that report and
+  is reconciled by its dated 2026-12-27 correction: preserved rerun logs and
+  `verify_rerun.py` keep the original 12048 B subset frame-sum estimate and
+  4336 B slack unchanged, usable pre-entry capacity is 16360 B, and the
+  non-public read-only reconciliation reports 15392 B static reachable-call-path
+  and 15304 B trace-observed bounds (no dynamic maximum or static stack-safety
+  claim), records the non-public debug `#PF` as `e=0002` P=0 W/R=1
+  not-present write with unretained/unbound debug-payload caveat, and publishes
+  7 portable regressions at `verification/boot/vm-guest-v1/tests/`. Independent
+  source/integration review, boot/kernel integration, overlay publication
+  metadata, and artifact namespace/pin remain open under `RC-BOOT-VM-01`;
+  mapping-plan-model warm emulator evidence only, not loader/enforcement/
+  hardware/cold/booted-OS/security/performance/release evidence.
   Temporary Blood
   seed/host toolchain remains tracked in
   [`temporary-dependencies.json`](temporary-dependencies.json).
@@ -428,8 +431,9 @@ publication under `RC-BOOT-TASK-01`. The additive `boot/vm-guest-v1/`
 mapping-plan overlay adds no orchestration suite; it is covered only via the
 existing `boot` preserve-path hash with no added heavy run, its independent
 warm gated rerun under `verification/boot/vm-guest-v1/` adds no suite and
-remains outside profile coverage, and owner stack-bound reconciliation,
-integration, and publication metadata remain open under `RC-BOOT-VM-01`.
+remains outside profile coverage, and its dated stack-bound reconciliation plus
+portable regressions are published while integration, independent review, and
+publication metadata remain open under `RC-BOOT-VM-01`.
 Structured introspection F1-F3/R1-R4
 implementation and scope rechecks are independently verified closed at host
 policy-model scope under `RC-COMP-INTRO-01`, while historical probes/reports

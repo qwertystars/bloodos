@@ -10,6 +10,10 @@ separate from the owner self-run scratch.
   `coordination/scripts/heavy_job.py` after fresh default preflight).
 - [`evidence/`](evidence/) — sanitized fresh gated run outputs, rerun
   verification output, preflight logs, and `MANIFEST.sha256`.
+- [`tests/test_stack_reconciliation.py`](tests/test_stack_reconciliation.py) —
+  portable regressions for the dated stack-bound correction, published
+  identities, historical evidence preservation, and claim rejection
+  (`python3 -B -m unittest discover -s verification/boot/vm-guest-v1/tests -v`).
 
 This is a mapping-plan model rerun only: not page-table installation, loader/
 enforcement, Ubuntu compatibility, security, performance, hardware, or

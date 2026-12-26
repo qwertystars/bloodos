@@ -137,6 +137,129 @@ and tracked regression coverage remain pending. The QEMU exit 201 outcome
 confirms this frozen binary run only and does not resolve the stack-bound
 discrepancy.
 
+## Dated correction — stack bound reconciled (2026-12-27, later same day)
+
+**Status:** the pending reconciliation above is resolved by a read-only
+reconciliation of the final payload ELF (hash-bound to the published
+`results.json`), non-public frozen exec-trace/debug logs, and non-public frozen
+failure records. Those binary/log artifacts are not included in this
+publication; the numeric bounds below are therefore reconciliation findings
+against the published source/hash identities, not re-derivable from the
+published evidence alone. No compiler, build, QEMU, scope, or Git write was
+performed for this correction. Nothing below edits the preserved historical
+outputs (`evidence/rerun-verification.json` and its log), `verify_rerun.py`, or
+the original caveat; it supersedes the `12048` B / `4336` B figures for any
+publication claim.
+
+### Published 6a6a050 input identities and stack bases
+
+- Published `boot/vm-guest-v1/source/guest/vm_guest.blood` SHA-256
+  `667404a7e44740a5a9c279f0a4feee240ae7008729676dcab0d1cd896454fba6` matches
+  the `PROVENANCE.json` overlay hash and the `results.json` input pin;
+  `toolchain/boot_emit/main.blood` SHA-256
+  `66a66480d8d4253321181264582ae48616cf7cac231b6abc492632cfef611abf` matches
+  the `PROVENANCE.json` upstream pin; `PROVENANCE.json` SHA-256
+  `4d71bca36948bf46dd4173ddf2e6316b994ee5a57949d88b5c0ea77540945b5b` matches
+  `results.json`. Artifact hashes in `results.json` bind payload
+  `a807c11b4aa69718b88daa2852846d83af73bae2992adcc3b29119a37fc12d41`, image
+  `4ac06da4f86e0ca75ec3b4e20a7d2c8e80868fbe14773121357f52d3efa6d049`, and
+  boot-emit `503373601295115ca827572e5a42004d98fc4e563bbcfc5e6bcd78d3b302f892`;
+  the guest source hash is bound by both documents.
+- `toolchain/boot_emit/main.blood` maps stack `[0x2001000,0x2005000)`
+  (4 pages = 16384 raw bytes), leaves guard page `[0x2000000,0x2001000)`
+  absent, sets TSS64 `RSP0 = STACK_TOP = 0x2004ff0`, and its trampoline moves
+  `STACK_TOP` into `rsp` then `call`s `main` (`0x418040`) directly, pushing an
+  8-byte return address. Main entry `RSP0 = 0x2004fe8`; usable capacity to the
+  stack floor is `0x2004fe8 - 0x2001000 = 0x3fe8 = 16360` bytes, not 16384.
+  The ELF entry stub at `0x404000` is not invoked on the emitter path.
+- In the reconciled final payload, `scenario_negative_fixtures` frame body is
+  80 B (88 B including pushed rbp); helper frame bodies are 6064..8880 B
+  (6072..8888 B including push). The largest single frame is
+  `scenario_permissions` `0x45d9f0`, body 10576 B (10584 B including push),
+  with a stack-probe loop of `0x2000` + remainder `0x950`. The earlier helper
+  range `4792..7304` B in the preserved rerun summary reflected the
+  undercounting parser described below.
+
+### Reconciled bounds
+
+- **Static reachable-call-path bound (all branches/traps):** **15392 B**
+  (`0x3c20`), leaving **968 B** slack below 16360 B usable capacity, along
+  `main 0x418040 -> run 0x446430 -> check_permissions 0x416420 ->
+  scenario_permissions 0x45d9f0 -> owner helper 0x404390 -> 0x4159c0 ->
+  0x40c310 -> trap stub 0x47e260`, ending at the trap-call return address.
+  Accounting: frames 15240 B + call return-address pushes 56 B + outgoing
+  stack-argument adjustments 96 B = 15392 B.
+- **Trace-observed call-path bound:** **15304 B** (`0x3bc8`), leaving **1056 B**
+  slack, along `main -> run -> check_permissions -> scenario_permissions ->
+  0x404390 -> 0x40cad0 -> 0x40c860`. It uses 539 of 756 callsites whose
+  return-address transfer block appears in the non-public 60943-line /
+  7705-unique-IP success trace; frames 15160 B + 48 B return addresses +
+  96 B outgoing stack arguments = 15304 B. This is a static-frame bound over
+  executed observed callsites, not a runtime RSP observation (the success run
+  has no runtime RSP samples).
+- **Why 15392 static exceeds 15304 observed:** the static bound includes an
+  unobserved branch through `0x4159c0 -> 0x40c310` plus a non-returning
+  trap-call return address, while the trace-observed bound follows only
+  executed callsites through `0x40cad0 -> 0x40c860` in the success trace.
+  Neither is a measured dynamic maximum; both are allocation models with
+  capacity-relative slack, not proof of stack safety or loader/OS enforcement.
+- **Why 12048 B is an undercount:** `verify_rerun.py`'s `frame_of` counts only
+  the first `0x1000` `sub` in a stack-probe loop, undercounting
+  `scenario_permissions` (`0x45d9f0`, 6488 vs 10584), `negative_overflow`
+  (`0x42f540`, 4792 vs 8888), and `scenario_allocate` (`0x446790`, 4184 vs
+  8280) by 4096 B each; its chosen
+  `check_negative_fixtures -> scenario_negative_fixtures -> negative_dyn_bias`
+  path omits the deeper `check_permissions -> scenario_permissions` path; it
+  omits call return-address pushes and outgoing stack arguments (the chosen
+  legacy path recomputes to 12200 B once those and true frames are counted);
+  and its `4336` B slack uses 16384 mapped bytes instead of 16360 usable bytes
+  (12048 B would leave 4312 B against usable capacity). The `12048` B figure
+  is not an established bound and must not be published as stack safety.
+
+### Guard fault evidence, access-type reconciliation, and limits
+
+- Non-public frozen debug log `qemu-debug.log` has one `#PF` (`vector 0xE`)
+  at RIP `0x40c86b`, `CR2=0x2000fc8`, `RSP=0x2000fc0`, `RBP=0x2001050`, with
+  error code `0x2` (`e=0002`): `P=0`, `W/R=1`, `U/S=0`, `RSVD=0`, `I/D=0`.
+  The logged error bits therefore describe a **not-present write** fault on
+  the absent stack guard, not a read access; the canonical `PF-GUARD-READ` /
+  exit 135 name is an exit-code class, not a read/write classification.
+  An earlier non-public stack-review note characterized this fault as a
+  "present-write"; that wording contradicts `P=0` in the logged error code and
+  is superseded by the actual bits. Residual uncertainty is artifact
+  attribution, not access type: the debug trace shows an intermediate layout
+  (`main=0x417fd0` vs final `0x418040`) and the debug payload binary is
+  unretained and not hash-bound to either failed or final payloads.
+- The faulting instruction `mov %rbx,-0x88(%rbp)` at `0x40c86b` in function
+  `0x40c860` (frame body `0x90` = 144 B; 152 B including rbp) is matched from
+  the final payload disassembly plus the debug trace's observed
+  `0x404390 -> 0x40cad0 -> 0x40c860` path; the debug registers independently
+  show `RBP-0x90=RSP` and `RBP-0x88=CR2`. Because the debug binary itself is
+  unretained and its layout differs from the final payload, the exact decoded
+  instruction/function identity for the debug fault is inferred, not proven
+  against that binary.
+- Depth from main entry `RSP0` to `CR2` is 16416 B (`0x4020`):
+  56 B below the stack floor for `CR2` and 64 B below the floor for `RSP`.
+  Non-public frozen failure records `gated-02-pf-guard-stack` and
+  `gated-03-prepare-stack-nesting` each record `exit:135` for
+  `guest64a`/`guest64b`/`guest128` and `expected exit:201, got exit:135`;
+  their retained payload hashes (`b51f6f19...` and `26e0365a...`) differ from
+  the final payload and their payload binaries are not retained. They cannot
+  be disassembled, and the debug fault remains diagnostic evidence of the
+  guard-overflow mechanism only, not an exact failed-artifact proof.
+- Limits: neither bound is a runtime RSP measurement, dynamic maximum, or
+  proof of loader/OS enforcement. Success QEMU `exit:201` remains own gated
+  warm emulator evidence with independent review pending, no
+  publication/namespace pin, and no page-table installation, payload
+  copy/execution, booted-OS, Ubuntu compatibility, security, performance, or
+  release claim. Historical `evidence/rerun-verification.json` and its log
+  remain preserved outputs of the undercounting checker and are not
+  hand-edited; regenerating them would require fixing `verify_rerun.py` and a
+  separate gated rerun (not performed in this reconciliation). Portable
+  regression tests in `tests/test_stack_reconciliation.py` check these
+  published identities, historical preservation, stack-base derivation, and
+  corrected-claim constraints without builds, QEMU, or scratch dependencies.
+
 ## Evidence index
 
 - `evidence/fresh-run/` — fresh isolated gated run outputs copied verbatim

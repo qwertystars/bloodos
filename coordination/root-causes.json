@@ -5110,7 +5110,7 @@
     },
     {
       "id": "RC-BOOT-VM-01",
-      "title": "Mapping-plan vm-guest overlay has independent warm gated rerun; stack-bound discrepancy/reconciliation, publication, integration, and stronger non-claims remain open",
+      "title": "Mapping-plan vm-guest overlay has independent warm gated rerun and dated stack-bound reconciliation; publication, integration, independent review, and stronger non-claims remain open",
       "category": "boot_verification_scope_finding",
       "layers": [
         "L1",
@@ -5121,7 +5121,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "Additive opt-in boot/vm-guest-v1/ pure mapping-plan overlay (not auto-applied; preserved v3/v2/legacy pins/artifacts unchanged; no vm-guest-v1 artifact namespace/pin published; overlay README/PROVENANCE still label publication and independent review pending) carries a bounded mapping-plan scenario library plus host-static fixture/mutation/evidence checks. Independent verification/boot/vm-guest-v1/REPORT.md records a warm-toolchain-only gated rerun in an isolated copy: fresh gated acceptance PASS (provenance 20 files, static review PASS, independent fixtures 6/0, reference model 7/0, oracle 6/0, mutation 7 guest + 2 model + 3 staging rejections, negative evidence 9 passed + 8 rejected, verify_overlay PASS; clean byte-identical 11-entry staging; blood check; genuine host VM tests passed=6 failed=0; guest and boot-emit builds; emitted W^X static check; zero raw/decoded syscall instructions; QEMU 10.2.1 exit:201 x3 at 64M twice and 128M; deterministic guest-map-payload a807c11b..., guest-map-image 4ac06da4..., boot-emit 50337360...), plus a second serial gated independent direct-QEMU/exec-trace verification (exit:201 x3, 7705 unique guest IPs covering 19 required entry points and all 9 negative-fixture helpers, provenance 4d71bca3... and stage-manifest 595583f9... binding). Stack-bound discrepancy is explicitly preserved in public evidence: rerun-verification.json/log retain the original max_static_stack_path_bytes=12048 and static_stack_slack_bytes=4336 estimates unchanged, while a later non-public scratch team-vm-stack-review/STATUS.md reports a static reachable-call-path bound of 15392 B (968 B slack against 16360 B stack capacity) and a trace-observed call-path bound of 15304 B (1056 B slack) versus the 12048 B estimate, citing omitted owner-helper frames and probe-loop frame accounting; REPORT.md Stack-bound caveat flags pending owner reconciliation and states 12048 B is not an established maximum and no static stack-safety claim is made. Scope: pure mapping-plan model only; no page-table installation, target mapping, payload copy or zero-fill writes, stack setup, target relocation or execution, isolation, loader conformance, Ubuntu compatibility, security, performance, hardware, cold, booted-OS, or release evidence; host Python fixtures/static checks are host-side only; QEMU is warm emulator evidence, not independent source review. Open: owner stack-bound reconciliation and tracked regression coverage; independent source/integration review and overlay provenance/publication metadata; boot/kernel integration; artifact namespace/pin publication; cold, hardware, and booted-OS limits remain open.",
+      "summary": "Additive opt-in boot/vm-guest-v1/ pure mapping-plan overlay (not auto-applied; preserved v3/v2/legacy pins/artifacts unchanged; no vm-guest-v1 artifact namespace/pin published; overlay README/PROVENANCE still label publication and independent review pending) carries a bounded mapping-plan scenario library plus host-static fixture/mutation/evidence checks. Independent verification/boot/vm-guest-v1/REPORT.md records a warm-toolchain-only gated rerun in an isolated copy: fresh gated acceptance PASS (provenance 20 files, static review PASS, independent fixtures 6/0, reference model 7/0, oracle 6/0, mutation 7 guest + 2 model + 3 staging rejections, negative evidence 9 passed + 8 rejected, verify_overlay PASS; clean byte-identical 11-entry staging; blood check; genuine host VM tests passed=6 failed=0; guest and boot-emit builds; emitted W^X static check; zero raw/decoded syscall instructions; QEMU 10.2.1 exit:201 x3 at 64M twice and 128M; deterministic guest-map-payload a807c11b..., guest-map-image 4ac06da4..., boot-emit 50337360...), plus a second serial gated independent direct-QEMU/exec-trace verification (exit:201 x3, 7705 unique guest IPs covering 19 required entry points and all 9 negative-fixture helpers, provenance 4d71bca3... and stage-manifest 595583f9... binding). Historical stack-bound caveat remains preserved and is reconciled by REPORT.md's dated 2026-12-27 correction (preserved rerun-verification.json/log and verify_rerun.py unchanged): usable pre-entry stack capacity is 16360 B (0x3fe8, not raw 16384 B mapped bytes); the non-public read-only reconciliation reports static reachable-call-path 15392 B (0x3c20, 968 B slack) and trace-observed call-path 15304 B (0x3bc8, 1056 B slack), explains the original 12048 B/4336 B undercount via omitted owner-helper frames and probe-loop accounting, records the non-public debug #PF as e=0002 P=0 W/R=1 not-present write with the debug payload unretained/unbound caveat, and states neither bound is a dynamic maximum or static stack-safety claim; 7 portable regressions in verification/boot/vm-guest-v1/tests/test_stack_reconciliation.py check published identities, historical preservation, derivation, stale-claim rejection, fault caveat, and privacy without builds/QEMU/scopes. Scope: pure mapping-plan model only; no page-table installation, target mapping, payload copy or zero-fill writes, stack setup, target relocation or execution, isolation, loader conformance, Ubuntu compatibility, security, performance, hardware, cold, booted-OS, or release evidence; host Python fixtures/static checks are host-side only; QEMU is warm emulator evidence, not independent source review. Open: independent source/integration review and overlay provenance/publication metadata; boot/kernel integration; artifact namespace/pin publication; cold, hardware, and booted-OS limits remain open.",
       "source_ids": [],
       "evidence": [
         {
@@ -5175,6 +5175,10 @@
         },
         {
           "path": "verification/boot/vm-guest-v1/verify_rerun.py"
+        },
+        {
+          "path": "verification/boot/vm-guest-v1/REPORT.md",
+          "heading": "Dated correction — stack bound reconciled (2026-12-27, later same day)"
         }
       ],
       "tests": [
@@ -5199,10 +5203,10 @@
           "state": "present"
         },
         {
-          "path": "verification/boot/vm-guest-v1/stack_reconciliation_test.py",
-          "symbol": "test_stack_bound_reconciliation",
-          "state": "required",
-          "purpose": "Owner lane reconciles the preserved 12048 B subset frame-sum estimate with the later 15392 B static reachable-call-path and 15304 B trace-observed findings (including owner-helper frames and probe-loop accounting), integrates tracked regression coverage, and publishes corrected bounded stack analysis without claiming static stack safety; this publication did not run builds/QEMU/scopes or alter historical logs."
+          "path": "verification/boot/vm-guest-v1/tests/test_stack_reconciliation.py",
+          "symbol": "test_dated_correction_reconciles_bounds_and_fault",
+          "state": "present",
+          "purpose": "Portable regressions (7 tests) for the vm-guest-v1 dated stack-bound reconciliation: published input/artifact/provenance identities, preserved historical evidence and MANIFEST, stack-base and probe-loop undercount derivation, stale/misleading/safety-claim rejection, e=0002 P=0 W/R=1 not-present-write and unretained/unbound debug-binary caveat, and public privacy; no builds, QEMU, scopes, or scratch."
         }
       ],
       "closure_criteria": [
