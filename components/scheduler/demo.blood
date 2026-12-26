@@ -1,0 +1,104 @@
+/// Small runnable smoke path for the pure scheduler model. Exit 0 means the deterministic
+/// scenario and structural audit held; exit 1 means a check or scheduler operation failed.
+/// Detailed verification lives in scheduler_tests.blood. No `std`, heap, or host service is used.
+namespace scheduler.demo;
+
+priv fn need(ok: bool) -> () fails { scheduler.SchedulerError } {
+    if !ok {
+        fail scheduler.SchedulerError.InvalidConfig
+    }
+}
+
+priv fn same(a: scheduler.TaskId, b: scheduler.TaskId) -> bool {
+    a.slot == b.slot && a.generation == b.generation
+}
+
+priv fn cancel_rejected(mut s: scheduler.Scheduler, id: scheduler.TaskId) -> bool {
+    match (try s.cancel(id)) {
+        .Ok(_) => false,
+        .Err(err) => match err {
+            .StaleHandle => true,
+            _ => false,
+        },
+    }
+}
+
+priv fn next_task(mut s: scheduler.Scheduler) -> scheduler.TaskId fails { scheduler.SchedulerError } {
+    match s.pick_next()? {
+        .Some(id) => id,
+        .None => fail scheduler.SchedulerError.NoRunningTask,
+    }
+}
+
+priv fn run() -> () fails { scheduler.SchedulerError } {
+    let s = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 4u64,
+        base_slice: 2u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 8u64,
+    })?
+    need(s.audit_ok())?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    need(s.active_count() == 2u64)?
+    need(s.audit_ok())?
+
+    let first = next_task(mut s)?
+    need(same(first, a))?
+    let expired = s.tick(2u64)?
+    match expired {
+        .SliceExpired { id } => need(same(id, a))?,
+        _ => need(false)?,
+    }
+
+    let second = next_task(mut s)?
+    need(same(second, b))?
+    let blocked = s.block_current(9u64)?
+    need(same(blocked, b))?
+    need(s.waiter_count(9u64) == 1u64)?
+    let third = next_task(mut s)?
+    need(same(third, a))?
+    let charged = s.tick(1u64)?
+    match charged {
+        .Charged { id } => need(same(id, a))?,
+        _ => need(false)?,
+    }
+    match s.wake_one(9u64)? {
+        .Some(id) => need(same(id, b))?,
+        .None => need(false)?,
+    }
+    need(s.waiter_count(9u64) == 0u64)?
+
+    let _ = s.cancel(a)?
+    match s.task(a) {
+        .None => {}
+        .Some(_) => need(false)?,
+    }
+    let c = s.spawn(0i64)?
+    need(c.slot == a.slot && c.generation == a.generation + 1u64)?
+    need(cancel_rejected(mut s, a))?
+    need(s.audit_ok())?
+
+    let next = next_task(mut s)?
+    need(same(next, b))?
+    let exited_b = s.exit_current()?
+    need(same(exited_b, b))?
+    let last = next_task(mut s)?
+    need(same(last, c))?
+    let exited_c = s.exit_current()?
+    need(same(exited_c, c))?
+    need(s.active_count() == 0u64)?
+    match s.current() {
+        .None => {}
+        .Some(_) => need(false)?,
+    }
+    need(s.audit_ok())?
+    ()
+}
+
+pub fn main() -> u8 {
+    match (try run()) {
+        .Ok(_) => 0u8,
+        .Err(_) => 1u8,
+    }
+}

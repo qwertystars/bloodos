@@ -1,0 +1,25 @@
+== pinned compiler ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== source and conformance hashes ==
+4b8a60e0eb0894aac9d87e2c6945ff759ed91c27861ed7dbacdadde50e9005ef  components/scheduler/scheduler.blood
+58ae4a69ad8ae668bfec4c1a8078bab0129e429df71acb58feb1e72a4b7d7d2d  components/scheduler/package.blood
+d1e486c58df33285c991d34b5c8176a801203dcad132598a9e85763b8ca9023a  components/scheduler/demo.blood
+80211a3a8d149092b9f82991db6b2aa2eba2d86683ec1f8162138a45a479883e  verification/scheduler/tests/conformance_tests.blood
+== static boundary scan ==
+6:    caps: [],
+== blood check staged actual scheduler plus conformance tests ==
+ok: check
+== blood test --list conformance ==
+query-v2 test scope=reaching
+scheduler.verify.blocking wakeup credit is bounded, ordered, and never lowers existing vruntime (depth 0, Direct) native
+scheduler.verify.cancellation reuse retires handles and never aliases blocked wakeups (depth 0, Direct) native
+scheduler.verify.continuously runnable tasks make bounded progress under mixed weights (depth 0, Direct) native
+scheduler.verify.finite bounds and accessible counters fail closed (depth 0, Direct) native
+scheduler.verify.prolonged CPU skew is bounded by the starvation override (depth 0, Direct) native
+ok listed=5 picked=5 executed=0 passed=0 failed=0 skipped=0 refused=0
+== blood test --engine vm conformance ==
+ok listed=0 picked=5 executed=5 passed=5 failed=0 skipped=0 refused=0
+== recorded evidence ==
+scope: deterministic host Blood VM logical-clock model tests over scheduler public API; not kernel/preemption/latency/guest result
+covered: bounded wakeup credit and preservation, cancellation reuse/stale handles, prolonged CPU skew and starvation override, finite config/overflow counters, bounded runnable progress
+private_cache=removed_on_exit

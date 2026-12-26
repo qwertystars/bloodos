@@ -1,0 +1,828 @@
+/// Bounded, no-heap, deterministic fair scheduler policy model for BloodOS.
+///
+/// This is a single-runqueue policy model, not a kernel scheduler or preemption mechanism. It
+/// tracks a fixed table of task slots, generation-tagged handles `(slot, generation)`, weighted
+/// virtual runtime accounting, a finite requested time slice, blocking/wakeup with bounded
+/// sleeper credit, immediate cancellation, and a bounded waiting-time anti-starvation override.
+///
+/// No heap, `Vec`/`Box`, `std` service, libc/FFI, writable static data, wall clock, RNG, or
+/// host syscall is used. All decisions depend only on logical scheduler ticks and the explicit
+/// operation sequence, so tests and the standalone demo replay deterministically. An external
+/// owner (future kernel/runqueue code) must supply locking, interrupt masking, timer ticks,
+/// context-switch mechanics, wait-event mapping, cancellation quiescence, and enforcement.
+namespace scheduler;
+
+/// Compiled maximum task slots (fixed-array bound; config `max_tasks` must be `1..=MAX_TASKS`).
+pub const MAX_TASKS: u64 = 16u64;
+
+/// Lowest/highest Linux-style nice value accepted by [[nice_weight]] and [[Scheduler.spawn]].
+pub const NICE_MIN: i64 = -20i64;
+pub const NICE_MAX: i64 = 19i64;
+
+/// Weight of nice 0; weights follow Linux's multiplicative nice scale (see README).
+pub const NICE0_WEIGHT: u64 = 1024u64;
+
+/// Virtual-runtime fixed-point scale: one real tick at nice 0 charges `VR_SCALE` units.
+pub const VR_SCALE: u64 = 1024u64;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+priv const VR_FACTOR: u64 = 1048576u64; // NICE0_WEIGHT * VR_SCALE
+
+/// Linux `sched_prio_to_weight` values for nice `-20..=19` (index `nice + 20`), pinned from
+/// `kernel/sched/core.c` for the research baseline documented in README.md.
+priv const NICE_WEIGHTS: [u64; 40] = [
+    88761u64, 71755u64, 56483u64, 46273u64, 36291u64,
+    29154u64, 23254u64, 18705u64, 14949u64, 11916u64,
+    9548u64, 7620u64, 6100u64, 4904u64, 3906u64,
+    3121u64, 2501u64, 1991u64, 1586u64, 1277u64,
+    1024u64, 820u64, 655u64, 526u64, 423u64,
+    335u64, 272u64, 215u64, 172u64, 137u64,
+    110u64, 87u64, 70u64, 56u64, 45u64,
+    36u64, 29u64, 23u64, 18u64, 15u64,
+];
+
+/// Explicit finite policy configuration.
+@derive(Eq, Show, Copy)
+pub struct Config {
+    /// Active capacity, bounded by the compiled `MAX_TASKS` slot array.
+    pub max_tasks: u64 = 16u64,
+    /// Requested CPU tick slice per selection; a task is preempted when it is exhausted.
+    pub base_slice: u64 = 4u64,
+    /// Maximum sleeper credit in scheduler ticks applied on wakeup (bounded by config).
+    pub wakeup_credit: u64 = 2u64,
+    /// Runnable waiting ticks at which selection overrides ordinary virtual-runtime order.
+    pub starvation_threshold: u64 = 16u64,
+}
+
+/// Generation-tagged task handle. Generation increments whenever a slot is recycled, so an old
+/// handle cannot alias a new task in the same slot. The value is a token, not a pointer/refcount.
+@derive(Eq, Show, Copy)
+pub struct TaskId {
+    pub slot: u64,
+    pub generation: u64,
+}
+
+/// States of a live (occupied) task slot. Terminal cancellation/completion retires the handle.
+@derive(Eq, Show, Copy)
+pub enum TaskState {
+    Runnable,
+    Running,
+    Blocked { wait_key: u64 },
+}
+
+/// Result of advancing logical time by [[Scheduler.tick]].
+@derive(Eq, Show, Copy)
+pub enum TickResult {
+    Idle,
+    Charged { id: TaskId },
+    SliceExpired { id: TaskId },
+}
+
+/// Typed, atomic refusals. Mutating failures leave scheduler state unchanged.
+@derive(Eq, Show, Copy)
+pub enum SchedulerError {
+    InvalidConfig,
+    InvalidNice,
+    CapacityExhausted,
+    StaleHandle,
+    Busy,
+    NoRunningTask,
+    ClockOverflow,
+    AccountingOverflow,
+    CounterOverflow,
+}
+
+/// Structural invariant violation reported by [[Scheduler.first_violation]].
+@derive(Eq, Show, Copy)
+pub enum Violation {
+    CapacityExceeded,
+    GenerationZero,
+    InvalidSlotState,
+    OrderViolation,
+    SliceInvariant,
+    RunningWaitTicks,
+    CurrentMismatch,
+}
+
+/// Read-only task snapshot returned by [[Scheduler.task]].
+@derive(Eq, Show, Copy)
+pub struct TaskInfo {
+    pub id: TaskId,
+    pub state: TaskState,
+    pub nice: i64,
+    pub weight: u64,
+    /// Weighted virtual runtime in fixed-point units (`VR_SCALE` per nice-0 tick).
+    pub vruntime: u64,
+    /// Real scheduler ticks charged while running.
+    pub executed_ticks: u64,
+    /// Logical ticks spent runnable but not running since last selection.
+    pub wait_ticks: u64,
+    /// Remaining requested slice while running; zero in all other states.
+    pub slice_remaining: u64,
+}
+
+@derive(Copy)
+priv struct TaskSlot {
+    occupied: bool,
+    generation: u64,
+    state: TaskState,
+    nice: i64,
+    weight: u64,
+    vruntime: u64,
+    executed_ticks: u64,
+    wait_ticks: u64,
+    slice_remaining: u64,
+    order: u64,
+}
+
+priv fn empty_slot() -> TaskSlot {
+    TaskSlot {
+        occupied: false,
+        generation: 0u64,
+        state: TaskState.Runnable,
+        nice: 0i64,
+        weight: NICE0_WEIGHT,
+        vruntime: 0u64,
+        executed_ticks: 0u64,
+        wait_ticks: 0u64,
+        slice_remaining: 0u64,
+        order: 0u64,
+    }
+}
+
+/// Caller-owned deterministic scheduler state. The fixed slot table is embedded; no heap or
+/// hidden global state exists. Keep one instance per runqueue and serialize calls externally.
+pub struct Scheduler {
+    priv config: Config,
+    priv slots: [TaskSlot; 16],
+    priv current: Option<TaskId>,
+    priv now_ticks: u64,
+    priv min_vruntime: u64,
+    priv next_order: u64,
+}
+
+/// Creates an empty scheduler after validating every finite bound.
+pub fn Scheduler.new(config: Config) -> Scheduler fails { SchedulerError } {
+    if config.max_tasks == 0u64 || config.max_tasks > MAX_TASKS {
+        fail SchedulerError.InvalidConfig
+    }
+    if config.base_slice == 0u64 || config.starvation_threshold == 0u64 {
+        fail SchedulerError.InvalidConfig
+    }
+    if config.wakeup_credit > U64_MAX / VR_SCALE {
+        fail SchedulerError.InvalidConfig
+    }
+    Scheduler {
+        config: config,
+        slots: [empty_slot(); 16],
+        current: Option.None,
+        now_ticks: 0u64,
+        min_vruntime: 0u64,
+        next_order: 1u64,
+    }
+}
+
+/// Active configuration copy.
+pub fn Scheduler.config(s: Scheduler) -> Config {
+    s.config
+}
+
+/// Logical scheduler clock in ticks; advances only through [[Scheduler.tick]].
+pub fn Scheduler.now(s: Scheduler) -> u64 {
+    s.now_ticks
+}
+
+/// Monotonic virtual-time floor used for new tasks and bounded wakeup credit.
+pub fn Scheduler.min_vruntime(s: Scheduler) -> u64 {
+    s.min_vruntime
+}
+
+/// Currently running task handle, if any.
+pub fn Scheduler.current(s: Scheduler) -> Option<TaskId> {
+    s.current
+}
+
+/// Nice-to-weight lookup; rejects nice values outside `NICE_MIN..=NICE_MAX`.
+pub fn nice_weight(nice: i64) -> u64 fails { SchedulerError } {
+    if nice < NICE_MIN || nice > NICE_MAX {
+        fail SchedulerError.InvalidNice
+    }
+    let idx = (nice + 20i64).to_u64()
+    NICE_WEIGHTS[idx]
+}
+
+/// Creates a Runnable task with a fresh generation in the lowest free slot (deterministic).
+/// Starts at `min_vruntime` so a new task cannot claim historical CPU credit from zero.
+pub fn Scheduler.spawn(mut s: Scheduler, nice: i64) -> TaskId fails { SchedulerError } {
+    let weight = nice_weight(nice)?
+    let idx = match find_free_slot(s) {
+        .Some(i) => i,
+        .None => fail SchedulerError.CapacityExhausted,
+    }
+    if s.slots[idx].generation == U64_MAX {
+        fail SchedulerError.CounterOverflow
+    }
+    if !order_can_advance(s, 1u64) {
+        fail SchedulerError.CounterOverflow
+    }
+    let generation = s.slots[idx].generation + 1u64
+    let order = s.next_order
+    s.next_order = s.next_order + 1u64
+    s.slots[idx].occupied = true
+    s.slots[idx].generation = generation
+    s.slots[idx].state = TaskState.Runnable
+    s.slots[idx].nice = nice
+    s.slots[idx].weight = weight
+    s.slots[idx].vruntime = s.min_vruntime
+    s.slots[idx].executed_ticks = 0u64
+    s.slots[idx].wait_ticks = 0u64
+    s.slots[idx].slice_remaining = 0u64
+    s.slots[idx].order = order
+    TaskId { slot: idx, generation: generation }
+}
+
+/// Selects the next Runnable task, marks it Running, resets its slice, and returns its handle.
+/// Ordinary selection uses the lowest weighted vruntime with FIFO order/slot tie-breaks. A
+/// Runnable task that reached `starvation_threshold` waiting ticks overrides that order (largest
+/// wait first). Fails `Busy` when another task is already Running; returns `.None` if none ready.
+pub fn Scheduler.pick_next(mut s: Scheduler) -> Option<TaskId> fails { SchedulerError } {
+    match s.current {
+        .Some(_) => fail SchedulerError.Busy,
+        .None => {}
+    }
+    let have_any = false
+    let best_any = 0u64
+    let any_vr = 0u64
+    let any_order = 0u64
+    let have_starved = false
+    let best_starved = 0u64
+    let starved_wait = 0u64
+    let starved_vr = 0u64
+    let starved_order = 0u64
+    for i in 0..s.config.max_tasks {
+        let rec = s.slots[i]
+        if rec.occupied {
+            match rec.state {
+                .Runnable => {
+                    let better_any = false
+                    if !have_any {
+                        better_any = true
+                    } else if rec.vruntime < any_vr {
+                        better_any = true
+                    } else if rec.vruntime == any_vr {
+                        if rec.order < any_order || (rec.order == any_order && i < best_any) {
+                            better_any = true
+                        }
+                    }
+                    if better_any {
+                        have_any = true
+                        best_any = i
+                        any_vr = rec.vruntime
+                        any_order = rec.order
+                    }
+                    if rec.wait_ticks >= s.config.starvation_threshold {
+                        let better_starved = false
+                        if !have_starved {
+                            better_starved = true
+                        } else if rec.wait_ticks > starved_wait {
+                            better_starved = true
+                        } else if rec.wait_ticks == starved_wait {
+                            if rec.vruntime < starved_vr {
+                                better_starved = true
+                            } else if rec.vruntime == starved_vr {
+                                if rec.order < starved_order
+                                    || (rec.order == starved_order && i < best_starved)
+                                {
+                                    better_starved = true
+                                }
+                            }
+                        }
+                        if better_starved {
+                            have_starved = true
+                            best_starved = i
+                            starved_wait = rec.wait_ticks
+                            starved_vr = rec.vruntime
+                            starved_order = rec.order
+                        }
+                    }
+                }
+                .Running => {}
+                .Blocked { .. } => {}
+            }
+        }
+    }
+    let chosen: Option<u64> = if have_starved {
+        Option.Some(best_starved)
+    } else if have_any {
+        Option.Some(best_any)
+    } else {
+        Option.None
+    }
+    match chosen {
+        .Some(idx) => {
+            let rec = s.slots[idx]
+            let id = TaskId { slot: idx, generation: rec.generation }
+            s.slots[idx].state = TaskState.Running
+            s.slots[idx].slice_remaining = s.config.base_slice
+            s.slots[idx].wait_ticks = 0u64
+            s.current = Option.Some(id)
+            Option.Some(id)
+        }
+        .None => Option.None,
+    }
+}
+
+/// Advances logical time by `delta` scheduler ticks. If a task is Running, charges weighted
+/// virtual runtime (`delta * NICE0_WEIGHT * VR_SCALE / weight`), real executed ticks, and slice
+/// remaining; a task whose slice reaches zero is preempted to Runnable. Runnable non-running
+/// tasks accumulate saturating waiting ticks. With no Running task the clock idles forward.
+/// Overflow is rejected before any mutation.
+pub fn Scheduler.tick(mut s: Scheduler, delta: u64) -> TickResult fails { SchedulerError } {
+    if delta > U64_MAX - s.now_ticks {
+        fail SchedulerError.ClockOverflow
+    }
+    match s.current {
+        .Some(cur) => {
+            let idx = require_live(s, cur)?
+            let rec = s.slots[idx]
+            let delta_vr = weighted_delta(delta, rec.weight)?
+            if rec.vruntime > U64_MAX - delta_vr {
+                fail SchedulerError.AccountingOverflow
+            }
+            if rec.executed_ticks > U64_MAX - delta {
+                fail SchedulerError.AccountingOverflow
+            }
+            let preempt = delta >= rec.slice_remaining
+            let id = TaskId { slot: idx, generation: rec.generation }
+            s.now_ticks = s.now_ticks + delta
+            s.slots[idx].vruntime = rec.vruntime + delta_vr
+            s.slots[idx].executed_ticks = rec.executed_ticks + delta
+            for i in 0..s.config.max_tasks {
+                if i != idx {
+                    let other = s.slots[i]
+                    if other.occupied {
+                        match other.state {
+                            .Runnable => {
+                                s.slots[i].wait_ticks = sat_add(other.wait_ticks, delta)
+                            }
+                            .Running => {}
+                            .Blocked { .. } => {}
+                        }
+                    }
+                }
+            }
+            if preempt {
+                s.slots[idx].slice_remaining = 0u64
+                s.slots[idx].state = TaskState.Runnable
+                s.slots[idx].wait_ticks = 0u64
+                s.current = Option.None
+                refresh_min_vruntime(mut s)
+                TickResult.SliceExpired { id: id }
+            } else {
+                s.slots[idx].slice_remaining = rec.slice_remaining - delta
+                refresh_min_vruntime(mut s)
+                TickResult.Charged { id: id }
+            }
+        }
+        .None => {
+            s.now_ticks = s.now_ticks + delta
+            for i in 0..s.config.max_tasks {
+                let other = s.slots[i]
+                if other.occupied {
+                    match other.state {
+                        .Runnable => {
+                            s.slots[i].wait_ticks = sat_add(other.wait_ticks, delta)
+                        }
+                        .Running => {}
+                        .Blocked { .. } => {}
+                    }
+                }
+            }
+            TickResult.Idle
+        }
+    }
+}
+
+/// Cooperatively yields the Running task: clears the slice, keeps its vruntime (no free CPU
+/// credit), moves it to the back of the FIFO tie order, and clears current. Fails if no task runs.
+pub fn Scheduler.yield_current(mut s: Scheduler) -> TaskId fails { SchedulerError } {
+    let cur = match s.current {
+        .Some(id) => id,
+        .None => fail SchedulerError.NoRunningTask,
+    }
+    let idx = require_live(s, cur)?
+    if !order_can_advance(s, 1u64) {
+        fail SchedulerError.CounterOverflow
+    }
+    let order = s.next_order
+    s.next_order = s.next_order + 1u64
+    s.slots[idx].state = TaskState.Runnable
+    s.slots[idx].wait_ticks = 0u64
+    s.slots[idx].slice_remaining = 0u64
+    s.slots[idx].order = order
+    s.current = Option.None
+    cur
+}
+
+/// Blocks the Running task on caller-defined `wait_key`, clearing current and its slice.
+/// Fails if no task runs or the FIFO order counter would overflow.
+pub fn Scheduler.block_current(mut s: Scheduler, wait_key: u64) -> TaskId fails { SchedulerError } {
+    let cur = match s.current {
+        .Some(id) => id,
+        .None => fail SchedulerError.NoRunningTask,
+    }
+    let idx = require_live(s, cur)?
+    if !order_can_advance(s, 1u64) {
+        fail SchedulerError.CounterOverflow
+    }
+    let order = s.next_order
+    s.next_order = s.next_order + 1u64
+    s.slots[idx].state = TaskState.Blocked { wait_key: wait_key }
+    s.slots[idx].wait_ticks = 0u64
+    s.slots[idx].slice_remaining = 0u64
+    s.slots[idx].order = order
+    s.current = Option.None
+    refresh_min_vruntime(mut s)
+    cur
+}
+
+/// Wakes the oldest (lowest FIFO order, then lowest slot) Blocked task on `wait_key`, if any.
+/// The wake raises vruntime to at least `min_vruntime - wakeup_credit * VR_SCALE` (or zero) and
+/// never lowers an existing larger vruntime, bounding sleeper credit and preserving prior debt.
+pub fn Scheduler.wake_one(mut s: Scheduler, wait_key: u64) -> Option<TaskId> fails { SchedulerError } {
+    match find_wake_candidate(s, wait_key) {
+        .Some(idx) => {
+            if !order_can_advance(s, 1u64) {
+                fail SchedulerError.CounterOverflow
+            }
+            wake_slot(mut s, idx)
+            Option.Some(TaskId { slot: idx, generation: s.slots[idx].generation })
+        }
+        .None => Option.None,
+    }
+}
+
+/// Wakes every Blocked task on `wait_key` in blocked FIFO order, returning the wake count.
+/// Checks order-counter capacity before any mutation so overflow is atomic.
+pub fn Scheduler.wake_all(mut s: Scheduler, wait_key: u64) -> u64 fails { SchedulerError } {
+    let count = waiting_count(s, wait_key)
+    if count == 0u64 {
+        return 0u64
+    }
+    if !order_can_advance(s, count) {
+        fail SchedulerError.CounterOverflow
+    }
+    let woken = 0u64
+    while woken < count {
+        match find_wake_candidate(s, wait_key) {
+            .Some(idx) => {
+                wake_slot(mut s, idx)
+                woken = woken + 1u64
+            }
+            .None => break,
+        }
+    }
+    woken
+}
+
+/// Immediately cancels a live Runnable, Running, or Blocked task and retires its handle by
+/// freeing the slot (a later spawn increments that slot's generation). A stale/unknown handle
+/// fails `StaleHandle`; a Running current is cleared so no phantom task remains runnable.
+pub fn Scheduler.cancel(mut s: Scheduler, id: TaskId) -> () fails { SchedulerError } {
+    let idx = require_live(s, id)?
+    match s.current {
+        .Some(cur) => {
+            if cur.slot == id.slot && cur.generation == id.generation {
+                s.current = Option.None
+            }
+        }
+        .None => {}
+    }
+    s.slots[idx].occupied = false
+    s.slots[idx].state = TaskState.Runnable
+    s.slots[idx].slice_remaining = 0u64
+    refresh_min_vruntime(mut s)
+    ()
+}
+
+/// Completes the Running task, retires its handle, and clears current. Fails with no running task.
+pub fn Scheduler.exit_current(mut s: Scheduler) -> TaskId fails { SchedulerError } {
+    match s.current {
+        .Some(cur) => {
+            let idx = require_live(s, cur)?
+            s.slots[idx].occupied = false
+            s.slots[idx].state = TaskState.Runnable
+            s.slots[idx].slice_remaining = 0u64
+            s.current = Option.None
+            refresh_min_vruntime(mut s)
+            cur
+        }
+        .None => fail SchedulerError.NoRunningTask,
+    }
+}
+
+/// Number of occupied task slots (Runnable + Running + Blocked).
+pub fn Scheduler.active_count(s: Scheduler) -> u64 {
+    let count = 0u64
+    for i in 0..s.config.max_tasks {
+        if s.slots[i].occupied {
+            count = count + 1u64
+        }
+    }
+    count
+}
+
+/// Number of Runnable (not Running, not Blocked) tasks.
+pub fn Scheduler.runnable_count(s: Scheduler) -> u64 {
+    let count = 0u64
+    for i in 0..s.config.max_tasks {
+        let rec = s.slots[i]
+        if rec.occupied {
+            match rec.state {
+                .Runnable => count = count + 1u64,
+                .Running => {}
+                .Blocked { .. } => {}
+            }
+        }
+    }
+    count
+}
+
+/// Number of Blocked tasks.
+pub fn Scheduler.blocked_count(s: Scheduler) -> u64 {
+    let count = 0u64
+    for i in 0..s.config.max_tasks {
+        let rec = s.slots[i]
+        if rec.occupied {
+            match rec.state {
+                .Runnable => {}
+                .Running => {}
+                .Blocked { .. } => count = count + 1u64,
+            }
+        }
+    }
+    count
+}
+
+/// Number of Blocked tasks waiting on `wait_key`.
+pub fn Scheduler.waiter_count(s: Scheduler, wait_key: u64) -> u64 {
+    waiting_count(s, wait_key)
+}
+
+/// Snapshot of a live handle; `.None` for free slots, reused generations, or invalid slots.
+pub fn Scheduler.task(s: Scheduler, id: TaskId) -> Option<TaskInfo> {
+    if id.slot >= MAX_TASKS {
+        return Option.None
+    }
+    let rec = s.slots[id.slot]
+    if !rec.occupied || rec.generation != id.generation {
+        return Option.None
+    }
+    Option.Some(TaskInfo {
+        id: id,
+        state: rec.state,
+        nice: rec.nice,
+        weight: rec.weight,
+        vruntime: rec.vruntime,
+        executed_ticks: rec.executed_ticks,
+        wait_ticks: rec.wait_ticks,
+        slice_remaining: rec.slice_remaining,
+    })
+}
+
+/// State of a live handle, or `.None` when stale/free/invalid.
+pub fn Scheduler.task_state(s: Scheduler, id: TaskId) -> Option<TaskState> {
+    match s.task(id) {
+        .Some(info) => Option.Some(info.state),
+        .None => Option.None,
+    }
+}
+
+/// True only for an occupied slot with the exact generation of `id`.
+pub fn Scheduler.is_live(s: Scheduler, id: TaskId) -> bool {
+    match s.task(id) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+/// First structural invariant violation, or `.None` when the model is consistent.
+pub fn Scheduler.first_violation(s: Scheduler) -> Option<Violation> {
+    let occupied_count = 0u64
+    let running_count = 0u64
+    for i in 0..s.config.max_tasks {
+        let rec = s.slots[i]
+        if rec.occupied {
+            occupied_count = occupied_count + 1u64
+            if rec.generation == 0u64 {
+                return Option.Some(Violation.GenerationZero)
+            }
+            if rec.weight == 0u64 || rec.nice < NICE_MIN || rec.nice > NICE_MAX {
+                return Option.Some(Violation.InvalidSlotState)
+            }
+            if rec.order == 0u64 {
+                return Option.Some(Violation.OrderViolation)
+            }
+            match rec.state {
+                .Running => {
+                    running_count = running_count + 1u64
+                    if rec.slice_remaining == 0u64 || rec.slice_remaining > s.config.base_slice {
+                        return Option.Some(Violation.SliceInvariant)
+                    }
+                    if rec.wait_ticks != 0u64 {
+                        return Option.Some(Violation.RunningWaitTicks)
+                    }
+                }
+                .Runnable => {
+                    if rec.slice_remaining != 0u64 {
+                        return Option.Some(Violation.SliceInvariant)
+                    }
+                }
+                .Blocked { .. } => {
+                    if rec.slice_remaining != 0u64 {
+                        return Option.Some(Violation.SliceInvariant)
+                    }
+                }
+            }
+        }
+    }
+    if occupied_count > s.config.max_tasks {
+        return Option.Some(Violation.CapacityExceeded)
+    }
+    match s.current {
+        .Some(id) => {
+            if id.slot >= MAX_TASKS {
+                return Option.Some(Violation.CurrentMismatch)
+            }
+            let rec = s.slots[id.slot]
+            if !rec.occupied || rec.generation != id.generation
+                || !(rec.state is TaskState.Running)
+            {
+                return Option.Some(Violation.CurrentMismatch)
+            }
+            if running_count != 1u64 {
+                return Option.Some(Violation.CurrentMismatch)
+            }
+        }
+        .None => {
+            if running_count != 0u64 {
+                return Option.Some(Violation.CurrentMismatch)
+            }
+        }
+    }
+    Option.None
+}
+
+/// True when [[Scheduler.first_violation]] reports no violation.
+pub fn Scheduler.audit_ok(s: Scheduler) -> bool {
+    match s.first_violation() {
+        .None => true,
+        .Some(_) => false,
+    }
+}
+
+// --- Internal helpers ---
+
+priv fn find_free_slot(s: Scheduler) -> Option<u64> {
+    let i = 0u64
+    while i < s.config.max_tasks {
+        if !s.slots[i].occupied {
+            return Option.Some(i)
+        }
+        i = i + 1u64
+    }
+    Option.None
+}
+
+priv fn require_live(s: Scheduler, id: TaskId) -> u64 fails { SchedulerError } {
+    if id.slot >= MAX_TASKS {
+        fail SchedulerError.StaleHandle
+    }
+    let rec = s.slots[id.slot]
+    if !rec.occupied || rec.generation != id.generation {
+        fail SchedulerError.StaleHandle
+    }
+    id.slot
+}
+
+priv fn order_can_advance(s: Scheduler, count: u64) -> bool {
+    if count == 0u64 {
+        return true
+    }
+    s.next_order <= U64_MAX - count
+}
+
+priv fn sat_add(a: u64, b: u64) -> u64 {
+    if a > U64_MAX - b {
+        U64_MAX
+    } else {
+        a + b
+    }
+}
+
+/// Weighted virtual runtime increment in fixed-point units, with explicit overflow checks.
+priv fn weighted_delta(ticks: u64, weight: u64) -> u64 fails { SchedulerError } {
+    let q = ticks / weight
+    let r = ticks % weight
+    if q > U64_MAX / VR_FACTOR {
+        fail SchedulerError.AccountingOverflow
+    }
+    let base = q * VR_FACTOR
+    let rem = (r * VR_FACTOR) / weight
+    if base > U64_MAX - rem {
+        fail SchedulerError.AccountingOverflow
+    }
+    base + rem
+}
+
+priv fn refresh_min_vruntime(mut s: Scheduler) {
+    let have = false
+    let best = 0u64
+    for i in 0..s.config.max_tasks {
+        let rec = s.slots[i]
+        if rec.occupied {
+            let counted = match rec.state {
+                .Runnable => true,
+                .Running => true,
+                .Blocked { .. } => false,
+            }
+            if counted {
+                if !have || rec.vruntime < best {
+                    have = true
+                    best = rec.vruntime
+                }
+            }
+        }
+    }
+    if have && best > s.min_vruntime {
+        s.min_vruntime = best
+    }
+}
+
+priv fn waiting_count(s: Scheduler, wait_key: u64) -> u64 {
+    let count = 0u64
+    for i in 0..s.config.max_tasks {
+        let rec = s.slots[i]
+        if rec.occupied {
+            match rec.state {
+                .Blocked { wait_key: key } => {
+                    if key == wait_key {
+                        count = count + 1u64
+                    }
+                }
+                .Runnable => {}
+                .Running => {}
+            }
+        }
+    }
+    count
+}
+
+priv fn find_wake_candidate(s: Scheduler, wait_key: u64) -> Option<u64> {
+    let found = false
+    let best = 0u64
+    let best_order = 0u64
+    for i in 0..s.config.max_tasks {
+        let rec = s.slots[i]
+        if rec.occupied {
+            match rec.state {
+                .Blocked { wait_key: key } => {
+                    if key == wait_key {
+                        if !found || rec.order < best_order
+                            || (rec.order == best_order && i < best)
+                        {
+                            found = true
+                            best = i
+                            best_order = rec.order
+                        }
+                    }
+                }
+                .Runnable => {}
+                .Running => {}
+            }
+        }
+    }
+    if found {
+        Option.Some(best)
+    } else {
+        Option.None
+    }
+}
+
+priv fn wake_slot(mut s: Scheduler, idx: u64) {
+    let order = s.next_order
+    s.next_order = s.next_order + 1u64
+    let credit_vr = s.config.wakeup_credit * VR_SCALE
+    let floor = if s.min_vruntime > credit_vr {
+        s.min_vruntime - credit_vr
+    } else {
+        0u64
+    }
+    if s.slots[idx].vruntime < floor {
+        s.slots[idx].vruntime = floor
+    }
+    s.slots[idx].state = TaskState.Runnable
+    s.slots[idx].wait_ticks = 0u64
+    s.slots[idx].slice_remaining = 0u64
+    s.slots[idx].order = order
+}

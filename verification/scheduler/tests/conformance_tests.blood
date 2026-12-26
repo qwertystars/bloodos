@@ -1,0 +1,452 @@
+/// Independent bounded-fairness and starvation conformance tests for
+/// `components/scheduler/`.
+///
+/// Scope: deterministic logical-clock model tests over the public API only. These
+/// are not kernel scheduling, preemption, context-switch, SMP, latency, or
+/// booted-OS evidence. Properties and assumptions are stated in README.md.
+namespace scheduler.verify;
+
+priv fn zero_id() -> scheduler.TaskId {
+    scheduler.TaskId { slot: 0u64, generation: 0u64 }
+}
+
+priv fn pick_one(mut s: scheduler.Scheduler) -> scheduler.TaskId fails { scheduler.SchedulerError } {
+    match s.pick_next()? {
+        .Some(id) => id,
+        .None => fail scheduler.SchedulerError.NoRunningTask,
+    }
+}
+
+priv fn info(s: scheduler.Scheduler, id: scheduler.TaskId) -> scheduler.TaskInfo fails { scheduler.SchedulerError } {
+    match s.task(id) {
+        .Some(v) => v,
+        .None => fail scheduler.SchedulerError.StaleHandle,
+    }
+}
+
+priv fn new_error(config: scheduler.Config) -> Option<scheduler.SchedulerError> {
+    match (try scheduler.Scheduler.new(config)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+priv fn cancel_error(mut s: scheduler.Scheduler, id: scheduler.TaskId) -> Option<scheduler.SchedulerError> {
+    match (try s.cancel(id)) {
+        .Ok(_) => Option.None,
+        .Err(err) => Option.Some(err),
+    }
+}
+
+test "blocking wakeup credit is bounded, ordered, and never lowers existing vruntime" {
+    // P1: a long sleeper gets at most C ticks of credit relative to min_vruntime.
+    let long = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 1u64,
+        wakeup_credit: 3u64,
+        starvation_threshold: 1000u64,
+    })?
+    let sleeper = long.spawn(0i64)?
+    let hog = long.spawn(0i64)?
+    assert pick_one(mut long)? == sleeper
+    assert long.block_current(7u64)? == sleeper
+    for _ in 0..60u64 {
+        let picked = pick_one(mut long)?
+        assert picked == hog
+        assert long.tick(1u64)? == scheduler.TickResult.SliceExpired { id: hog }
+    }
+    assert info(long, hog)?.vruntime == 60u64 * scheduler.VR_SCALE
+    assert long.min_vruntime() == 60u64 * scheduler.VR_SCALE
+    assert long.wake_one(7u64)? == Option.Some(sleeper)
+    assert info(long, sleeper)?.vruntime == 57u64 * scheduler.VR_SCALE
+
+    // The credited task receives exactly C one-tick slices before the peer,
+    // not the 60 ticks of wall/logical sleep it accumulated while blocked.
+    for _ in 0..3u64 {
+        let picked = pick_one(mut long)?
+        assert picked == sleeper
+        assert long.tick(1u64)? == scheduler.TickResult.SliceExpired { id: sleeper }
+    }
+    assert info(long, sleeper)?.vruntime == 60u64 * scheduler.VR_SCALE
+    assert pick_one(mut long)? == hog
+    assert long.audit_ok()
+
+    // P1b: wakeup never lowers a task whose old vruntime exceeds the floor.
+    let preserve = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 10u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 1000u64,
+    })?
+    let a = preserve.spawn(0i64)?
+    let b = preserve.spawn(0i64)?
+    assert pick_one(mut preserve)? == a
+    assert preserve.tick(9u64)? == scheduler.TickResult.Charged { id: a }
+    assert info(preserve, a)?.vruntime == 9u64 * scheduler.VR_SCALE
+    assert preserve.block_current(1u64)? == a
+    assert pick_one(mut preserve)? == b
+    assert preserve.tick(2u64)? == scheduler.TickResult.Charged { id: b }
+    assert info(preserve, b)?.vruntime == 2u64 * scheduler.VR_SCALE
+    assert preserve.min_vruntime() == 2u64 * scheduler.VR_SCALE
+    assert preserve.wake_one(1u64)? == Option.Some(a)
+    assert info(preserve, a)?.vruntime == 9u64 * scheduler.VR_SCALE
+    assert preserve.audit_ok()
+
+    // P1c: zero credit raises a low sleeper only to min_vruntime; tie order keeps
+    // the incumbent peer ahead.
+    let zero = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 1u64,
+        wakeup_credit: 0u64,
+        starvation_threshold: 100u64,
+    })?
+    let zero_sleeper = zero.spawn(0i64)?
+    let zero_hog = zero.spawn(0i64)?
+    assert pick_one(mut zero)? == zero_sleeper
+    assert zero.block_current(3u64)? == zero_sleeper
+    for _ in 0..5u64 {
+        assert pick_one(mut zero)? == zero_hog
+        assert zero.tick(1u64)? == scheduler.TickResult.SliceExpired { id: zero_hog }
+    }
+    assert zero.wake_one(3u64)? == Option.Some(zero_sleeper)
+    assert info(zero, zero_sleeper)?.vruntime == 5u64 * scheduler.VR_SCALE
+    assert info(zero, zero_hog)?.vruntime == 5u64 * scheduler.VR_SCALE
+    assert pick_one(mut zero)? == zero_hog
+    assert zero.audit_ok()
+
+    // P1d: wait-key wakeup order is blocked FIFO, then slot; wake_all reports
+    // the exact remaining count in that order.
+    let fifo = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 3u64,
+        base_slice: 1u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+    })?
+    let x = fifo.spawn(0i64)?
+    let y = fifo.spawn(0i64)?
+    let z = fifo.spawn(0i64)?
+    assert pick_one(mut fifo)? == x
+    assert fifo.block_current(9u64)? == x
+    assert pick_one(mut fifo)? == y
+    assert fifo.block_current(9u64)? == y
+    assert pick_one(mut fifo)? == z
+    assert fifo.block_current(9u64)? == z
+    assert fifo.wake_one(9u64)? == Option.Some(x)
+    assert fifo.wake_one(9u64)? == Option.Some(y)
+    assert fifo.wake_all(9u64)? == 1u64
+    assert fifo.wake_all(9u64)? == 0u64
+    assert fifo.audit_ok()
+}
+
+test "cancellation reuse retires handles and never aliases blocked wakeups" {
+    // P2: repeated cancellation in every state never reuses an old handle and
+    // always advances the generation monotonically from one.
+    let s = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 2u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+    })?
+    let old = zero_id()
+    for cycle in 0..64u64 {
+        let id = s.spawn(0i64)?
+        assert id.slot == 0u64 && id.generation == cycle + 1u64
+        assert !s.is_live(old)
+        assert cancel_error(mut s, old) == Option.Some(scheduler.SchedulerError.StaleHandle)
+        assert s.is_live(id)
+
+        let mode = cycle % 3u64
+        if mode == 0u64 {
+            assert pick_one(mut s)? == id
+            assert s.cancel(id)? == ()
+        } else if mode == 1u64 {
+            assert pick_one(mut s)? == id
+            assert s.block_current(5u64)? == id
+            assert s.waiter_count(5u64) == 1u64
+            assert s.cancel(id)? == ()
+            assert s.wake_one(5u64)? == Option.None
+        } else {
+            assert s.cancel(id)? == ()
+        }
+        assert s.current() == Option.None
+        assert s.active_count() == 0u64
+        assert s.blocked_count() == 0u64
+        assert !s.is_live(id)
+        assert s.task(id) == Option.None
+        assert s.task_state(id) == Option.None
+        assert cancel_error(mut s, id) == Option.Some(scheduler.SchedulerError.StaleHandle)
+        assert s.audit_ok()
+        old = id
+    }
+
+    // P2b: cancellation/reuse grants no free vruntime; the reused task starts at
+    // the retained min_vruntime floor.
+    let reuse = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 1u64,
+        base_slice: 4u64,
+        wakeup_credit: 0u64,
+        starvation_threshold: 100u64,
+    })?
+    let first = reuse.spawn(0i64)?
+    assert pick_one(mut reuse)? == first
+    assert reuse.tick(4u64)? == scheduler.TickResult.SliceExpired { id: first }
+    assert info(reuse, first)?.vruntime == 4u64 * scheduler.VR_SCALE
+    assert reuse.cancel(first)? == ()
+    let second = reuse.spawn(0i64)?
+    assert second.slot == 0u64 && second.generation == 2u64
+    assert info(reuse, second)?.vruntime == reuse.min_vruntime()
+    assert info(reuse, second)?.vruntime == 4u64 * scheduler.VR_SCALE
+    assert reuse.cancel(second)? == ()
+    assert reuse.audit_ok()
+
+    // P2c: cancelling the oldest blocked waiter removes only that waiter; slot
+    // reuse is visible to stale-handle checks but invisible to old wait keys.
+    let blocked = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 1u64,
+        wakeup_credit: 2u64,
+        starvation_threshold: 100u64,
+    })?
+    let bx = blocked.spawn(0i64)?
+    let by = blocked.spawn(0i64)?
+    assert pick_one(mut blocked)? == bx
+    assert blocked.block_current(42u64)? == bx
+    assert pick_one(mut blocked)? == by
+    assert blocked.block_current(42u64)? == by
+    assert blocked.cancel(bx)? == ()
+    assert blocked.waiter_count(42u64) == 1u64
+    assert blocked.blocked_count() == 1u64
+    assert blocked.wake_one(42u64)? == Option.Some(by)
+    let bz = blocked.spawn(0i64)?
+    assert bz.slot == 0u64 && bz.generation == 2u64
+    assert !blocked.is_live(bx) && blocked.is_live(bz)
+    assert blocked.task_state(bz) == Option.Some(scheduler.TaskState.Runnable)
+    assert blocked.wake_one(42u64)? == Option.None
+    assert cancel_error(mut blocked, bx) == Option.Some(scheduler.SchedulerError.StaleHandle)
+    assert blocked.cancel(bz)? == ()
+    assert blocked.audit_ok()
+}
+
+test "prolonged CPU skew is bounded by the starvation override" {
+    // P3: a continuously runnable nice-19 task under a nice--20 hog crosses
+    // starvation_threshold=35 within 5 full slices (40 ticks), then runs before
+    // the hog can take another slice, despite the approximately 5917:1 weight.
+    let s = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 8u64,
+        wakeup_credit: 2u64,
+        starvation_threshold: 35u64,
+    })?
+    let hog = s.spawn(-20i64)?
+    let low = s.spawn(19i64)?
+    let high_runs = 0u64
+    let low_runs = 0u64
+    let high_streak = 0u64
+    let max_high_streak = 0u64
+    let last_low = 0u64
+    let max_low_gap = 0u64
+    let max_wait = 0u64
+
+    for step in 0..300u64 {
+        let picked = pick_one(mut s)?
+        if picked == low {
+            low_runs = low_runs + 1u64
+            if last_low > 0u64 {
+                let gap = step - last_low
+                if gap > max_low_gap {
+                    max_low_gap = gap
+                }
+            }
+            last_low = step
+            high_streak = 0u64
+        } else {
+            assert picked == hog
+            high_runs = high_runs + 1u64
+            high_streak = high_streak + 1u64
+            if high_streak > max_high_streak {
+                max_high_streak = high_streak
+            }
+        }
+        assert s.tick(8u64)? == scheduler.TickResult.SliceExpired { id: picked }
+        let low_info = info(s, low)?
+        if low_info.wait_ticks > max_wait {
+            max_wait = low_info.wait_ticks
+        }
+        assert s.audit_ok()
+    }
+
+    assert low_runs >= 45u64
+    assert high_runs > low_runs * 4u64
+    assert low_runs + high_runs == 300u64
+    assert max_high_streak <= 5u64
+    assert max_low_gap <= 6u64
+    assert max_wait <= 42u64 // T + S - 1 = 35 + 8 - 1
+    assert info(s, low)?.executed_ticks == low_runs * 8u64
+    assert info(s, hog)?.executed_ticks == high_runs * 8u64
+    assert s.audit_ok()
+}
+
+test "finite bounds and accessible counters fail closed" {
+    // P4: all configurable finite bounds validate, including the largest
+    // wakeup_credit whose VR_SCALE product fits u64.
+    assert new_error(scheduler.Config { max_tasks: 0u64 })
+        == Option.Some(scheduler.SchedulerError.InvalidConfig)
+    assert new_error(scheduler.Config { max_tasks: 17u64 })
+        == Option.Some(scheduler.SchedulerError.InvalidConfig)
+    assert new_error(scheduler.Config { base_slice: 0u64 })
+        == Option.Some(scheduler.SchedulerError.InvalidConfig)
+    assert new_error(scheduler.Config { starvation_threshold: 0u64 })
+        == Option.Some(scheduler.SchedulerError.InvalidConfig)
+    assert new_error(scheduler.Config { wakeup_credit: 18014398509481984u64 })
+        == Option.Some(scheduler.SchedulerError.InvalidConfig)
+    let maxcfg = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 1u64,
+        wakeup_credit: 18014398509481983u64,
+        starvation_threshold: 100u64,
+    })?
+    assert maxcfg.audit_ok()
+
+    // P4b: wait_ticks saturates at u64::MAX and ClockOverflow is pre-mutation.
+    let clock = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 4u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+    })?
+    let ca = clock.spawn(0i64)?
+    let cb = clock.spawn(0i64)?
+    assert clock.tick(0xffffffffffffffffu64)? == scheduler.TickResult.Idle
+    assert clock.now() == 0xffffffffffffffffu64
+    assert info(clock, ca)?.wait_ticks == 0xffffffffffffffffu64
+    assert info(clock, cb)?.wait_ticks == 0xffffffffffffffffu64
+    assert pick_one(mut clock)? == ca
+    assert (try clock.tick(1u64)) is .Err(scheduler.SchedulerError.ClockOverflow)
+    let cai = info(clock, ca)?
+    assert cai.state == scheduler.TaskState.Running
+    assert cai.executed_ticks == 0u64 && cai.vruntime == 0u64
+    assert cai.slice_remaining == 4u64 && cai.wait_ticks == 0u64
+    assert info(clock, cb)?.wait_ticks == 0xffffffffffffffffu64
+    assert clock.now() == 0xffffffffffffffffu64
+    assert clock.min_vruntime() == 0u64
+    assert clock.current() == Option.Some(ca)
+    assert clock.audit_ok()
+
+    // P4c: AccountingOverflow leaves current, clock, slices, wait counters, and
+    // min_vruntime unchanged.
+    let acct = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 16u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+    })?
+    let low = acct.spawn(19i64)?
+    let peer = acct.spawn(0i64)?
+    assert pick_one(mut acct)? == low
+    assert (try acct.tick(1u64 << 62u64))
+        is .Err(scheduler.SchedulerError.AccountingOverflow)
+    let low_info = info(acct, low)?
+    assert low_info.state == scheduler.TaskState.Running
+    assert low_info.executed_ticks == 0u64 && low_info.vruntime == 0u64
+    assert low_info.slice_remaining == 16u64 && low_info.wait_ticks == 0u64
+    assert info(acct, peer)?.wait_ticks == 0u64
+    assert acct.now() == 0u64 && acct.min_vruntime() == 0u64
+    assert acct.current() == Option.Some(low)
+    assert acct.audit_ok()
+
+    // P4d: maximal wakeup_credit arithmetic near u64::MAX subtracts without
+    // underflow/overflow and yields the exact bounded floor.
+    let extreme = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 1561500025488408575u64,
+        wakeup_credit: 18014398509481983u64,
+        starvation_threshold: 100u64,
+    })?
+    let sleeper = extreme.spawn(0i64)?
+    let hog = extreme.spawn(-20i64)?
+    assert pick_one(mut extreme)? == sleeper
+    assert extreme.block_current(1u64)? == sleeper
+    assert pick_one(mut extreme)? == hog
+    assert extreme.tick(1561500025488408575u64)?
+        == scheduler.TickResult.SliceExpired { id: hog }
+    assert info(extreme, hog)?.vruntime == 0xfffffffffffffff4u64
+    assert extreme.min_vruntime() == 0xfffffffffffffff4u64
+    assert extreme.wake_one(1u64)? == Option.Some(sleeper)
+    let sleeper_info = info(extreme, sleeper)?
+    assert sleeper_info.state == scheduler.TaskState.Runnable
+    assert sleeper_info.vruntime == 1012u64 // target - floor(credit * VR_SCALE)
+    assert extreme.audit_ok()
+}
+
+test "continuously runnable tasks make bounded progress under mixed weights" {
+    // P5: with four continuously Runnable mixed-weight tasks, full-slice ticks
+    // S=2, threshold T=7, any one task cannot run more than ceil(T/S)=4
+    // consecutive slices and every task progresses within a bounded window.
+    let s = scheduler.Scheduler.new(scheduler.Config {
+        max_tasks: 4u64,
+        base_slice: 2u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 7u64,
+    })?
+    let hog = s.spawn(-20i64)?
+    let w1 = s.spawn(19i64)?
+    let w2 = s.spawn(0i64)?
+    let w3 = s.spawn(19i64)?
+    let ids: [scheduler.TaskId; 4] = [zero_id(); 4]
+    ids[0] = hog
+    ids[1] = w1
+    ids[2] = w2
+    ids[3] = w3
+    let counts: [u64; 4] = [0u64; 4]
+    let last_run: [u64; 4] = [0u64; 4]
+    let max_gap: [u64; 4] = [0u64; 4]
+    let prev_slot = 99u64
+    let streak = 0u64
+    let max_streak = 0u64
+    let max_wait = 0u64
+
+    for step in 0..400u64 {
+        let picked = pick_one(mut s)?
+        let slot = picked.slot
+        assert slot < 4u64
+        let t = step + 1u64
+        counts[slot] = counts[slot] + 1u64
+        if last_run[slot] != 0u64 {
+            let gap = t - last_run[slot]
+            if gap > max_gap[slot] {
+                max_gap[slot] = gap
+            }
+        }
+        last_run[slot] = t
+        if slot == prev_slot {
+            streak = streak + 1u64
+        } else {
+            prev_slot = slot
+            streak = 1u64
+        }
+        if streak > max_streak {
+            max_streak = streak
+        }
+        assert s.tick(2u64)? == scheduler.TickResult.SliceExpired { id: picked }
+        for i in 0..4u64 {
+            let ti = info(s, ids[i])?
+            assert ti.state is scheduler.TaskState.Runnable
+            if ti.wait_ticks > max_wait {
+                max_wait = ti.wait_ticks
+            }
+        }
+        assert s.audit_ok()
+    }
+
+    assert max_streak <= 4u64 // ceil(T/S)
+    assert max_wait <= 14u64 // ceil(T/S)*S + (N-1)*S = 8 + 6
+    let total = 0u64
+    for i in 0..4u64 {
+        assert counts[i] >= 70u64
+        assert max_gap[i] <= 7u64
+        total = total + counts[i]
+    }
+    assert total == 400u64
+    assert counts[0] > counts[1]
+    assert s.audit_ok()
+}
