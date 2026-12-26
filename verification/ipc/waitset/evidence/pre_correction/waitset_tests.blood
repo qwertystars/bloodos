@@ -1,0 +1,922 @@
+/// Deterministic host-process tests for the bounded multi-endpoint wait-set
+/// adapter over the real published `scheduler` and `ipc` APIs. Covers
+/// readiness-before-block, cancellation, revocation, task reuse, deterministic
+/// winner order, serialized wakeup delivery, and rollback on capacity
+/// exhaustion. Model tests only; not kernel enforcement or booted-OS evidence.
+namespace waitset.tests;
+
+priv fn actor_of(id: scheduler.TaskId) -> ipc.TaskId {
+    ipc.TaskId.from_raw((id.generation << 8u64) | (id.slot + 1u64))
+}
+
+priv fn sched_cfg(max_tasks: u64) -> scheduler.Config {
+    scheduler.Config {
+        max_tasks: max_tasks,
+        base_slice: 4u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+    }
+}
+
+priv fn realm_cfg(max_waiters: u64) -> ipc.Config {
+    ipc.Config {
+        max_endpoints: 8u64,
+        max_handles: 32u64,
+        max_messages: 8u64,
+        max_waiters: max_waiters,
+        word_budget: 32u64,
+        max_queue_depth: 4u64,
+        max_message_words: 4u64,
+    }
+}
+
+priv fn pick_one(mut s: scheduler.Scheduler) -> scheduler.TaskId fails { scheduler.SchedulerError } {
+    match s.pick_next()? {
+        .Some(id) => id,
+        .None => fail scheduler.SchedulerError.NoRunningTask,
+    }
+}
+
+priv fn send_grant(
+    mut r: ipc.Realm,
+    actor_owner: ipc.TaskId,
+    root: ipc.HandleId,
+    holder: ipc.TaskId,
+) -> ipc.HandleId fails { ipc.Failure } {
+    r.grant(actor_owner, root, holder, ipc.Rights.send_only())?
+}
+
+priv fn token_of(outcome: ipc.WaitOutcome) -> ipc.WaitToken {
+    match outcome {
+        .Waiting { token } => token,
+        .Ready => {
+            assert false
+            ipc.WaitToken.from_parts(0u64, 0u64)
+        }
+    }
+}
+
+test "bounded config, entry capacity, snapshots, clear and init" {
+    let s = scheduler.Scheduler.new(sched_cfg(2u64))?
+    let r = ipc.Realm.new(realm_cfg(4u64))?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    assert pick_one(mut s)? == a
+
+    match (try waitset.Waitset.new(a, actor_a, 1u64, 0u64)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.InvalidConfig,
+    }
+    match (try waitset.Waitset.new(a, actor_a, 1u64, waitset.MAX_WAITS + 1u64)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.InvalidConfig,
+    }
+    let zero_gen = scheduler.TaskId { slot: 0u64, generation: 0u64 }
+    match (try waitset.Waitset.new(zero_gen, actor_a, 1u64, 1u64)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.InvalidConfig,
+    }
+    let bad_slot = scheduler.TaskId { slot: scheduler.MAX_TASKS, generation: 1u64 }
+    match (try waitset.Waitset.new(bad_slot, actor_a, 1u64, 1u64)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.InvalidConfig,
+    }
+    match (try waitset.Waitset.new(a, ipc.TaskId.from_raw(0u64), 1u64, 1u64)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.InvalidConfig,
+    }
+
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let e2 = r.create_endpoint(actor_a, 1u64)?
+    let w = waitset.Waitset.new(a, actor_a, 55u64, 2u64)?
+    assert w.state() == waitset.WaitsetState.Idle
+    assert w.owner() == a && w.actor() == actor_a
+    assert w.wait_key() == 55u64 && w.capacity() == 2u64
+    assert w.entry_count() == 0u64 && w.live_token_count() == 0u64
+    assert w.entry(0u64) == Option.None
+
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    w.add(s, e2.handle, ipc.WaitKind.Receive)?
+    assert w.entry_count() == 2u64
+    match w.entry(0u64) {
+        .Some(info) => {
+            assert info.present && info.handle == e1.handle
+            assert info.kind == ipc.WaitKind.Receive
+            assert !info.token_live && !info.cancelled
+        }
+        .None => assert false,
+    }
+    match w.entry(1u64) {
+        .Some(info) => assert info.present && info.handle == e2.handle,
+        .None => assert false,
+    }
+    assert w.entry(2u64) == Option.None
+    match (try w.add(s, e1.handle, ipc.WaitKind.Send)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.CapacityExhausted,
+    }
+    assert w.entry_count() == 2u64 && w.live_token_count() == 0u64
+    assert r.counts().waiters == 0u64 && s.current() == Option.Some(a)
+
+    w.clear(s)?
+    assert w.entry_count() == 0u64 && w.entry(0u64) == Option.None
+    w.add(s, e2.handle, ipc.WaitKind.Receive)?
+    w.init(a, actor_a, 66u64, 1u64)?
+    assert w.wait_key() == 66u64 && w.capacity() == 1u64
+    assert w.entry_count() == 0u64 && w.state() == waitset.WaitsetState.Idle
+    let rep = w.cancel(mut s, mut r)?
+    assert rep.cancelled_tokens == 0u64 && !rep.woke
+    assert s.audit_ok() && r.audit().count == 0u64
+}
+
+test "readiness-before-block picks lowest ready index and cancels earlier tokens" {
+    let s = scheduler.Scheduler.new(sched_cfg(2u64))?
+    let r = ipc.Realm.new(realm_cfg(4u64))?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    assert pick_one(mut s)? == a
+
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let e2 = r.create_endpoint(actor_a, 1u64)?
+    let e3 = r.create_endpoint(actor_a, 1u64)?
+    let send1 = send_grant(mut r, actor_a, e1.handle, actor_b)?
+    let send2 = send_grant(mut r, actor_a, e2.handle, actor_b)?
+    let send3 = send_grant(mut r, actor_a, e3.handle, actor_b)?
+
+    let w = waitset.Waitset.new(a, actor_a, 70u64, 3u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    w.add(s, e2.handle, ipc.WaitKind.Receive)?
+    w.add(s, e3.handle, ipc.WaitKind.Receive)?
+
+    // Only entry 2 is ready; entries 0 and 1 register tokens then roll back.
+    r.send(actor_b, send3, ipc.Payload.single(0x33u64))?
+    match w.arm(mut s, mut r)? {
+        .Ready { index } => assert index == 2u64,
+        .Blocked => assert false,
+    }
+    assert r.counts().waiters == 0u64 && w.live_token_count() == 0u64
+    assert w.state() == waitset.WaitsetState.Idle
+    assert s.current() == Option.Some(a)
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Running)
+    assert s.waiter_count(70u64) == 0u64 && s.blocked_count() == 0u64
+    let msg3 = r.receive(actor_a, e3.handle)?
+    assert msg3.payload.len == 1u64 && msg3.payload.words[0] == 0x33u64
+    assert r.counts().messages == 0u64
+
+    // Two entries ready at once: lowest configured index wins, zero tokens.
+    r.send(actor_b, send1, ipc.Payload.single(0x11u64))?
+    r.send(actor_b, send2, ipc.Payload.single(0x22u64))?
+    match w.arm(mut s, mut r)? {
+        .Ready { index } => assert index == 0u64,
+        .Blocked => assert false,
+    }
+    assert r.counts().waiters == 0u64 && r.counts().messages == 2u64
+    assert s.current() == Option.Some(a)
+
+    // Reversing configured order changes deterministic winner to e2 (index 0).
+    w.clear(s)?
+    w.add(s, e2.handle, ipc.WaitKind.Receive)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Ready { index } => assert index == 0u64,
+        .Blocked => assert false,
+    }
+    assert r.counts().messages == 2u64 && r.counts().waiters == 0u64
+    let msg2 = r.receive(actor_a, e2.handle)?
+    assert msg2.payload.words[0] == 0x22u64
+    let msg1 = r.receive(actor_a, e1.handle)?
+    assert msg1.payload.words[0] == 0x11u64
+    assert r.counts().messages == 0u64
+    assert s.audit_ok() && r.audit().count == 0u64
+}
+
+test "blocked wait uses serialized notify and deterministic resolve winner" {
+    let s = scheduler.Scheduler.new(sched_cfg(2u64))?
+    let r = ipc.Realm.new(realm_cfg(4u64))?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    assert pick_one(mut s)? == a
+
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let e2 = r.create_endpoint(actor_a, 1u64)?
+    let e3 = r.create_endpoint(actor_a, 1u64)?
+    let send1 = send_grant(mut r, actor_a, e1.handle, actor_b)?
+    let send2 = send_grant(mut r, actor_a, e2.handle, actor_b)?
+    let send3 = send_grant(mut r, actor_a, e3.handle, actor_b)?
+
+    let w = waitset.Waitset.new(a, actor_a, 77u64, 3u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    w.add(s, e2.handle, ipc.WaitKind.Receive)?
+    w.add(s, e3.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 3u64 && w.live_token_count() == 3u64
+    assert w.state() == waitset.WaitsetState.Blocked
+    assert s.waiter_count(77u64) == 1u64
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Blocked { wait_key: 77u64 })
+
+    assert pick_one(mut s)? == b
+    // No readiness yet: notify must not wake or mutate.
+    match w.notify(mut s, mut r)? {
+        .NotReady => {}
+        _ => assert false,
+    }
+    assert s.waiter_count(77u64) == 1u64 && w.state() == waitset.WaitsetState.Blocked
+    assert r.counts().waiters == 3u64
+
+    // Entry 1 becomes ready first; notify wakes owner once.
+    r.send(actor_b, send2, ipc.Payload.single(0x22u64))?
+    match w.notify(mut s, mut r)? {
+        .Woken { index } => assert index == 1u64,
+        _ => assert false,
+    }
+    assert w.state() == waitset.WaitsetState.Woken
+    assert s.waiter_count(77u64) == 0u64
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Runnable)
+    assert r.counts().waiters == 3u64
+    match w.notify(mut s, mut r)? {
+        .AlreadyWoken => {}
+        _ => assert false,
+    }
+
+    // Entry 0 becomes ready before owner runs: resolve still picks index 0.
+    r.send(actor_b, send1, ipc.Payload.single(0x11u64))?
+    assert s.yield_current()? == b
+    assert pick_one(mut s)? == a
+    match w.resolve(mut s, mut r)? {
+        .Winner { index } => assert index == 0u64,
+        _ => assert false,
+    }
+    assert w.state() == waitset.WaitsetState.Idle
+    assert w.live_token_count() == 0u64 && r.counts().waiters == 0u64
+    assert r.counts().messages == 2u64 && r.counts().words == 2u64
+    let m1 = r.receive(actor_a, e1.handle)?
+    assert m1.payload.words[0] == 0x11u64
+    let m2 = r.receive(actor_a, e2.handle)?
+    assert m2.payload.words[0] == 0x22u64
+    assert r.counts().messages == 0u64
+
+    // Only entry 2 becomes ready; rearm reuses all configured entries.
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 3u64 && s.waiter_count(77u64) == 1u64
+    assert pick_one(mut s)? == b
+    r.send(actor_b, send3, ipc.Payload.single(0x33u64))?
+    match w.notify(mut s, mut r)? {
+        .Woken { index } => assert index == 2u64,
+        _ => assert false,
+    }
+    assert s.yield_current()? == b
+    assert pick_one(mut s)? == a
+    match w.resolve(mut s, mut r)? {
+        .Winner { index } => assert index == 2u64,
+        _ => assert false,
+    }
+    let m3 = r.receive(actor_a, e3.handle)?
+    assert m3.payload.words[0] == 0x33u64
+    assert r.counts().messages == 0u64 && r.counts().waiters == 0u64
+    assert s.exit_current()? == a
+    assert pick_one(mut s)? == b
+    assert s.exit_current()? == b
+    assert s.active_count() == 0u64 && s.audit_ok() && r.audit().count == 0u64
+}
+
+test "explicit cancellation cancels tokens wakes owner and prevents dispatch" {
+    let s = scheduler.Scheduler.new(sched_cfg(2u64))?
+    let r = ipc.Realm.new(realm_cfg(4u64))?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    assert pick_one(mut s)? == a
+
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let e2 = r.create_endpoint(actor_a, 1u64)?
+    let w = waitset.Waitset.new(a, actor_a, 88u64, 2u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    w.add(s, e2.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 2u64 && s.waiter_count(88u64) == 1u64
+    assert pick_one(mut s)? == b
+
+    let rep1 = w.cancel(mut s, mut r)?
+    assert rep1.cancelled_tokens == 2u64 && rep1.woke
+    assert r.counts().waiters == 0u64 && w.live_token_count() == 0u64
+    assert w.state() == waitset.WaitsetState.Idle
+    assert s.waiter_count(88u64) == 0u64
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Runnable)
+
+    // Idle cancellation is harmless; Idle resolution is refused.
+    let rep_idle = w.cancel(mut s, mut r)?
+    assert rep_idle.cancelled_tokens == 0u64 && !rep_idle.woke
+    match (try w.resolve(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.NotWoken,
+    }
+
+    // Re-arm preserved entries after cancellation.
+    assert s.yield_current()? == b
+    assert pick_one(mut s)? == a
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 2u64 && s.waiter_count(88u64) == 1u64
+    let rep2 = w.cancel(mut s, mut r)?
+    assert rep2.cancelled_tokens == 2u64 && rep2.woke
+    assert r.counts().waiters == 0u64 && s.waiter_count(88u64) == 0u64
+    assert w.state() == waitset.WaitsetState.Idle
+    match (try w.resolve(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.NotWoken,
+    }
+    assert s.audit_ok() && r.audit().count == 0u64
+}
+
+test "revocation wakes blocked owner and deterministically reports cancellation or ready winner" {
+    let s = scheduler.Scheduler.new(sched_cfg(3u64))?
+    let r = ipc.Realm.new(realm_cfg(6u64))?
+    let b = s.spawn(0i64)?
+    let a = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    assert pick_one(mut s)? == b
+
+    let e1 = r.create_endpoint(actor_b, 1u64)?
+    let e2 = r.create_endpoint(actor_b, 1u64)?
+    let e3 = r.create_endpoint(actor_b, 1u64)?
+    let recv1 = r.grant(actor_b, e1.handle, actor_a, ipc.Rights.receive_only())?
+    let recv2 = r.grant(actor_b, e2.handle, actor_a, ipc.Rights.receive_only())?
+    let recv3 = r.grant(actor_b, e3.handle, actor_a, ipc.Rights.receive_only())?
+    assert s.yield_current()? == b
+    assert pick_one(mut s)? == a
+
+    let w = waitset.Waitset.new(a, actor_a, 99u64, 3u64)?
+    w.add(s, recv1, ipc.WaitKind.Receive)?
+    w.add(s, recv2, ipc.WaitKind.Receive)?
+    w.add(s, recv3, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 3u64 && s.waiter_count(99u64) == 1u64
+    assert pick_one(mut s)? == b
+
+    assert r.revoke(actor_b, recv1)? == 1u64
+    assert r.counts().waiters == 2u64
+    match w.notify(mut s, mut r)? {
+        .WokenCancelled { index } => assert index == 0u64,
+        _ => assert false,
+    }
+    assert w.state() == waitset.WaitsetState.Woken
+    assert s.waiter_count(99u64) == 0u64
+    assert s.yield_current()? == b
+    assert pick_one(mut s)? == a
+    match w.resolve(mut s, mut r)? {
+        .Cancelled { index } => assert index == 0u64,
+        _ => assert false,
+    }
+    assert r.counts().waiters == 0u64 && w.state() == waitset.WaitsetState.Idle
+    assert (try r.receive(actor_a, recv1)) is .Err(ipc.Failure.RevokedHandle)
+    assert s.exit_current()? == a
+
+    // Ready entry 1 beats revoked entry 0 when both are observed together.
+    let d = s.spawn(0i64)?
+    let actor_d = actor_of(d)
+    assert pick_one(mut s)? == b
+    let e4 = r.create_endpoint(actor_b, 1u64)?
+    let e5 = r.create_endpoint(actor_b, 1u64)?
+    let recv4 = r.grant(actor_b, e4.handle, actor_d, ipc.Rights.receive_only())?
+    let recv5 = r.grant(actor_b, e5.handle, actor_d, ipc.Rights.receive_only())?
+    assert s.yield_current()? == b
+    assert pick_one(mut s)? == d
+    let w2 = waitset.Waitset.new(d, actor_d, 101u64, 2u64)?
+    w2.add(s, recv4, ipc.WaitKind.Receive)?
+    w2.add(s, recv5, ipc.WaitKind.Receive)?
+    match w2.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 2u64 && s.waiter_count(101u64) == 1u64
+    assert pick_one(mut s)? == b
+    r.send(actor_b, e5.handle, ipc.Payload.single(0x77u64))?
+    assert r.revoke(actor_b, recv4)? == 1u64
+    match w2.notify(mut s, mut r)? {
+        .Woken { index } => assert index == 1u64,
+        _ => assert false,
+    }
+    assert s.yield_current()? == b
+    assert pick_one(mut s)? == d
+    match w2.resolve(mut s, mut r)? {
+        .Winner { index } => assert index == 1u64,
+        _ => assert false,
+    }
+    assert r.counts().waiters == 0u64 && w2.state() == waitset.WaitsetState.Idle
+    let msg7 = r.receive(actor_d, recv5)?
+    assert msg7.payload.words[0] == 0x77u64
+    assert s.audit_ok() && r.audit().count == 0u64
+}
+
+test "rollback on waitset and realm waiter capacity exhaustion and revoked handle" {
+    let s = scheduler.Scheduler.new(sched_cfg(1u64))?
+    let r = ipc.Realm.new(realm_cfg(2u64))?
+    let a = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    assert pick_one(mut s)? == a
+
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let e2 = r.create_endpoint(actor_a, 1u64)?
+    let e3 = r.create_endpoint(actor_a, 1u64)?
+    let w = waitset.Waitset.new(a, actor_a, 111u64, 3u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    w.add(s, e2.handle, ipc.WaitKind.Receive)?
+    w.add(s, e3.handle, ipc.WaitKind.Receive)?
+    match (try w.arm(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is ipc.Failure.WaitLimit,
+    }
+    assert r.counts().waiters == 0u64
+    assert w.live_token_count() == 0u64
+    assert w.state() == waitset.WaitsetState.Idle
+    assert s.current() == Option.Some(a)
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Running)
+    assert s.waiter_count(111u64) == 0u64 && s.blocked_count() == 0u64
+    assert s.audit_ok() && r.audit().count == 0u64
+
+    // Fewer entries fit: arm blocks with two tokens; busy add refused atomically.
+    w.clear(s)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    w.add(s, e2.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 2u64 && w.live_token_count() == 2u64
+    match (try w.add(s, e3.handle, ipc.WaitKind.Receive)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.Busy,
+    }
+    assert w.entry_count() == 2u64 && r.counts().waiters == 2u64
+    let rep = w.cancel(mut s, mut r)?
+    assert rep.cancelled_tokens == 2u64 && rep.woke
+    assert r.counts().waiters == 0u64 && w.state() == waitset.WaitsetState.Idle
+    match w.notify(mut s, mut r)? {
+        .NotArmed => {}
+        _ => assert false,
+    }
+
+    // Not Running: arm fails before touching Realm or scheduler sleep state.
+    match (try w.arm(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.NotRunning,
+    }
+    assert r.counts().waiters == 0u64 && w.state() == waitset.WaitsetState.Idle
+    assert pick_one(mut s)? == a
+
+    // Mid-arm revoked handle rolls back token created for earlier entry.
+    let e4 = r.create_endpoint(actor_a, 1u64)?
+    let recv4 = r.grant(actor_a, e4.handle, actor_a, ipc.Rights.receive_only())?
+    assert r.revoke(actor_a, recv4)? == 1u64
+    w.clear(s)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    w.add(s, recv4, ipc.WaitKind.Receive)?
+    match (try w.arm(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is ipc.Failure.RevokedHandle,
+    }
+    assert r.counts().waiters == 0u64 && w.live_token_count() == 0u64
+    assert w.state() == waitset.WaitsetState.Idle
+    assert s.current() == Option.Some(a)
+    assert s.waiter_count(111u64) == 0u64
+    assert s.audit_ok() && r.audit().count == 0u64
+    s.cancel(a)?
+    assert s.active_count() == 0u64 && s.audit_ok()
+}
+
+test "task cancellation and slot reuse reject stale waitset and clean tokens" {
+    let s = scheduler.Scheduler.new(sched_cfg(1u64))?
+    let r = ipc.Realm.new(realm_cfg(2u64))?
+    let a = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    assert pick_one(mut s)? == a
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let w = waitset.Waitset.new(a, actor_a, 55u64, 1u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 1u64 && s.waiter_count(55u64) == 1u64
+
+    s.cancel(a)?
+    assert !s.is_live(a) && s.active_count() == 0u64
+    assert s.waiter_count(55u64) == 0u64
+    // Scheduler cancellation does not know adapter tokens; notify cleans them.
+    assert r.counts().waiters == 1u64
+    match (try w.notify(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.StaleOwner,
+    }
+    assert r.counts().waiters == 0u64 && w.live_token_count() == 0u64
+    assert w.state() == waitset.WaitsetState.Idle
+
+    let d = s.spawn(0i64)?
+    let actor_d = actor_of(d)
+    assert d.slot == a.slot && d.generation == a.generation + 1u64
+    assert actor_d.raw() != actor_a.raw()
+    assert s.is_live(d) && !s.is_live(a)
+
+    // Old waitset operations stay rejected, and its old actor cannot touch new waits.
+    match (try w.add(s, e1.handle, ipc.WaitKind.Receive)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.StaleOwner,
+    }
+    match (try w.arm(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.StaleOwner,
+    }
+    match (try w.resolve(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.StaleOwner,
+    }
+    let stale_rep = w.cancel(mut s, mut r)?
+    assert stale_rep.cancelled_tokens == 0u64 && !stale_rep.woke
+    assert w.entry_count() == 1u64 && w.live_token_count() == 0u64
+
+    assert pick_one(mut s)? == d
+    let e2 = r.create_endpoint(actor_d, 1u64)?
+    let w2 = waitset.Waitset.new(d, actor_d, 66u64, 1u64)?
+    w2.add(s, e2.handle, ipc.WaitKind.Receive)?
+    match w2.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 1u64 && s.waiter_count(66u64) == 1u64
+    match w.notify(mut s, mut r) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.StaleOwner,
+    }
+    assert r.counts().waiters == 1u64 && w2.live_token_count() == 1u64
+    let rep2 = w2.cancel(mut s, mut r)?
+    assert rep2.cancelled_tokens == 1u64 && rep2.woke
+    assert r.counts().waiters == 0u64 && w2.state() == waitset.WaitsetState.Idle
+    assert pick_one(mut s)? == d
+    match (try w2.resolve(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.NotWoken,
+    }
+    assert s.audit_ok() && r.audit().count == 0u64
+}
+
+test "stale notify after external wake and key reuse preserves other waiter" {
+    let s = scheduler.Scheduler.new(sched_cfg(3u64))?
+    let r = ipc.Realm.new(realm_cfg(4u64))?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let c = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    let actor_c = actor_of(c)
+    assert pick_one(mut s)? == a
+
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let send_c = r.grant(actor_a, e1.handle, actor_c, ipc.Rights.send_only())?
+    let w = waitset.Waitset.new(a, actor_a, 130u64, 1u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert s.waiter_count(130u64) == 1u64
+    assert pick_one(mut s)? == b
+    assert s.wake_one(130u64)? == Option.Some(a)
+    assert s.waiter_count(130u64) == 0u64
+
+    let e2 = r.create_endpoint(actor_b, 1u64)?
+    let w2 = waitset.Waitset.new(b, actor_b, 130u64, 1u64)?
+    w2.add(s, e2.handle, ipc.WaitKind.Receive)?
+    match w2.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert s.waiter_count(130u64) == 1u64
+    assert s.task_state(b) == Option.Some(scheduler.TaskState.Blocked { wait_key: 130u64 })
+    assert pick_one(mut s)? == c
+    r.send(actor_c, send_c, ipc.Payload.single(0x11u64))?
+
+    match (try w.notify(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.WakeupLost,
+    }
+    assert w.state() == waitset.WaitsetState.Idle
+    assert w.live_token_count() == 0u64
+    assert w2.state() == waitset.WaitsetState.Blocked && w2.live_token_count() == 1u64
+    assert r.counts().waiters == 1u64 && s.waiter_count(130u64) == 1u64
+    assert s.task_state(b) == Option.Some(scheduler.TaskState.Blocked { wait_key: 130u64 })
+
+    let rep = w2.cancel(mut s, mut r)?
+    assert rep.cancelled_tokens == 1u64 && rep.woke
+    assert r.counts().waiters == 0u64 && w2.state() == waitset.WaitsetState.Idle
+    assert s.task_state(b) == Option.Some(scheduler.TaskState.Runnable)
+    let msg = r.receive(actor_a, e1.handle)?
+    assert msg.payload.words[0] == 0x11u64
+    assert s.exit_current()? == c
+    assert pick_one(mut s)? == a
+    assert s.exit_current()? == a
+    assert pick_one(mut s)? == b
+    assert s.exit_current()? == b
+    assert s.audit_ok() && r.audit().count == 0u64
+}
+
+test "arm rejects duplicate wait key while another task is blocked" {
+    let s = scheduler.Scheduler.new(sched_cfg(2u64))?
+    let r = ipc.Realm.new(realm_cfg(4u64))?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    assert pick_one(mut s)? == a
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let e2 = r.create_endpoint(actor_b, 1u64)?
+    let w = waitset.Waitset.new(a, actor_a, 140u64, 1u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 1u64 && s.waiter_count(140u64) == 1u64
+    assert pick_one(mut s)? == b
+
+    let w2 = waitset.Waitset.new(b, actor_b, 140u64, 1u64)?
+    w2.add(s, e2.handle, ipc.WaitKind.Receive)?
+    match (try w2.arm(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.WrongOwner,
+    }
+    assert w2.state() == waitset.WaitsetState.Idle && w2.live_token_count() == 0u64
+    assert w2.entry_count() == 1u64
+    match w2.entry(0u64) {
+        .Some(info) => assert !info.token_live && !info.cancelled,
+        .None => assert false,
+    }
+    assert r.counts().waiters == 1u64 && s.waiter_count(140u64) == 1u64
+    assert s.task_state(b) == Option.Some(scheduler.TaskState.Running)
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Blocked { wait_key: 140u64 })
+
+    let rep = w.cancel(mut s, mut r)?
+    assert rep.cancelled_tokens == 1u64 && rep.woke
+    assert r.counts().waiters == 0u64 && w.state() == waitset.WaitsetState.Idle
+    assert s.exit_current()? == b
+    assert pick_one(mut s)? == a
+    assert s.exit_current()? == a
+    assert s.audit_ok() && r.audit().count == 0u64
+}
+
+test "armed init rejects busy and preserves token ownership" {
+    let s = scheduler.Scheduler.new(sched_cfg(1u64))?
+    let r = ipc.Realm.new(realm_cfg(2u64))?
+    let a = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    assert pick_one(mut s)? == a
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let w = waitset.Waitset.new(a, actor_a, 161u64, 1u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 1u64 && w.live_token_count() == 1u64
+
+    match (try w.init(a, actor_a, 162u64, 1u64)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.Busy,
+    }
+    assert w.wait_key() == 161u64 && w.capacity() == 1u64
+    assert w.state() == waitset.WaitsetState.Blocked && w.live_token_count() == 1u64
+    assert w.entry_count() == 1u64
+    assert r.counts().waiters == 1u64 && s.waiter_count(161u64) == 1u64
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Blocked { wait_key: 161u64 })
+
+    let rep = w.cancel(mut s, mut r)?
+    assert rep.cancelled_tokens == 1u64 && rep.woke
+    assert r.counts().waiters == 0u64 && w.state() == waitset.WaitsetState.Idle
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Runnable)
+    w.init(a, actor_a, 163u64, 1u64)?
+    assert w.wait_key() == 163u64 && w.capacity() == 1u64
+    assert w.entry_count() == 0u64 && w.state() == waitset.WaitsetState.Idle
+    s.cancel(a)?
+    assert s.active_count() == 0u64 && s.audit_ok() && r.audit().count == 0u64
+}
+
+test "failed notify WrongOwner keeps blocked obligation and retries after wait-slot reuse" {
+    let s = scheduler.Scheduler.new(sched_cfg(3u64))?
+    let r = ipc.Realm.new(realm_cfg(4u64))?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    assert pick_one(mut s)? == a
+
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let e_b = r.create_endpoint(actor_b, 1u64)?
+    let w = waitset.Waitset.new(a, actor_a, 150u64, 1u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 1u64 && s.waiter_count(150u64) == 1u64
+
+    // A raw competitor blocks on the same key after arm; then the owner is
+    // externally woken and re-blocks on the key, making the competitor older.
+    assert pick_one(mut s)? == b
+    assert s.block_current(150u64)? == b
+    assert s.wake_one(150u64)? == Option.Some(a)
+    assert pick_one(mut s)? == a
+    assert s.block_current(150u64)? == a
+    assert s.waiter_count(150u64) == 2u64
+
+    let p = s.spawn(0i64)?
+    let actor_p = actor_of(p)
+    let send_p = r.grant(actor_a, e1.handle, actor_p, ipc.Rights.send_only())?
+    assert pick_one(mut s)? == p
+    r.send(actor_p, send_p, ipc.Payload.single(0x22u64))?
+    match (try w.notify(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.WrongOwner,
+    }
+    assert w.state() == waitset.WaitsetState.Blocked
+    assert w.live_token_count() == 0u64 && r.counts().waiters == 0u64
+    match w.entry(0u64) {
+        .Some(info) => assert info.cancelled && !info.token_live,
+        .None => assert false,
+    }
+    assert s.waiter_count(150u64) == 1u64
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Blocked { wait_key: 150u64 })
+    assert s.task_state(b) == Option.Some(scheduler.TaskState.Runnable)
+
+    // Cancelled token frees its waiter slot for a new competing wait.
+    let reused_token = token_of(r.wait(actor_b, e_b.handle, ipc.WaitKind.Receive)?)
+    assert r.counts().waiters == 1u64
+    assert r.wait_status(actor_b, reused_token)? == ipc.WaitStatus.Waiting
+
+    match w.notify(mut s, mut r)? {
+        .WokenCancelled { index } => assert index == 0u64,
+        _ => assert false,
+    }
+    assert w.state() == waitset.WaitsetState.Woken
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Runnable)
+    assert s.waiter_count(150u64) == 0u64
+    assert r.counts().waiters == 1u64
+    assert r.wait_status(actor_b, reused_token)? == ipc.WaitStatus.Waiting
+
+    s.cancel(b)?
+    assert s.yield_current()? == p
+    assert pick_one(mut s)? == a
+    match w.resolve(mut s, mut r)? {
+        .Cancelled { index } => assert index == 0u64,
+        _ => assert false,
+    }
+    assert w.state() == waitset.WaitsetState.Idle
+    assert w.live_token_count() == 0u64
+    assert r.counts().waiters == 1u64
+    assert r.wait_status(actor_b, reused_token)? == ipc.WaitStatus.Waiting
+    r.cancel_wait(actor_b, reused_token)?
+    assert r.counts().waiters == 0u64
+    let msg = r.receive(actor_a, e1.handle)?
+    assert msg.payload.words[0] == 0x22u64
+    assert s.exit_current()? == a
+    assert pick_one(mut s)? == p
+    assert s.exit_current()? == p
+    assert s.active_count() == 0u64 && s.audit_ok() && r.audit().count == 0u64
+}
+
+test "failed cancel under waiter exhaustion reclaims slot and retry wakes owner" {
+    let s = scheduler.Scheduler.new(sched_cfg(2u64))?
+    let r = ipc.Realm.new(realm_cfg(1u64))?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    assert pick_one(mut s)? == a
+
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let e_b = r.create_endpoint(actor_b, 1u64)?
+    let w = waitset.Waitset.new(a, actor_a, 151u64, 1u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 1u64 && s.waiter_count(151u64) == 1u64
+
+    assert pick_one(mut s)? == b
+    assert s.block_current(151u64)? == b
+    assert s.wake_one(151u64)? == Option.Some(a)
+    assert pick_one(mut s)? == a
+    assert s.block_current(151u64)? == a
+
+    // Wait table is full: new wait fails until failed wake releases the token.
+    match (try r.wait(actor_b, e_b.handle, ipc.WaitKind.Receive)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is ipc.Failure.WaitLimit,
+    }
+    assert r.counts().waiters == 1u64 && w.live_token_count() == 1u64
+    match (try w.cancel(mut s, mut r)) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err is waitset.WaitsetError.WrongOwner,
+    }
+    assert w.state() == waitset.WaitsetState.Blocked
+    assert w.live_token_count() == 0u64 && r.counts().waiters == 0u64
+    assert s.waiter_count(151u64) == 1u64
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Blocked { wait_key: 151u64 })
+    assert s.task_state(b) == Option.Some(scheduler.TaskState.Runnable)
+
+    let reused_token = token_of(r.wait(actor_b, e_b.handle, ipc.WaitKind.Receive)?)
+    assert r.counts().waiters == 1u64
+    assert r.wait_status(actor_b, reused_token)? == ipc.WaitStatus.Waiting
+
+    let rep = w.cancel(mut s, mut r)?
+    assert rep.cancelled_tokens == 0u64 && rep.woke
+    assert w.state() == waitset.WaitsetState.Idle
+    assert w.live_token_count() == 0u64
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Runnable)
+    assert s.waiter_count(151u64) == 0u64
+    assert r.counts().waiters == 1u64
+    assert r.wait_status(actor_b, reused_token)? == ipc.WaitStatus.Waiting
+    match w.entry(0u64) {
+        .Some(info) => assert !info.token_live && !info.cancelled,
+        .None => assert false,
+    }
+    r.cancel_wait(actor_b, reused_token)?
+    assert r.counts().waiters == 0u64
+    s.cancel(b)?
+    assert pick_one(mut s)? == a
+    assert s.exit_current()? == a
+    assert s.active_count() == 0u64 && s.audit_ok() && r.audit().count == 0u64
+}
+
+test "stale token after endpoint close and waiter slot reuse preserves new waiter" {
+    let s = scheduler.Scheduler.new(sched_cfg(2u64))?
+    let r = ipc.Realm.new(realm_cfg(4u64))?
+    let a = s.spawn(0i64)?
+    let b = s.spawn(0i64)?
+    let actor_a = actor_of(a)
+    let actor_b = actor_of(b)
+    assert pick_one(mut s)? == a
+
+    let e1 = r.create_endpoint(actor_a, 1u64)?
+    let e2 = r.create_endpoint(actor_b, 1u64)?
+    let w = waitset.Waitset.new(a, actor_a, 160u64, 1u64)?
+    w.add(s, e1.handle, ipc.WaitKind.Receive)?
+    match w.arm(mut s, mut r)? {
+        .Blocked => {}
+        .Ready { .. } => assert false,
+    }
+    assert r.counts().waiters == 1u64 && w.live_token_count() == 1u64
+
+    let closed = r.close_endpoint(actor_a, e1.handle)?
+    assert closed.cancelled_waits == 1u64
+    assert r.counts().waiters == 0u64 && w.live_token_count() == 1u64
+    let reused_token = token_of(r.wait(actor_b, e2.handle, ipc.WaitKind.Receive)?)
+    assert r.counts().waiters == 1u64
+    assert r.wait_status(actor_b, reused_token)? == ipc.WaitStatus.Waiting
+
+    match w.notify(mut s, mut r)? {
+        .WokenCancelled { index } => assert index == 0u64,
+        _ => assert false,
+    }
+    assert w.state() == waitset.WaitsetState.Woken
+    assert w.live_token_count() == 0u64
+    assert s.task_state(a) == Option.Some(scheduler.TaskState.Runnable)
+    assert s.waiter_count(160u64) == 0u64
+    assert r.counts().waiters == 1u64
+    assert r.wait_status(actor_b, reused_token)? == ipc.WaitStatus.Waiting
+
+    s.cancel(b)?
+    assert pick_one(mut s)? == a
+    match w.resolve(mut s, mut r)? {
+        .Cancelled { index } => assert index == 0u64,
+        _ => assert false,
+    }
+    assert w.state() == waitset.WaitsetState.Idle && w.live_token_count() == 0u64
+    assert r.counts().waiters == 1u64
+    assert r.wait_status(actor_b, reused_token)? == ipc.WaitStatus.Waiting
+    r.cancel_wait(actor_b, reused_token)?
+    assert r.counts().waiters == 0u64
+    assert s.exit_current()? == a
+    assert s.active_count() == 0u64 && s.audit_ok() && r.audit().count == 0u64
+}

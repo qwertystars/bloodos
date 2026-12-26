@@ -1,0 +1,268 @@
+{
+  "checker_order_regression": {
+    "cause": "lane-local check_gated.py compared sorted blood test --list output to declaration order",
+    "first_failure": "evidence/gated/repro1/status.txt earliest_failure_step=test-list-criteria",
+    "fix": "exact identity-set comparison with uniqueness; sorted and declaration order accepted, missing/extra/duplicate rejected",
+    "tests": "tests/test_ready.py::test_checker_order_regression"
+  },
+  "exact_dependencies": {
+    "ipc.blood": "components/ipc/ipc.blood",
+    "scheduler.blood": "components/scheduler/scheduler.blood"
+  },
+  "failure_classification": {
+    "recoverable": {
+      "cause": "Scheduler.wake_one returns a competing older waiter on the shared key or public WrongOwner guard; owner remains Blocked on the key, so the wake obligation is recoverable once the competitor is gone",
+      "error": "WrongOwner",
+      "invariant": "failed notify/cancel releases realm tokens, keeps waitset Blocked and owner wake obligation, retry notify/cancel wakes owner, and reused waiter slots/generations are preserved",
+      "scenarios": [
+        "failed_notify_wrong_owner_slot_reuse",
+        "failed_cancel_wrong_owner_exhaustion_reclaim"
+      ]
+    },
+    "synthetic_fixture_note": "scripts/regressions.py restores scheduler.next_order in two recoverable-wake regression fixtures only; real terminal CounterOverflow is classified separately above and gates never reset private scheduler state",
+    "terminal": {
+      "cause": "Scheduler order counter is at U64_MAX; order_can_advance can never become true again through public scheduler APIs. No waitset-only source repair exists; the frozen fix regression's next_order restore is a synthetic non-public fixture, not terminal recovery",
+      "error": "SchedulerError.CounterOverflow",
+      "invariant": "waitset conserves tokens (0 live, 0 realm waiters), keeps Blocked and the wake obligation truthfully, but retry notify/cancel cannot wake the owner",
+      "scenarios": [
+        "terminal_scheduler_order_exhaustion"
+      ]
+    }
+  },
+  "negative_controls": [
+    "PASS clean_stage_audit errors=[]",
+    "PASS missing_tests_rejected balanced=True errors=[\"test_discovery: count=12 expected=13 missing=['bounded config, entry capacity, snapshots, clear and init'] extra=[] order_match=False\"]",
+    "PASS stale_dependency_rejected errors=['stale_dependency: scheduler.blood differs from published components/scheduler/scheduler.blood']",
+    "PASS staged_source_drift_rejected errors=['source_drift: waitset.blood differs from lane source']",
+    "PASS reviewed_source_drift_rejected errors=['reviewed_identity: waitset.blood sha256 73e92533bcfb93f03c7637984e5872a041c28da6d6f6d10ba4b1bc57e5a1cd4a != 539ee67eb5edbbf1a67b6d1d2bb8dad416a105cd821f193ddf6199556d6cb340']",
+    "PASS stale_dependency_metadata_rejected errors=[\"stage_json_dependency_set: {'ipc.blood': 'components/ipc/ipc.blood', 'scheduler.blood': 'components/scheduler/scheduler.blood', 'scheduler_guest.blood': 'boot/task-guest-v1/overlay/guest/source/guest/scheduler_guest.blood'} != {'scheduler.blood': 'components/scheduler/scheduler.blood', 'ipc.blood': 'components/ipc/ipc.blood'}\"]",
+    "PASS multi_failure_direct_try_rejected errors=['multi_failure_direct_try:demo.blood:run']"
+  ],
+  "published_inputs": {
+    "boot/task-guest-v1/tools/blood_model.py": "5694aa08350846cc4f521cc9123ed2a133d60654e671efc96ac96b5a913f753f",
+    "components/ipc/ipc.blood": "a36f1a1c9aad3e808d48bde1d207d51c1bde9ad0533f965e9b4231ea1569a022",
+    "components/scheduler/scheduler.blood": "4b8a60e0eb0894aac9d87e2c6945ff759ed91c27861ed7dbacdadde50e9005ef"
+  },
+  "reviewed_identity": {
+    "blood-lint.json": "03cca215e8ce26c60ee33d4105cbe6fb9f88e47dacc3d64033a74702eafc073f",
+    "demo.blood": "5dd532df1f1b5f3429efaf30e96a6ce2d6922b87b5f232b8225c8889405a32fa",
+    "package.blood": "d68b04c56e109cb9af4ba676e10167b467fb00f11cd21cec8287ae0cac38ef49",
+    "waitset.blood": "539ee67eb5edbbf1a67b6d1d2bb8dad416a105cd821f193ddf6199556d6cb340",
+    "waitset_tests.blood": "c70205f1548273ba31d727320cd83a7e4c7f4f4cce7dec63a97deb913856a65b"
+  },
+  "schema": 1,
+  "stage_files": [
+    "MANIFEST.sha256",
+    "blood-lint.json",
+    "demo.blood",
+    "ipc.blood",
+    "package.blood",
+    "scheduler.blood",
+    "stage.json",
+    "waitset.blood",
+    "waitset_tests.blood"
+  ],
+  "test_discovery": {
+    "core_test_declarations": 0,
+    "count": 13,
+    "file": "waitset_tests.blood",
+    "names": [
+      "bounded config, entry capacity, snapshots, clear and init",
+      "readiness-before-block picks lowest ready index and cancels earlier tokens",
+      "blocked wait uses serialized notify and deterministic resolve winner",
+      "explicit cancellation cancels tokens wakes owner and prevents dispatch",
+      "revocation wakes blocked owner and deterministically reports cancellation or ready winner",
+      "rollback on waitset and realm waiter capacity exhaustion and revoked handle",
+      "task cancellation and slot reuse reject stale waitset and clean tokens",
+      "stale notify after external wake and key reuse preserves other waiter",
+      "arm rejects duplicate wait key while another task is blocked",
+      "armed init rejects busy and preserves token ownership",
+      "failed notify WrongOwner keeps blocked obligation and retries after wait-slot reuse",
+      "failed cancel under waiter exhaustion reclaims slot and retry wakes owner",
+      "stale token after endpoint close and waiter slot reuse preserves new waiter"
+    ]
+  },
+  "type": "verification_ipc_waitset_invariants",
+  "wake_obligation_checks": [
+    {
+      "detail": "",
+      "name": "arm_body_present",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "init_body_present",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "notify_body_present",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "resolve_body_present",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "cancel_body_present",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "release_blocked_tokens_present",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "owner_blocked_on_key_present",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "init_busy_guard",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "init_busy_failure",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "init_busy_pre_mutation",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "arm_key_uniqueness_guard",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "arm_key_collision_wrongowner",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "arm_key_guard_before_tokens_and_block",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "arm_failure_rollback",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "owner_blocked_reads_task_state",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "owner_blocked_matches_blocked",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "owner_blocked_matches_key",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "release_blocked_cancels_tokens",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "release_blocked_clears_live",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "release_blocked_marks_cancelled",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "release_blocked_keeps_state",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "notify_owner_blocked_guard",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "notify_guard_before_wakeup_lost",
+      "pass": true
+    },
+    {
+      "detail": "7",
+      "name": "notify_wake_failure_releases_to_blocked",
+      "pass": true
+    },
+    {
+      "detail": "6",
+      "name": "notify_cleanup_only_stale_or_unblocked",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "notify_wake_paths_present",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "notify_never_resets_idle",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "resolve_defensive_cancel",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "resolve_releases_tokens",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "resolve_single_idle_transition",
+      "pass": true
+    },
+    {
+      "detail": "3",
+      "name": "cancel_wake_failure_releases_to_blocked",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "cancel_single_idle_transition",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "cancel_releases_tokens",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "cancel_wake_only_when_owner_blocked_on_key",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "source_does_not_touch_private_scheduler_order",
+      "pass": true
+    },
+    {
+      "detail": "",
+      "name": "source_no_guest_shim_dependency",
+      "pass": true
+    }
+  ]
+}

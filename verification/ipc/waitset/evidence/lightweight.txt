@@ -1,0 +1,118 @@
+verification/ipc/waitset lightweight verification: PASS
+PASS pins_check pins: PASS read_only=3 lane_sources=5
+PASS stage_verify stage: PASS files=7 manifest=6c9d8ceac730
+PASS reviewed_source_identity []
+PASS clean_stage_invariants []
+PASS check_stage_cli stage-audit: PASS dependencies=['ipc.blood', 'scheduler.blood'] tests=13 wake_checks=36
+PASS stage_matches_waitset.blood
+PASS stage_matches_waitset_tests.blood
+PASS stage_matches_demo.blood
+PASS stage_matches_package.blood
+PASS stage_matches_blood-lint.json
+PASS stage_dependency_matches_scheduler.blood
+PASS stage_dependency_matches_ipc.blood
+PASS source_traces source traces: PASS traces=4
+  failed_notify_wrong_owner_slot_reuse steps=17 sha=2204939c43e4
+  failed_cancel_wrong_owner_exhaustion_reclaim steps=14 sha=f43381828063
+  closed_endpoint_cancelled_token
+PASS trace_summary_status
+PASS trace_count 4
+PASS trace_scenarios ['failed_notify_wrong_owner_slot_reuse', 'failed_cancel_wrong_owner_exhaustion_reclaim', 'closed_endpoint_cancelled_token_slot_reuse', 'terminal_scheduler_order_exhaustion']
+PASS trace_hash_failed_notify_wrong_owner_slot_reuse
+PASS trace_pass_failed_notify_wrong_owner_slot_reuse
+PASS trace_conservation_failed_notify_wrong_owner_slot_reuse
+PASS trace_links_failed_notify_wrong_owner_slot_reuse
+PASS trace_hash_failed_cancel_wrong_owner_exhaustion_reclaim
+PASS trace_pass_failed_cancel_wrong_owner_exhaustion_reclaim
+PASS trace_conservation_failed_cancel_wrong_owner_exhaustion_reclaim
+PASS trace_links_failed_cancel_wrong_owner_exhaustion_reclaim
+PASS trace_hash_closed_endpoint_cancelled_token_slot_reuse
+PASS trace_pass_closed_endpoint_cancelled_token_slot_reuse
+PASS trace_conservation_closed_endpoint_cancelled_token_slot_reuse
+PASS trace_links_closed_endpoint_cancelled_token_slot_reuse
+PASS trace_hash_terminal_scheduler_order_exhaustion
+PASS trace_pass_terminal_scheduler_order_exhaustion
+PASS trace_conservation_terminal_scheduler_order_exhaustion
+PASS trace_links_terminal_scheduler_order_exhaustion
+PASS terminal_exhaustion_classified
+PASS recoverable_wrong_owner_classified
+PASS historical_failures on: state=Idle
+
+model: corrected
+PASS failed_notify_wrong_owner_slot_reuse
+PASS failed_cancel_wrong_owner_exhaustion_reclaim
+PASS terminal_scheduler_order_exhaustion
+
+result: PASS preserved_failures=6
+PASS earliest_six_failures 6
+PASS earliest_baseline_notify_token_leak
+PASS earliest_review_notify_dropped_obligation
+PASS corrected_new_scenarios_pass
+PASS corrected_three_pass
+PASS regressions_baseline_exit 1
+PASS regressions_baseline_failures ['armed_reinit_busy_no_token_leak', 'duplicate_wait_key_rejected_at_arm', 'failed_cancel_wake_no_leak_retains_wake', 'failed_notify_wake_no_leak_retains_wake', 'stale_notify_after_external_wake_key_reuse']
+PASS regressions_review-patch_exit 1
+PASS regressions_review-patch_failures ['failed_cancel_wake_no_leak_retains_wake', 'failed_notify_wake_no_leak_retains_wake']
+PASS regressions_corrected_exit 0
+PASS regressions_corrected_failures []
+PASS oracle_check oracle: PASS scenarios=7 assertions=209 events=76 explore_sequences=85 explore_assertions=2107
+PASS oracle_status
+PASS oracle_sees_reviewed_source
+PASS oracle_seven_scenarios
+PASS oracle_bounded_sweep seq=85 len=3
+PASS oracle_exact_published_inputs ['boot/task-guest-v1/tools/blood_model.py', 'components/ipc/ipc.blood', 'components/scheduler/scheduler.blood']
+PASS gated_evidence_binding []
+PASS negative_control_baseline_clean_stage []
+PASS negative_control_missing_tests_rejected ['source_drift: waitset_tests.blood differs from lane source', "test_discovery: count=12 expected=13 missing=['bounded config, entry capacity, snapshots, clear
+PASS negative_control_stale_dependency_rejected ['stale_dependency: scheduler.blood differs from published components/scheduler/scheduler.blood']
+PASS negative_control_staged_source_drift_rejected ['source_drift: waitset.blood differs from lane source']
+PASS negative_control_reviewed_source_drift_rejected ['reviewed_identity: waitset.blood sha256 73e92533bcfb93f03c7637984e5872a041c28da6d6f6d10ba4b1bc57e5a1cd4a != 539ee67eb5edbbf1a67b6d1d2bb8dad416a105cd821f193ddf
+PASS negative_control_stale_dependency_metadata_rejected ["stage_json_dependency_set: {'ipc.blood': 'components/ipc/ipc.blood', 'scheduler.blood': 'components/scheduler/scheduler.blood', 'scheduler_guest.blood': 'boot
+PASS negative_control_multi_failure_direct_try_rejected ['source_drift: demo.blood differs from lane source', 'demo_main_missing_run', 'multi_failure_direct_try:demo.blood:run']
+PASS portable_clean_copy_make_pins.py pins: PASS read_only=3 lane_sources=5
+PASS portable_clean_copy_stage.py stage: PASS files=7 manifest=6c9d8ceac730
+PASS portable_clean_copy_check_stage.py stage-audit: PASS dependencies=['ipc.blood', 'scheduler.blood'] tests=13 wake_checks=36
+PASS portable_clean_copy_source_traces.py led_cancel_wrong_owner_exhaustion_reclaim steps=14 sha=f43381828063
+  closed_endpoint_cancelled_token_slot_reuse steps=8 sha=80f474e10cc8
+  terminal_scheduler_order_exhaustion steps=8 sha=d93f19696b48
+PASS portable_clean_copy_historical_failures.py on: state=Idle
+
+model: corrected
+PASS failed_notify_wrong_owner_slot_reuse
+PASS failed_cancel_wrong_owner_exhaustion_reclaim
+PASS terminal_scheduler_order_exhaustion
+
+result: PASS preserved_failures=6
+PASS portable_clean_copy_oracle.py oracle: PASS scenarios=7 assertions=209 events=76 explore_sequences=85 explore_assertions=2107
+PASS portable_clean_copy_regressions.py key_reuse
+PASS failed_notify_wake_no_leak_retains_wake
+PASS failed_cancel_wake_no_leak_retains_wake
+PASS duplicate_wait_key_rejected_at_arm
+PASS armed_reinit_busy_no_token_leak
+result: PASS failures=0
+PASS portable_clean_copy_-m obligation_invariants_pass (test_ready.WaitsetReadyTests.test_wake_obligation_invariants_pass) ... ok
+
+----------------------------------------------------------------------
+Ran 32 tests in 0.833s
+
+OK
+PASS portability_clean_copy PASS clean_copy make_pins.py rc=0
+PASS portability_clean_copy PASS clean_copy stage.py rc=0
+PASS portability_clean_copy PASS clean_copy check_stage.py rc=0
+PASS portability_clean_copy PASS clean_copy source_traces.py rc=0
+PASS portability_clean_copy PASS clean_copy historical_failures.py rc=0
+PASS portability_clean_copy PASS clean_copy oracle.py rc=0
+PASS portability_clean_copy PASS clean_copy regressions.py rc=0
+PASS portability_clean_copy PASS clean_copy -m rc=0
+PASS unit_tests ndencies_and_manifest) ... ok
+test_wake_obligation_invariants_pass (test_ready.WaitsetReadyTests.test_wake_obligation_invariants_pass) ... ok
+
+----------------------------------------------------------------------
+Ran 32 tests in 0.760s
+
+OK
+PASS unit_tests_ok
+PASS no_generated_clutter_or_temp
+PASS privacy_scan
+
+checks: 80 PASS / 0 FAIL

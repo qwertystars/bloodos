@@ -1,0 +1,363 @@
+{
+  "name": "closed_endpoint_cancelled_token_slot_reuse",
+  "status": "PASS",
+  "step_count": 8,
+  "steps": [
+    {
+      "invariants": {
+        "released_tokens_not_live": true,
+        "token_conservation": true
+      },
+      "op": "Waitset.arm",
+      "outcome": "('Blocked', None)",
+      "realm": {
+        "endpoints": 2,
+        "handles": 2,
+        "messages": 0,
+        "waiters": 1,
+        "words": 0
+      },
+      "realm_waiting_tokens": [
+        [
+          1,
+          1
+        ]
+      ],
+      "scheduler": {
+        "current": null,
+        "task_states": {
+          "1:1": {
+            "state": "Blocked",
+            "wait_key": 160
+          },
+          "2:1": {
+            "state": "Runnable"
+          }
+        }
+      },
+      "seq": 1,
+      "source_links": [
+        "verification/ipc/waitset/waitset.blood:Waitset.arm@L371",
+        "components/scheduler/scheduler.blood:Scheduler.block_current@L429",
+        "components/ipc/ipc.blood:Realm.wait@L737"
+      ],
+      "waitset": {
+        "entries": [
+          {
+            "cancelled": false,
+            "index": 0,
+            "token": [
+              1,
+              1
+            ],
+            "token_live": true
+          }
+        ],
+        "live_token_count": 1,
+        "state": "Blocked"
+      }
+    },
+    {
+      "invariants": {
+        "released_tokens_not_live": true,
+        "token_conservation": true,
+        "unobserved_cancel": true
+      },
+      "op": "Realm.close_endpoint",
+      "outcome": "cancelled_waits=1",
+      "realm": {
+        "endpoints": 1,
+        "handles": 1,
+        "messages": 0,
+        "waiters": 0,
+        "words": 0
+      },
+      "realm_waiting_tokens": [],
+      "scheduler": {
+        "current": null,
+        "task_states": {
+          "1:1": {
+            "state": "Blocked",
+            "wait_key": 160
+          },
+          "2:1": {
+            "state": "Runnable"
+          }
+        }
+      },
+      "seq": 2,
+      "source_links": [
+        "components/ipc/ipc.blood:Realm.close_endpoint@L846,cancel_dead_waits@L1283"
+      ],
+      "waitset": {
+        "entries": [
+          {
+            "cancelled": false,
+            "index": 0,
+            "token": [
+              1,
+              1
+            ],
+            "token_live": true
+          }
+        ],
+        "live_token_count": 1,
+        "state": "Blocked"
+      }
+    },
+    {
+      "invariants": {},
+      "op": "Realm.wait",
+      "outcome": "Waiting",
+      "realm": {
+        "endpoints": 1,
+        "handles": 1,
+        "messages": 0,
+        "waiters": 1,
+        "words": 0
+      },
+      "scheduler": {
+        "current": null,
+        "task_states": {
+          "1:1": {
+            "state": "Blocked",
+            "wait_key": 160
+          },
+          "2:1": {
+            "state": "Runnable"
+          }
+        }
+      },
+      "seq": 3,
+      "source_links": [
+        "components/ipc/ipc.blood:Realm.wait@L737"
+      ]
+    },
+    {
+      "invariants": {
+        "released_tokens_not_live": true,
+        "reused_token": [
+          1,
+          2
+        ],
+        "token_conservation": true
+      },
+      "op": "invariant.slot_reused",
+      "outcome": "new generation Waiting",
+      "realm": {
+        "endpoints": 1,
+        "handles": 1,
+        "messages": 0,
+        "waiters": 1,
+        "words": 0
+      },
+      "realm_waiting_tokens": [
+        [
+          1,
+          2
+        ]
+      ],
+      "scheduler": {
+        "current": null,
+        "task_states": {
+          "1:1": {
+            "state": "Blocked",
+            "wait_key": 160
+          },
+          "2:1": {
+            "state": "Runnable"
+          }
+        }
+      },
+      "seq": 4,
+      "source_links": [
+        "components/ipc/ipc.blood:Realm.wait@L737,find_reusable_wait@L1109"
+      ],
+      "waitset": {
+        "entries": [
+          {
+            "cancelled": false,
+            "index": 0,
+            "token": [
+              1,
+              1
+            ],
+            "token_live": true
+          }
+        ],
+        "live_token_count": 1,
+        "state": "Blocked"
+      }
+    },
+    {
+      "invariants": {
+        "released_tokens_not_live": true,
+        "token_conservation": true
+      },
+      "op": "Waitset.notify",
+      "outcome": "('WokenCancelled', 0)",
+      "realm": {
+        "endpoints": 1,
+        "handles": 1,
+        "messages": 0,
+        "waiters": 1,
+        "words": 0
+      },
+      "realm_waiting_tokens": [
+        [
+          1,
+          2
+        ]
+      ],
+      "scheduler": {
+        "current": null,
+        "task_states": {
+          "1:1": {
+            "state": "Runnable"
+          },
+          "2:1": {
+            "state": "Runnable"
+          }
+        }
+      },
+      "seq": 5,
+      "source_links": [
+        "verification/ipc/waitset/waitset.blood:Waitset.notify@L447",
+        "components/scheduler/scheduler.blood:Scheduler.wake_one@L452",
+        "components/ipc/ipc.blood:Realm.wait_status@L777,Realm.cancel_wait@L818"
+      ],
+      "waitset": {
+        "entries": [
+          {
+            "cancelled": true,
+            "index": 0,
+            "token": [
+              1,
+              1
+            ],
+            "token_live": false
+          }
+        ],
+        "live_token_count": 0,
+        "state": "Woken"
+      }
+    },
+    {
+      "invariants": {
+        "released_tokens_not_live": true,
+        "token_conservation": true
+      },
+      "op": "Waitset.resolve",
+      "outcome": "('Cancelled', 0)",
+      "realm": {
+        "endpoints": 1,
+        "handles": 1,
+        "messages": 0,
+        "waiters": 1,
+        "words": 0
+      },
+      "realm_waiting_tokens": [
+        [
+          1,
+          2
+        ]
+      ],
+      "scheduler": {
+        "current": [
+          0,
+          1
+        ],
+        "task_states": {
+          "1:1": {
+            "state": "Running"
+          }
+        }
+      },
+      "seq": 6,
+      "source_links": [
+        "verification/ipc/waitset/waitset.blood:Waitset.resolve@L590",
+        "components/ipc/ipc.blood:Realm.wait_status@L777,Realm.cancel_wait@L818"
+      ],
+      "waitset": {
+        "entries": [
+          {
+            "cancelled": false,
+            "index": 0,
+            "token": [
+              1,
+              1
+            ],
+            "token_live": false
+          }
+        ],
+        "live_token_count": 0,
+        "state": "Idle"
+      }
+    },
+    {
+      "invariants": {},
+      "op": "Realm.cancel_wait",
+      "outcome": "Ok",
+      "realm": {
+        "endpoints": 1,
+        "handles": 1,
+        "messages": 0,
+        "waiters": 0,
+        "words": 0
+      },
+      "scheduler": {
+        "current": [
+          0,
+          1
+        ],
+        "task_states": {
+          "1:1": {
+            "state": "Running"
+          }
+        }
+      },
+      "seq": 7,
+      "source_links": [
+        "components/ipc/ipc.blood:Realm.cancel_wait@L818"
+      ]
+    },
+    {
+      "invariants": {
+        "final": true,
+        "released_tokens_not_live": true,
+        "token_conservation": true
+      },
+      "op": "audit",
+      "outcome": "PASS",
+      "realm": {
+        "endpoints": 1,
+        "handles": 1,
+        "messages": 0,
+        "waiters": 0,
+        "words": 0
+      },
+      "realm_waiting_tokens": [],
+      "scheduler": {
+        "current": null,
+        "task_states": {}
+      },
+      "seq": 8,
+      "source_links": [],
+      "waitset": {
+        "entries": [
+          {
+            "cancelled": false,
+            "index": 0,
+            "token": [
+              1,
+              1
+            ],
+            "token_live": false
+          }
+        ],
+        "live_token_count": 0,
+        "state": "Idle"
+      }
+    }
+  ]
+}

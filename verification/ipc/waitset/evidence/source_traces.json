@@ -1,0 +1,88 @@
+{
+  "findings": [
+    "failed notify/cancel with public WrongOwner releases realm tokens and retains Blocked + owner wake obligation; retry notify/cancel wakes owner and preserves reused waiter tokens",
+    "realm waiter slot reuse under exhaustion/cancellation does not let old cancelled waitset tokens cancel or leak new generation waiters",
+    "real Scheduler CounterOverflow is terminal for wake operations; retry cannot wake the owner, but waitset leaves no live tokens and retains the blocked obligation"
+  ],
+  "non_claims": [
+    "no Blood compiler/check/lint/VM/native execution in this pass",
+    "not QEMU, booted-OS, kernel enforcement, concurrency, security, or release evidence",
+    "lightweight mirror is not a substitute for staged native Blood regressions"
+  ],
+  "schema": 1,
+  "scope": "lightweight source-linked traces over published scheduler/IPC model; not Blood execution; native regressions staged in waitset_tests.blood",
+  "source_functions": {
+    "ipc": {
+      "Realm.cancel_wait": 818,
+      "Realm.close_endpoint": 846,
+      "Realm.receive": 706,
+      "Realm.revoke": 619,
+      "Realm.send": 652,
+      "Realm.wait": 737,
+      "Realm.wait_status": 777,
+      "cancel_dead_waits": 1283,
+      "find_reusable_wait": 1109
+    },
+    "scheduler": {
+      "Scheduler.block_current": 429,
+      "Scheduler.cancel": 491,
+      "Scheduler.exit_current": 509,
+      "Scheduler.pick_next": 248,
+      "Scheduler.spawn": 216,
+      "Scheduler.task_state": 594,
+      "Scheduler.waiter_count": 568,
+      "Scheduler.wake_one": 452,
+      "Scheduler.yield_current": 408,
+      "order_can_advance": 708
+    },
+    "waitset": {
+      "Waitset.arm": 371,
+      "Waitset.cancel": 684,
+      "Waitset.notify": 447,
+      "Waitset.resolve": 590,
+      "cancel_token": 300,
+      "cleanup_stale": 332,
+      "owner_blocked_on_key": 144,
+      "release_blocked_tokens": 343,
+      "release_live_tokens": 307
+    }
+  },
+  "sources": {
+    "boot/task-guest-v1/tools/blood_model.py": "5694aa08350846cc4f521cc9123ed2a133d60654e671efc96ac96b5a913f753f",
+    "components/ipc/ipc.blood": "a36f1a1c9aad3e808d48bde1d207d51c1bde9ad0533f965e9b4231ea1569a022",
+    "components/scheduler/scheduler.blood": "4b8a60e0eb0894aac9d87e2c6945ff759ed91c27861ed7dbacdadde50e9005ef",
+    "waitset.blood": "539ee67eb5edbbf1a67b6d1d2bb8dad416a105cd821f193ddf6199556d6cb340"
+  },
+  "status": "PASS",
+  "traces": [
+    {
+      "file": "evidence/traces/failed_notify_wrong_owner_slot_reuse.json",
+      "name": "failed_notify_wrong_owner_slot_reuse",
+      "sha256": "2204939c43e47c7eced49fbcef635c2fe563d415ced9da0f0684afd269a375ec",
+      "status": "PASS",
+      "step_count": 17
+    },
+    {
+      "file": "evidence/traces/failed_cancel_wrong_owner_exhaustion_reclaim.json",
+      "name": "failed_cancel_wrong_owner_exhaustion_reclaim",
+      "sha256": "f43381828063471dd2402e78a419e285a5693271b82757970028b30806a6af8e",
+      "status": "PASS",
+      "step_count": 14
+    },
+    {
+      "file": "evidence/traces/closed_endpoint_cancelled_token_slot_reuse.json",
+      "name": "closed_endpoint_cancelled_token_slot_reuse",
+      "sha256": "80f474e10cc835cd825f57490233dac4b7d7f68063877b3e66f05abc60107320",
+      "status": "PASS",
+      "step_count": 8
+    },
+    {
+      "file": "evidence/traces/terminal_scheduler_order_exhaustion.json",
+      "name": "terminal_scheduler_order_exhaustion",
+      "sha256": "d93f19696b480729308c0bc7daf9e16dd30372fa59cd9a851aa37defdd52fcb4",
+      "status": "PASS",
+      "step_count": 8
+    }
+  ],
+  "type": "team_waitset_ready_source_linked_traces"
+}

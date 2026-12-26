@@ -1,0 +1,734 @@
+/// Reusable bounded multi-endpoint wait-set adapter over the published
+/// `components/scheduler` and `components/ipc` APIs.
+///
+/// One `Waitset` belongs to one scheduler task (`owner`) and its authenticated
+/// IPC actor (`actor`). It holds a fixed table of configured endpoint
+/// subscriptions and registers at most one passive IPC wait token per entry
+/// while armed. It never allocates, never uses `std`, and never consumes or
+/// delivers messages: readiness is advisory and the actual send/receive remains
+/// authoritative in `ipc.Realm`.
+///
+/// Explicit serialized assumptions (caller/kernel owner must enforce):
+/// 1. Every `ipc.Realm` and `scheduler.Scheduler` call is serialized; no task
+///    runs concurrently and no event interleaves inside one adapter call.
+/// 2. The waitset's `wait_key` is unique among currently blocked tasks. `arm`
+///    registers all IPC tokens and blocks the owner in one serialized step; a
+///    producer mutates the realm and calls `notify` in one serialized step.
+///    Under these assumptions a readiness change cannot occur between token
+///    registration and `block_current`, and a ready/cancelled entry cannot be
+///    missed between `notify` and `resolve`.
+/// 3. The owner is the Running task when `arm`/`resolve` are called; a producer
+///    may call `notify` while the owner is Blocked. Stale owner handles
+///    (cancelled task or reused slot/generation) are rejected and their tokens
+///    are released.
+/// 4. `handle`/`kind` entries are caller-configured; duplicate handles are
+///    permitted and deterministic winner order is lowest configured entry
+///    index (0-based), never readiness time.
+namespace waitset;
+
+/// Compiled maximum entries in one wait set.
+pub const MAX_WAITS: u64 = 8u64;
+
+/// Typed adapter refusals. Underlying scheduler/IPC failures propagate through
+/// the `fails` sets of the mutating operations.
+@derive(Eq, Show, Copy)
+pub enum WaitsetError {
+    InvalidConfig,
+    CapacityExhausted,
+    Busy,
+    Empty,
+    StaleOwner,
+    NotRunning,
+    WrongOwner,
+    NotWoken,
+    WakeupLost,
+}
+
+/// Lifecycle of the wait set. `Woken` means `notify` observed an actionable
+/// entry and woke the owner; the owner must still call `resolve` while Running.
+@derive(Eq, Show, Copy)
+pub enum WaitsetState {
+    Idle,
+    Blocked,
+    Woken,
+}
+
+/// Result of `arm`: an already-ready entry chosen without blocking, or the
+/// owner was blocked on the waitset wait key with all entries registered.
+@derive(Eq, Show, Copy)
+pub enum ArmOutcome {
+    Ready { index: u64 },
+    Blocked,
+}
+
+/// Result of `notify` by a producer after a serialized realm change.
+@derive(Eq, Show, Copy)
+pub enum NotifyOutcome {
+    NotArmed,
+    NotReady,
+    AlreadyWoken,
+    Woken { index: u64 },
+    WokenCancelled { index: u64 },
+}
+
+/// Result of `resolve` by the woken owner. No result consumes a message.
+@derive(Eq, Show, Copy)
+pub enum Resolution {
+    Winner { index: u64 },
+    Cancelled { index: u64 },
+    Retry,
+}
+
+/// Result of explicit cancellation. `tokens` counts active tokens cancelled;
+/// `woke` records whether the blocked owner was moved to Runnable.
+@derive(Eq, Show, Copy)
+pub struct CancelReport {
+    pub cancelled_tokens: u64,
+    pub woke: bool,
+}
+
+/// Read-only snapshot of one configured entry.
+@derive(Eq, Show, Copy)
+pub struct EntryInfo {
+    pub present: bool,
+    pub handle: ipc.HandleId,
+    pub kind: ipc.WaitKind,
+    pub token_live: bool,
+    pub cancelled: bool,
+}
+
+@derive(Copy)
+priv struct WaitEntry {
+    present: bool,
+    handle: ipc.HandleId,
+    kind: ipc.WaitKind,
+    token: ipc.WaitToken,
+    token_live: bool,
+    cancelled: bool,
+}
+
+/// Caller-owned bounded wait set. Keep one value per task; no heap or hidden
+/// global state exists.
+pub struct Waitset {
+    priv owner: scheduler.TaskId,
+    priv actor: ipc.TaskId,
+    priv wait_key: u64,
+    priv capacity: u64,
+    priv entries: [WaitEntry; 8],
+    priv count: u64,
+    priv state: WaitsetState,
+}
+
+priv fn empty_entry() -> WaitEntry {
+    WaitEntry {
+        present: false,
+        handle: ipc.HandleId.from_parts(0u64, 0u64),
+        kind: ipc.WaitKind.Receive,
+        token: ipc.WaitToken.from_parts(0u64, 0u64),
+        token_live: false,
+        cancelled: false,
+    }
+}
+
+priv fn valid_config(owner: scheduler.TaskId, actor: ipc.TaskId, capacity: u64) -> bool {
+    capacity >= 1u64 && capacity <= MAX_WAITS
+        && owner.slot < scheduler.MAX_TASKS
+        && owner.generation != 0u64
+        && actor.raw() != 0u64
+}
+
+priv fn same_task(a: scheduler.TaskId, b: scheduler.TaskId) -> bool {
+    a.slot == b.slot && a.generation == b.generation
+}
+
+priv fn owner_blocked_on_key(s: scheduler.Scheduler, w: Waitset) -> bool {
+    match s.task_state(w.owner) {
+        .Some(state) => match state {
+            .Blocked { wait_key } => wait_key == w.wait_key,
+            _ => false,
+        },
+        .None => false,
+    }
+}
+
+/// Construct a validated empty wait set for `owner`/`actor`.
+pub fn Waitset.new(
+    owner: scheduler.TaskId,
+    actor: ipc.TaskId,
+    wait_key: u64,
+    capacity: u64,
+) -> Waitset fails { WaitsetError } {
+    if !valid_config(owner, actor, capacity) {
+        fail WaitsetError.InvalidConfig
+    }
+    Waitset {
+        owner: owner,
+        actor: actor,
+        wait_key: wait_key,
+        capacity: capacity,
+        entries: [empty_entry(); 8],
+        count: 0u64,
+        state: WaitsetState.Idle,
+    }
+}
+
+/// In-place initialization for fixed guest storage (mirrors the published
+/// `Realm.init_guest`/`Scheduler.init_guest` storage pattern).
+pub fn Waitset.init(
+    mut w: Waitset,
+    owner: scheduler.TaskId,
+    actor: ipc.TaskId,
+    wait_key: u64,
+    capacity: u64,
+) -> () fails { WaitsetError } {
+    if !(w.state is WaitsetState.Idle) {
+        fail WaitsetError.Busy
+    }
+    if !valid_config(owner, actor, capacity) {
+        fail WaitsetError.InvalidConfig
+    }
+    w.owner = owner
+    w.actor = actor
+    w.wait_key = wait_key
+    w.capacity = capacity
+    w.count = 0u64
+    w.state = WaitsetState.Idle
+    let i = 0u64
+    while i < MAX_WAITS {
+        w.entries[i] = empty_entry()
+        i = i + 1u64
+    }
+    ()
+}
+
+pub fn Waitset.state(w: Waitset) -> WaitsetState {
+    w.state
+}
+
+pub fn Waitset.capacity(w: Waitset) -> u64 {
+    w.capacity
+}
+
+pub fn Waitset.wait_key(w: Waitset) -> u64 {
+    w.wait_key
+}
+
+pub fn Waitset.owner(w: Waitset) -> scheduler.TaskId {
+    w.owner
+}
+
+pub fn Waitset.actor(w: Waitset) -> ipc.TaskId {
+    w.actor
+}
+
+pub fn Waitset.entry_count(w: Waitset) -> u64 {
+    w.count
+}
+
+pub fn Waitset.live_token_count(w: Waitset) -> u64 {
+    let n = 0u64
+    let i = 0u64
+    while i < MAX_WAITS {
+        if w.entries[i].token_live {
+            n = n + 1u64
+        }
+        i = i + 1u64
+    }
+    n
+}
+
+pub fn Waitset.entry(w: Waitset, index: u64) -> Option<EntryInfo> {
+    if index >= w.count || index >= MAX_WAITS {
+        return Option.None
+    }
+    let e = w.entries[index]
+    Option.Some(EntryInfo {
+        present: e.present,
+        handle: e.handle,
+        kind: e.kind,
+        token_live: e.token_live,
+        cancelled: e.cancelled,
+    })
+}
+
+/// Append one configured endpoint subscription. Failure is pre-mutation.
+pub fn Waitset.add(
+    mut w: Waitset,
+    s: scheduler.Scheduler,
+    handle: ipc.HandleId,
+    kind: ipc.WaitKind,
+) -> () fails { WaitsetError } {
+    if !s.is_live(w.owner) {
+        fail WaitsetError.StaleOwner
+    }
+    if !(w.state is WaitsetState.Idle) {
+        fail WaitsetError.Busy
+    }
+    if w.count >= w.capacity || w.count >= MAX_WAITS {
+        fail WaitsetError.CapacityExhausted
+    }
+    w.entries[w.count] = WaitEntry {
+        present: true,
+        handle: handle,
+        kind: kind,
+        token: ipc.WaitToken.from_parts(0u64, 0u64),
+        token_live: false,
+        cancelled: false,
+    }
+    w.count = w.count + 1u64
+    ()
+}
+
+/// Remove all configured entries when idle so the wait set can be reused for
+/// a different endpoint set.
+pub fn Waitset.clear(mut w: Waitset, s: scheduler.Scheduler) -> () fails { WaitsetError } {
+    if !s.is_live(w.owner) {
+        fail WaitsetError.StaleOwner
+    }
+    if !(w.state is WaitsetState.Idle) {
+        fail WaitsetError.Busy
+    }
+    let i = 0u64
+    while i < MAX_WAITS {
+        w.entries[i] = empty_entry()
+        i = i + 1u64
+    }
+    w.count = 0u64
+    ()
+}
+
+priv fn cancel_token(mut r: ipc.Realm, actor: ipc.TaskId, token: ipc.WaitToken) -> bool {
+    match (try r.cancel_wait(actor, token)) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+priv fn release_live_tokens(mut w: Waitset, mut r: ipc.Realm) -> u64 {
+    let released = 0u64
+    let i = 0u64
+    while i < MAX_WAITS {
+        if w.entries[i].token_live {
+            if cancel_token(mut r, w.actor, w.entries[i].token) {
+                released = released + 1u64
+            }
+            w.entries[i].token_live = false
+        }
+        i = i + 1u64
+    }
+    released
+}
+
+priv fn clear_entry_flags(mut w: Waitset) {
+    let i = 0u64
+    while i < MAX_WAITS {
+        w.entries[i].token_live = false
+        w.entries[i].cancelled = false
+        i = i + 1u64
+    }
+    ()
+}
+
+priv fn cleanup_stale(mut w: Waitset, mut r: ipc.Realm) {
+    release_live_tokens(mut w, mut r)
+    clear_entry_flags(mut w)
+    w.state = WaitsetState.Idle
+    ()
+}
+
+/// Cancel every live token after a failed wake/observation while keeping the
+/// set Blocked and the owner's wake obligation intact. Marks each released
+/// entry cancelled so retry notify/cancel can still wake the owner; never
+/// resets to Idle while the owner is still Blocked on this wait key.
+priv fn release_blocked_tokens(mut w: Waitset, mut r: ipc.Realm) -> u64 {
+    let released = 0u64
+    let i = 0u64
+    while i < MAX_WAITS {
+        if w.entries[i].token_live {
+            if cancel_token(mut r, w.actor, w.entries[i].token) {
+                released = released + 1u64
+            }
+            w.entries[i].token_live = false
+            w.entries[i].cancelled = true
+        }
+        i = i + 1u64
+    }
+    released
+}
+
+priv fn rollback_arm(mut w: Waitset, mut r: ipc.Realm) {
+    release_live_tokens(mut w, mut r)
+    clear_entry_flags(mut w)
+    w.state = WaitsetState.Idle
+    ()
+}
+
+/// Register every configured entry with `ipc.Realm.wait` in entry order. If
+/// an entry is already ready, deterministic winner is the lowest ready index;
+/// earlier tokens are cancelled and no scheduler block occurs. Otherwise all
+/// tokens are registered and the owner is blocked atomically on `wait_key`.
+/// Any IPC or scheduler failure rolls back every token and restores Idle.
+pub fn Waitset.arm(
+    mut w: Waitset,
+    mut s: scheduler.Scheduler,
+    mut r: ipc.Realm,
+) -> ArmOutcome fails { WaitsetError, scheduler.SchedulerError, ipc.Failure } {
+    if !s.is_live(w.owner) {
+        cleanup_stale(mut w, mut r)
+        fail WaitsetError.StaleOwner
+    }
+    if !(w.state is WaitsetState.Idle) {
+        fail WaitsetError.Busy
+    }
+    match s.current() {
+        .Some(cur) => {
+            if !same_task(cur, w.owner) {
+                fail WaitsetError.NotRunning
+            }
+        }
+        .None => fail WaitsetError.NotRunning,
+    }
+    if w.count == 0u64 {
+        fail WaitsetError.Empty
+    }
+    if s.waiter_count(w.wait_key) != 0u64 {
+        fail WaitsetError.WrongOwner
+    }
+    clear_entry_flags(mut w)
+    let i = 0u64
+    let ready_found = false
+    let ready_index = 0u64
+    while i < w.count {
+        match (try r.wait(w.actor, w.entries[i].handle, w.entries[i].kind)) {
+            .Ok(outcome) => match outcome {
+                .Ready => {
+                    ready_found = true
+                    ready_index = i
+                    i = w.count
+                }
+                .Waiting { token } => {
+                    w.entries[i].token = token
+                    w.entries[i].token_live = true
+                    i = i + 1u64
+                }
+            }
+            .Err(err) => {
+                rollback_arm(mut w, mut r)
+                fail err
+            }
+        }
+    }
+    if ready_found {
+        let _ = release_live_tokens(mut w, mut r)
+        w.state = WaitsetState.Idle
+        return ArmOutcome.Ready { index: ready_index }
+    }
+    match (try s.block_current(w.wait_key)) {
+        .Ok(blocked) => {
+            if !same_task(blocked, w.owner) {
+                rollback_arm(mut w, mut r)
+                fail WaitsetError.WrongOwner
+            }
+            w.state = WaitsetState.Blocked
+            return ArmOutcome.Blocked
+        }
+        .Err(err) => {
+            rollback_arm(mut w, mut r)
+            fail err
+        }
+    }
+}
+
+/// Producer-side notification after a serialized realm change. Observes token
+/// readiness/cancellation without cancelling or consuming anything; if at
+/// least one entry is ready or cancelled it wakes the blocked owner on
+/// `wait_key` exactly once and marks the set `Woken`. Cancelled entries are
+/// skipped for winner selection; lowest ready index wins.
+pub fn Waitset.notify(
+    mut w: Waitset,
+    mut s: scheduler.Scheduler,
+    mut r: ipc.Realm,
+) -> NotifyOutcome fails { WaitsetError, scheduler.SchedulerError, ipc.Failure } {
+    if !s.is_live(w.owner) {
+        cleanup_stale(mut w, mut r)
+        fail WaitsetError.StaleOwner
+    }
+    if w.state is WaitsetState.Idle {
+        return NotifyOutcome.NotArmed
+    }
+    if w.state is WaitsetState.Woken {
+        return NotifyOutcome.AlreadyWoken
+    }
+    if !owner_blocked_on_key(s, w) {
+        cleanup_stale(mut w, mut r)
+        fail WaitsetError.WakeupLost
+    }
+    let ready_found = false
+    let ready_index = 0u64
+    let cancelled_found = false
+    let cancelled_index = 0u64
+    let i = 0u64
+    while i < w.count {
+        if w.entries[i].cancelled {
+            if !cancelled_found {
+                cancelled_found = true
+                cancelled_index = i
+            }
+        } else if w.entries[i].token_live {
+            match (try r.wait_status(w.actor, w.entries[i].token)) {
+                .Ok(status) => match status {
+                    .Ready => {
+                        if !ready_found {
+                            ready_found = true
+                            ready_index = i
+                        }
+                    }
+                    .Waiting => {}
+                    .Cancelled => {
+                        let _ = cancel_token(mut r, w.actor, w.entries[i].token)
+                        w.entries[i].token_live = false
+                        w.entries[i].cancelled = true
+                        if !cancelled_found {
+                            cancelled_found = true
+                            cancelled_index = i
+                        }
+                    }
+                    .Stale => {
+                        let _ = cancel_token(mut r, w.actor, w.entries[i].token)
+                        w.entries[i].token_live = false
+                        w.entries[i].cancelled = true
+                        if !cancelled_found {
+                            cancelled_found = true
+                            cancelled_index = i
+                        }
+                    }
+                }
+                .Err(err) => {
+                    if err is ipc.Failure.StaleWait {
+                        let _ = cancel_token(mut r, w.actor, w.entries[i].token)
+                        w.entries[i].token_live = false
+                        w.entries[i].cancelled = true
+                        if !cancelled_found {
+                            cancelled_found = true
+                            cancelled_index = i
+                        }
+                    } else {
+                        let _ = release_blocked_tokens(mut w, mut r)
+                        fail err
+                    }
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    if !ready_found && !cancelled_found {
+        return NotifyOutcome.NotReady
+    }
+    if !ready_found && cancelled_found {
+        match (try s.wake_one(w.wait_key)) {
+            .Ok(woken) => match woken {
+                .Some(id) => {
+                    if !same_task(id, w.owner) {
+                        let _ = release_blocked_tokens(mut w, mut r)
+                        fail WaitsetError.WrongOwner
+                    }
+                    w.state = WaitsetState.Woken
+                    return NotifyOutcome.WokenCancelled { index: cancelled_index }
+                }
+                .None => {
+                    if !s.is_live(w.owner) {
+                        cleanup_stale(mut w, mut r)
+                        fail WaitsetError.StaleOwner
+                    }
+                    if owner_blocked_on_key(s, w) {
+                        let _ = release_blocked_tokens(mut w, mut r)
+                    } else {
+                        cleanup_stale(mut w, mut r)
+                    }
+                    fail WaitsetError.WakeupLost
+                }
+            }
+            .Err(err) => {
+                let _ = release_blocked_tokens(mut w, mut r)
+                fail err
+            }
+        }
+    }
+    match (try s.wake_one(w.wait_key)) {
+        .Ok(woken) => match woken {
+            .Some(id) => {
+                if !same_task(id, w.owner) {
+                    let _ = release_blocked_tokens(mut w, mut r)
+                    fail WaitsetError.WrongOwner
+                }
+                w.state = WaitsetState.Woken
+                return NotifyOutcome.Woken { index: ready_index }
+            }
+            .None => {
+                if !s.is_live(w.owner) {
+                    cleanup_stale(mut w, mut r)
+                    fail WaitsetError.StaleOwner
+                }
+                if owner_blocked_on_key(s, w) {
+                    let _ = release_blocked_tokens(mut w, mut r)
+                } else {
+                    cleanup_stale(mut w, mut r)
+                }
+                fail WaitsetError.WakeupLost
+            }
+        },
+        .Err(err) => {
+            let _ = release_blocked_tokens(mut w, mut r)
+            fail err
+        }
+    }
+}
+
+/// Owner-side resolution after it was woken and scheduled Running. Rechecks
+/// every entry in configured order, cancels all remaining tokens, and returns
+/// the lowest ready index, else the lowest cancelled index, else Retry.
+pub fn Waitset.resolve(
+    mut w: Waitset,
+    mut s: scheduler.Scheduler,
+    mut r: ipc.Realm,
+) -> Resolution fails { WaitsetError, ipc.Failure } {
+    if !s.is_live(w.owner) {
+        cleanup_stale(mut w, mut r)
+        fail WaitsetError.StaleOwner
+    }
+    if !(w.state is WaitsetState.Woken) {
+        fail WaitsetError.NotWoken
+    }
+    match s.current() {
+        .Some(cur) => {
+            if !same_task(cur, w.owner) {
+                fail WaitsetError.NotRunning
+            }
+        }
+        .None => fail WaitsetError.NotRunning,
+    }
+    let ready_found = false
+    let ready_index = 0u64
+    let cancelled_found = false
+    let cancelled_index = 0u64
+    let i = 0u64
+    while i < w.count {
+        if w.entries[i].cancelled {
+            if !cancelled_found {
+                cancelled_found = true
+                cancelled_index = i
+            }
+        } else if w.entries[i].token_live {
+            match (try r.wait_status(w.actor, w.entries[i].token)) {
+                .Ok(status) => match status {
+                    .Ready => {
+                        if !ready_found {
+                            ready_found = true
+                            ready_index = i
+                        }
+                    }
+                    .Waiting => {}
+                    .Cancelled => {
+                        let _ = cancel_token(mut r, w.actor, w.entries[i].token)
+                        w.entries[i].token_live = false
+                        w.entries[i].cancelled = true
+                        if !cancelled_found {
+                            cancelled_found = true
+                            cancelled_index = i
+                        }
+                    }
+                    .Stale => {
+                        let _ = cancel_token(mut r, w.actor, w.entries[i].token)
+                        w.entries[i].token_live = false
+                        w.entries[i].cancelled = true
+                        if !cancelled_found {
+                            cancelled_found = true
+                            cancelled_index = i
+                        }
+                    }
+                }
+                .Err(err) => {
+                    if err is ipc.Failure.StaleWait {
+                        let _ = cancel_token(mut r, w.actor, w.entries[i].token)
+                        w.entries[i].token_live = false
+                        w.entries[i].cancelled = true
+                        if !cancelled_found {
+                            cancelled_found = true
+                            cancelled_index = i
+                        }
+                    } else {
+                        cleanup_stale(mut w, mut r)
+                        fail err
+                    }
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    let _ = release_live_tokens(mut w, mut r)
+    clear_entry_flags(mut w)
+    w.state = WaitsetState.Idle
+    if ready_found {
+        return Resolution.Winner { index: ready_index }
+    }
+    if cancelled_found {
+        return Resolution.Cancelled { index: cancelled_index }
+    }
+    return Resolution.Retry
+}
+
+/// Explicit cancellation from Idle, Blocked, or Woken. Every live realm token
+/// is cancelled, a blocked live owner is woken on its wait key, and the set is
+/// reset to Idle while preserving configured entries. Also acts as stale-owner
+/// cleanup (no wake) when the owner handle is no longer live.
+pub fn Waitset.cancel(
+    mut w: Waitset,
+    mut s: scheduler.Scheduler,
+    mut r: ipc.Realm,
+) -> CancelReport fails { WaitsetError, scheduler.SchedulerError } {
+    let should_wake = false
+    if s.is_live(w.owner) && (w.state is WaitsetState.Blocked) {
+        match s.task_state(w.owner) {
+            .Some(state) => match state {
+                .Blocked { wait_key } => {
+                    if wait_key == w.wait_key {
+                        should_wake = true
+                    }
+                }
+                _ => {}
+            },
+            .None => {}
+        }
+    }
+    let woke = false
+    if should_wake {
+        match (try s.wake_one(w.wait_key)) {
+            .Ok(woken) => match woken {
+                .Some(id) => {
+                    if same_task(id, w.owner) {
+                        woke = true
+                    } else {
+                        let _ = release_blocked_tokens(mut w, mut r)
+                        fail WaitsetError.WrongOwner
+                    }
+                }
+                .None => {
+                    if owner_blocked_on_key(s, w) {
+                        let _ = release_blocked_tokens(mut w, mut r)
+                    } else {
+                        cleanup_stale(mut w, mut r)
+                    }
+                    fail WaitsetError.WakeupLost
+                }
+            },
+            .Err(err) => {
+                let _ = release_blocked_tokens(mut w, mut r)
+                fail err
+            }
+        }
+    }
+    let released = release_live_tokens(mut w, mut r)
+    clear_entry_flags(mut w)
+    w.state = WaitsetState.Idle
+    CancelReport { cancelled_tokens: released, woke: woke }
+}
