@@ -4977,7 +4977,7 @@
     },
     {
       "id": "RC-BOOT-TASK-01",
-      "title": "Portable scheduler/IPC task-guest overlay has host-static/frozen self-run evidence only; fresh gated rerun, independent review, integration, and static stack UNKNOWN remain open",
+      "title": "Portable task-guest overlay has independent static/public-package recheck; fresh gated rerun, independent review, integration, and static stack UNKNOWN remain open",
       "category": "boot_verification_scope_finding",
       "layers": [
         "L1",
@@ -4988,7 +4988,7 @@
       ],
       "status": "open",
       "severity": "high",
-      "summary": "Additive opt-in boot/task-guest-v1/ overlay (not auto-applied; preserved v3/v2/legacy pins/artifacts unchanged) reconciles the portable scheduler/IPC guest package with frozen sanitized team-task-runtime gated passing evidence. Lightweight host-static verification covers pins, clean 41-entry stage, exact six-file overlay parity with the published guest-decoder-v1 strict sources, startup-tail 3u64/GOT guard/no relaxed raw scan, 12-entry runtime input parity, ELF geometry/scans, W^X/guard checks, recorded overlay canary and frozen QEMU evidence anchors. QEMU 10.2.1 exit tokens are exit:179 for guest64a/guest64b/guest128 (guest status 89, bucket 25 = 12800 B, bounds 12289..12800 B) and exit:135 for guard64 (absent normal-stack #PF), with empty stderr. Frozen strict boot-emit 765879c1... is distinct from recorded-only relaxed emitter b8b3663b...; no relaxed artifact substitution is accepted. QEMU observes only version/exit status, not scheduler/IPC events: the 50-event/78-assertion oracle is host-static reference-model output, not a QEMU event trace. Conservative static stack remains UNKNOWN (unresolved_reachable_stack_or_call_unknown, full_stack_safety_pass=false, known lower bound 12399 B, memory-reference bound 12391 B, 5 reachable dynamic stack-pointer unknowns, 16360 B available, 3961 B headroom); runtime canaries never resolve it. Open gaps: no fresh gated runtime rerun or independent review of this integrated package; boot/kernel integration must reserve the fixed guest scratch window; dynamic C3/CFG return targets, unsupported ISA surface, fixed boot-bridge decoder boundary and pinned compiler-patch raw-loop test remain open at owner lanes; no booted-OS, enforcement, preemption, security, stack-safety, hardware, or release claim.",
+      "summary": "Additive opt-in boot/task-guest-v1/ overlay (not auto-applied; preserved v3/v2/legacy pins/artifacts unchanged) reconciles the portable scheduler/IPC guest package with frozen sanitized team-task-runtime gated passing evidence. Lightweight host-static verification covers pins, clean 41-entry stage, exact six-file overlay parity with the published guest-decoder-v1 strict sources, startup-tail 3u64/GOT guard/no relaxed raw scan, 12-entry runtime input parity, ELF geometry/scans, W^X/guard checks, recorded overlay canary and frozen QEMU evidence anchors. QEMU 10.2.1 exit tokens are exit:179 for guest64a/guest64b/guest128 (guest status 89, bucket 25 = 12800 B, bounds 12289..12800 B) and exit:135 for guard64 (absent normal-stack #PF), with empty stderr. Frozen strict boot-emit 765879c1... is distinct from recorded-only relaxed emitter b8b3663b...; no relaxed artifact substitution is accepted. QEMU observes only version/exit status, not scheduler/IPC events: the 50-event/78-assertion oracle is host-static reference-model output, not a QEMU event trace. Conservative static stack remains UNKNOWN (unresolved_reachable_stack_or_call_unknown, full_stack_safety_pass=false, known lower bound 12399 B, memory-reference bound 12391 B, 5 reachable dynamic stack-pointer unknowns, 16360 B available, 3961 B headroom); runtime canaries never resolve it. Independent lightweight static/public-package recheck verification/boot/task-guest-v1/HANDOFF.md (checker PASS, 33/33 tests on clean intended public snapshot; no build/Blood/QEMU/heavy/Git writes) verifies the 124-file public lane, 236 pinned inputs, strict emitter/guest source/artifact provenance, privacy/sanitization, reproducibility, explicit unreserved 16 KiB scratch window and reservation gap, UNKNOWN static stack, and host-static 50-event/78-assertion oracle vs QEMU exit-status limits; private ignored rerun scratch dependencies (`.bloodos/work/team-task-runtime/run.sh`, prior review scratch) are labeled non-public and not required by the checker/tests. Open gaps: no fresh gated runtime rerun or independent review of this integrated package/frozen runtime evidence; boot/kernel integration must reserve the fixed guest scratch window; dynamic C3/CFG return targets, unsupported ISA surface, fixed boot-bridge decoder boundary and pinned compiler-patch raw-loop test remain open at owner lanes; no booted-OS, enforcement, preemption, security, stack-safety, hardware, or release claim.",
       "source_ids": [],
       "evidence": [
         {
@@ -5028,6 +5028,28 @@
           "path": "boot/task-guest-v1/evidence/runtime/oracle.json",
           "json_pointer": "/qemu_reexecuted_here",
           "json_contains": false
+        },
+        {
+          "path": "verification/boot/task-guest-v1/HANDOFF.md",
+          "heading": "Independently confirmed findings"
+        },
+        {
+          "path": "verification/boot/task-guest-v1/HANDOFF.md",
+          "heading": "Remaining limits / non-claims"
+        },
+        {
+          "path": "verification/boot/task-guest-v1/evidence/check.log",
+          "contains": "task_public_check: PASS"
+        },
+        {
+          "path": "verification/boot/task-guest-v1/evidence/tests.log",
+          "contains": "Ran 33 tests"
+        },
+        {
+          "path": "verification/boot/task-guest-v1/check_public_package.py"
+        },
+        {
+          "path": "verification/boot/task-guest-v1/tests/test_checker.py"
         }
       ],
       "tests": [
@@ -5061,11 +5083,21 @@
           "symbol": "test_fresh_gated_runtime_rerun_and_independent_review",
           "state": "required",
           "purpose": "Authorized serial heavy slot reruns the pinned strict emitter and guest/guard build through coordination/scripts/heavy_job.py with QEMU 10.2.1, reproduces strict boot-emit 765879c1..., exact guest/guard artifacts and exit tokens, and captures independent review; this publication did not run builds/QEMU/scopes and cannot claim a fresh rerun or independent review."
+        },
+        {
+          "path": "verification/boot/task-guest-v1/tests/test_checker.py",
+          "symbol": "test_published_870f4bd_package_passes",
+          "state": "present"
+        },
+        {
+          "path": "verification/boot/task-guest-v1/evidence/tests.log",
+          "contains": "Ran 33 tests",
+          "state": "present"
         }
       ],
       "closure_criteria": [
         "Authorized serial heavy slot performs a fresh gated build/QEMU rerun reproducing strict emitter, exact guest/guard artifacts, decoder/fixture controls, and exit:179/exit:135 tokens at pinned QEMU 10.2.1 with no nested scope or artifact substitution.",
-        "Independent review covers the integrated portable overlay, frozen evidence anchors, strict sources, and fresh gated rerun; the lane's lightweight host-static self-checks are not independent review.",
+        "Independent review covers the integrated portable overlay, frozen runtime evidence anchors, strict sources, and fresh gated rerun; the published lightweight static/public-package recheck verification/boot/task-guest-v1/HANDOFF.md covers public-lane/provenance/privacy/limits only and is not a gated rerun or independent review of frozen runtime evidence.",
         "Boot/kernel owner reserves the fixed guest scratch window outside handoff reserved ranges and integrates the opt-in overlay only after review; dynamic C3/CFG return targets, supported ISA surface, boot-bridge decoder boundary, pinned compiler-patch raw-loop test, and conservative dynamic stack-pointer UNKNOWN remain explicitly bounded, with no stack-safety/release claim from runtime canaries."
       ],
       "related": [

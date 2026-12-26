@@ -290,7 +290,14 @@ The validator is stdlib-only, offline, and read-only. It checks:
   (`full_stack_safety_pass=false`). Fresh gated rerun, independent review,
   boot/kernel integration and remaining decoder/stack limits stay open under
   `RC-BOOT-TASK-01` without booted-OS, enforcement, security, stack-safety,
-  hardware, or release claim.
+  hardware, or release claim. Its independent lightweight static/public-package
+  recheck
+  ([`verification/boot/task-guest-v1/HANDOFF.md`](../verification/boot/task-guest-v1/HANDOFF.md))
+  verifies the public lane, provenance/privacy/reproducibility, explicit
+  unreserved 16 KiB scratch window and reservation gap, static stack `UNKNOWN`,
+  and host-static oracle/QEMU-observable limits; it is static-only, not a fresh
+  gated rerun, independent review of frozen runtime evidence, or release claim,
+  and private rerun scratch dependencies remain labeled non-public.
   Temporary Blood
   seed/host toolchain remains tracked in
   [`temporary-dependencies.json`](temporary-dependencies.json).
@@ -393,8 +400,10 @@ execution stays deferred, and its independent static recheck under
 `verification/toolchain/guest-decoder-v1/` likewise adds no suite and remains
 outside profile coverage. The additive `boot/task-guest-v1/` lightweight
 scheduler/IPC overlay adds no orchestration suite; it is covered only via the
-existing `boot` preserve-path hash with no heavy run, and its fresh gated rerun
-remains outside this publication under `RC-BOOT-TASK-01`. Structured introspection F1-F3/R1-R4
+existing `boot` preserve-path hash with no heavy run, its independent static
+recheck under `verification/boot/task-guest-v1/` likewise adds no suite and
+remains outside profile coverage, and its fresh gated rerun remains outside this
+publication under `RC-BOOT-TASK-01`. Structured introspection F1-F3/R1-R4
 implementation and scope rechecks are independently verified closed at host
 policy-model scope under `RC-COMP-INTRO-01`, while historical probes/reports
 remain preserved and superseded expectations are not claimed green. Evidence,
@@ -425,7 +434,8 @@ the mandatory gate (none were run for this update).
    `verification/boot/serial-guest-v1/` static recheck, additive
    `toolchain/guest-decoder-v1/` static overlay, independent
    `verification/toolchain/guest-decoder-v1/` static recheck, additive portable
-   `boot/task-guest-v1/` task overlay, frozen evaluation
+   `boot/task-guest-v1/` task overlay, independent
+   `verification/boot/task-guest-v1/` static recheck, frozen evaluation
    results/V2+V3 handoffs/schema, and manifests). Do not stage `.bloodos/`,
    unrelated concurrent untracked overlays, ongoing cold-provisioning work, or
    superseded failed evaluation attempt directories; published `verification/serial`

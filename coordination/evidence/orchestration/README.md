@@ -87,7 +87,8 @@ outside profiles. The additive `boot/task-guest-v1/` lightweight scheduler/IPC
 overlay also adds no orchestration suite; its host-static runner stays
 lightweight/outside heavy orchestration and only the existing `boot` preserve
 path covers its files until an authorized fresh gated rerun is separately
-published.
+published; its independent static/public-package recheck at
+`verification/boot/task-guest-v1/` adds no suite and remains outside profiles.
 Suites requiring downloaded `.deb` payloads (`elf-model`, `compatibility-tests`,
 `verification-compatibility`) require `hydrated:compatibility/debs.lock.json`;
 on a public checkout without hydrated payloads they are `blocked`, never passed
@@ -165,7 +166,10 @@ or silently skipped.
   its independent static recheck at `verification/toolchain/guest-decoder-v1/`
   adds no suite and remains outside preserve profiles; the additive
   `boot/task-guest-v1/` static package is likewise covered only via
-  the existing `boot` preserve-path hash with no added suite or heavy run.
+  the existing `boot` preserve-path hash with no added suite or heavy run; its
+  independent static/public-package recheck at
+  `verification/boot/task-guest-v1/` adds no suite and remains outside preserve
+  profiles.
 - `historical-opt-in-diagnostics.json` / `.log` — preserved earlier v1.1.0
   snapshot (`2026-12-26T09:26:53Z`, 5 failures), kept only as historical
   evidence. Updated ELF `RECHECK.md` attributes the old `elf-model` failure to
