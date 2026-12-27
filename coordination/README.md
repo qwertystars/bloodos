@@ -88,12 +88,10 @@ reads host/cgroup state, and no host configuration or session state is changed.
 
 ## Validate
 
-```sh
-python3 -B coordination/scripts/validate.py
-python3 -B -m unittest discover -s coordination/tests -v
-```
-
-The validator is stdlib-only, offline, and read-only. It checks:
+The public-tree Python validator and coordination tests were retired on
+2026-12-27 under the all-Blood requirement; the commands and code are preserved
+in Git history and the ignored retirement archive. The following describes the
+retired validator contract that a Blood-native replacement must preserve:
 
 - JSON schema/type fields, IDs, required properties, and cross-references;
 - every evidence path, Markdown heading, JSON pointer/contains selector, and test

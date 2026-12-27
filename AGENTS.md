@@ -92,10 +92,13 @@ counts.
 - Keep work serial and bounded: check cheapest first and stop at the first
   failure; bound output/time/memory; avoid loading whole corpora; checkpoint
   durable evidence before long work. Never start a second memory-heavy job.
-- **Mandatory gate:** all heavy builds/tests must run through
-  [`coordination/scripts/heavy_job.py`](coordination/scripts/heavy_job.py);
-  never bypass, nest, wrap the agent session, or change host config. The gate
-  requires Linux cgroup v2, `/proc/meminfo`, `/proc/pressure/memory`, an
+- **Mandatory gate (public Python runner retired 2026-12-27):** the public tree
+  contains zero tracked `.py` files, so `coordination/scripts/heavy_job.py` and
+  the coordination validators/tests were removed and archived outside the
+  public tree. Heavy execution remains blocked until a Blood-native gate and
+  orchestration replacement lands; do not bypass, nest, wrap the agent session,
+  change host config, or reintroduce a Python gate. The retired gate required
+  Linux cgroup v2, `/proc/meminfo`, `/proc/pressure/memory`, an
   observable caller `.scope` under real systemd
   `user.slice/user-<uid>.slice/user@<uid>.service/...` layout, and a user
   systemd manager (`systemctl --user`, `systemd-run --user --scope --collect`);
@@ -132,34 +135,13 @@ counts.
   thresholds live in [`coordination/AGENTS.md`](coordination/AGENTS.md),
   [`coordination/README.md`](coordination/README.md), and the runner/tests.
 
-From the checkout root:
-
-```sh
-python3 -B coordination/scripts/validate.py
-mkdir -p .bloodos/tmp
-TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover -s coordination/tests -v
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- <heavy command> [args...]
-
-# Heavy component suites must run through the same gate:
-python3 -B coordination/scripts/heavy_job.py run -- ./components/elf/test.sh
-python3 -B coordination/scripts/heavy_job.py run -- ./components/memory/test.sh
-python3 -B coordination/scripts/heavy_job.py run -- ./components/recovery/test.sh
-python3 -B coordination/scripts/heavy_job.py run -- ./components/introspection/test.sh
-python3 -B coordination/scripts/heavy_job.py run -- ./components/ipc/test.sh
-python3 -B coordination/scripts/heavy_job.py run -- ./components/journal/test.sh
-python3 -B coordination/scripts/heavy_job.py run -- ./components/scheduler/test.sh
-python3 -B coordination/scripts/heavy_job.py run -- ./components/serial/test.sh
-python3 -B coordination/scripts/heavy_job.py run -- ./components/vfs/test.sh
-python3 -B coordination/scripts/heavy_job.py run -- ./components/vm/test.sh
-
-# Heavy boot acceptance self-gates through heavy_job.py:
-./boot/test.sh
-```
-
-For the heavy runner, `./boot/test.sh` inside an already verified scope skips
-nesting; otherwise it re-execs through the gate. Record the exact lane test and
-evidence path. Full coordination checks and orchestration commands are in
+From the checkout root, the former Python commands are intentionally absent
+after the 2026-12-27 public-tree retirement: there are no active
+`validate.py`, `heavy_job.py`, orchestration runner, or coordination tests to
+invoke. Preserve existing evidence and non-claims; implement and verify the
+Blood-native replacements before resuming central validation/heavy execution.
+The retired commands and safety contracts are recorded in git history and the
+lane handoffs; full historical orchestration notes remain in
 [`coordination/AGENTS.md`](coordination/AGENTS.md).
 
 ## Evidence, privacy, generated files, and untrusted inputs

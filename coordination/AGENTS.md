@@ -75,25 +75,11 @@ while coordination migrates.
   inventories/corpora; checkpoint evidence before long work. The workflow is
   serial and DeepSeek-only unless the user explicitly authorizes otherwise.
 
-## Practical commands from checkout root
+## Practical commands from checkout root (historical)
 
-```sh
-python3 -B coordination/scripts/validate.py
-mkdir -p .bloodos/tmp
-TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover -s coordination/tests -v
-python3 -B coordination/scripts/fast_preflight.py --self-test
-python3 -B coordination/scripts/fast_preflight.py \
-  --check --component sessions --component pipe
-python3 -B coordination/scripts/orchestrate.py list --json
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- \
-  python3 -B coordination/scripts/orchestrate.py run \
-  --scratch-root .bloodos/work/coordination-orch \
-  --out coordination/evidence/orchestration/stable-subset.json \
-  --log coordination/evidence/orchestration/stable-subset.log
-```
-
-Run lightweight validation/tests locally; route any build, QEMU, orchestration
-suite, or memory-heavy test through the heavy gate. Record the exact evidence
-path and any deferred heavy check in the handoff. Generated orchestration
-evidence comes from its owning command, not hand editing.
+The host Python coordination scripts/tests listed in older handoffs were
+retired from the public tree on 2026-12-27 so zero tracked `.py` files remain.
+Do not treat their historical command blocks as runnable until Blood-native
+validation, orchestration, and heavy-gate replacements are implemented and
+independently verified. Preserve existing JSON registers, evidence, and
+non-claims unchanged in the meantime.

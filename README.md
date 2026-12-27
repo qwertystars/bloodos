@@ -29,9 +29,12 @@ one-writer machine-readable index for:
 - [actual versus proposed repositories](coordination/repositories.json);
 - [implementation and compatibility status](coordination/status.json);
 - [temporary dependency removal](coordination/temporary-dependencies.json);
-- [release criteria](coordination/release-criteria.json); and
-- [validation](coordination/scripts/validate.py) and
-  [tests](coordination/tests/test_coordination.py).
+- [release criteria](coordination/release-criteria.json).
+
+The former host Python validation/orchestration scripts and tests were retired from
+the public tree on 2026-12-27 under the all-Blood requirement; no tracked `.py`
+files remain. These registers are retained as data/evidence, and Blood-native
+validation/orchestration replacement remains required before API parity resumes.
 
 Live counts and measured values are not duplicated here or in coordination.
 Root-cause entries point to authoritative evidence and closure tests. The
@@ -77,27 +80,14 @@ rules are in [`evaluation/AGENTS.md`](evaluation/AGENTS.md) and
 
 ## Verify locally
 
-From the checkout root:
+The public-tree host Python validator, orchestration runner, and heavy-job gate
+were retired on 2026-12-27 so the repository contains **zero Python files**.
+Historical evidence and instructions remain below; heavy execution and full
+central validation are blocked until Blood-native replacements land. Do not
+reintroduce a Python wrapper to bypass this gap, and preserve the historical
+evidence/non-claims while implementing the Blood replacements.
 
-```sh
-python3 -B coordination/scripts/validate.py
-mkdir -p .bloodos/tmp
-TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover -s coordination/tests -v
-```
-
-The validator is stdlib-only, offline, and read-only. Heavy builds/tests must
-use the mandatory gate:
-
-```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- <heavy command> [args...]
-# Example heavy component suite (all component/orchestration suites use the gate):
-python3 -B coordination/scripts/heavy_job.py run -- ./components/memory/test.sh
-# Boot acceptance is heavy and self-gates through heavy_job.py:
-./boot/test.sh
-```
-
-The heavy gate requires Linux cgroup v2 with memory/PSI controls, an observable
+The retired heavy gate required Linux cgroup v2 with memory/PSI controls, an observable
 caller `.scope` under real systemd
 `user.slice/user-<uid>.slice/user@<uid>.service/...` layout matching the current
 UID, and a working user systemd manager (`systemctl --user`,

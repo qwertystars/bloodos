@@ -54,12 +54,16 @@ The component sources are not modified or copied into this lane.
   cache are removed on exit.
 - `evidence/README.md` — evidence index; `evidence/test-run.log` records the gated run.
 
-**Python retirement (2026-12-27):** active lane Python scripts/tests were removed so no
+**Python retirement (2026-12-27, complete):** active lane Python scripts/tests were removed so no
 active lane command invokes Python. `test.sh` uses shell-native static checks instead of
 the component Python `static_check.py`; delimiter-balance, unique-public-operation, and
 test-wiring checks from that retired script are no longer invoked here (reduced coverage).
-Frozen historical vendor Python reference-model copies under `waitset-timed/vendor/` are
-retained for provenance.
+The three frozen historical vendor Python reference-model copies formerly under
+`waitset-timed/vendor/` were removed on 2026-12-27 and preserved under
+`.bloodos/work/python-retired/frozen/verification/ipc/waitset-timed/vendor/` and Git
+history; historical `pins.json`/baseline fixture/traces retain pre-retirement hashes, and
+`waitset-timed/scripts/static_preflight.sh` warns on those retired inputs while verifying
+all remaining pinned files.
 
 ## Independent static review notes
 
