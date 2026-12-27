@@ -54,6 +54,21 @@ source `demo.blood` hash is
 `evidence/runtime-binding.json` records both and makes no independent runtime
 claim.
 
+## Post-publication semantic binding review
+
+Independent post-publication controls reproduced seven persistent semantic
+false accepts after mechanical pins regeneration: preserved runtime verifier
+failure evidence, standalone and demo static hash files, binding static hash/
+ordered identities/tested binding, and README static hash claim. Earliest
+failure was preserved runtime verifier failure evidence accepted (rc=0 PASS).
+Classification: verification/evidence-binding coverage gap in the publication
+harness, not Blood source/model. The integrated verifier adds semantic binding
+checks and immutable runtime-evidence anchors (static demo hash, exact
+test-list/VM summaries and ordered identities) with permanent regressions in
+`tests/test_ready.py`; all seven controls and consistent-rotation/paired-summary
+controls are rejected. Actual sources and historical evidence bytes are
+preserved.
+
 Privacy scanning rejects absolute host paths and `.bloodos/` anywhere under
 the stage tree (including `stage.json`); negative controls plant each leak in
 package-local temp copies and verify rejection and cleanup. Whole-package

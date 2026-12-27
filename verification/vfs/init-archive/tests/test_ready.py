@@ -8,6 +8,7 @@ removed before each test exits.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import shutil
@@ -62,6 +63,8 @@ PRESERVED_EXPECTED = {
         "b8c8df502df5aaa08c55cfab30c436b8b976176ea10692514dcc33fcbe147fa4",
     "final-review-differential-run.txt":
         "2a24fc098061822d6317c794f22f67c260772d626041250e84305cdd3c252318",
+    "runtime-lightweight-run1.txt":
+        "e038c2f523fae7ab81fcd018b1ca66c0080a793ae46d29d55e941bf051692437",
 }
 
 
@@ -321,6 +324,171 @@ class TestReadyConsolidation(unittest.TestCase):
         self.assertEqual(list(LANE.rglob("*.pyc")), [])
         self.assertFalse((LANE / "tmp").exists())
         self.assertFalse((LANE / ".tmp").exists())
+
+    def test_semantic_binding_negative_controls(self):
+        """Regression for post-publication semantic negative controls.
+
+        Mechanical pins.json regeneration must not hide tampering with the
+        carried runtime binding, static demo hash files, preserved earliest
+        failure evidence, or documentation hash claims.
+        """
+        import verify_ready
+        pins = json.loads((LANE / "pins.json").read_text(encoding="utf-8"))
+        binding = json.loads(
+            (EVIDENCE / "runtime-binding.json").read_text(encoding="utf-8"))
+        checks = verify_ready.semantic_binding_checks(LANE, pins, binding)
+        self.assertTrue(all(ok for ok, _ in checks),
+                        [msg for ok, msg in checks if not ok])
+        mutations = [
+            ("static-demo-hash",
+             lambda d: d["runtime_run2"].__setitem__(
+                 "static_demo_sha256", "0" * 64)),
+            ("ordered-identities",
+             lambda d: d["runtime_run2"]["test_identities_ordered"].reverse()),
+            ("tested-source-binding",
+             lambda d: d["tested_source_binding"]["bindings"].__setitem__(
+                 "stage_package_matches_run2_pkg_sha256", False)),
+            ("package-hashes",
+             lambda d: d["runtime_run2"]["package_sha256"].__setitem__(
+                 "demo.blood", "0" * 64)),
+            ("vm-summary",
+             lambda d: d["runtime_run2"].__setitem__(
+                 "vm_summary", "ok listed=0 picked=9 executed=8 passed=8 "
+                 "failed=1 skipped=0 refused=0")),
+            ("test-list-summary",
+             lambda d: d["runtime_run2"].__setitem__(
+                 "test_list_summary", "ok listed=8 picked=8 executed=0 "
+                 "passed=0 failed=0 skipped=0 refused=0")),
+            ("authorship",
+             lambda d: d.__setitem__(
+                 "embedded_review_authorship", "authored by a separate reviewer")),
+            ("earliest-verifier-evidence",
+             lambda d: d["earliest_runtime_verifier_failure"].__setitem__(
+                 "evidence", "evidence/preserved/other.txt")),
+            ("run1-build-error",
+             lambda d: d["runtime_run1"].__setitem__(
+                 "build_error", "tampered build error")),
+            ("run2-demo-hash",
+             lambda d: d["runtime_run2"].__setitem__("demo_sha256", "0" * 64)),
+            ("identities-namespace",
+             lambda d: d["runtime_run2"].__setitem__(
+                 "test_identities_namespace", "other.tests")),
+        ]
+        for label, mutate in mutations:
+            bad = copy.deepcopy(binding)
+            mutate(bad)
+            bad_checks = verify_ready.semantic_binding_checks(LANE, pins, bad)
+            self.assertTrue(any(not ok for ok, _ in bad_checks), label)
+
+    def test_semantic_binding_file_and_anchor_negative_controls(self):
+        """Permanent regressions for file/binding tampering and immutable
+        anchors derived from carried runtime evidence."""
+        import verify_ready
+        pins = json.loads((LANE / "pins.json").read_text(encoding="utf-8"))
+        binding = json.loads(
+            (EVIDENCE / "runtime-binding.json").read_text(encoding="utf-8"))
+        preserved = EVIDENCE / "preserved" / "runtime-lightweight-run1.txt"
+        self.assertEqual(verify_ready.PRESERVED_EXPECTED[
+            "runtime-lightweight-run1.txt"], sha(preserved))
+        self.assertEqual(
+            verify_ready.EXPECTED_STATIC_DEMO_SHA256,
+            "2296ab5ec6593504a93ebfbeadb606df54b98cf115c175ba020b3879d611cece")
+        with tempfile.TemporaryDirectory(prefix=".tmp-binding-",
+                                         dir=LANE) as td:
+            fixture = Path(td) / "lane"
+            files = [
+                "README.md", "REVIEW.md", "PROVENANCE.md",
+                "source/demo.blood",
+                "evidence/packaging-first-failure.txt",
+                "evidence/runtime-run2/standalone.txt",
+                "evidence/runtime-run2/demo-sha256.txt",
+                "evidence/runtime-run2/test-list.log",
+                "evidence/runtime-run2/test-vm.log",
+                "evidence/runtime-run2/pkg-sha256.txt",
+                "evidence/runtime-run2/status.txt",
+                "evidence/runtime-run1/status.txt",
+                "evidence/runtime-run1/build.log",
+                "evidence/runtime-run1/check.log",
+                "evidence/runtime-run1/lint.log",
+                "evidence/runtime-run1/test-vm.log",
+            ]
+            for rel in files:
+                target = fixture / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(LANE / rel, target)
+            pkg = fixture / "stage" / "package"
+            pkg.mkdir(parents=True)
+            for source in (STAGE / "package").iterdir():
+                shutil.copyfile(source, pkg / source.name)
+            self.assertTrue(all(
+                ok for ok, _ in verify_ready.semantic_binding_checks(
+                    fixture, pins, binding)))
+
+            def rejected(pins_value=pins, binding_value=binding):
+                return any(not ok for ok, _ in
+                           verify_ready.semantic_binding_checks(
+                               fixture, pins_value, binding_value))
+
+            static_old = verify_ready.EXPECTED_STATIC_DEMO_SHA256
+            static_new = "0" * 64
+            file_cases = [
+                ("runtime-run2-standalone-static-hash",
+                 "evidence/runtime-run2/standalone.txt",
+                 static_old, static_new),
+                ("runtime-run2-demo-sha256-file",
+                 "evidence/runtime-run2/demo-sha256.txt",
+                 static_old, static_new),
+                ("readme-static-demo-hash", "README.md",
+                 static_old, static_new),
+            ]
+            for label, rel, old, new in file_cases:
+                path = fixture / rel
+                original = path.read_text(encoding="utf-8")
+                path.write_text(original.replace(old, new, 1),
+                                encoding="utf-8")
+                self.assertTrue(rejected(), label)
+                path.write_text(original, encoding="utf-8")
+
+            bad_pins = copy.deepcopy(pins)
+            bad_pins["preserved_evidence"][
+                "runtime-lightweight-run1.txt"] = "0" * 64
+            self.assertTrue(rejected(pins_value=bad_pins),
+                            "preserved-runtime-lightweight-run1")
+
+            originals = {
+                rel: (fixture / rel).read_text(encoding="utf-8")
+                for rel in ("README.md", "REVIEW.md",
+                            "evidence/runtime-run2/standalone.txt",
+                            "evidence/runtime-run2/demo-sha256.txt")
+            }
+            for rel, text in originals.items():
+                (fixture / rel).write_text(
+                    text.replace(static_old, static_new), encoding="utf-8")
+            bad_binding = copy.deepcopy(binding)
+            bad_binding["runtime_run2"]["static_demo_sha256"] = static_new
+            for key in ("static_demo_binary_sha256", "run2_static_demo_sha256"):
+                bad_binding["tested_source_binding"]["bindings"][key] = \
+                    static_new
+            self.assertTrue(rejected(binding_value=bad_binding),
+                            "consistent-static-demo-hash-rotation")
+            for rel, text in originals.items():
+                (fixture / rel).write_text(text, encoding="utf-8")
+
+            summary_path = fixture / "evidence" / "runtime-run2" / \
+                "test-list.log"
+            summary_original = summary_path.read_text(encoding="utf-8")
+            tampered_summary = summary_original.replace(
+                verify_ready.EXPECTED_TEST_LIST_SUMMARY,
+                "ok listed=8 picked=8 executed=0 passed=0 failed=0 "
+                "skipped=0 refused=0")
+            summary_path.write_text(tampered_summary, encoding="utf-8")
+            bad_binding = copy.deepcopy(binding)
+            bad_binding["runtime_run2"]["test_list_summary"] = \
+                tampered_summary.strip().splitlines()[-1]
+            self.assertTrue(rejected(binding_value=bad_binding),
+                            "paired-test-list-summary-tamper")
+            summary_path.write_text(summary_original, encoding="utf-8")
+        self.assertFalse((LANE / "tmp").exists())
 
     def test_public_path_portability_regression(self):
         """Regression for first publication failure: fixed root depth and

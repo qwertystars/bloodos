@@ -83,6 +83,19 @@ Gated Blood checks remain deferred to an authorized serial `heavy_job.py` slot
 safeguards, ordering, tests, or lint gates. All atomic visibility, parser-first
 earliest failures, and frozen safeguards are retained.
 
+## Post-publication semantic binding correction
+
+Post-publication negative controls reproduced seven persistent semantic false
+accepts after mechanical `pins.json` regeneration (preserved runtime verifier
+failure hash, standalone/demo static hash files, binding static hash and
+ordered identities/tested binding, README static hash claim). Classification:
+verification/evidence-binding coverage gap, not source/model. `verify_ready.py`
+now adds `semantic_binding_checks` with immutable expected anchors (including
+the carried static demo hash and exact test-list/VM summaries), and
+`tests/test_ready.py` retains permanent binding/file/anchor mutation
+regressions. Actual sources, historical evidence, and parser/VFS safeguards
+are preserved unchanged.
+
 Non-claims: warm host-process/model/static only; no booted-OS, kernel loader,
 extraction, device, persistence, DAC, security, compatibility, performance,
 hardware, independent runtime reproduction, or release claim.

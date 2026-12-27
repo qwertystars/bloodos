@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -45,7 +46,15 @@ PRESERVED_EXPECTED = {
         "b8c8df502df5aaa08c55cfab30c436b8b976176ea10692514dcc33fcbe147fa4",
     "final-review-differential-run.txt":
         "2a24fc098061822d6317c794f22f67c260772d626041250e84305cdd3c252318",
+    "runtime-lightweight-run1.txt":
+        "e038c2f523fae7ab81fcd018b1ca66c0080a793ae46d29d55e941bf051692437",
 }
+EXPECTED_STATIC_DEMO_SHA256 = (
+    "2296ab5ec6593504a93ebfbeadb606df54b98cf115c175ba020b3879d611cece")
+EXPECTED_TEST_LIST_SUMMARY = (
+    "ok listed=9 picked=9 executed=0 passed=0 failed=0 skipped=0 refused=0")
+EXPECTED_VM_SUMMARY = (
+    "ok listed=0 picked=9 executed=9 passed=9 failed=0 skipped=0 refused=0")
 
 
 def load(name: str, path: Path):
@@ -58,6 +67,182 @@ def load(name: str, path: Path):
 
 def sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def semantic_binding_checks(lane: Path, top_pins: dict,
+                            binding: dict) -> list[tuple[bool, str]]:
+    """Semantic (not merely hash-pin) binding checks for carried evidence.
+
+    These reject tampering with runtime-binding fields, standalone/demo hash
+    files, preserved earliest-failure evidence, and documentation hash claims
+    even when mechanical pins.json hashes are regenerated to match.
+    """
+    checks: list[tuple[bool, str]] = []
+
+    def check(ok: bool, msg: str) -> None:
+        checks.append((bool(ok), msg))
+
+    evidence = lane / "evidence"
+    stage = lane / "stage"
+    source = lane / "source"
+    run1 = binding.get("runtime_run1", {})
+    run2 = binding.get("runtime_run2", {})
+    bindings = binding.get("tested_source_binding", {}).get("bindings", {})
+    source_demo = sha(source / "demo.blood")
+    staged_demo = sha(stage / "package" / "demo.blood")
+    static_hash = run2.get("static_demo_sha256")
+    standalone_text = (evidence / "runtime-run2" / "standalone.txt").read_text(
+        encoding="utf-8")
+    standalone_hashes = re.findall(r"(?m)^([0-9a-f]{64})  ", standalone_text)
+    demo_sha_text = (evidence / "runtime-run2" / "demo-sha256.txt").read_text(
+        encoding="utf-8").split()
+    demo_sha_file = demo_sha_text[0] if demo_sha_text else ""
+    test_list_text = (evidence / "runtime-run2" / "test-list.log").read_text(
+        encoding="utf-8")
+    test_list_lines = [ln for ln in test_list_text.splitlines() if ln.strip()]
+    test_vm_text = (evidence / "runtime-run2" / "test-vm.log").read_text(
+        encoding="utf-8")
+    test_vm_lines = [ln for ln in test_vm_text.splitlines() if ln.strip()]
+    test_list_identities = re.findall(
+        r"(?m)^(init_vfs\.tests\..+?) \(depth 0, Direct\) native$",
+        test_list_text)
+    pkg_hashes = {}
+    for line in (evidence / "runtime-run2" / "pkg-sha256.txt").read_text(
+            encoding="utf-8").splitlines():
+        digest, name = line.split()
+        pkg_hashes[name] = digest
+    staged_pkg = {p.name: sha(p) for p in (stage / "package").iterdir()
+                  if p.is_file()}
+
+    check(binding.get("independent_runtime_reproduction") is False,
+          "semantic: binding declares no independent runtime reproduction")
+    check("UNKNOWN" in binding.get("embedded_review_authorship", ""),
+          "semantic: binding preserves unknown embedded-review authorship")
+    check("UNKNOWN" in top_pins.get("embedded_review_authorship", ""),
+          "semantic: pins preserve unknown embedded-review authorship")
+    check(top_pins.get("preserved_evidence", {}).get(
+        "runtime-lightweight-run1.txt")
+        == PRESERVED_EXPECTED["runtime-lightweight-run1.txt"],
+        "semantic: pins bind preserved runtime verifier failure hash")
+    check(binding.get("earliest_runtime_verifier_failure", {}).get("evidence")
+          == "evidence/preserved/runtime-lightweight-run1.txt",
+          "semantic: earliest runtime verifier failure evidence path")
+    check(binding.get("first_failure_classification", {}).get("evidence")
+          == "evidence/packaging-first-failure.txt",
+          "semantic: publication first failure evidence path")
+    first_failure = evidence / "packaging-first-failure.txt"
+    check(first_failure.is_file()
+          and "stage-check: FAIL" in first_failure.read_text(encoding="utf-8")
+          and "invalid pinned inputs" in first_failure.read_text(encoding="utf-8"),
+          "semantic: publication first failure evidence preserved")
+
+    check(run1.get("status") == "FAIL"
+          and run1.get("earliest_failure_step") == "build"
+          and run1.get("rc") == 1,
+          "semantic: runtime run1 earliest build failure status")
+    check("requires LLVM-generated type glue" in run1.get("build_error", ""),
+          "semantic: runtime run1 exact build error")
+    check(run1.get("evidence") == "evidence/runtime-run1",
+          "semantic: runtime run1 evidence path")
+    run1_dir = evidence / "runtime-run1"
+    check((run1_dir / "status.txt").read_text(encoding="utf-8").startswith(
+        "status=FAIL")
+        and "earliest_failure_step=build"
+        in (run1_dir / "status.txt").read_text(encoding="utf-8"),
+        "semantic: carried run1 status records build failure")
+    check("requires LLVM-generated type glue"
+          in (run1_dir / "build.log").read_text(encoding="utf-8"),
+          "semantic: carried run1 build log preserves exact failure")
+    check((run1_dir / "check.log").read_text(encoding="utf-8").startswith(
+        "ok: check")
+          and (run1_dir / "lint.log").read_text(encoding="utf-8").startswith(
+              "ok: 0 lint findings")
+          and (run1_dir / "test-vm.log").read_text(encoding="utf-8").startswith(
+              "ok listed=0"),
+          "semantic: carried run1 preceding check/lint/VM logs preserved")
+    check(run1.get("preceding_checks", {}).get("check") == "ok: check"
+          and run1.get("preceding_checks", {}).get("lint")
+          == "ok: 0 lint findings"
+          and run1.get("preceding_checks", {}).get("test_list_identities") == 9
+          and run1.get("preceding_checks", {}).get("vm_executed") == 9
+          and run1.get("preceding_checks", {}).get("vm_passed") == 9,
+          "semantic: runtime run1 preceding checks match logs")
+
+    check(run2.get("status") == "PASS", "semantic: runtime run2 status PASS")
+    check(run2.get("evidence") == "evidence/runtime-run2",
+          "semantic: runtime run2 evidence path")
+    check(run2.get("demo_sha256") == source_demo == staged_demo
+          == top_pins.get("demo_delta", {}).get("source_demo_sha256")
+          == bindings.get("source_demo_sha256")
+          == bindings.get("run2_demo_source_sha256"),
+          "semantic: source/staged/run2 demo source hash binding")
+    check(isinstance(static_hash, str) and len(static_hash) == 64
+          and static_hash == EXPECTED_STATIC_DEMO_SHA256
+          and static_hash in standalone_hashes
+          and static_hash == demo_sha_file
+          and static_hash == bindings.get("static_demo_binary_sha256")
+          and static_hash == bindings.get("run2_static_demo_sha256"),
+          "semantic: static demo hash matches standalone/demo-sha256/binding")
+    check(run2.get("matches_candidate_package") is True
+          and run2.get("package_sha256") == pkg_hashes == staged_pkg,
+          "semantic: run2 package hashes match stage and pkg-sha256")
+    check(run2.get("native_test_count") == 9
+          and run2.get("vm_picked") == 9
+          and run2.get("vm_executed") == 9
+          and run2.get("vm_passed") == 9
+          and run2.get("vm_failed") == 0
+          and run2.get("vm_skipped") == 0
+          and run2.get("vm_refused") == 0,
+          "semantic: run2 nine VM tests passed with zero failed/skipped/refused")
+    check(run2.get("test_identities_namespace") == "init_vfs.tests"
+          and run2.get("test_identities_ordered")
+          == top_pins.get("test_identities", {}).get("ordered")
+          and run2.get("test_identities_qualified_sorted")
+          == top_pins.get("test_identities", {}).get("qualified_sorted"),
+          "semantic: run2 ordered VM identities match source-derived pins")
+    check(run2.get("test_list_summary") == test_list_lines[-1]
+          and run2.get("vm_summary") == test_vm_lines[-1]
+          and test_list_lines[-1] == EXPECTED_TEST_LIST_SUMMARY
+          and test_vm_lines[-1] == EXPECTED_VM_SUMMARY,
+          "semantic: run2 test-list/VM summaries match carried logs")
+    check(test_list_identities
+          == top_pins.get("test_identities", {}).get("qualified_sorted")
+          and all(f"init_vfs.tests.{name}" in test_list_text
+                  for name in top_pins.get("test_identities", {}).get("ordered", [])),
+          "semantic: carried run2 test-list names match source identities")
+    check(run2.get("standalone_exit") == 0
+          and run2.get("standalone_static") is True
+          and run2.get("no_dynamic_section") is True
+          and run2.get("no_foreign_libc_strings") is True
+          and run2.get("no_writable_load") is True
+          and "statically linked" in standalone_text
+          and "no dynamic section" in standalone_text
+          and "standalone_run_exit=0" in standalone_text,
+          "semantic: run2 standalone static demo evidence consistent")
+    check((evidence / "runtime-run2" / "status.txt").read_text(
+        encoding="utf-8").startswith("status=PASS")
+          and "picked=9 executed=9 passed=9 failed=0 skipped=0 refused=0"
+          in test_vm_text,
+          "semantic: carried run2 status and VM summary files")
+    check(bindings.get("init_vfs_tests_sha256")
+          == top_pins.get("test_identities", {}).get("source_sha256")
+          and bindings.get("nine_vm_identities_match_source_and_test_list")
+          is True
+          and bindings.get("stage_package_matches_run2_pkg_sha256") is True
+          and bindings.get("vm_9_executed_9_passed_0_failed") is True,
+          "semantic: tested_source_binding booleans and test hash")
+
+    readme = (lane / "README.md").read_text(encoding="utf-8")
+    review = (lane / "REVIEW.md").read_text(encoding="utf-8")
+    provenance = (lane / "PROVENANCE.md").read_text(encoding="utf-8")
+    check(source_demo in readme and source_demo in review
+          and static_hash in readme and static_hash in review,
+          "semantic: README/REVIEW demo and static hash claims match binding")
+    check("UNKNOWN" in review and "authorship" in review
+          and "UNKNOWN" in provenance and "authorship" in provenance
+          and "not established" in provenance,
+          "semantic: README/REVIEW/PROVENANCE preserve unknown authorship")
+    return checks
 
 
 def main() -> int:
@@ -234,6 +419,8 @@ def main() -> int:
                   if p.is_file()}
     check(pkg_hashes == staged_pkg,
           "runtime run2 pkg-sha256 equals exact candidate stage package")
+    for ok, msg in semantic_binding_checks(LANE, top_pins, binding):
+        check(ok, msg)
 
     # 6. Targeted model cases.
     ref = load("our_reference", LANE / "scripts" / "reference.py")

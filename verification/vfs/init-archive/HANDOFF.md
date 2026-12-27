@@ -59,6 +59,22 @@ Git metadata. On failure fix the owning source/package, regenerate stage via
 `scripts/stage.py --replace`, rerun all lightweight checks, and re-gate; never
 weaken parser/VFS safeguards, ordering, privacy, tests, or lint gates.
 
+## Post-publication binding integration (2026-12-27)
+
+The post-publication audit reproduced seven persistent semantic false accepts
+by the published lightweight verifier after mechanical pins regeneration and
+classified the earliest as a verification/evidence-binding coverage gap (not
+source/model). The reviewed correction is integrated in
+`scripts/verify_ready.py` (`semantic_binding_checks` plus immutable runtime
+evidence anchors for the carried static demo hash and exact test-list/VM
+summaries/ordered identities) and `tests/test_ready.py` (permanent file,
+binding, and anchor mutation regressions). Actual sources, historical evidence
+bytes, and parser/VFS safeguards are preserved unchanged. Verification:
+`bash scripts/check.sh` PASS under lane-pinned temp/cache (41 unit tests; 159
+package verification checks); all seven false accepts and derived
+consistent-rotation/paired-summary controls rejected. No compiler/build/QEMU/
+scope/extraction/Git/delegation; gated Blood rerun remains deferred.
+
 ## Publisher notes and non-claims
 
 The publisher decides tracked promotion and coordination registration. This

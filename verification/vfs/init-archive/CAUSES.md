@@ -74,6 +74,30 @@ absolute host path into the evidence stream.
   the frozen runtime lane by skipping the effect brace (61 checks PASS). Not a
   source/package defect and not reproduced as a product failure here.
 
+## Post-publication semantic binding correction (2026-12-27)
+
+Post-publication controls reproduced seven persistent semantic false accepts by
+the published `scripts/check.sh` after mechanical `pins.json` regeneration:
+tampered `evidence/preserved/runtime-lightweight-run1.txt`; tampered
+`evidence/runtime-run2/standalone.txt` static hash; tampered
+`evidence/runtime-run2/demo-sha256.txt`; tampered binding
+`runtime_run2.static_demo_sha256`; reversed binding `test_identities_ordered`;
+tampered `tested_source_binding` boolean; tampered README static hash claim.
+Earliest failure of this pass was accepted tampering of preserved runtime
+verifier failure evidence (rc=0 PASS). Classification:
+verification/evidence-binding coverage gap in the publication verification
+harness, not Blood source/model.
+
+Integrated `scripts/verify_ready.py::semantic_binding_checks` binds carried
+runtime evidence semantically and anchors immutable expected values (preserved
+runtime verifier failure hash, static demo hash, exact test-list/VM summaries
+and ordered identities, source/staged/binding demo and package hashes,
+run1 failure evidence, unknown authorship, documentation hash claims).
+Permanent mutation regressions in `tests/test_ready.py` cover all seven
+controls plus consistent-static-hash rotation and paired test-list summary
+tampering. Actual sources, historical evidence bytes, parser/VFS safeguards,
+and gates are unchanged or strengthened.
+
 ## Residual boundaries (not claimed)
 
 Pre-trailer entry header bytes are not fully reparsed by the adapter (index
