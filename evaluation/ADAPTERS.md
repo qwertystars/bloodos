@@ -1,10 +1,14 @@
 # Target adapter contract (OS-image / remote targets)
 
 The framework separates **what is measured** (plans, workload families, hidden
-verifiers, comparison rules) from **where it runs** (target adapters). Today only
-`host-local` is executable. `bloodos-vm`, `ubuntu-t3os-vm`, `ubuntu-vm`, and
-`other-vm` are declared deferred in `config/targets.json`; they must not be
-reported as measured until a real adapter supplies evidence.
+verifiers, comparison rules) from **where it runs** (target adapters). The historical
+Python harness implemented only the `host-local` executable adapter; that harness is
+retired (removed; exact copies preserved outside Git under
+`.bloodos/work/python-retired/evaluation/`) and the Blood evaluation harness migration
+is pending, so no target adapter is currently executable in this lane.
+`bloodos-vm`, `ubuntu-t3os-vm`, `ubuntu-vm`, and `other-vm` are declared deferred in
+`config/targets.json`; they must not be reported as measured until a real adapter
+supplies evidence.
 
 ## Requirements for an OS-image target adapter
 
@@ -20,9 +24,10 @@ reported as measured until a real adapter supplies evidence.
    network loopback, package tool availability) and must come from target logs,
    not host estimates. The adapter must set capability `boot_measurement=true`.
    Optional reboot capability/measurement records cold vs warm reboot.
-3. **Run the same suite inside the target.** Deploy the `evaluation/` package
-   read-only into the guest/remote target and execute the workload child in a
-   bounded sandbox or equivalent boundary. Copy back `results.jsonl`, raw
+3. **Run the same suite inside the target.** Deploy the migrated Blood evaluation
+   harness (or approved non-Python implementation) read-only into the guest/remote
+   target and execute the workload child in a bounded sandbox or equivalent boundary.
+   Copy back `results.jsonl`, raw
    captures, sandbox mode, rusage/limits support, and guest hardware
    fingerprint. If a capability (bwrap, timeout, rusage) is unavailable inside
    the target, record it and skip capability-gated families rather than passing.
@@ -47,9 +52,10 @@ reported as measured until a real adapter supplies evidence.
    home, credentials, or hidden verifier files; bind only needed read-only runtime
    paths plus the explicit workload/harness stage and the disposable workdir.
 
-## Implemented and remaining QEMU boot work
+## Historical implementation and remaining QEMU boot work (Python retired; migration pending)
 
-Implemented in `bloodos_eval/qemu_boot.py` and CLI `qemu-boot`:
+The retired Python implementation lived in `bloodos_eval/qemu_boot.py` with CLI
+`qemu-boot` (both removed from `evaluation/`; preserved outside Git) and provided:
 
 - Bounded QEMU boot evidence (TCG, `cpu=qemu64`, 1 vCPU, `-m` bounded memory,
   `-nodefaults`, `-nic none`, no host shares, read-only/snapshot media,
@@ -61,8 +67,10 @@ Implemented in `bloodos_eval/qemu_boot.py` and CLI `qemu-boot`:
   hashes, reproducibility fields, and strict labels: fixture boot is
   `qemu-boot-fixture-not-os` with `os_boot_measured=false`; fixture images/markers
   are refused for `image-role os-image`.
-- Tested in `evaluation/tests/test_framework.py::QemuBootTests`.
-- **Separate actual-payload smoke modes** (`blood_smoke.py`, CLI `blood-smoke`):
+- Historically tested in the retired `evaluation/tests/test_framework.py::QemuBootTests`
+  (test file removed; preserved outside Git); migrated tests are pending.
+- **Separate actual-payload smoke modes** (retired `blood_smoke.py`, CLI
+  `blood-smoke`; not active commands):
   1. historical legacy-v1 **artifact-only** QEMU tests (default/`--artifact-only`)
      use pinned preserved artifacts from `historical/legacy-v1-manifest.json`
      (positive/negative/skip/raw) with exact `isa-debug-exit` exits 85/83/1/1 and
@@ -77,18 +85,19 @@ Implemented in `bloodos_eval/qemu_boot.py` and CLI `qemu-boot`:
 
 Still required before real BloodOS/T3OS/Ubuntu OS-image evaluation:
 
-- Wire a `vm` workload adapter that boots a configured real image with the QEMU
-  evidence module, waits for real guest OS readiness (systemd/init/userspace),
-  mounts the `evaluation/` package read-only plus a 9p/virtio share (only planned
-  files, never host root/credentials/hidden verifiers), runs the same plan inside
-  the guest, copies results back, and shuts the VM down. Map guest hardware profile
-  from inside the guest so comparisons use guest facts; keep the fixture evidence
-  path separate from `target-os-boot`.
+- Implement the evaluation harness in Blood (or an approved non-Python
+  implementation) and wire a `vm` workload adapter that boots a configured real
+  image with the QEMU evidence contract, waits for real guest OS readiness
+  (systemd/init/userspace), mounts the migrated evaluation harness read-only plus a
+  9p/virtio share (only planned files, never host root/credentials/hidden
+  verifiers), runs the same plan inside the guest, copies results back, and shuts
+  the VM down. Map guest hardware profile from inside the guest so comparisons use
+  guest facts; keep the fixture evidence path separate from `target-os-boot`.
 - Add an `ssh` adapter for pre-booted remote targets with the same commands and
   explicit boot timestamp evidence supplied by the target operator.
-- Have `run_campaign` dispatch target-specific execution to the adapter instead
-  of the local-only `InstanceExecutor`, while keeping result schema, labels,
-  holdout, hidden verifier, and comparison code unchanged.
+- Have the migrated campaign runner dispatch target-specific execution to the
+  adapter instead of the historical local-only `InstanceExecutor`, while keeping
+  result schema, labels, holdout, hidden verifier, and comparison rules unchanged.
 
 ## Current unavailable target entries
 
@@ -98,4 +107,5 @@ Still required before real BloodOS/T3OS/Ubuntu OS-image evaluation:
 - `other-vm`: other candidate image — **not measured**
 
 Each is marked deferred in `config/targets.json` with explicit required
-activation evidence; `probe --json` and every report list them as unavailable.
+activation evidence; the historical probe and every report listed them as
+unavailable. Active probe/report execution is pending the Blood harness migration.

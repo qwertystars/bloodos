@@ -3,16 +3,16 @@
 This document is evaluation-owned. No historical frozen evidence is modified. The v3
 mode is additive and explicitly scoped; it does not replace or relabel v2 or legacy-v1.
 
-## Entry point and scope
+## Entry point and scope (retired Python CLI; migration pending)
 
-```sh
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli blood-smoke \
-  --v3-current-source-check --out DIR
-```
+The retired Python `blood-smoke --v3-current-source-check` entry point was removed
+from `evaluation/` (exact copies preserved outside Git under
+`.bloodos/work/python-retired/evaluation/`). It is not an active command; this scope
+and gate contract remains the migration target for the Blood evaluation harness.
 
-It must run as the verified child of `coordination/scripts/heavy_job.py run --`
-after preflight; outside the verified `bloodos-heavy-<uid>.scope` it fails closed
-with `current_source_v3_gate_required` and never launches a nested scope. It never
+The mode had to run as the verified child of `coordination/scripts/heavy_job.py run --`
+after preflight; outside the verified `bloodos-heavy-<uid>.scope` it failed closed
+with `current_source_v3_gate_required` and never launched a nested scope. It never
 cold-provisions; it uses the warm provisioned toolchain only. Labels:
 `evidence_scope=current-source-v3-tracked-integration-check-not-os-or-v2-proof`,
 `current_source_version=v3`, `source_origin=tracked_v3_source`,
@@ -85,11 +85,14 @@ negative exit 41, offline fixture/early-map/qemu-status regressions pass, rebuil
 artifacts match v3 pins and not v2/legacy, scratch removed). Evidence is publicized
 and separate from frozen historical results.
 
-## Tests prepared (not heavy-run until assigned)
+## Tests prepared (historical Python tests; retired, migration pending)
 
-Added lightweight synthetic tests for archived v2 manifest/restore, v3 source-tree
-pins/artifacts/structure, exact 88-control parser/probe mismatches, signal-safe
-process classification, and fail-closed v3 gate refusal. No heavy builds/QEMU/
-provisioning were run by this preparation; v3/v2 heavy runs remain assigned-only.
-Be aware the output destination is ephemeral under suite scratch; if persistent
-evidence is required, orchestration must copy it out before cleanup.
+The historical Python test suite added lightweight synthetic tests for archived v2
+manifest/restore, v3 source-tree pins/artifacts/structure, exact 88-control
+parser/probe mismatches, signal-safe process classification, and fail-closed v3 gate
+refusal. That test module was retired and removed from `evaluation/` with the Python
+harness (preserved outside Git); migrated test coverage in Blood or approved
+non-Python tooling is pending. No heavy builds/QEMU/provisioning were run by this
+preparation; v3/v2 heavy runs remain assigned-only. Be aware the output destination
+is ephemeral under suite scratch; if persistent evidence is required, orchestration
+must copy it out before cleanup.

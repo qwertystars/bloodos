@@ -4,20 +4,23 @@ This document is **evaluation-owned** documentation only. It does not modify
 `coordination/` or any other lane. It lists the exact copy list, environment, heavy
 gate, and pins required for v2 current-source evaluation.
 
-## Evaluation entry points
+## Evaluation entry points (retired Python CLI; migration pending)
 
-- Historical legacy-v1 artifact-only QEMU evaluation (lightweight, default):
-  `PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli blood-smoke --artifact-only --out DIR`
-  Uses only `evaluation/historical/legacy-v1-manifest.json`; no Blood compiler or
-  current-source rebuild; legacy evidence is preserved.
-- v2 archived-source evaluation (heavy, explicit, fail-closed gate):
-  after `python3 -B coordination/scripts/heavy_job.py preflight`,
-  `PYTHONPATH=evaluation python3 -B coordination/scripts/heavy_job.py run -- python3 -B -m bloodos_eval.cli blood-smoke --current-source-check --out DIR`
-  The evaluation process must already be the verified child of the default
-  `bloodos-heavy-<uid>.scope`. If not, it writes a `current_source_v2_gate_required`
-  result and returns nonzero; it **never launches a nested scope**. Tracked source is
-  now v3, so v2 reads only the pinned archived v2 snapshot
-  `boot/evidence/v2-source/SHA256SUMS` (SHA-256
+The Python evaluation CLI modes below were retired and removed from `evaluation/`
+(exact copies preserved outside Git under `.bloodos/work/python-retired/evaluation/`).
+They are not active commands; these entry-point contracts remain migration targets for
+the Blood evaluation harness.
+
+- Historical legacy-v1 artifact-only QEMU evaluation (lightweight, default) was the
+  retired Python `blood-smoke --artifact-only` mode. It used only
+  `evaluation/historical/legacy-v1-manifest.json`; no Blood compiler or current-source
+  rebuild; legacy evidence is preserved.
+- v2 archived-source evaluation (heavy, explicit, fail-closed gate) was the retired
+  Python `blood-smoke --current-source-check` mode. It had to run after default heavy
+  gate preflight as the verified child of `bloodos-heavy-<uid>.scope`; if not, it
+  wrote a `current_source_v2_gate_required` result and returned nonzero, **never
+  launching a nested scope**. Tracked source is now v3, so v2 reads only the pinned
+  archived v2 snapshot `boot/evidence/v2-source/SHA256SUMS` (SHA-256
   `bc5ec93e59e546adcf2ea72ace4c3cf00b262ef98757e2a07dfc8436468f642e`);
   it never reads tracked v3 source as v2. The v3 tracked-source mode is distinct:
   `--v3-current-source-check` (`V3_HANDOFF.md`).
@@ -50,10 +53,11 @@ gate, and pins required for v2 current-source evaluation.
   the live script; historical old evidence anchor `3f7fb5fb…` and prior frozen
   evidence stay unchanged).
 
-## Worker input copy closure (implemented)
+## Worker input copy closure (historical Python worker; retired, contract preserved for migration)
 
-An evaluation worker copies only these relative paths from the repository into an
-isolated scratch root and builds/runs the copied `boot/test.sh` there:
+The retired Python evaluation worker copied only these relative paths from the
+repository into an isolated scratch root and built/ran the copied `boot/test.sh`
+there; the migrated Blood harness must preserve this closure:
 
 - restored from pinned archived `boot/evidence/v2-source/` (manifest pin + all
   manifest file hashes verified; symlinks/traversal/mismatch fail closed):
@@ -76,9 +80,9 @@ isolated scratch root and builds/runs the copied `boot/test.sh` there:
   .bloodos/tmp/boot-work`, and its isolated copied root contains fresh `.bloodos`
   dirs; `.bloodos/private` is never exposed.
 
-The worker runs copied `boot/test.sh` with the verified heavy serial environment so
-its `heavy_gate_verified()` skips any nested heavy-job invocation. It then
-independently runs sandboxed QEMU checks on the copied-built artifacts: positive at
+The retired worker ran copied `boot/test.sh` with the verified heavy serial
+environment so its `heavy_gate_verified()` skipped any nested heavy-job invocation.
+It then independently ran sandboxed QEMU checks on the copied-built artifacts: positive at
 `-m 64M/96M/128M` → 85, negative 41 → 83, overflow trap → 3, skip-call → 1, hang
 bounded timeout, raw ELF64 rejection → 1 + PVH diagnostic. Legacy v1 artifacts,
 pins as pass criteria, manifest, and emitter fallback are excluded and checked.
@@ -111,10 +115,11 @@ separately from the pass dir. Historical frozen evidence was not modified.
    lightweight.
 2. **Separate v2 current-source heavy profile/suite** (preferred; do not overload
    `boot-milestone-current` blindly):
-   - invoke the evaluation CLI itself as the single heavy child:
-     `heavy_job.py run -- {python} -B -m bloodos_eval.cli blood-smoke --current-source-check --out <suite artifact dir>`
-     after `heavy_job.py preflight`; no second heavy_job wrap inside evaluation and
-     no nested `systemd-run`.
+   - the retired Python evaluation CLI was the single heavy child for this mode
+     (migration pending; not an active command): the historical `blood-smoke
+     --current-source-check` mode ran under `heavy_job.py run -- ...` after
+     `heavy_job.py preflight`; no second heavy_job wrap inside evaluation and no
+     nested `systemd-run`.
    - copies / preserve paths must include `evaluation`, `boot`, `toolchain`,
      `components/memory`, and `coordination/scripts/heavy_job.py` if the isolated
      suite step invokes the gate itself (the evaluation CLI only verifies an
@@ -161,5 +166,5 @@ all of: `V2_BOOT_IMAGE_SHA256`, `V2_KERNEL_PAYLOAD_SHA256`,
 `V2_PROVISIONED_KEY`, `V2_PROVISION_SCRIPT_EVIDENCE_SHA256`,
 `V2_ARCHIVE_MANIFEST_SHA256`, plus this handoff's copy/env list. V3 tracked source
 has its own pins in `V3_HANDOFF.md`. Do not rewrite frozen `evaluation/results/`; add
-new dated heavy-gated evidence, sanitize via `publicize.py`, and extend freeze
-documentation.
+new dated heavy-gated evidence, sanitize via the migrated Blood sanitizer (the
+retired Python `publicize.py` is not active), and extend freeze documentation.

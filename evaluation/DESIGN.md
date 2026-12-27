@@ -15,28 +15,36 @@ failures, interference, recovery, long tasks, multi-model harnesses, and random
 holdout. The harness must be usable for a bare OS image, a VM, or a remote host
 without changing the workload or comparison rules.
 
-## Layer separation
+## Layer separation (historical design; Python modules retired, Blood migration pending)
 
-1. **Workload suite** (`workloads.py`, `workload_impl.py`, `agent_tasks.py`,
-   `mock_agent.py`): deterministic seeded families, bounded and safe, each with
-   assertions, metrics, dimension scores, risk class, capability gates.
-2. **Holdout/plan** (`holdout.py`, `matrix.py`): keyed stratified random split,
-   deterministic params, seeded balanced order across targets/repeats/harnesses,
-   frozen plan hashes and full instance/params snapshot.
-3. **Target adapters** (`adapters.py`, `sandbox.py`, `ADAPTERS.md`): local host
-   process baseline now; deferred VM/SSH target contracts ready to wire.
-4. **Execution boundary** (`runner.py`, `sandbox.py`): minimal constructed tmpfs
-   root (only allowlisted `/usr` runtime paths, non-secret `/etc` files, dpkg
-   metadata, `/sys/block`, fresh `/proc` and `/dev`, ephemeral `/tmp`, empty
-   `/home`, remounted read-only root, disposable workdir) — never host `/` — plus
-   network/pid isolation, sanitized env, rlimits, process-group timeout, hidden
+The `.py` modules named below were retired and removed from `evaluation/` under the
+"Python files must be in Blood or no file" policy; exact copies are preserved outside
+Git under `.bloodos/work/python-retired/evaluation/`. The layer contracts below are
+preserved requirements for the pending Blood evaluation harness migration, not active
+Python code.
+
+1. **Workload suite** (retired Python modules `workloads.py`, `workload_impl.py`,
+   `agent_tasks.py`, `mock_agent.py`): deterministic seeded families, bounded and
+   safe, each with assertions, metrics, dimension scores, risk class, capability
+   gates.
+2. **Holdout/plan** (retired Python modules `holdout.py`, `matrix.py`): keyed
+   stratified random split, deterministic params, seeded balanced order across
+   targets/repeats/harnesses, frozen plan hashes and full instance/params snapshot.
+3. **Target adapters** (retired Python modules `adapters.py`, `sandbox.py`;
+   `ADAPTERS.md`): local host process baseline was the only executable adapter;
+   deferred VM/SSH target contracts remain ready to wire in the Blood migration.
+4. **Execution boundary** (retired Python modules `runner.py`, `sandbox.py`): minimal
+   constructed tmpfs root (only allowlisted `/usr` runtime paths, non-secret `/etc`
+   files, dpkg metadata, `/sys/block`, fresh `/proc` and `/dev`, ephemeral `/tmp`,
+   empty `/home`, remounted read-only root, disposable workdir) — never host `/` —
+   plus network/pid isolation, sanitized env, rlimits, process-group timeout, hidden
    verifier staged only after agent exit, rusage metrics, raw capture persistence,
    per-instance cleanup + external scratch removal ledger.
-   QEMU boot evidence (`qemu_boot.py`) runs inside the same boundary with fixed
+   QEMU boot evidence (retired `qemu_boot.py`) ran inside the same boundary with fixed
    CPU/memory/network-free args, guest serial readiness verification, and distinct
    failure/timeout statuses; fixture boot evidence is never labelled as OS boot.
-   Blood payload smoke (`blood_smoke.py`) is a **separate** mode for the actual
-   Blood multiboot ELF, split into (a) historical legacy-v1 artifact-only QEMU
+   Blood payload smoke (retired `blood_smoke.py`) was a **separate** mode for the
+   actual Blood multiboot ELF, split into (a) historical legacy-v1 artifact-only QEMU
    tests using pinned preserved artifacts in `historical/legacy-v1-manifest.json`
    (exact exits 85/83/1/1, fail closed on missing/tampered dependency, no Blood
    rebuild/current-code substitution) and (b) explicit fail-closed
@@ -45,12 +53,13 @@ without changing the workload or comparison rules.
    fallback, or silent skipping. Both carry explicit `blood-payload-smoke-not-os`
    labels (no serial readiness, no OS claim). Historical evidence under
    `evaluation/results/blood-payload-smoke/` is preserved and not overwritten.
-5. **Harnesses** (`harness.py`, `mock_agent.py`, human commands): scripted mock
-   for offline validation; external command protocol for multi-model providers;
-   human packet/ingest protocol for human completion/time/permission-failure data.
-6. **Reporting/comparison** (`report.py`, `compare.py`): explicit evidence scope
-   labels, per-dimension/family metrics, gaps, comparability refusal rules,
-   paired descriptive deltas, separate mock vs real model usage.
+5. **Harnesses** (retired Python modules `harness.py`, `mock_agent.py`; human
+   commands retired): scripted mock for offline validation; external command
+   protocol for multi-model providers; human packet/ingest protocol for human
+   completion/time/permission-failure data. These contracts remain migration targets.
+6. **Reporting/comparison** (retired Python modules `report.py`, `compare.py`):
+   explicit evidence scope labels, per-dimension/family metrics, gaps, comparability
+   refusal rules, paired descriptive deltas, separate mock vs real model usage.
 
 ## Safety rules
 
@@ -98,10 +107,11 @@ Default local key is labelled unsealed; final selection must use
 
 ## Controlled comparison rules
 
-`compare.py` requires identical `instance_set_sha256`, suite hash, profile,
-repeats, split, hardware profile id, and evidence scope; mixing mock and real
-model results is refused. It pairs on `(instance_id, repeat)`, reports common
-scored pairs, pass-rate delta, paired wins/losses/ties, dimension and metric
-deltas, and flags agent token/call deltas involving mock. Host-baseline pairs
-always get `..._NOT_OS_CLAIM`; target-OS pairs get
-`DESCRIPTIVE_PAIRED_TARGET_OS_COMPARISON` only when both have boot evidence.
+The (retired Python `compare.py`) comparison contract requires identical
+`instance_set_sha256`, suite hash, profile, repeats, split, hardware profile id, and
+evidence scope; mixing mock and real model results is refused. It pairs on
+`(instance_id, repeat)`, reports common scored pairs, pass-rate delta, paired
+wins/losses/ties, dimension and metric deltas, and flags agent token/call deltas
+involving mock. Host-baseline pairs always get `..._NOT_OS_CLAIM`; target-OS pairs
+get `DESCRIPTIVE_PAIRED_TARGET_OS_COMPARISON` only when both have boot evidence. The
+Blood migration must preserve these rules.

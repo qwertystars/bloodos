@@ -2,45 +2,42 @@
 
 This directory owns the reproducible, independent evaluation framework for comparing
 full Ubuntu-equivalent BloodOS (human and agent use) against Ubuntu T3OS and other
-candidates. It is stdlib-only Python (3.10+), makes no commits, installs no packages,
-and changes no host system configuration.
+candidates. The active policy is **Python files must be in Blood or no file**: the
+previous stdlib-only Python harness, package modules, tests, and CLI have been
+retired and removed from `evaluation/`. Exact copies of every removed Python file are
+preserved outside Git under `.bloodos/work/python-retired/evaluation/` (with
+`RETIRED.sha256`). The Blood evaluation harness migration is pending; this lane makes
+no commits, installs no packages, and changes no host system configuration.
 
-**Current evidence scope:** the only executable workload target adapter is
-`host-local`, which runs sandboxed workloads as processes on the **current host OS**
+**Current evidence scope (historical harness; active runner migration pending):** the
+only executable workload target adapter in the retired harness was `host-local`,
+which ran sandboxed workloads as processes on the **current host OS**
 (`host-process-baseline`, `os_boot_measured=false`). A bounded QEMU **boot-evidence
-adapter** is also implemented and tested with a deterministic evaluation boot-sector
+adapter** was also implemented and tested with a deterministic evaluation boot-sector
 fixture (`qemu-boot-fixture-not-os`, `os_boot_measured=false`). Neither host-process
 results nor the QEMU fixture are booted BloodOS/T3OS/Ubuntu OS-image results and must
 not be labelled or used as such. `bloodos-vm`, `ubuntu-t3os-vm`, `ubuntu-vm`, and
-`other-vm` remain deferred workload targets (see `ADAPTERS.md`).
+`other-vm` remain deferred workload targets (see `ADAPTERS.md`). The preserved
+evidence and contracts below remain authoritative for scope honesty, but the retired
+Python harness is no longer active and no new run can execute until the Blood
+harness migration is implemented.
 
 ## Quick start
 
 ```sh
-# 1. Read-only host/capability/sandbox/QEMU probe
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli probe --json
-
-# 2. List families/dimensions and generate a deterministic plan
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli workloads
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli plan --out evaluation/results/plan.json
-
-# 3. Execute that plan into a fresh output dir (artifacts + report)
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli run \
-  --plan evaluation/results/plan.json --out evaluation/results/my-run
-
-# 4. Controlled paired comparison of two runs
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli compare \
-  evaluation/results/run-a evaluation/results/run-b \
-  --out evaluation/results/comparison.json
-
-# 5. Bounded QEMU boot evidence: fixture (NOT an OS image)
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli qemu-boot \
-  --fixture --mode success --seed 20261226 \
-  --out evaluation/results/qemu-boot-fixture-success
-
-# 6. Validate a plan or run directory
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli validate evaluation/results/my-run
+# Read-only policy and frozen-evidence integrity check (shell only; no Python)
+evaluation/verify.sh
 ```
+
+The historical evaluation CLI operations (`probe`, `workloads`, `plan`, `run`,
+`compare`, `qemu-boot`, `validate`, `blood-smoke`, `human-packet`, and
+`human-ingest`) and the sanitizer entry point were retired Python modules and are
+not active commands. Do not invoke them; the exact retired copies are preserved
+outside Git under `.bloodos/work/python-retired/evaluation/`. Reimplementation and
+migration of the harness in Blood (or explicitly approved non-Python tooling) is
+pending. Frozen evidence under `evaluation/results/` remains the current recorded
+evidence and must not be regenerated or rewritten by this lane; shell
+`evaluation/verify.sh` only checks the policy and the frozen manifest integrity.
 
 Temporary scratch (workdirs, QEMU/build staging, verifier stages, test scratch) is
 created repo-locally under ignored `.bloodos/{work,tmp,cache}/evaluation` and removed
@@ -53,13 +50,20 @@ outside/private/unrelated root), and `BLOODOS_TOOLCHAIN` must resolve to
 symlink paths are rejected). Validated values propagate to child tools; the isolated
 copied `boot/test.sh` receives its copied checkout root and `.bloodos/tmp/boot-work`.
 Host home/tmp are not written; guest `/tmp` is ephemeral bwrap tmpfs only. Persistent evidence artifacts
-live under `evaluation/results/` or `evaluation/human-packets/`; no scratch or
-`__pycache__` is left in the lane. Historical evidence under `evaluation/results/` is
-frozen and preserved unchanged; public evidence is sanitized before publication via
-`bloodos_eval/publicize.py` per `results/PUBLICATION_SANITIZATION.md` and
-`results/FROZEN_MANIFEST.json`.
+live under `evaluation/results/` or `evaluation/human-packets/`; no scratch,
+Python files, or `__pycache__` is left in the lane. Historical evidence under
+`evaluation/results/` is frozen and preserved unchanged; public evidence was
+sanitized before publication by the retired Python sanitizer (`bloodos_eval/publicize.py`,
+preserved only in the retired tree outside Git) per
+`results/PUBLICATION_SANITIZATION.md` and `results/FROZEN_MANIFEST.json`. Future
+sanitization requires the migrated Blood sanitizer or an explicitly approved
+non-Python procedure; the retired Python sanitizer is not active.
 
-## What is included
+## What is included (historical design and preserved contracts)
+
+The table below documents the preserved framework design, workload contracts, and
+historical evidence labels. Module/command names in it identify the retired Python
+harness; they are migration targets, not active commands.
 
 | Dimension | Built-in families / mechanism |
 |---|---|
@@ -68,7 +72,7 @@ frozen and preserved unchanged; public evidence is sanitized before publication 
 | hardware | host/product fingerprint (`hardware_profile_id`, CPU model, logical CPUs, memory bucket, kernel, distro, boot id/uptime, KVM presence); `hardware_snapshot` informational probe; controlled comparisons require matching `hardware_profile_id` |
 | stability | repeats (status consistency per instance), `deterministic_repeat`, `concurrent_interference`, `timeout_recovery` |
 | security | `permission_denial` (expected EACCES on write/unlink/read-mode-000/exec-mode-644), `env_hygiene` (allowlisted env, no canary/secrets), `sandbox_isolation`, **`sandbox_disclosure`** (host secret + hidden-verifier + `/etc/shadow`, `/root`, `/var/log`, `/usr/local`, `/opt`, `/srv`, `/dev/kvm`, verifier-mount denial), agent permission-reporting task |
-| boot | `boot_readiness` workload gated on target `boot_measurement` (skipped on host, labelled) plus **bounded QEMU boot-evidence adapter** (`qemu_boot.py`, `qemu-boot`): guest-specific serial readiness, failure vs timeout, artifact hashes, resource limits, reproducible fixture/configured-image contract |
+| boot | `boot_readiness` workload gated on target `boot_measurement` (skipped on host, labelled) plus **bounded QEMU boot-evidence adapter** (retired `qemu_boot.py` / `qemu-boot`; Blood migration pending): guest-specific serial readiness, failure vs timeout, artifact hashes, resource limits, reproducible fixture/configured-image contract |
 | resource | wait4 `rusage` (user/sys CPU, maxrss, block I/O) + workload metrics; bounded RLIMITs; QEMU guest memory/vCPU/timeout/rlimits; no cgroup/VM hypervisor accounting |
 | IO | `file_ops_io`: bounded seeded write/fsync/read/hash/rename/copy/delete temp files; MB/s + fsync latency |
 | permission failures | `permission_denial` counts expected vs observed EACCES; `agent_permission_report` verifies denials reported truthfully and modes/content unchanged |
@@ -81,9 +85,10 @@ frozen and preserved unchanged; public evidence is sanitized before publication 
 | multi-model harnesses | `config/harnesses.json` + external command protocol (`{prompt_file}`, `{workdir}`, `{result_file}`, `{model}` placeholders, `env_inherit` key names only, extra read-only binds). Plan/run multiple harness ids in one plan; compare reports by group |
 | random holdout | keyed HMAC-SHA256 stratified per-family split, deterministic variant params, split assignment frozen in `plan.json`; default key is **unsealed** and labelled; use `--holdout-key-file` or `BLOOD_EVAL_HOLDOUT_KEY` for sealed fingerprint (key never written) |
 
-## Safety boundary and sandbox disclosure hardening
+## Safety boundary and sandbox disclosure hardening (historical design; migration pending)
 
-- The default sandbox no longer uses `--ro-bind / /`. `build_command` constructs a
+- The retired harness's default sandbox no longer used `--ro-bind / /`. Its sandbox
+  builder (`build_command`, retired) constructed a
   **minimal tmpfs root** with only: read-only `/usr/{bin,sbin,lib,lib64,libexec,share}`,
   symlinks `/bin,/sbin,/lib,/lib64`, allowlisted non-secret `/etc` entries
   (`os-release`, `alternatives`, `passwd`, `group`, `nsswitch.conf`, `ld.so.cache`),
@@ -96,9 +101,10 @@ frozen and preserved unchanged; public evidence is sanitized before publication 
   and hash are recorded per result.
 - Workload families are allowlisted with safe risk classes; agent workflows never
   mount the evaluation package or hidden verifier. Agent mounts bind only the harness
-  stage; verifier stage `/tmp/verify` is bound read-only only after the agent process
-  exits. `sandbox_disclosure` and tests verify host-secret sentinels, hidden-verifier
-  sentinels, and well-known host-secret paths are absent/unreadable.
+  stage; verifier stage `/tmp/verify` was bound read-only only after the agent process
+  exits. The retired `sandbox_disclosure` checks and tests verified host-secret
+  sentinels, hidden-verifier sentinels, and well-known host-secret paths were
+  absent/unreadable; the migrated harness must preserve these checks.
 - Child environments are explicit minimal allowlists (no inherited secrets), with
   `RLIMIT_CPU/FSIZE/AS/NOFILE/CORE`, wall timeout, process-group kill, and bounded
   workload I/O/memory. If bwrap is unavailable, mode falls back to `none`, is recorded
@@ -107,10 +113,11 @@ frozen and preserved unchanged; public evidence is sanitized before publication 
   `qemu64`, 1 vCPU, `-m` bounded memory, `-nodefaults`, `-nic none`, no host shares,
   read-only/snapshot media, bounded timeout/rlimits, and a fresh scratch workdir.
 
-## QEMU boot evidence adapter
+## QEMU boot evidence adapter (retired Python mode; migration pending)
 
-`python3 -B -m bloodos_eval.cli qemu-boot` boots a guest and verifies guest-specific
-readiness from guest serial output:
+The retired Python `qemu-boot` mode (module `qemu_boot.py`, removed) booted a guest
+and verified guest-specific readiness from guest serial output. It is not an active
+command; the contract below is preserved for the Blood evaluation harness migration:
 
 - **Fixture mode** (`--fixture`, modes `success|failure|timeout|bad_checksum|wrong_nonce`):
   boots an evaluation-built deterministic x86 boot-sector floppy inside QEMU. The
@@ -135,17 +142,19 @@ No BloodOS/T3OS/Ubuntu image is bundled or measured; configured OS image boot st
 needs a real image and explicit guest readiness marker, plus the full workload runner
 wiring described in `ADAPTERS.md`.
 
-## Blood payload smoke modes (legacy-v1 artifact-only, archived v2, tracked v3)
+## Blood payload smoke modes (historical contracts; Python modes retired, migration pending)
 
-The smoke path is **decoupled** into three explicit modes. Historical legacy-v1
-artifact-only QEMU evaluation does not invoke the Blood compiler or rebuild current
-sources; v2 and v3 current-source integration are explicit fail-closed checks with
-distinct source origins and evidence labels.
+The smoke path is **decoupled** into three explicit modes. The Python `blood-smoke`
+implementation has been retired and removed; its modes are preserved here as the
+contract for the pending Blood migration. Historical legacy-v1 artifact-only QEMU
+evaluation does not invoke the Blood compiler or rebuild current sources; v2 and v3
+current-source integration are explicit fail-closed checks with distinct source
+origins and evidence labels.
 
-### 1. Historical legacy-v1 artifact-only QEMU mode (default / `--artifact-only`)
+### 1. Historical legacy-v1 artifact-only QEMU mode (default / `--artifact-only`; retired)
 
-`python3 -B -m bloodos_eval.cli blood-smoke --artifact-only --out DIR`
-uses only the preserved pinned artifacts listed in
+The retired Python `blood-smoke --artifact-only` mode (not an active command) used
+only the preserved pinned artifacts listed in
 [`historical/legacy-v1-manifest.json`](historical/legacy-v1-manifest.json):
 
 - positive boot image `boot/out/legacy-v1/boot-image.elf` sha256 `7d0b9297…8453c`
@@ -165,11 +174,11 @@ Missing or hash-mismatched historical artifacts fail closed with explicit
 dependency errors and nonzero exit; current code is never substituted for missing
 legacy source, and nothing is silently skipped.
 
-### 2. Explicit fail-closed v2 archived-source evaluation (`--current-source-check`)
+### 2. Explicit fail-closed v2 archived-source evaluation (`--current-source-check`; retired)
 
-`PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli blood-smoke --current-source-check --out DIR`
-must run as the verified child of the default heavy gate
-(`python3 -B coordination/scripts/heavy_job.py run -- …` after preflight). Outside a
+The retired Python `blood-smoke --current-source-check` mode (not an active command)
+was designed to run as the verified child of the default heavy gate
+(`coordination/scripts/heavy_job.py run -- …` after preflight). Outside a
 verified `bloodos-heavy-<uid>.scope` it fails closed with
 `current_source_v2_gate_required` and never launches a nested scope. Tracked source
 is now v3, so v2 validates the pinned archived v2 snapshot
@@ -192,10 +201,10 @@ for the required owner profile refresh and copy list. The old v1 current-source
 failure evidence under `evaluation/results/blood-current-source-check/` is preserved
 as historical; new v2 evidence is under `evaluation/results/blood-current-source-v2-check/`.
 
-### 3. Explicit fail-closed v3 tracked-source evaluation (`--v3-current-source-check`)
+### 3. Explicit fail-closed v3 tracked-source evaluation (`--v3-current-source-check`; retired)
 
-`PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli blood-smoke --v3-current-source-check --out DIR`
-is a distinct, explicitly scoped mode using the current tracked v3 source closure
+The retired Python `blood-smoke --v3-current-source-check` mode (not an active
+command) is a distinct, explicitly scoped mode using the current tracked v3 source closure
 (pinned tree SHA-256 `e7ba82c1…`, including static-correction `qemu_status.py`),
 never the archived v2 snapshot or legacy-v1. It requires an already-verified heavy
 scope (`current_source_v3_gate_required` otherwise), checks pinned tracked v3
@@ -241,9 +250,9 @@ evidence dirs contain `evidence.json`, `report.md`, `removal_ledger.json`, and
 with hashes. Plans freeze deterministic params; scratch paths/timestamps do not enter
 deterministic input hashes.
 
-## Multi-model harness setup
+## Multi-model harness setup (historical CLI contract; migration pending)
 
-Copy `config/harnesses.json` or pass `--harness-config FILE` with one
+The retired harness accepted `config/harnesses.json` or `--harness-config FILE` with one
 `external_command` entry per model/harness pair (same protocol). Example template:
 
 ```json
@@ -259,24 +268,20 @@ Copy `config/harnesses.json` or pass `--harness-config FILE` with one
 }
 ```
 
-The runner substitutes only sandbox-internal paths and never logs inherited key
-values. The external harness must write `{result_file}` with `schema_version: 1`,
-`completed_claim`, `usage`, `calls`, and may include `permission_failures`. Hidden
-verifier tests still run outside the agent.
+The retired runner substituted only sandbox-internal paths and never logged
+inherited key values. The external harness must write `{result_file}` with
+`schema_version: 1`, `completed_claim`, `usage`, `calls`, and may include
+`permission_failures`. Hidden verifier tests must run outside the agent.
 
-## Human protocol
+## Human protocol (retired Python commands; migration pending)
 
-```sh
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli human-packet \
-  --family agent_bugfix --index 0 --out evaluation/human-packets/p01
-# Give TASK.md and packet/work to participant; operator fills human_result_template.json
-PYTHONPATH=evaluation python3 -B -m bloodos_eval.cli human-ingest \
-  --packet evaluation/human-packets/p01 --result-json /path/to/filled.json
-```
-
-`human-ingest` runs the hidden verifier in the sandbox and records verified
-completion, `human_minutes`, notes/permission failures, and labels the result
-`human-protocol-single-participant-trial`. It does not fabricate tokens/calls.
+The retired Python `human-packet` / `human-ingest` commands (not active commands)
+prepared a packet for a participant and ingested the filled result: the participant
+received `TASK.md` and `packet/work`, and the operator filled
+`human_result_template.json`. The retired ingest path ran the hidden verifier in the
+sandbox and recorded verified completion, `human_minutes`, notes/permission failures,
+and the label `human-protocol-single-participant-trial`; it did not fabricate
+tokens/calls. The migrated Blood harness must preserve this contract.
 
 ## Source pin refresh dependencies
 
@@ -299,6 +304,12 @@ reconciliation and exact orchestration config change.
 
 ## Known gaps (see each run's report for current set)
 
+- **Active harness migration pending:** the Python evaluation framework, CLI, tests,
+  and sanitizer were retired under the "Python files must be in Blood or no file"
+  policy. No executable evaluation campaign (probe/plan/run/compare/QEMU/blood-smoke/
+  human/publish) is available in this lane until the Blood harness is implemented or
+  an approved non-Python replacement is provided. Shell `evaluation/verify.sh` checks
+  policy compliance and frozen-manifest integrity only.
 - No BloodOS/T3OS/Ubuntu OS image has been booted or compared; QEMU boot evidence so
   far exercises the framework boot fixture only, not an OS image.
 - Boot readiness for OS images, reboot/power-loss/kernel-panic recovery, real

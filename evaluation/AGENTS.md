@@ -4,6 +4,24 @@ Start with `evaluation/README.md`; ownership is `evaluation/` only. Work is seri
 DeepSeek-only, no delegation, no commits/Git writes, no host/system changes, and no
 new external scratch roots.
 
+## Python retirement and active commands
+
+- Policy: **Python files must be in Blood or no file**. `evaluation/` has no active
+  tracked or working-tree Python files. Every removed tracked `.py` file is preserved
+  outside Git under `.bloodos/work/python-retired/evaluation/` (with
+  `RETIRED.sha256`). Do not add new Python files or restore the retired package into
+  the lane.
+- `evaluation/verify.sh` is the active shell-only check for policy compliance (no
+  active `.py`/`.pyc` or `__pycache__`) and frozen `evaluation/results/` manifest
+  integrity. It is read-only and uses no Python.
+- Executable evaluation operations (probe, plan, run, compare, qemu-boot, validate,
+  blood-smoke, human-packet/ingest, publicize) are blocked pending a Blood
+  implementation or explicitly approved non-Python replacement. Docs retain preserved
+  contracts and historical evidence labels, not active Python commands.
+- Historical `evaluation/results/` (including its README and publication-sanitization
+  records) and dated `RECONCILIATION-20261226.md` remain frozen/unchanged even where
+  they mention retired Python modules.
+
 ## Workspace and sandbox
 
 - All evaluation scratch/cache/work/toolchains live repo-locally under ignored
@@ -25,9 +43,13 @@ new external scratch roots.
 
 - Preserve `evaluation/results/` historical evidence, frozen manifests, and legacy
   artifacts unchanged. New evidence is additive/dated. Public evidence must be
-  sanitized via `bloodos_eval/publicize.py` (no hostnames, usernames/home paths,
-  raw scope/cgroup IDs, UIDs, boot IDs, or private paths); update derived hash links
-  consistently and document transformations/hash changes without raw identifiers.
+  sanitized with no hostnames, usernames/home paths, raw scope/cgroup IDs, UIDs, boot
+  IDs, or private paths; update derived hash links consistently and document
+  transformations/hash changes without raw identifiers. The historical Python
+  sanitizer (`bloodos_eval/publicize.py`) is retired (preserved only outside Git);
+  future sanitization must come from the migrated Blood sanitizer or an explicitly
+  approved non-Python procedure, and new evidence generation is blocked until that
+  migration exists.
 - Heavy builds/tests run only through `coordination/scripts/heavy_job.py run` after
   preflight in the verified transient scope; never nest scopes or wrap the agent
   session. v2 current-source evaluation requires an already-verified scope. Use
