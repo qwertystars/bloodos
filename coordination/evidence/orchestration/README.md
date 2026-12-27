@@ -191,8 +191,12 @@ or silently skipped.
   tracked decoder/vm/task/serial/journal lanes,
   the published static/stage-only map-guest-v1 overlay, the
   contract-provider-candidate package, and the bounded-storage package under
-  `verification/sessions/`, excluding unrelated unpublished untracked
-  guest/stack-analysis overlays, generated `__pycache__/`, and runner logs. Staged/committed
+  `verification/sessions/`, excluding unrelated unpublished untracked guest
+  overlays, generated `__pycache__/`, and runner logs; the tracked published
+  head/identity metadata is recorded in `input-profiles.json`. Later published
+  verification/boot/stack-analysis/ adds no orchestration suite and is outside
+  all preserve paths, so it is absent from both profiles and requires no
+  profile refresh. Staged/committed
   clean-export parity
   is intentionally left for the Git owner after staging; do not edit historical
   orchestration outputs to force parity. Sanitization changed only historical
@@ -478,9 +482,12 @@ after any later serial/VM integration):
    by the published commit). Hardlink or copy only the pinned hydrated compatibility
    and service-provider `.deb` payloads into the same isolated paths; they
    remain Git-ignored so the public candidate excludes them. Exclude
-   `.bloodos`, `.git`, concurrent untracked trees such as
-   `verification/boot/stack-analysis/`, generated `__pycache__/`, and
-   runner-owned scratch/logs such as `boot/journal-guest-v1/evidence/logs/`.
+   `.bloodos`, `.git`, concurrent untracked trees, generated
+   `__pycache__/`, and runner-owned scratch/logs such as
+   `boot/journal-guest-v1/evidence/logs/`. Tracked
+   `verification/boot/stack-analysis/` is outside preserve paths and is not an
+   orchestration input; do not add broad `verification/boot` copying to cover
+   it.
 2. Generate `coordination/evidence/orchestration/input-profiles.json` from
    that isolated hydrated root using the published generator (`--root
    <isolated>` and read-only Git metadata pointing at the checkout's `.git`

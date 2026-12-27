@@ -1083,6 +1083,117 @@ class RepositoryCoordinationTests(unittest.TestCase):
         self.assertTrue(any("boot/vfs-guest-v1" in req for req in gate["requirements"]))
         self.assertTrue(any("boot/vfs-guest-v1" in val for val in gate["validation"]))
 
+    def test_stack_analysis_public_candidate_indexed_with_scope_labels(self) -> None:
+        status = v.load_json(ROOT, "coordination/status.json")
+        impl = {item["id"]: item for item in status["implementation"]}
+        stack_impl = impl["boot-stack-analysis"]
+        self.assertEqual(stack_impl["workstream_node"], "stack-analysis")
+        self.assertEqual(stack_impl["status"], "partial")
+        self.assertIn("RC-BOOT-STACK-01", stack_impl["known_root_causes"])
+        stack_evidence = {
+            (ref.get("path"), ref.get("heading"), ref.get("json_pointer"), ref.get("json_contains"), ref.get("contains"))
+            for ref in stack_impl["evidence"]
+        }
+        self.assertTrue(any(
+            ref[0] == "verification/boot/stack-analysis/README.md"
+            and ref[1] == "Source-only fixture policy"
+            for ref in stack_evidence
+        ))
+        self.assertIn(
+            ("verification/boot/stack-analysis/evidence/scope-unknowns-134.json",
+             None, "/artifacts/guest-tasks-payload/status", "UNKNOWN", None),
+            stack_evidence,
+        )
+        self.assertTrue(any(
+            t.get("path", "").startswith("verification/boot/stack-analysis/")
+            and t.get("state") == "present" for t in stack_impl["tests"]
+        ))
+        self.assertTrue(any(t.get("state") == "required" for t in stack_impl["tests"]))
+        boot_impl = impl["boot-milestone"]
+        self.assertIn("RC-BOOT-STACK-01", boot_impl["known_root_causes"])
+        self.assertIn("verification/boot/stack-analysis", boot_impl["summary"])
+
+        register = v.load_json(ROOT, "coordination/root-causes.json")
+        by_id = {entry["id"]: entry for entry in register["entries"]}
+        rc = by_id["RC-BOOT-STACK-01"]
+        self.assertEqual(rc["status"], "open")
+        self.assertEqual(rc["category"], "boot_verification_scope_finding")
+        self.assertIn("verification/boot/stack-analysis", rc["summary"])
+        self.assertIn("binary", rc["summary"].lower())
+        self.assertIn("full_stack_safety_pass=false", rc["summary"])
+        self.assertIn("outside configured preserve paths", rc["summary"])
+        rc_paths = {ref.get("path") for ref in rc["evidence"]}
+        self.assertIn("verification/boot/stack-analysis/evidence/scope-unknowns-134.json", rc_paths)
+        self.assertIn("verification/boot/stack-analysis/evidence/binary-eligibility-134.json", rc_paths)
+        self.assertTrue(any(t.get("state") == "required" for t in rc["tests"]))
+
+        graph = v.load_json(ROOT, "coordination/dependency-graph.json")
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        edges = {(edge["from"], edge["to"], edge["relation"]) for edge in graph["edges"]}
+        node = nodes["stack-analysis"]
+        self.assertEqual(node["state"], "partial")
+        self.assertIn("RC-BOOT-STACK-01", node["root_causes"])
+        self.assertIn(("stack-analysis", "boot-milestone", "validates"), edges)
+        self.assertIn("RC-BOOT-STACK-01", nodes["boot-milestone"]["root_causes"])
+
+        registry = v.load_json(ROOT, "coordination/repositories.json")
+        entries = {entry["id"]: entry for entry in registry["entries"]}
+        repo = entries["verification-boot-stack-analysis"]
+        self.assertEqual(repo["path"], "verification/boot/stack-analysis")
+        self.assertIn("source-only", repo["scope"])
+        self.assertIn("outside configured preserve paths", repo["scope"])
+        self.assertIn("verification/boot/stack-analysis", entries["boot-prototype"]["scope"])
+
+        manifest = v.load_json(ROOT, "coordination/manifest.json")
+        manifest_ids = {a["id"] for a in manifest["artifacts"]}
+        for aid in (
+            "verification_boot_stack_analysis_readme",
+            "verification_boot_stack_analysis_status",
+            "verification_boot_stack_analysis_tests",
+            "verification_boot_stack_analysis_verifier",
+        ):
+            self.assertIn(aid, manifest_ids)
+        root_paths = {entry["path"] for entry in manifest["authoritative_evidence_roots"]}
+        self.assertIn("verification/boot/stack-analysis/evidence/scope-unknowns-134.json", root_paths)
+
+        criteria = v.load_json(ROOT, "coordination/release-criteria.json")
+        gate = next(g for g in criteria["gates"] if g["id"] == "G-EVIDENCE")
+        self.assertIn("RC-BOOT-STACK-01", gate["blocked_by_root_causes"])
+        self.assertTrue(any("verification/boot/stack-analysis" in req for req in gate["requirements"]))
+        self.assertTrue(any("verification/boot/stack-analysis" in val for val in gate["validation"]))
+
+        config = v.load_json(ROOT, "coordination/orchestration.json")
+        preserve_paths = {
+            path.rstrip("/") for suite in config["suites"] for path in suite.get("preserve_paths", [])
+        }
+        target = "verification/boot/stack-analysis"
+        self.assertFalse(any(
+            target == path or target.startswith(path + "/") for path in preserve_paths
+        ))
+        profiles = v.load_json(ROOT, "coordination/evidence/orchestration/input-profiles.json")
+        for name in ("public_checkout", "hydrated_inputs"):
+            self.assertFalse(any(
+                rel == target or rel.startswith(target + "/")
+                for rel in profiles["profiles"][name]["inputs"]
+            ))
+
+        coord_readme = (ROOT / "coordination" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("verification/boot/stack-analysis/", coord_readme)
+        self.assertIn("outside configured preserve paths", coord_readme)
+        self.assertNotIn("untracked stack-analysis overlays", coord_readme)
+        orch_readme = (
+            ROOT / "coordination" / "evidence" / "orchestration" / "README.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("stack-analysis/ adds no orchestration suite", orch_readme)
+        self.assertNotIn("guest/stack-analysis overlays", orch_readme)
+
+        stack_readme = (ROOT / "verification/boot/stack-analysis/README.md").read_text(encoding="utf-8")
+        self.assertIn("scratch copy of the checkout", stack_readme)
+        self.assertIn("verify.py --root .", stack_readme)
+        stack_status = (ROOT / "verification/boot/stack-analysis/STATUS.md").read_text(encoding="utf-8")
+        self.assertNotIn("Public promotion into tracked verification paths", stack_status)
+        self.assertIn("commit 96a4191", stack_status)
+
     def test_serial_model_frozen_evaluation_shim_and_final_profiles_indexed(self) -> None:
         status = v.load_json(ROOT, "coordination/status.json")
         models = status["component_models"]

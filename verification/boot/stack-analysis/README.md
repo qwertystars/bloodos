@@ -6,22 +6,36 @@ regression tests, exact scope records and public-safe evidence.
 
 ## Source-only fixture policy
 
-The generated fixture ELFs and binary invalid-input files are **not shipped**
-in this public candidate pending explicit binary-eligibility/review approval
-under repository policy. The complete fixture suite is owned and generated
-deterministically by:
+The generated fixture ELFs, binary invalid inputs, and generated test layouts
+under `fixtures/` are **not shipped** in this public source-only candidate
+pending explicit binary-eligibility/review approval under repository policy;
+the pinned `fixtures/manifest.json` is shipped by design. The complete fixture
+suite is owned and generated deterministically by:
 
 ```sh
+# From the root of a scratch copy of the checkout (not the tracked checkout):
 python3 -B verification/boot/stack-analysis/fixtures/make_fixtures.py
 ```
 
-The pinned `fixtures/manifest.json` records all 97 fixture cases, 2 invalid
-inputs and 3 layouts (103 generated files) with hashes, sizes, layouts and
-expected status/exit outcomes. Run the generator in a scratch copy; verify its
-outputs against `fixtures/manifest.json` and the public controls. No fixture
-binary is executed; generated ELFs are only parsed as bytes by the analyzer and
-objdump. Shipping those fixture binaries requires owner/publisher binary
-review and is recorded as an open blocker in `evidence/binary-eligibility-134.json`.
+The generator writes under its own lane's `fixtures/` directory (including a
+regenerated `manifest.json`) and reproduces the pinned manifest bytes in
+scratch. The pinned `fixtures/manifest.json` records all 97 fixture cases, 2
+invalid inputs and 3 layouts (103 generated outputs including the regenerated
+manifest) with hashes, sizes, layouts and expected status/exit outcomes.
+In that scratch copy, verify the generated outputs and lane expectations with:
+
+```sh
+# From the scratch checkout root:
+python3 -B verification/boot/stack-analysis/verify.py --root .
+# Or the full lane regression suite:
+python3 -B -m unittest discover -s verification/boot/stack-analysis/tests -v
+```
+
+Do not run the generator inside the tracked checkout: it would create
+untracked binary/layout outputs in the lane tree. No fixture binary is
+executed; generated ELFs are only parsed as bytes by the analyzer and objdump.
+Shipping those fixture binaries requires owner/publisher binary review and is
+recorded as an open blocker in `evidence/binary-eligibility-134.json`.
 
 ## Contents
 
@@ -42,7 +56,8 @@ review and is recorded as an open blocker in `evidence/binary-eligibility-134.js
   evidence.
 - Historical baseline evidence files `evidence/results.json`,
   `evidence/tests.log`, `evidence/verify.log` preserved unchanged from the
-  1.3.1 lane snapshot.
+  1.3.1 lane snapshot (not current 1.3.4 results; current exact scope is
+  `evidence/scope-unknowns-134.json`).
 
 ## Exact scope UNKNOWN summary (reused tested expectations)
 

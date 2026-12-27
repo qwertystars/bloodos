@@ -9,9 +9,10 @@ pending binary eligibility/review approval.
 ## Verification state
 
 - Independent heavy-slot full suite evidence reused: `20/20` tests OK in
-  `158.730s`, exit 0, two complete public verifier runs, 97/97 fixtures, 4/4
-  invalid fail-closed, 16/16 pins (`evidence/fullsuite-134.log`). Not rerun by
-  this public candidate.
+  `158.730s` (`evidence/fullsuite-134.log`), exit 0 recorded in
+  `evidence/heavy-run-134-summary.json`, two complete public verifier runs,
+  97/97 fixtures, 4/4 invalid fail-closed, 16/16 pins. Not rerun by this
+  public candidate.
 - Tested lane, adoption package payload and audit fullroot lane are
   byte-identical across all 114 files; public candidate source files match
   those tested identities (`evidence/adoption-consistency-134.json`).
@@ -19,9 +20,10 @@ pending binary eligibility/review approval.
   13/13 tests OK, 97/97 fixtures matched, 4/4 invalid fail-closed, generator
   determinism passed (`evidence/synthetic-tests-134.log`,
   `evidence/synthetic-fixtures-134.log`).
-- Public portability/reproducibility controls generate all 103 fixture outputs
-  from scratch in a relocated path with spaces, verify exact pinned hashes and
-  run synthetic fixture expectations without public analysis rerun.
+- Scratch-copy fixture generation reproduces the pinned manifest and generated
+  outputs; lane tests cover clean-checkout relocation, synthetic fixture
+  expectations, and refusal controls without a public analysis rerun
+  (`tests/test_stack_analysis.py`; `evidence/synthetic-fixtures-134.log`).
 
 ## Exact scope UNKNOWN counts and gaps
 
@@ -47,7 +49,8 @@ pending binary eligibility/review approval.
 2. Residual unmodeled x86 transfers (x87, `cmpxchg8b/16b`, AVX-512 mask
    registers, implicit string ops), red-zone across calls, and callee-saved ABI
    assumptions remain open.
-3. Public promotion into tracked verification paths and independent publication
-   review remain pending. No compiler/build, QEMU, heavy rerun, scope, Git
-   write, delegation, security, performance, hardware, booted-OS, or release
-   claim is made.
+3. Source-only publication is tracked at `verification/boot/stack-analysis`
+   (commit 96a4191); independent publication/adoption review and broader
+   boot-lane integration remain pending. No compiler/build, QEMU, heavy rerun,
+   scope, Git write, delegation, security, performance, hardware, booted-OS,
+   or release claim is made.
