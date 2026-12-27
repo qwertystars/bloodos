@@ -65,26 +65,6 @@ def _is_within(base: Path, candidate: Path) -> bool:
     return cand_real == base_real or base_real in cand_real.parents
 
 
-def _no_symlink_components(base: Path, candidate: Path, where: str) -> None:
-    """Reject symlink components from an existing base down to candidate."""
-    base_real = base.resolve()
-    try:
-        rel = candidate.resolve(strict=False).relative_to(base_real)
-    except ValueError:
-        rel = None
-    lexical = candidate
-    try:
-        rel_lexical = lexical.absolute().relative_to(base_real)
-    except ValueError:
-        rel_lexical = None
-    current = base_real
-    parts = rel_lexical.parts if rel_lexical is not None else ()
-    for part in parts:
-        current = current / part
-        if current.is_symlink():
-            raise OrchestrationError(f"{where}: symlink escape rejected: {candidate}")
-
-
 def _workspace_root(root: Path, *, create: bool = False) -> Path:
     root_real = Path(root).resolve()
     bloodos = root_real / BLOODOS_DIRNAME

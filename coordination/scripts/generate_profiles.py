@@ -64,20 +64,7 @@ def _preserve_paths(config: dict[str, Any]) -> list[str]:
 
 
 def _git_text(root: Path, args: list[str]) -> str:
-    try:
-        proc = subprocess.run(
-            ["git", "-C", str(root), *args],
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise ProfileGenerationError(f"git read failed: {type(exc).__name__}: {exc}") from exc
-    if proc.returncode != 0:
-        raise ProfileGenerationError(
-            f"git read failed ({' '.join(args)}): {(proc.stderr or proc.stdout).strip()}"
-        )
-    return proc.stdout.strip()
+    return _git_bytes(root, args).decode("utf-8", "replace").strip()
 
 
 def candidate_public_files(root: Path, preserve_paths: list[str]) -> list[str]:
@@ -195,7 +182,7 @@ def _git_bytes(root: Path, args: list[str]) -> bytes:
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise ProfileGenerationError(f"git read failed: {type(exc).__name__}: {exc}") from exc
     if proc.returncode != 0:
-        detail = proc.stderr.decode("utf-8", "replace").strip()
+        detail = (proc.stderr or proc.stdout).decode("utf-8", "replace").strip()
         raise ProfileGenerationError(f"git read failed ({' '.join(args)}): {detail}")
     return proc.stdout
 
