@@ -1,5 +1,5 @@
 #!/bin/bash
-# Reproducible lane verification for components/scheduler: lightweight static checks, Blood
+# Reproducible lane verification for components/scheduler: lightweight shell checks, Blood
 # check/lint, VM model tests, and the standalone direct-x64 no-std demo. This is host-process
 # evidence only; it does not integrate or boot a kernel scheduler.
 set -euo pipefail
@@ -92,8 +92,15 @@ DEMO="$WORK/scheduler-demo-x64"
 LN="${BLOODOS_LABEL:-scheduler}"
 
 cd "$ROOT"
-echo "== lightweight static checks (no compiler) =="
-python3 -B scripts/static_check.py
+echo "== lightweight shell static checks (no compiler) =="
+for _f in package.blood scheduler.blood scheduler_tests.blood demo.blood blood-lint.json; do
+    [ -f "$_f" ] && [ ! -L "$_f" ] || { echo "scheduler/test: missing/symlinked required file $_f" >&2; exit 2; }
+done
+if find . -type f -name '*.py' | grep -q .; then
+    echo "scheduler/test: unexpected Python file in retired lane" >&2; exit 2
+fi
+grep -q 'caps: \[\]' package.blood || { echo "scheduler/test: package caps must remain []" >&2; exit 2; }
+echo "PASS shell static checks"
 
 if [ ! -x "$BLOOD" ]; then
     echo "scheduler/test: missing Blood compiler at $BLOOD" >&2

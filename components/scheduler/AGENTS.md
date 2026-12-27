@@ -73,9 +73,8 @@ Read this, [`README.md`](README.md), and [`HANDOFF.md`](HANDOFF.md) before editi
 - Direct `blood` commands must source `<checkout>/.bloodos/toolchains/bloodos-toolchain/env.sh`
   or set `BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`.
 - Cheapest first, stop at first failure:
-  1. `python3 -B scripts/static_check.py` (no compiler; lane files, caps, delimiters,
-     forbidden core tokens, guide size, clean tree);
-  2. `./components/scheduler/test.sh` (static check, staged private scratch with an empty
+  1. `./components/scheduler/test.sh` (shell-only required-file/caps/no-Python check,
+     staged private scratch with an empty
      scratch `.git` boundary marker so the compiler checkout check treats the cache as
      external, `blood check .`, `blood lint .`, `blood test --engine vm .`, standalone
      direct-x64 build/run with stripped `PATH` and static/no-dynamic/no-writable-LOAD/no-libc

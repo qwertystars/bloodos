@@ -202,7 +202,8 @@ following explicit contract; this lane does **not** claim that integration exist
 The lane test harness is pure Blood (`caps: []`) with no third-party code; the pinned Blood
 v0.0.23 compiler is a host build tool under `.bloodos/toolchains/`. `test.sh` validates private
 scratch/toolchain overrides inside `.bloodos/` (never `.bloodos/private`, symlinks, traversal,
-or external caches), executes lightweight static checks, stages the lane sources under private
+or external caches), executes shell-only static checks (the former Python static checker was
+retired 2026-12-27), stages the lane sources under private
 `.bloodos/tmp` scratch with an empty scratch `.git` boundary marker so the compiler's checkout
 check sees the cache as outside the staged checkout, then runs `blood check`, `blood lint`,
 `blood test --engine vm`, and the standalone direct-x64 build/run with stripped `PATH` (no
@@ -216,11 +217,9 @@ python3 -B coordination/scripts/heavy_job.py preflight
 python3 -B coordination/scripts/heavy_job.py run -- ./components/scheduler/test.sh
 ```
 
-For direct lightweight checks (no compiler), from this directory:
-
-```sh
-python3 -B scripts/static_check.py
-```
+The former Python lightweight static checker was retired on 2026-12-27;
+`test.sh` now performs shell-only required-file/caps/no-Python checks before the
+pinned Blood compiler steps.
 
 Tests in [`scheduler_tests.blood`](scheduler_tests.blood) cover config/nice validation,
 deterministic capacity exhaustion, lifecycle transitions and typed errors, equal-nice round

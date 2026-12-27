@@ -19,8 +19,8 @@ touched.
 | `demo.blood` | No-`std`/no-heap standalone direct-x64 smoke scenario; uses pattern matching/field comparisons instead of `Option`/derived equality providers; exit 0 only if scenario + audit hold |
 | `package.blood` | Pure package `scheduler`, entry `scheduler.demo.main`, `caps: []` |
 | `blood-lint.json` | Scoped `large_copy_struct` (embedded slot table value API) and `unwired_export` (library API exercised by tests/demo) |
-| `test.sh` | Private `.bloodos` scratch/cache validation; static check -> staged private scratch -> `blood check` -> `blood lint` -> `blood test --engine vm` -> stripped-PATH standalone x64 build/run + binary checks |
-| `scripts/static_check.py` | Read-only lightweight lane checker; called first by `test.sh` |
+| `test.sh` | Private `.bloodos` scratch/cache validation; shell static check -> staged private scratch -> `blood check` -> `blood lint` -> `blood test --engine vm` -> stripped-PATH standalone x64 build/run + binary checks |
+| retired `scripts/static_check.py` | Read-only lightweight lane checker removed 2026-12-27 under Python retirement; shell checks remain in `test.sh` |
 | `evidence/test-run.txt` | Sanitized output of the successful serial heavy run |
 | `README.md` | Linux CFS/EEVDF + nice-weight research baseline, project evidence pointers, root causes/tradeoffs, semantics/API, explicit integration contract, non-claims/limits |
 | `AGENTS.md` | Lane ownership, purity/invariants, verification order, scratch/evidence rules |
