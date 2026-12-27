@@ -1,0 +1,237 @@
+/// Boundary regressions for the pure runtime PSI fast-stall delta and
+/// counter-regression policy. These tests are deterministic policy tests only:
+/// no host files, clocks, scopes, locks, or processes are touched, and no
+/// booted-OS, monitor-loop, or enforcement claim is made.
+namespace heavy_job.runtime_psi_tests;
+
+priv fn delta_psi(some_total: u64, full_total: u64) -> heavy_job.PsiValues {
+    heavy_job.PsiValues {
+        some_avg10: 0.0,
+        some_avg60: 0.0,
+        some_avg300: 0.0,
+        some_total: some_total,
+        full_avg10: 0.0,
+        full_avg60: 0.0,
+        full_avg300: 0.0,
+        full_total: full_total,
+    }
+}
+
+priv fn delta_error_matches(
+    source: heavy_job.PsiDeltaSource,
+    sample: heavy_job.PsiValues,
+    previous: heavy_job.PsiValues,
+    elapsed: Option<f64>,
+    want: heavy_job.PsiDeltaError,
+) -> bool {
+    match (try heavy_job.evaluate_psi_delta(source, sample, previous, elapsed)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+test "runtime PSI delta constants and missing/non-positive intervals match policy" {
+    assert heavy_job.PSI_FAST_STALL_DELTA_PERCENT == 10.0
+    assert heavy_job.PSI_FAST_STALL_MIN_DELTA_US == 100000u64
+
+    let host = heavy_job.PsiDeltaSource.Host
+    let base = delta_psi(0u64, 0u64)
+    let below = delta_psi(99999u64, 99999u64)
+    let some_at_min = delta_psi(100000u64, 0u64)
+    let full_at_min = delta_psi(0u64, 100000u64)
+
+    // Missing elapsed returns no decision and zero max delta.
+    let missing = heavy_job.evaluate_psi_delta(
+        host,
+        delta_psi(500000u64, 400000u64),
+        base,
+        Option.None,
+    )?
+    assert !missing.immediate
+    assert missing.reasons.len() == 0u64
+    assert missing.max_delta_percent == 0.0
+
+    // A non-positive interval only flags at the minimum counter delta; max delta stays zero.
+    let zero_small = heavy_job.evaluate_psi_delta(host, below, base, Option.Some(0.0))?
+    assert !zero_small.immediate
+    assert zero_small.reasons.len() == 0u64
+    assert zero_small.max_delta_percent == 0.0
+
+    let zero_some = heavy_job.evaluate_psi_delta(host, some_at_min, base, Option.Some(0.0))?
+    assert zero_some.immediate
+    assert zero_some.reasons.len() == 1u64
+    assert zero_some.reasons[0u64].source == host
+    assert zero_some.reasons[0u64].metric == heavy_job.PsiDeltaMetric.NonPositiveInterval
+    assert zero_some.max_delta_percent == 0.0
+
+    let negative_full = heavy_job.evaluate_psi_delta(
+        heavy_job.PsiDeltaSource.JobScope,
+        full_at_min,
+        base,
+        Option.Some(-1.0),
+    )?
+    assert negative_full.immediate
+    assert negative_full.reasons.len() == 1u64
+    assert negative_full.reasons[0u64].source == heavy_job.PsiDeltaSource.JobScope
+    assert negative_full.reasons[0u64].metric == heavy_job.PsiDeltaMetric.NonPositiveInterval
+    assert negative_full.max_delta_percent == 0.0
+}
+
+test "runtime PSI fast-stall delta enforces minimum delta and percent thresholds" {
+    let source = heavy_job.PsiDeltaSource.CallerCgroup { index: 2u64 }
+    let base = delta_psi(1000000u64, 1000000u64)
+
+    // No counter movement is safe.
+    let flat = heavy_job.evaluate_psi_delta(source, base, base, Option.Some(1.0))?
+    assert !flat.immediate && flat.reasons.len() == 0u64
+    assert flat.max_delta_percent == 0.0
+
+    // Huge raw percentage below the minimum counter delta stays safe while max pct records it.
+    let too_small_delta = heavy_job.evaluate_psi_delta(
+        source,
+        delta_psi(1099999u64, 1000000u64),
+        base,
+        Option.Some(0.1),
+    )?
+    assert !too_small_delta.immediate && too_small_delta.reasons.len() == 0u64
+    assert too_small_delta.max_delta_percent > 10.0
+
+    // Minimum delta met but percentage below 10% is safe.
+    let too_slow = heavy_job.evaluate_psi_delta(
+        source,
+        delta_psi(1100000u64, 1000000u64),
+        base,
+        Option.Some(2.0),
+    )?
+    assert !too_slow.immediate && too_slow.reasons.len() == 0u64
+    assert too_slow.max_delta_percent < 10.0
+
+    // One microsecond below the raw-delta threshold at the 10% boundary is safe.
+    let just_below_pct = heavy_job.evaluate_psi_delta(
+        source,
+        delta_psi(1199999u64, 1000000u64),
+        base,
+        Option.Some(2.0),
+    )?
+    assert !just_below_pct.immediate && just_below_pct.reasons.len() == 0u64
+    assert just_below_pct.max_delta_percent < 10.0
+
+    // Equality at both the minimum delta and 10% percent threshold is unsafe.
+    let some_exact = heavy_job.evaluate_psi_delta(
+        source,
+        delta_psi(1200000u64, 1000000u64),
+        base,
+        Option.Some(2.0),
+    )?
+    assert some_exact.immediate
+    assert some_exact.reasons.len() == 1u64
+    assert some_exact.reasons[0u64].source == source
+    assert some_exact.reasons[0u64].metric == heavy_job.PsiDeltaMetric.SomeStall
+    assert some_exact.max_delta_percent >= 10.0
+
+    let full_exact = heavy_job.evaluate_psi_delta(
+        source,
+        delta_psi(1000000u64, 1200000u64),
+        base,
+        Option.Some(2.0),
+    )?
+    assert full_exact.immediate
+    assert full_exact.reasons.len() == 1u64
+    assert full_exact.reasons[0u64].source == source
+    assert full_exact.reasons[0u64].metric == heavy_job.PsiDeltaMetric.FullStall
+    assert full_exact.max_delta_percent >= 10.0
+
+    // Both sections trigger independently in some-then-full order; max uses the larger pct.
+    let both = heavy_job.evaluate_psi_delta(
+        source,
+        delta_psi(1200000u64, 1300000u64),
+        base,
+        Option.Some(2.0),
+    )?
+    assert both.immediate
+    assert both.reasons.len() == 2u64
+    assert both.reasons[0u64].metric == heavy_job.PsiDeltaMetric.SomeStall
+    assert both.reasons[1u64].metric == heavy_job.PsiDeltaMetric.FullStall
+    assert both.max_delta_percent >= 15.0
+
+    // Full alone above threshold still records its larger percentage.
+    let full_only = heavy_job.evaluate_psi_delta(
+        heavy_job.PsiDeltaSource.Host,
+        delta_psi(1000000u64, 1300000u64),
+        base,
+        Option.Some(2.0),
+    )?
+    assert full_only.immediate
+    assert full_only.reasons.len() == 1u64
+    assert full_only.reasons[0u64].source == heavy_job.PsiDeltaSource.Host
+    assert full_only.reasons[0u64].metric == heavy_job.PsiDeltaMetric.FullStall
+    assert full_only.max_delta_percent >= 15.0
+}
+
+test "runtime PSI counter regression fails closed for both sections and intervals" {
+    let host = heavy_job.PsiDeltaSource.Host
+    let cgroup = heavy_job.PsiDeltaSource.CallerCgroup { index: 3u64 }
+    let job = heavy_job.PsiDeltaSource.JobScope
+    let previous = delta_psi(500000u64, 500000u64)
+
+    // One-microsecond decrease in some or full total fails closed.
+    assert delta_error_matches(
+        host,
+        delta_psi(499999u64, 500000u64),
+        previous,
+        Option.Some(1.0),
+        heavy_job.PsiDeltaError.CounterRegression {
+            source: host,
+            section: heavy_job.PsiSection.Some,
+        },
+    )
+    assert delta_error_matches(
+        host,
+        delta_psi(500000u64, 499999u64),
+        previous,
+        Option.Some(1.0),
+        heavy_job.PsiDeltaError.CounterRegression {
+            source: host,
+            section: heavy_job.PsiSection.Full,
+        },
+    )
+
+    // Regression still fails closed on zero and negative elapsed intervals.
+    assert delta_error_matches(
+        cgroup,
+        delta_psi(499999u64, 500000u64),
+        previous,
+        Option.Some(0.0),
+        heavy_job.PsiDeltaError.CounterRegression {
+            source: cgroup,
+            section: heavy_job.PsiSection.Some,
+        },
+    )
+    assert delta_error_matches(
+        job,
+        delta_psi(500000u64, 499999u64),
+        previous,
+        Option.Some(-1.0),
+        heavy_job.PsiDeltaError.CounterRegression {
+            source: job,
+            section: heavy_job.PsiSection.Full,
+        },
+    )
+
+    // Equal counters are not a regression.
+    let equal = heavy_job.evaluate_psi_delta(job, previous, previous, Option.Some(1.0))?
+    assert !equal.immediate && equal.reasons.len() == 0u64
+}
+
+test "runtime PSI delta refuses non-finite elapsed values" {
+    let source = heavy_job.PsiDeltaSource.CallerCgroup { index: 0u64 }
+    let psi = delta_psi(1000u64, 2000u64)
+    let nan_value: f64 = 0.0 / 0.0
+    let inf_value: f64 = 1.0 / 0.0
+    let neg_inf_value: f64 = -1.0 / 0.0
+    let want = heavy_job.PsiDeltaError.NonFiniteElapsed { source: source }
+
+    assert delta_error_matches(source, psi, psi, Option.Some(nan_value), want)
+    assert delta_error_matches(source, psi, psi, Option.Some(inf_value), want)
+    assert delta_error_matches(source, psi, psi, Option.Some(neg_inf_value), want)
+}

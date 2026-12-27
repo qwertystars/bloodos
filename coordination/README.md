@@ -14,64 +14,44 @@ not copy live inventory counts.
 
 ## Memory-safe heavy jobs
 
-Heavy builds/tests must run one at a time across agents through the opt-in
-[`scripts/heavy_job.py`](scripts/heavy_job.py) gate. It uses a stable UID-based
-user-wide nonblocking exclusive lock (OS abstract UID Unix socket by default, no
-external lock-file writes; explicit test lock files only under checkout
-`.bloodos/tmp`) independent of `HOME`/`XDG_RUNTIME_DIR`/`TMPDIR`, requires at
-least **5 GiB remaining after the 4 GiB job budget** (`>= 9 GiB`
-host `MemAvailable` and finite cgroup-v2 ancestor headroom at admission), fails
-closed on invalid `memory.current`/missing non-root cgroup controls, and runs
-only the child command in a fixed per-user transient
-`systemd-run --user --scope --collect` unit (`bloodos-heavy-<uid>.scope`) with
-`MemoryHigh=3G`, `MemoryMax=4G`, `MemorySwapMax=0`, and `TasksMax=256`. The
-verified scope child holds the lock across exec/descendants so parent death
-cannot release exclusion while the child/scope lives. A bounded parent/child
-readiness handshake holds the scope child before workload `execvp` until the
-parent pins the owned cgroup, verifies pinned limits/identity, and attaches
-monitoring; canonical cgroup paths are enforced with malformed-path refusal,
-and failure, timeout, stale readiness, or parent loss before release closes
-the channel and leaves the payload unexecuted without signaling unverified
-PIDs, preserving safe early child exit status. Stop refuses unverifiable or
-zero-validated PID scans rather than reporting cleanup success. Monitor
-teardown tolerates only verified normal owned-cgroup disappearance with
-confirmed process completion, retaining exact exit status and prior unsafe
-events; replacement, permission/counter/unrelated observability failures, and
-still-active or ambiguous states fail closed exit 79. During jobs it continuously
-monitors the original caller scope, real systemd
-`user.slice/user-<uid>.slice/user@<uid>.service/...` layout matching the current
-UID, user slices, and owned job cgroup `memory.pressure`, plus host
-`/proc/pressure/memory`, `MemAvailable`, swap, growth, and cgroup headroom.
-Outside-job aggregate growth
-is measured on the caller UID slice minus pinned job memory sampled
-conservatively before/after the caller-chain read; inconsistent top `<` job
-accounting fails closed, and broader session/slice/ancestor plus host
-safeguards remain active. New sibling cgroups are observed as
-`new_sibling_cgroups`; escape is attributed only from a pinned job PID with
-matching starttime or proven ancestry currently in the owned job cgroup, with
-PID-reuse checks. Admission refuses unsafe initial pressure or missing
-PSI/cgroup/host observability; conservative PSI limits (well below
-systemd-oomd 50%/20s) include fast stall deltas. Stop uses the pinned owned
-cgroup directory fd and validated pidfds (never name-only kill, `killpg`, or
-session targeting), refuses changed/reused identity or unverifiable owned PID
-scans, and emits bounded stderr diagnostics (`EXIT_MONITOR_STOPPED=79`)
-retaining a separate `first_unsafe` record and bounded traversal/counter
-metadata; symlinked cgroup scan roots and escaping components are refused.
-Heavy child `HOME`/`TMPDIR`/`TMP`/`TEMP`/`XDG_CACHE_HOME` defaults are pinned to checkout
-`.bloodos/{work,tmp,cache}/heavy-job`; best-effort `DBUS_*`/`SYSTEMD_*` hints
-are stripped for the child and it receives a private mode-0700
-`.bloodos/work/heavy-job/run` `XDG_RUNTIME_DIR`, while the parent keeps the
-caller's `XDG_RUNTIME_DIR`/DBus connection variables for `systemd-run --user`.
-The 4 GiB cap is an owned-scope budget, not an aggregate cap; outside-scope
-protection and unbounded ancestor limits are explicitly distinguished in
-metadata/diagnostics. Independent lightweight PSI/pidfd/abstract-lock
-verification is recorded in
-[`verification/orchestration/HEAVY-JOB-PSI-PIDFD-CHECK.md`](../verification/orchestration/HEAVY-JOB-PSI-PIDFD-CHECK.md),
-and focused synthetic aggregate regressions live in
-[`tests/test_heavy_job_aggregate.py`](tests/test_heavy_job_aggregate.py)
-(no live pressure/scope claim). See root [`AGENTS.md`](../AGENTS.md) for
-thresholds, invocation, and deferred-validation guidance; monitoring only
-reads host/cgroup state, and no host configuration or session state is changed.
+The public-tree host Python heavy-job gate (`coordination/scripts/heavy_job.py`)
+was retired on 2026-12-27 and is absent from the current tree; it must not be
+invoked or treated as runnable. Heavy execution remains **blocked/deferred**
+until a Blood-native lock/scope/monitor/stop gate replacement is implemented
+and independently verified. Do not bypass, nest, wrap the agent session, or
+change host configuration in the meantime.
+
+The pure Blood policy package under
+[`scripts/heavy_job/`](scripts/heavy_job/README.md) ports deterministic policy
+portions of the retired gate from its historical source at `fc74318^` (see the
+package README for pinned historical source/test SHA-256 values, symbol mapping,
+and clear limitations): admission decisions (invalid/layout/limit checks and
+strict parsers, host/ancestor headroom, initial absolute PSI and caller-chain
+sum) and runtime PSI fast-stall delta/counter-regression decisions.
+`package.blood` declares `caps: []` and empty FFI: the package performs no host
+filesystem, environment, process, clock, lock, scope, monitor-loop, stop, or
+signal I/O. It is a policy model only, not a runnable gate or enforcement
+boundary, and its authoring pass has lightweight static checks only (no
+compiler, native test execution, or independent verification claim yet).
+
+The retired host gate's historical contract and preserved evidence remain in
+Git history and coordination registers: the lock is UID-wide via OS abstract
+Unix socket (explicit test lock files only under checkout `.bloodos/tmp`),
+admission requires at least **5 GiB remaining after the 4 GiB job budget**
+(`>= 9 GiB` host `MemAvailable` plus finite cgroup-v2 ancestor headroom), the
+child runs only in the fixed per-user transient
+`bloodos-heavy-<uid>.scope` with `MemoryHigh=3G`, `MemoryMax=4G`,
+`MemorySwapMax=0`, and `TasksMax=256`, and monitoring/stop semantics fail
+closed on missing/inconsistent PSI/cgroup/swap observability, counter
+regressions, unsafe pressure/growth, unverifiable PID scans, and ambiguous
+teardown (`EXIT_MONITOR_STOPPED=79`). Historical lightweight PSI/pidfd/abstract
+lock evidence remains at
+[`verification/orchestration/HEAVY-JOB-PSI-PIDFD-CHECK.md`](../verification/orchestration/HEAVY-JOB-PSI-PIDFD-CHECK.md);
+historical synthetic aggregate regressions are preserved in Git history only
+and are not current runnable tests. See root [`AGENTS.md`](../AGENTS.md) and
+[`coordination/AGENTS.md`](AGENTS.md) for thresholds, historical invocation
+contracts, and deferred-validation guidance; no host configuration or session
+state is changed.
 
 ## Start here
 

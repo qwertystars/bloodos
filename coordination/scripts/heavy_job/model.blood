@@ -1,5 +1,5 @@
 /// Shared constants, typed refusals, and input/result records for the pure
-/// heavy-job admission policy model.
+/// heavy-job policy model (admission and runtime PSI delta/counter checks).
 ///
 /// Historical source: `coordination/scripts/heavy_job.py` at `fc74318^`.
 /// Requested resource and safety thresholds are intentionally kept equal to
@@ -35,6 +35,11 @@ pub const PSI_FULL_AVG10_LIMIT_PERCENT: f64 = 5.0;
 pub const PSI_FULL_AVG60_LIMIT_PERCENT: f64 = 5.0;
 pub const PSI_FULL_AVG300_LIMIT_PERCENT: f64 = 5.0;
 pub const PSI_CALLER_CHAIN_SUM_AVG10_PERCENT: f64 = 10.0;
+
+/// Runtime fast-stall PSI delta thresholds (percent; equality is unsafe).
+pub const PSI_FAST_STALL_DELTA_PERCENT: f64 = 10.0;
+/// Minimum total counter increase (microseconds) before a fast-stall delta can trigger.
+pub const PSI_FAST_STALL_MIN_DELTA_US: u64 = 100_000u64;
 
 priv const U64_MAX: u64 = 0xffffffffffffffffu64;
 
@@ -308,6 +313,57 @@ pub struct PressureAssessment {
     pub unsafe_count: u64,
     pub caller_chain_some_avg10_sum: f64,
     pub reasons: Vec<PressureReason>,
+}
+
+/// PSI section whose total counter is checked for runtime regression.
+#[derive(Eq, Show, Copy)]
+pub enum PsiSection {
+    Some,
+    Full,
+}
+
+/// Runtime PSI delta source label.
+#[derive(Eq, Show, Copy)]
+pub enum PsiDeltaSource {
+    Host,
+    CallerCgroup { index: u64 },
+    JobScope,
+}
+
+/// Runtime PSI delta decision reason kind.
+#[derive(Eq, Show, Copy)]
+pub enum PsiDeltaMetric {
+    NonPositiveInterval,
+    SomeStall,
+    FullStall,
+}
+
+/// One typed runtime PSI delta reason.
+#[derive(Eq, Show, Copy)]
+pub struct PsiDeltaReason {
+    pub source: PsiDeltaSource,
+    pub metric: PsiDeltaMetric,
+}
+
+/// Runtime PSI delta/counter failures; both fail closed.
+#[derive(Eq, Show, Copy)]
+pub enum PsiDeltaError {
+    CounterRegression {
+        source: PsiDeltaSource,
+        section: PsiSection,
+    },
+    NonFiniteElapsed {
+        source: PsiDeltaSource,
+    },
+}
+
+/// One runtime PSI delta decision. `immediate` mirrors the historical
+/// fast-stall stop signal; `max_delta_percent` mirrors historical
+/// max(some_pct, full_pct), and is zero for absent/non-positive intervals.
+pub struct PsiDeltaAssessment {
+    pub reasons: Vec<PsiDeltaReason>,
+    pub immediate: bool,
+    pub max_delta_percent: f64,
 }
 
 /// One caller-chain cgroup record used for layout validation.

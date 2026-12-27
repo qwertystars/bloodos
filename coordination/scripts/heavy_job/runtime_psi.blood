@@ -1,0 +1,96 @@
+/// Pure runtime PSI fast-stall delta and counter-regression policy ported from
+/// `_source_psi_delta_reason` in `coordination/scripts/heavy_job.py` at commit
+/// `fc74318^`.
+///
+/// Scope boundary: this module accepts already-parsed PSI observations and an
+/// elapsed-seconds value and returns a typed decision or refusal. It reads no
+/// host files or clocks, starts no monitor, performs no stop or signal action,
+/// and has no FFI. Callers remain responsible for host I/O and enforcement.
+namespace heavy_job;
+
+/// Port of `_source_psi_delta_reason`:
+/// - missing elapsed interval yields no decision and zero max delta;
+/// - either `some` or `full` total counter decreasing fails closed;
+/// - non-finite elapsed fails closed (explicit model hardening);
+/// - a non-positive interval flags only when either counter advanced at least
+///   `PSI_FAST_STALL_MIN_DELTA_US`, with zero max delta and immediate stop;
+/// - a positive interval computes raw/per-second percentages and flags some
+///   and/or full fast stalls at `>= PSI_FAST_STALL_DELTA_PERCENT` once the
+///   minimum counter delta is met, preserving max(some, full) percent.
+pub fn evaluate_psi_delta(
+    source: PsiDeltaSource,
+    sample_psi: PsiValues,
+    previous_psi: PsiValues,
+    elapsed_s: Option<f64>,
+) -> PsiDeltaAssessment fails { PsiDeltaError } {
+    let elapsed: f64 = match elapsed_s {
+        .None => {
+            let no_reasons: Vec<PsiDeltaReason> = Vec.new()
+            return PsiDeltaAssessment {
+                reasons: no_reasons,
+                immediate: false,
+                max_delta_percent: 0.0,
+            }
+        }
+        .Some(value) => value,
+    }
+    if sample_psi.some_total < previous_psi.some_total {
+        fail PsiDeltaError.CounterRegression {
+            source: source,
+            section: PsiSection.Some,
+        }
+    }
+    if sample_psi.full_total < previous_psi.full_total {
+        fail PsiDeltaError.CounterRegression {
+            source: source,
+            section: PsiSection.Full,
+        }
+    }
+    if !std.f64.is_finite(elapsed) {
+        fail PsiDeltaError.NonFiniteElapsed { source: source }
+    }
+    let some_delta: u64 = sample_psi.some_total - previous_psi.some_total
+    let full_delta: u64 = sample_psi.full_total - previous_psi.full_total
+    let reasons: Vec<PsiDeltaReason> = Vec.new()
+    let immediate: bool = false
+    let max_pct: f64 = 0.0
+    if elapsed <= 0.0 {
+        if some_delta >= PSI_FAST_STALL_MIN_DELTA_US
+            || full_delta >= PSI_FAST_STALL_MIN_DELTA_US
+        {
+            reasons.push(PsiDeltaReason {
+                source: source,
+                metric: PsiDeltaMetric.NonPositiveInterval,
+            })
+            immediate = true
+        }
+    } else {
+        let elapsed_us: f64 = elapsed * 1000000.0
+        let some_pct: f64 = (some_delta.to_f64() / elapsed_us) * 100.0
+        let full_pct: f64 = (full_delta.to_f64() / elapsed_us) * 100.0
+        max_pct = if some_pct > full_pct { some_pct } else { full_pct }
+        if some_delta >= PSI_FAST_STALL_MIN_DELTA_US
+            && some_pct >= PSI_FAST_STALL_DELTA_PERCENT
+        {
+            reasons.push(PsiDeltaReason {
+                source: source,
+                metric: PsiDeltaMetric.SomeStall,
+            })
+            immediate = true
+        }
+        if full_delta >= PSI_FAST_STALL_MIN_DELTA_US
+            && full_pct >= PSI_FAST_STALL_DELTA_PERCENT
+        {
+            reasons.push(PsiDeltaReason {
+                source: source,
+                metric: PsiDeltaMetric.FullStall,
+            })
+            immediate = true
+        }
+    }
+    PsiDeltaAssessment {
+        reasons: reasons,
+        immediate: immediate,
+        max_delta_percent: max_pct,
+    }
+}
