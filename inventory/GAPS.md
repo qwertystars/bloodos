@@ -1,9 +1,17 @@
 # Coverage gaps and architectural root causes
 
+**Python retirement note (2026-12-27):** the inventory Python scripts/tests were removed
+from the tracked tree (copies archived under `.bloodos/work/python-retired/trust-research/`).
+Preserved `primary/`, `dist/`, JSON metadata/pins (`sources.lock.json`, `dist/*.json`,
+`trust/*.json`), and evidence reports/logs remain unchanged historical records; no active
+in-repo command rebuilds or rechecks them. This file's closure/verification pointers
+describe historical evidence or future work needing a Blood or other non-Python
+replacement.
+
 Baseline: Ubuntu 26.04.1 LTS amd64, signed archive snapshot 2026-12-26T07:15:00Z.
 Authoritative regenerated counts and hashes are in `dist/summary.json`,
 `dist/coverage.json`, and `dist/build.lock.json`; this file indexes those JSON pointers
-and the regression tests rather than treating prose as the source of truth.
+and the historical regression tests rather than treating prose as the source of truth.
 
 This inventory covers **package identity, provenance, raw relation declarations,
 actionable candidate matches, and official edition manifests**. It is not yet a
@@ -45,7 +53,8 @@ system-level equivalence model.
   - `counts.inactive_out_of_scope_relation_clauses` = 118
     (`inactive_out_of_scope_by_kind`: recommends 102, conflicts 16;
     `counts.inactive_out_of_scope_positive_relation_clauses` = 102).
-- Regression tests: `test_debian_self_and_inactive_semantics_against_primary`,
+- Historical regression tests (now retired with the Python scripts):
+  `test_debian_self_and_inactive_semantics_against_primary`,
   `test_dependency_graph_and_actionable_edges` in `tests/test_inventory.py`.
 
 ## 1. Licenses
@@ -196,15 +205,16 @@ explicitly model multiarch/i386 where required; do not widen amd64 scope silentl
   signs images only); they are HTTPS-retrieved and lock-hash-frozen. A repo lock hash is
   not a signature. Trust boundary is documented in
   `PROVENANCE.md#trust-boundary-and-trust-anchor-caveat` and `G-TRUST-01`.
-- Input scope is enforced independently of the supplied lock in both default and explicit
-  verification via `fetch_primary.validate_baseline_scope`: exact 26.04.1 amd64 target,
-  four suites, four components, exact binary/source index paths, and exact 48 file/media
-  path bindings; programmatic `fetch_primary.bootstrap(lock)` preflights that scope
-  before any keyring copy, directory creation, network download, or lock write, and
-  `make_spec()` carries the fixed bindings so valid bootstrap seeds work offline; missing
-  suites/indexes, duplicate/substituted entries, unexpected paths, incomplete side-file
-  lists, and duplicate lock JSON keys fail closed before success or writes/downloads.
-  Baseline evidence: `trust/scope-evidence.json`; tests:
+- Historical input scope enforcement (now-retired Python tooling): it was enforced
+  independently of the supplied lock in both default and explicit verification via
+  `fetch_primary.validate_baseline_scope`: exact 26.04.1 amd64 target, four suites, four
+  components, exact binary/source index paths, and exact 48 file/media path bindings;
+  programmatic `fetch_primary.bootstrap(lock)` preflighted that scope before any keyring
+  copy, directory creation, network download, or lock write, and `make_spec()` carried
+  the fixed bindings so valid bootstrap seeds worked offline; missing suites/indexes,
+  duplicate/substituted entries, unexpected paths, incomplete side-file lists, and
+  duplicate lock JSON keys failed closed before success or writes/downloads. Baseline
+  evidence remains in `trust/scope-evidence.json`; historical tests were
   `ScopeEnforcementTests` (`test_missing_suite_or_unexpected_suite_rejected`,
   `test_omitted_or_substituted_index_rejected`,
   `test_duplicate_suite_component_index_media_and_file_entries_rejected`,
@@ -212,23 +222,29 @@ explicitly model multiarch/i386 where required; do not widen amd64 scope silentl
   `test_incomplete_side_file_lists_rejected`,
   `test_duplicate_json_keys_in_lock_file_rejected`,
   `test_bootstrap_rejects_invalid_scope_before_network_or_writes`,
-  `test_valid_make_spec_bootstrap_works_offline_without_writes_or_network`).
-- Explicit external-anchor verification is provided separately by
-  `scripts/verify_external_trust.py` against the independently OS-provisioned
-  `ubuntu-keyring` package with provenance in `trust/external-anchor.json`: it verifies
-  package status/version/architecture, package file list/md5sums, active/removed keyring
-  hashes and key identities, lock/expected-fingerprint agreement, repository keyring
-  byte equality, all four InRelease signatures and `SHA256SUMS.gpg`, and fails closed on
-  missing or mismatched external inputs (`ExternalTrustAnchorTests` in
+  `test_valid_make_spec_bootstrap_works_offline_without_writes_or_network`) in the
+  now-retired `tests/test_inventory.py`; no active scope-enforcement command remains.
+- Historical explicit external-anchor verification was provided separately by the
+  now-retired `scripts/verify_external_trust.py` against the independently
+  OS-provisioned `ubuntu-keyring` package with preserved provenance in
+  `trust/external-anchor.json`: it verified package status/version/architecture, package
+  file list/md5sums, active/removed keyring hashes and key identities,
+  lock/expected-fingerprint agreement, repository keyring byte equality, all four
+  InRelease signatures and `SHA256SUMS.gpg`, and failed closed on missing or mismatched
+  external inputs (`ExternalTrustAnchorTests` in the now-retired
   `tests/test_inventory.py`, including
-  `test_keyring_substitution_rejected_against_external_anchor`).
+  `test_keyring_substitution_rejected_against_external_anchor`). No active in-repo
+  command now reruns it.
 - Remaining trust limits: the anchor is the host OS package/dpkg database (not a
   cryptographically signed offline root), removed-key checking uses the packaged
   `ubuntu-archive-removed-keys.gpg` only (no network keyserver/expiry refresh), host
   `gpg`/`gpgv` are trusted, and the five manifest/list side files remain unsigned and
-  lock-only. The default offline fetch/build boundary still uses the repo-local keyring
-  and lock, so `G-TRUST-01`'s `external_trust_source_verified_in_suite=false` sentinel is
-  preserved for that default flow; external verification is a separate offline command.
+  lock-only. The historical default offline fetch/build boundary used the repo-local
+  keyring and lock, so `G-TRUST-01`'s `external_trust_source_verified_in_suite=false`
+  sentinel is preserved as historical status for that default flow; external
+  verification was a separate offline command. Both pipelines are retired on 2026-12-27
+  (scripts/tests archived outside the tracked tree), so current coverage is reduced to
+  preserved artifacts/evidence and requires a Blood or other non-Python replacement.
 - Scope is amd64 only (`Architecture: amd64` 51,686 + `all` 39,191 versions);
   `amd64v3`, i386 multiarch, arm64/armhf/ppc64el/riscv64/s390x are outside scope. 147
   relation alternatives carry foreign arch qualifiers (`i386` 114, `x32` 8, `armhf` 5,
@@ -253,8 +269,9 @@ externally.
 - Field-presence counts are unique package versions (`#/field_presence_unique_package_versions`);
   raw index occurrence counts are not used as unique coverage.
 - License/interface/functionality gaps are machine-readable with root causes and closure
-  actions in `dist/coverage.json#/gaps`; each gap points to measured fields and
-  regression tests under `tests/test_inventory.py`.
+  actions in `dist/coverage.json#/gaps`; each gap points to measured fields and historical
+  regression tests under the now-retired `tests/test_inventory.py` (no active test suite
+  remains after Python retirement).
 
 ## Architectural root causes (summary)
 

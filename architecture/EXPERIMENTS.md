@@ -21,6 +21,13 @@ implementation or ABI commitments. They apply the six rules from
 All experiments are proposals by the architecture lane; they are not implemented in `architecture/`.
 Scratch work must stay outside the repository or in the owning lane and be cleaned up.
 
+**Python retirement note (2026-12-27):** the architecture Python checker
+`architecture/check_references.py` was removed from the tracked tree (copy archived under
+`.bloodos/work/python-retired/trust-research/`). Historical checker results, artifacts, JSON
+metadata/pins, and evidence reports/logs are preserved unchanged. No active command in this lane
+invokes Python; fresh E00-style checks are reduced and unavailable in-repo until replaced by Blood
+or another non-Python implementation.
+
 ## 1. Experiment rules and evidence hygiene
 
 - Each experiment records: question/uncertainty, dependencies, method/commands, artifacts/logs
@@ -84,11 +91,15 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
 
 - **Question:** Are architecture claims pointing to real, current local artifacts with correct
   labels/hashes, with historical reports and current recheck/open findings distinguished?
-- **Method:** Run `python3 -B architecture/check_references.py` plus existing lane tests/validator
-  as available; use explicit modes: `--mode public-metadata-only --lightweight` for public clones
-  without ignored `.deb` payloads (reports blocked payload checks + retrieval instructions from
+- **Method:** Historically, run the now-retired Python checker `architecture/check_references.py`
+  (retired 2026-12-27; copy archived under `.bloodos/work/python-retired/trust-research/`) plus
+  existing lane tests/validator as available; its recorded modes were
+  `--mode public-metadata-only --lightweight` for public clones without ignored `.deb` payloads
+  (reported blocked payload checks + retrieval instructions from
   [../RETRIEVAL.md](../RETRIEVAL.md)), and `--mode hydrated` (full mode) when all baseline/service-
-  provider payloads are present for strict byte/hash validation. Preserve historical verification
+  provider payloads were present for strict byte/hash validation. No active in-repo Python
+  command remains; future E00 reruns require a Blood or other non-Python replacement (or manual
+  read-only review) and must not claim fresh checker execution. Preserve historical verification
   reports while checking latest published-HEAD evidence chains: inventory RECHECK, preserved v2
   archive/source (`boot/evidence/v2-source/SHA256SUMS`, `V2-STATIC-REVIEW.md`, `V2-HEAVY-RERUN.md`)
   vs current v3 candidate (`V3-INTEGRATION-HANDOFF.md`, `boot/expected-sha256sums.v3`,
@@ -113,7 +124,10 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
   called kernel), public metadata-only checks mistaken for payload validation, duplicated mutable
   verdict, tampered/unpinned privacy-redacted evidence, redaction mistaken for rewritten historical
   claims, or historical finding cited as current fails E00.
-- **Artifacts:** checker output/log path; contradiction list in [REFERENCES.md](REFERENCES.md).
+- **Artifacts:** historical pre-retirement checker results recorded in
+  [REFERENCES.md](REFERENCES.md) §3a (no active checker command remains); contradiction list in
+  [REFERENCES.md](REFERENCES.md). Reduced coverage after Python retirement: fresh automated
+  link/hash/invariant checks are unavailable in-repo until replacement tooling exists.
 - **Gate:** G0.
 
 ### E01 — Native freestanding target and emitted artifacts (G1)
@@ -261,9 +275,14 @@ kernel/boot work. Each shared artifact/interface has one writer at a time.
   generated ABI summaries, transitive import/export symbol closure, build-graph source/dsc
   verification, and suite priority/pinning/provides/conflicts solver policy; compare closures to
   real apt/dpkg in a controlled environment. Keep residual trust-anchor caveat (`G-TRUST-01`/
-  `RC-INV-08`, including explicit offline verifier) explicit.
-- **Cheapest checks:** parser unit tests/negative fixtures on stored metadata/payloads; lock/hash
-  verification (now including compatibility locks); only then solver/apt comparison.
+  `RC-INV-08`, including historical explicit offline verifier) explicit. Inventory and
+  compatibility Python scripts/tests were retired on 2026-12-27 (preserved artifacts/locks/JSON/
+  evidence remain); future parser/solver/regression work needs a Blood or other non-Python
+  implementation, and historical tests cannot be rerun from the tracked tree.
+- **Cheapest checks:** a future emulated/reimplemented parser test suite and negative fixtures on
+  stored metadata/payloads (historical Python tests are retired); lock/hash verification by
+  read-only inspection or replacement tooling (including compatibility locks); only then
+  solver/apt comparison.
 - **No writes outside owned lanes:** this experiment defines requirements/evidence and may run
   read-only validation; other lanes own inventory/compatibility edits.
 - **Pass:** documented static verification defects fixed/rechecked or explicitly tracked in

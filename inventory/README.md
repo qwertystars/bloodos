@@ -8,6 +8,15 @@ licenses, runtime behavior, or a solved install transaction. Structured gaps and
 causes are in [`GAPS.md`](GAPS.md); the machine-readable source of counts is
 `dist/summary.json` and `dist/coverage.json` (see `dist/build.lock.json` for hashes).
 
+**Python retirement note (2026-12-27):** the Python scripts and tests formerly in
+`inventory/scripts/` and `inventory/tests/` were removed from the tracked tree (copies
+archived under `.bloodos/work/python-retired/trust-research/`). Preserved primary inputs,
+`dist/` outputs, JSON metadata/pins (`sources.lock.json`, `dist/*.json`,
+`trust/*.json`), and historical evidence reports/logs remain unchanged. No active command
+in this lane invokes Python; rebuilding, re-verifying signatures/checksums, running tests,
+or performing external trust-anchor verification is reduced/unavailable until replaced by
+Blood or another non-Python implementation.
+
 ## Exact supported target
 
 | Field | Value |
@@ -61,20 +70,21 @@ Authentication chain:
 
 ### Trust boundary
 
-- **Input scope is fixed, not lock-supplied**: both default verification
-  (`fetch_primary.verify_release_chain`, `fetch_primary.py` default/`--download`, and
-  `build_inventory.build`) and explicit external verification
-  (`verify_external_trust.py`) call `validate_baseline_scope` against fixed constants:
-  exact target 26.04.1 amd64, four suites, four components, `binary-amd64/Packages.xz` +
-  `source/Sources.xz`, and exact 48 file/media path bindings (including the five
-  unsigned manifest/list side files). Programmatic `fetch_primary.bootstrap(lock)`
-  preflights the same fixed scope before any keyring copy, directory creation, network
-  download, or lock write; `make_spec()` carries the fixed expected bindings so valid
-  bootstrap seeds still pass and work offline. A lock missing a suite/index,
-  duplicating or substituting entries/bindings, or adding unexpected paths is rejected
-  before success or writes/downloads. Recorded bindings/evidence:
-  `trust/scope-evidence.json`; regression tests: `ScopeEnforcementTests` in
-  `tests/test_inventory.py`.
+- **Input scope is fixed, not lock-supplied** (historical retired tooling behavior):
+  both historical default verification (`fetch_primary.verify_release_chain`,
+  `fetch_primary.py` default/`--download`, and `build_inventory.build`) and historical
+  explicit external verification (`verify_external_trust.py`) called
+  `validate_baseline_scope` against fixed constants: exact target 26.04.1 amd64, four
+  suites, four components, `binary-amd64/Packages.xz` + `source/Sources.xz`, and exact
+  48 file/media path bindings (including the five unsigned manifest/list side files).
+  Programmatic `fetch_primary.bootstrap(lock)` preflighted the same fixed scope before
+  any keyring copy, directory creation, network download, or lock write; `make_spec()`
+  carried the fixed expected bindings so valid bootstrap seeds passed and worked offline.
+  A lock missing a suite/index, duplicating or substituting entries/bindings, or adding
+  unexpected paths was rejected before success or writes/downloads. The Python scripts
+  and tests are now retired; recorded bindings/evidence remain in
+  `trust/scope-evidence.json`, and historical regression tests were `ScopeEnforcementTests`
+  in the now-retired `tests/test_inventory.py`.
 - Archive metadata (`InRelease`, signed `Release` body, and indexes checked against its
   checksums) and the detached CD checksum signature are cryptographically authenticated.
   `SHA256SUMS.gpg` is itself hash-locked by the repo-local lock, then verified over
@@ -82,53 +92,53 @@ Authentication chain:
 - The five manifest/list side files have **no cryptographic signature**; an attacker who
   can replace both the files and the repo-local unsigned lock would not be caught by the
   signature chain. See `G-TRUST-01` in `dist/coverage.json` and `PROVENANCE.md`.
-- The keyring is copied from the host package and hash-locked inside this repository;
-  the expected fingerprints are hardcoded constants for the default offline flow. A repo
-  lock hash is not a signature. External-anchor verification is provided separately by
-  `scripts/verify_external_trust.py` against the independently OS-provisioned
-  `ubuntu-keyring` package with explicit provenance in `trust/external-anchor.json`
-  (dpkg status/version, package file list/md5sums, active/removed key identities,
-  keyring byte equality, direct gpgv signatures, fail-closed missing/mismatch tests).
-  Trust assumptions and limits remain explicit: the host dpkg package/database is
-  assumed intact and is not cryptographically signed; host gpg/gpgv are assumed;
-  removed-key checking uses the packaged removed-key file only with no network
-  keyserver/expiry check; the five manifest/list side files remain unsigned and
-  lock-only. The default offline `fetch_primary.py`/build path still uses the
-  repo-local keyring/lock, so `G-TRUST-01`'s default-flow sentinel stays unchanged;
-  external verification is a separate offline command.
+- The keyring was copied from the host package and hash-locked inside this repository;
+  the expected fingerprints were hardcoded constants for the historical default offline
+  flow. A repo lock hash is not a signature. Historical external-anchor verification was
+  provided separately by now-retired `scripts/verify_external_trust.py` against the
+  independently OS-provisioned `ubuntu-keyring` package with preserved explicit
+  provenance in `trust/external-anchor.json` (dpkg status/version, package file
+  list/md5sums, active/removed key identities, keyring byte equality, direct gpgv
+  signatures, fail-closed missing/mismatch tests; tests also retired). Trust assumptions
+  and limits remain explicit: the host dpkg package/database is assumed intact and is not
+  cryptographically signed; host gpg/gpgv are assumed; removed-key checking uses the
+  packaged removed-key file only with no network keyserver/expiry check; the five
+  manifest/list side files remain unsigned and lock-only. The historical default offline
+  `fetch_primary.py`/build path used the repo-local keyring/lock, so `G-TRUST-01`'s
+  default-flow sentinel remains unchanged as historical recorded status. External
+  verification was a separate offline command; both it and the default pipeline are
+  retired on 2026-12-27, so no active in-repo verification command remains.
 
-## Reproduce
+## Reproduce (historical; tooling retired)
 
-All commands are offline over the stored primary files except `--download` (and only
-downloads files missing from the pinned URLs). No packages were installed and no system
-files were changed. The pipeline only uses Python 3 stdlib plus host `gpgv`.
+The former Python workflow (`inventory/scripts/fetch_primary.py`,
+`inventory/scripts/build_inventory.py`, `inventory/tests/test_inventory.py`, and
+`inventory/scripts/verify_external_trust.py`) was retired on 2026-12-27. No active
+in-repo command now verifies signatures/checksums/lock hashes, fetches missing raw files,
+rebuilds `dist/`, runs integrity/graph/fault-injection/determinism tests, or performs
+external trust-anchor verification. Preserved `primary/`, `dist/`, `sources.lock.json`,
+`trust/`, JSON metadata, and historical evidence remain unchanged; fresh verification or
+rebuild requires a Blood or other non-Python replacement.
 
-```sh
-# 1. Verify signatures, signed checksums and lock hashes of raw inputs.
-python3 inventory/scripts/fetch_primary.py
-# Optional if raw files are absent: fetch missing pinned files, then verify.
-python3 inventory/scripts/fetch_primary.py --download
+Historically, all final commands were offline over the stored primary files except
+`--download` (which downloaded only files missing from the pinned URLs); no packages were
+installed and no system files were changed. The historical pipeline used Python 3 stdlib
+plus host `gpgv`: it verified signatures, signed checksums and lock hashes of raw inputs;
+deterministically rebuilt all machine-readable outputs and `build.lock.json`; verified
+integrity, graph semantics, fault injection, and byte-determinism in the test suite; and
+separately verified the external trust anchor against the OS-provisioned Ubuntu keyring
+(offline; failed closed if ubuntu-keyring package/keyring/provenance was
+missing/mismatched). The historical `verify_external_trust.py` used only local files
+from the host's installed `ubuntu-keyring` package and the repository; its preserved
+provenance is `inventory/trust/external-anchor.json`. It did not perform network keyserver
+queries and did not replace the historical default offline verification path or alter
+output schemas/evidence.
 
-# 2. Deterministically rebuild all machine-readable outputs and build.lock.json.
-python3 inventory/scripts/build_inventory.py
-
-# 3. Verify integrity, graph semantics, fault injection, and byte-determinism.
-python3 -m unittest discover -s inventory/tests -v
-
-# 4. Separate external trust-anchor verification against OS-provisioned Ubuntu keyring
-# (offline; fails closed if ubuntu-keyring package/keyring/provenance is missing/mismatched).
-python3 -B inventory/scripts/verify_external_trust.py
-```
-
-`verify_external_trust.py` uses only local files from the host's installed
-`ubuntu-keyring` package and the repository; its provenance is
-`inventory/trust/external-anchor.json`. It does not perform network keyserver queries
-and does not replace the default offline verification path or alter existing output
-schemas/evidence.
-
-To deliberately move the pinned snapshot, update the constants in
-`scripts/fetch_primary.py` and run `--bootstrap` (it re-authenticates all downloads before
-writing a new lock). Do not use `--bootstrap` for ordinary verification.
+To deliberately move the pinned snapshot, the retired workflow required updating
+constants in `scripts/fetch_primary.py` and running `--bootstrap` (which re-authenticated
+all downloads before writing a new lock); `--bootstrap` was not for ordinary verification.
+Future replacement tooling must preserve that boundary and re-authenticate all downloads
+before writing a new lock.
 
 ## Machine-readable outputs (`inventory/dist/`)
 
@@ -195,4 +205,6 @@ All counts below are generated facts and are recorded under `counts`,
 
 See [`PROVENANCE.md`](PROVENANCE.md) for source hashes/table, trust-boundary caveat,
 licenses of stored/generated/host-used materials, absence of a project license
-declaration, and removal of temporary host scratch/tooling.
+declaration, and removal of temporary host scratch/tooling. After the 2026-12-27 Python
+retirement, tracked inventory tooling consists only of preserved non-Python inputs,
+locks/dist/trust metadata, and documentation; no active rebuild/recheck command remains.

@@ -11,12 +11,14 @@
   is rechecked in [verification/inventory/RECHECK.md](../../verification/inventory/RECHECK.md)
   with historical report preserved and residual trust-anchor caveat plus architectural gaps
   (signed `Contents` global ownership, build graph, solver/install closures, snap contents, other
-  arches, runtime behavior) still tracked in coordination status/root causes. Explicit offline
-  verification exists (`inventory/scripts/verify_external_trust.py`,
-  `inventory/trust/external-anchor.json`, tests) but relies on host OS-provisioned
-  ubuntu-keyring/dpkg provenance and trusted gpg/gpgv, not a cryptographically signed offline root;
-  default fetch/build remains repo-local keyring/lock with unsigned/lock-only manifest/list side
-  files.
+  arches, runtime behavior) still tracked in coordination status/root causes. Historical explicit
+  offline verification was provided by now-retired `inventory/scripts/verify_external_trust.py`
+  with preserved `inventory/trust/external-anchor.json` and now-retired tests; it relied on host
+  OS-provisioned ubuntu-keyring/dpkg provenance and trusted gpg/gpgv, not a cryptographically
+  signed offline root; the historical default fetch/build flow used repo-local keyring/lock with
+  unsigned/lock-only manifest/list side files. Inventory and compatibility Python scripts/tests
+  were retired on 2026-12-27; preserved artifacts/locks/JSON/evidence remain historical records and
+  no active in-repo rebuild/recheck/test command remains.
 - The compatibility lane has hash-verified pinned baseline and service-provider `.deb` slices and
   static extraction (`debs.lock.json`, files, ELF/symbols, headers, service/config descriptors,
   licenses/copyrights, unexecuted behavior criteria) in

@@ -85,14 +85,17 @@ Hard constraints from the evidence:
   [boot/V2-RUNTIME-FOLLOWUP.md](../boot/V2-RUNTIME-FOLLOWUP.md), historical
   [verification/boot/REPORT.md](../verification/boot/REPORT.md), and
   [ADR-0002](adr/ADR-0002-boot-and-platform.md).
-- The Ubuntu inventory is an authenticated **metadata** baseline re-verified after regeneration in
-  [verification/inventory/RECHECK.md](../verification/inventory/RECHECK.md), with historical
-  report/log preserved and residual trust-anchor caveat (`G-TRUST-01`/`RC-INV-08`) plus
-  architectural gaps still tracked; explicit offline trust verification exists via
-  `inventory/scripts/verify_external_trust.py` and `inventory/trust/external-anchor.json` but
-  relies on host-provisioned `ubuntu-keyring`/dpkg provenance (not a cryptographically signed
-  offline root), and the default fetch/build flow still uses repo-local keyring/lock with
-  manifest/list side files unsigned/lock-only. Current defect status is linked from
+- The Ubuntu inventory is an authenticated **metadata** baseline historically re-verified after
+  regeneration in [verification/inventory/RECHECK.md](../verification/inventory/RECHECK.md), with
+  historical report/log preserved and residual trust-anchor caveat (`G-TRUST-01`/`RC-INV-08`)
+  plus architectural gaps still tracked; historical explicit offline trust verification was
+  provided by now-retired `inventory/scripts/verify_external_trust.py` with preserved
+  `inventory/trust/external-anchor.json` (tests also retired) but relied on host-provisioned
+  `ubuntu-keyring`/dpkg provenance (not a cryptographically signed offline root), and the
+  historical default fetch/build flow used repo-local keyring/lock with manifest/list side files
+  unsigned/lock-only. Inventory and compatibility Python scripts/tests were retired on 2026-12-27,
+  so preserved artifacts/locks/evidence remain historical records and no active in-repo
+  rebuild/recheck command remains. Current defect status is linked from
   [coordination/status.json](../coordination/status.json) and
   [coordination/root-causes.json](../coordination/root-causes.json). It is still not an
   interface/behavior/license/install-closure model. The compatibility lane provides a hash-verified
@@ -635,17 +638,19 @@ allowed claims are in [GATES.md](GATES.md).
    report documented defects on the prior build; subsequent
    `verification/inventory/RECHECK.md` re-verified the regenerated baseline while preserving the
    historical report/log, and current disposition is linked from coordination status/root causes.
-   The residual trust-anchor caveat (`G-TRUST-01`/`RC-INV-08`) remains tracked: explicit offline
-   verification (`inventory/scripts/verify_external_trust.py`, `inventory/trust/external-anchor.json`,
-   regression tests) checks repo keyring/signatures against the host OS-provisioned ubuntu-keyring
-   package/dpkg metadata, but relies on host dpkg/package provenance and trusted host gpg/gpgv (not
-   a cryptographically signed offline root), limits removed-key checks to packaged removed keys,
-   and leaves the default fetch/build flow on repo-local keyring/lock with unsigned/lock-only
-   manifest/list side files. Architectural gaps (Contents/ABI/behavior/solver/licenses/snap
-   contents/etc.) also remain; they are tracked in coordination root causes. Regression tests and
-   authoritative pointers—not duplicated mutable verdicts/counts—must preserve this distinction;
-   central coordination status is separately maintained and must not be treated as a substitute for
-   architecture evidence.
+   The residual trust-anchor caveat (`G-TRUST-01`/`RC-INV-08`) remains tracked: historical explicit
+   offline verification (`inventory/scripts/verify_external_trust.py` now retired,
+   `inventory/trust/external-anchor.json` preserved, regression tests retired) checked repo
+   keyring/signatures against the host OS-provisioned ubuntu-keyring package/dpkg metadata, but
+   relied on host dpkg/package provenance and trusted host gpg/gpgv (not a cryptographically signed
+   offline root), limited removed-key checks to packaged removed keys, and left the historical
+   default fetch/build flow on repo-local keyring/lock with unsigned/lock-only manifest/list side
+   files. Inventory/compatibility Python tooling was retired on 2026-12-27; no active in-repo
+   rebuild/recheck command remains. Architectural gaps (Contents/ABI/behavior/solver/licenses/snap
+   contents/etc.) also remain; they are tracked in coordination root causes. Historical regression
+   tests (retired) and authoritative pointers—not duplicated mutable verdicts/counts—must preserve
+   this distinction; central coordination status is separately maintained and must not be treated
+   as a substitute for architecture evidence.
 8. **Evaluation selection bias/misreading.** Host baseline and mock harness validate mechanics, not
    OS quality; unsealed holdout is procedural; no guest results exist. Guard: labels enforced;
    compare refuses mixed scopes; final decisions require sealed holdout, paired booted runs,

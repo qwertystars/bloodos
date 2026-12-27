@@ -1,5 +1,13 @@
 # Coverage, gaps, and closure actions
 
+**Python retirement note (2026-12-27):** the compatibility Python scripts and tests were
+removed from the tracked tree (copies archived under
+`.bloodos/work/python-retired/trust-research/`). Preserved `dist/` artifacts, locks, JSON
+metadata, and evidence remain unchanged historical records; no active in-repo command
+rebuilds or rechecks them. Closure actions below describe future work and require a Blood
+or other non-Python replacement; historical closures/gaps cannot be re-verified with active
+lane tooling.
+
 Machine-readable coverage metrics and structured gaps live in
 [`dist/coverage.json`](dist/coverage.json); authoritative generated totals live in
 [`dist/summary.json`](dist/summary.json) and output hashes in
@@ -142,8 +150,8 @@ targets in broader scopes.
 
 **Evidence:** `compatibility/dist/coverage.json#/gaps/5`;
 `compatibility/dist/packages.jsonl.gz` field
-`control_vs_inventory_field_differences`; [`test_interfaces.py`](tests/test_interfaces.py)
-`test_packages_tie_to_selection_and_inventory`.
+`control_vs_inventory_field_differences`; historical regression test
+`test_packages_tie_to_selection_and_inventory` in the now-retired `tests/test_interfaces.py`.
 
 **Root cause:** Some inventory-normalized fields differ from the `.deb` control fields
 (for example the inventory keeps only the first `Description` line, normalizes
@@ -158,17 +166,20 @@ from payload metadata in both datasets.
 
 **Evidence:** `compatibility/dist/coverage.json#/gaps/6`;
 `compatibility/debs.lock.json#/inputs`;
-`compatibility/scripts/fetch_debs.py` (`verify_inventory`).
+historical retired `compatibility/scripts/fetch_debs.py` (`verify_inventory`).
 
 **Root cause:** This lane pins the inventory source lock, index hash and canonical
-record hashes, and verifies `.deb` hashes against selected records. It does not itself
-re-run `gpgv` on `InRelease`/`Release`; it trusts the inventory lane's authenticated
-metadata pipeline and its documented provenance/trust-caveat records (inventory
-re-verification and trust-anchor records remain owned by that lane).
+record hashes, and historically verified `.deb` hashes against selected records. It did
+not itself re-run `gpgv` on `InRelease`/`Release`; it trusted the inventory lane's
+authenticated metadata pipeline and its documented provenance/trust-caveat records
+(inventory re-verification and trust-anchor records remain owned by that lane). Both
+lanes' Python scripts/tests are now retired, so active verification is unavailable in-repo.
 
-**Closure:** Run `inventory/scripts/fetch_primary.py` and inventory tests before
-compatibility builds in CI, or add an optional verified-inventory call to
-`fetch_debs.py`.
+**Closure:** Future work must recreate the inventory verification and compatibility
+build/test pipeline in Blood or another non-Python implementation before CI reliance, or
+add an optional verified-inventory call in that replacement; the retired
+`inventory/scripts/fetch_primary.py`, inventory tests, and `fetch_debs.py` no longer exist
+in the tracked tree.
 
 ### `C-GAP-TOOLING-01` — static-only extraction, no VM/runtime evidence
 
@@ -177,9 +188,11 @@ compatibility builds in CI, or add an optional verified-inventory call to
 `compatibility/dist/build.lock.json#/host_parser`;
 `compatibility/dist/behavior_criteria.json#/executed`.
 
-**Root cause:** The pipeline is scalar deterministic Python 3.14 stdlib parsing over
-hash-verified archives; package code is never executed. No booted-OS, syscall/GLIBC
-runtime, process isolation or hardware/device evidence exists yet.
+**Root cause:** The historical pipeline was scalar deterministic Python 3.14 stdlib
+parsing over hash-verified archives and never executed package code; its scripts are now
+retired. No active rebuild/parser exists and no booted-OS, syscall/GLIBC runtime, process
+isolation or hardware/device evidence exists yet.
 
-**Closure:** Pin the pipeline interpreter in CI, and run the behavioral criteria on a
-disposable VM/BloodOS test image with recorded artifacts and logs.
+**Closure:** Recreate the extraction/verification pipeline in Blood or another non-Python
+implementation, and run the behavioral criteria on a disposable VM/BloodOS test image with
+recorded artifacts and logs.

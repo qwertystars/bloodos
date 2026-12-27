@@ -5,6 +5,8 @@
 **Pinned subject:** `pingdotgg/t3os` tag `v0.0.6`, commit `808d72338a3f6459b57f8f6be5b9ac6f38ce233f` (also `main` HEAD at snapshot).  
 **Base:** Ubuntu 26.04 Server live ISO `ubuntu-26.04-live-server-amd64.iso` (SHA-256 `dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9`), not a custom Linux distribution.
 
+**Python retirement note (2026-12-27):** the independent Python reproduction scripts `research/t3os/repro/independent_eval.py` and `research/t3os/repro/firewall_eval.py` were removed from the tracked tree (copies archived under `.bloodos/work/python-retired/trust-research/`). Historical logs (`repro/independent-eval.log`, `repro/firewall-eval.log`, `repro/unit-tests.log`), report findings, catalog/evidence JSON metadata, and pinned sources are preserved unchanged. No active command in this lane invokes Python; rerunning these checks is reduced/unavailable until scripts are restored externally or reimplemented in Blood or another non-Python implementation.
+
 This report is the narrative summary. The required per-record catalog (evidence, problem, affected users, conditions, architectural cause, assumptions validity, current fix, limitations, native BloodOS alternative layer, verification) is in [`CATALOG.md`](CATALOG.md) and [`catalog.json`](catalog.json) (40 records). Pinned metadata, checksums, CI and local tests are in [`evidence.json`](evidence.json); sources are in [`SOURCES.md`](SOURCES.md).
 
 ---
@@ -17,8 +19,8 @@ This report is the narrative summary. The required per-record catalog (evidence,
 4. **The headline performance evaluation is not reproducible from public artifacts.** Theo's launch post claims ">70% reduction in tool call errors compared to macOS", "zero permission errors", "up to 2x faster UI-based tasks", and "up to 3x more agents running in parallel than a similarly spec'd Mac", saying he ran "dozens of evals" over >1T tokens across several OSes. The README/site repeat an anecdotal ~70% fewer machine-caused errors. **No eval harness, workload definitions, models/harnesses, sample sizes, logs, error taxonomy, baselines, or results are in the repo.** I could not reproduce the published eval; I built and ran labeled independent *mechanism* equivalents instead (below).
 5. **Verification performed.**
    - Local upstream unit suite at pinned commit: **177 tests, all pass, 0 skipped**, 21.843 s (`repro/unit-tests.log`).
-   - Independent script `repro/independent_eval.py`: **16/16 pass** — headless/display isolation policy vs stock shell, MCP handshake/tools/error protocol, artifact VERSION/tarball hash.
-   - Independent `repro/firewall_eval.py` in isolated user/net namespaces: **7/7 expectations matched** — actual `firewall.nft` lets internet reach only TCP 22 and UDP 41641; LAN reaches 22/3000/8080.
+   - Historical independent script `repro/independent_eval.py` (now retired; log preserved): **16/16 pass** — headless/display isolation policy vs stock shell, MCP handshake/tools/error protocol, artifact VERSION/tarball hash.
+   - Historical independent `repro/firewall_eval.py` (now retired; log preserved) in isolated user/net namespaces: **7/7 expectations matched** — actual `firewall.nft` lets internet reach only TCP 22 and UDP 41641; LAN reaches 22/3000/8080.
    - Pinned release tarball SHA-256 matches official `t3os.tar.gz.sha256`, release `VERSION` matches commit; tarball contents match the commit tree except expected generated `stick/layer.sha256` and excluded tests/developer files. `t3os-packages.txt` hash matches API; `t3os-packages.squashfs` digest matches API and `layer.sha256` (blob not downloaded locally).
    - Upstream release CI run `51893096426` on pinned commit **succeeded** for unit tests on Ubuntu 24.04 + macOS 26, lint/schema, `tests/vm-install.sh` in QEMU/KVM, and publish. I did **not** run the VM install or real hardware locally.
 6. **Biggest correctness/security caveats.** Open defects include Wi-Fi typo breaking Ethernet, rfkill soft-block, `sp5100_tco` reboot loop on a Lenovo laptop, Incus ACPI power-button ignore, GTK newline loss, F1-F12 Alt bug, background app launch death, screenshot race, update/info/notice drift, doctor false positives/gaps, YAML `username: null`, share host key, one 8-char VNC password for all screens, T3 LAN plaintext, no disk encryption, and unsigned/mutable upstream installers executed at first boot. v0.0.6 has many recent fixes but still ships alpha caveats.
@@ -40,7 +42,7 @@ Primary material used:
 Method notes:
 
 - `git clone` of upstream was blocked by the local identity hook, so I extracted the pinned **commit tarball** and v0.0.6 release tarball in scratch and used GitHub API for history/issues/PRs/CI. I made **no commits** to any repo.
-- Tests/repros ran from a scratch directory under `~/.cache/tmp/opencode/`, with temp HOME/sockets/namespaces; they were deleted/cleaned when finished. `research/t3os/repro/` holds the independent scripts and logs.
+- Tests/repros ran from a scratch directory under `~/.cache/tmp/opencode/`, with temp HOME/sockets/namespaces; they were deleted/cleaned when finished. `research/t3os/repro/` holds the preserved logs and README; the independent Python scripts were retired on 2026-12-27 (copies archived under `.bloodos/work/python-retired/trust-research/`).
 - I did **not** download/run untrusted vendor installers, flash media, install t3os on host, or run sudo/destructive commands.
 
 ---
@@ -88,8 +90,8 @@ README/site letter claims ~70% fewer machine-caused errors vs his Macs in day-to
 | Evidence | Result | Scope / limits |
 |---|---|---|
 | Upstream unit suite at pinned commit | **177/177 OK**, 0 skipped, 21.843 s (`repro/unit-tests.log`) | Ran locally; includes firewall netns, systemd-analyze, YAML parse, MCP, installer/screen/storage/firstboot/doctor/update tests. No live agents/GUI/hardware. |
-| Independent `repro/independent_eval.py` | **16/16 OK** (`repro/independent-eval.log`) | Own harness, not upstream tests. 10 display/hook checks comparing stock inherited `:99` vs hook, per-session route, explicit display, missing X socket, nested agent isolation, `env -u DISPLAY`, shared opt-in, symlink rejection; 4 MCP protocol checks (12 tools, wait, unknown method, tool error as result); VERSION pin + release tar SHA-256. |
-| Independent `repro/firewall_eval.py` | **7/7 expectations matched** (`repro/firewall-eval.log`) | Actual `firewall.nft` inside user+net+mount namespaces; internet reaches only TCP 22 + UDP 41641, LAN reaches 22/3000/8080. Does not test IPv6 or Docker DNAT (upstream test_firewall does, and passed locally). |
+| Historical independent `repro/independent_eval.py` (script retired; log preserved) | **16/16 OK** (`repro/independent-eval.log`) | Own harness, not upstream tests. 10 display/hook checks comparing stock inherited `:99` vs hook, per-session route, explicit display, missing X socket, nested agent isolation, `env -u DISPLAY`, shared opt-in, symlink rejection; 4 MCP protocol checks (12 tools, wait, unknown method, tool error as result); VERSION pin + release tar SHA-256. |
+| Historical independent `repro/firewall_eval.py` (script retired; log preserved) | **7/7 expectations matched** (`repro/firewall-eval.log`) | Actual `firewall.nft` inside user+net+mount namespaces; internet reaches only TCP 22 + UDP 41641, LAN reaches 22/3000/8080. Does not test IPv6 or Docker DNAT (upstream test_firewall does, and passed locally). |
 | Pinned artifacts | SHA-256 tar `3725e700...` matches official `.sha256`; VERSION matches commit; tar contents match commit tree minus expected generated/excluded files; `t3os-packages.txt` SHA-256 `3f76c5f4...`; layer hash `478d923d...` matches API digest & `stick/layer.sha256` | Tarball and metadata verified; 1.2 GB squashfs blob not downloaded. |
 | Upstream release CI | **success** run `51893096426` on pinned commit: Ubuntu 24.04 + macOS 26 test jobs, lint/schema, **VM install job**, publish | Not locally run. Upstream VM test checks install/firstboot/clock/kernel/storage/services/doctor/t3os. Explicitly excludes Wi-Fi, Tailscale join, real firmware, `desktop.sh`, physical PC and update path per README/PR #110. |
 
@@ -164,19 +166,15 @@ All files created by this research are under `research/t3os/` only:
 - `evidence.json` — pinned metadata, release asset sizes/hashes, upstream CI run/jobs, local reproduction summaries, open-work snapshot.
 - `SOURCES.md` — primary links/perm URL base and confirmation notes.
 - `repro/unit-tests.log` — full local upstream unit suite output (177 tests OK).
-- `repro/independent_eval.py`, `repro/independent-eval.log` — safe independent headless/MCP/artifact checks (16/16).
-- `repro/firewall_eval.py`, `repro/firewall-eval.log` — safe isolated namespace firewall check (7/7).
-- `repro/README.md` — how to rerun scripts against a pinned checkout.
+- `repro/independent_eval.py` (retired), `repro/independent-eval.log` — safe independent headless/MCP/artifact checks (16/16); log preserved.
+- `repro/firewall_eval.py` (retired), `repro/firewall-eval.log` — safe isolated namespace firewall check (7/7); log preserved.
+- `repro/README.md` — historical log/result notes and retirement status; scripts are no longer tracked.
 
-To reproduce the local checks on another host without modifying it:
-
-```sh
-# obtain pinned source at commit 808d723 (for example a GitHub commit tarball extracted into scratch)
-T3OS_SRC=/path/to/pinned/t3os python3 -B research/t3os/repro/independent_eval.py
-python3 -B research/t3os/repro/firewall_eval.py /path/to/pinned/t3os
-# upstream unit suite from a writable scratch copy:
-cd /path/to/pinned/t3os && PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover tests -v
-```
+The former reproduction commands invoked the now-retired Python scripts and upstream Python
+unit tests. No active command is provided here after the 2026-12-27 Python retirement.
+Historical results remain recorded in `repro/*.log` and `evidence.json`; rerunning requires
+restoring the retired scripts outside the tracked tree or reimplementing the checks in Blood
+or another non-Python implementation against a pinned checkout, without modifying the host.
 
 **What remains open / gaps:** public performance eval methodology and results; local full VM install/hardware/live agent/Tailscale/VNC/Chrome verification; live security audit rather than code/assumption review; BloodOS architecture confirmation (repo currently README-only); open PRs post-v0.0.6 not merged into release.
 

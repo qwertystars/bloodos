@@ -2,6 +2,14 @@
 Pinned to `pingdotgg/t3os` tag `v0.0.6` commit `808d72338a3f6459b57f8f6be5b9ac6f38ce233f`. Snapshot `2026-12-26T07:26:09Z`. Base: Ubuntu 26.04 Server live ISO (SHA-256 dec49008a71f6098d0bcfc822021f4d042d5f2db279e4d75bdd981304f1ca5d9).
 Each record includes evidence, problem, affected users, conditions, architectural cause, assumptions validity, current fix, limitations, a native BloodOS alternative layer (design proposal — BloodOS has no architecture spec in this repo), and verification.
 Machine-readable source: [`catalog.json`](catalog.json). 40 records.
+
+**Python retirement note (2026-12-27):** the independent Python reproduction scripts
+`research/t3os/repro/independent_eval.py` and `research/t3os/repro/firewall_eval.py` were
+removed from the tracked tree (copies archived under
+`.bloodos/work/python-retired/trust-research/`). Historical logs, `catalog.json`,
+`evidence.json`, report findings, and pinned sources are preserved unchanged. Verification
+entries below that name those scripts refer to historical pre-retirement runs whose logs
+remain preserved; no active command in this lane invokes Python.
 ## Contents
 1. [Personalized ISO built by the user's own agent; no downloadable ISO](#installpersonalized-agent-driven-iso) — `install.personalized-agent-driven-iso` (install)
 2. [Offline Ubuntu autoinstall with destructive-disk consent guard](#installoffline-autoinstall-disk-guard) — `install.offline-autoinstall-disk-guard` (install)
@@ -478,7 +486,7 @@ Machine-readable source: [`catalog.json`](catalog.json). 40 records.
 - **Current fix:** v0.0.6 rule set with forward chain + ct original; unit test and our independent namespace eval; docs instructions to customize; doctor sandbox.firewall warns if off, warns not to turn on blindly; vm-install checks unauthenticated T3 endpoint is refused? It curls API and expects authenticated:false via LAN port forwarding, not firewall internet block.
 - **Limitations:** No per-agent egress/ingress filtering; LAN/tailnet trusted by design; no IPv6 link-local general service access; no automatic port opening; firewall not auto-enabled on update from older release; users must edit root-owned nft file; Docker other protocols/NAT cases not exhaustively tested; no firewall audit/log beyond counter.
 - **Native BloodOS alternative layer (proposal):** BloodOS should apply per-workload network namespaces/nftables policy with explicit ingress/egress capabilities and service discovery, default deny both internet and LAN, and managed container port publishing via the same policy engine; keep audit/log.
-- **Verification:** Upstream test_firewall passed locally (177/177); independent firewall_eval.py in isolated user+net namespaces matched 7/7 expectations (internet only TCP 22 + UDP 41641, LAN all 22/3000/8080). Verified actual rules file from pinned commit. No live Docker IPv6/NAT or host battlefield test.
+- **Verification:** Upstream test_firewall passed locally (177/177); historical independent firewall_eval.py (now retired; log preserved) in isolated user+net namespaces matched 7/7 expectations (internet only TCP 22 + UDP 41641, LAN all 22/3000/8080). Verified actual rules file from pinned commit. No live Docker IPv6/NAT or host battlefield test.
 
 ## security.remote-access-vnc-tailscale
 **Tailscale/T3 Code remote exposure, LAN pairing, VNC sharing and key-expiry tradeoffs**  
@@ -624,7 +632,7 @@ Machine-readable source: [`catalog.json`](catalog.json). 40 records.
 - **Current fix:** v0.0.6 fixed nested agent own screen (#27), provenance check, env-u child fix (#37), symlink/ownership (#63), shells forget newest closed screen (#64), and agent-shell detection in doctor; own headless independent eval 16/16.
 - **Limitations:** Only Claude/Codex supported; Bash-specific; requires managed env not overwritten by user; session ID absent means headless/no hook; shared screen opt-in is global one password; stale by-key race possible; no OS-enforced process display namespace; docs/AGENTS instruction can become stale if agent ignores it; screenshot race #80; app launch issues #99/#112; typing/key issues #94/#98; newline/etc open PRs #111/#117/#121/#123.
 - **Native BloodOS alternative layer (proposal):** BloodOS should inject session-scoped display/socket capabilities through the process supervisor universally (not agent-specific env hooks), with per-session Wayland/X display and input/screenshot capability handles; provide a standard environment contract for any agent harness.
-- **Verification:** Upstream test_agent_shell.py passed locally; our independent_eval.py repeated 4 different display scenarios plus nested/env-u/symlink/T3OS_DISPLAY with real bash/sockets (all pass); upstream vm-install/PR #37/#27 verification documented. Local 177/177 + independent 16/16. No live Claude/Codex binary test.
+- **Verification:** Upstream test_agent_shell.py passed locally; our historical independent_eval.py (now retired; log preserved) repeated 4 different display scenarios plus nested/env-u/symlink/T3OS_DISPLAY with real bash/sockets (all pass); upstream vm-install/PR #37/#27 verification documented. Local 177/177 + independent 16/16. No live Claude/Codex binary test.
 
 ## computer-use.desktop-mcp
 **Python stdlib desktop MCP server per agent session (screenshots, mouse, keyboard, windows, launch, Chrome)**  
@@ -867,13 +875,13 @@ Machine-readable source: [`catalog.json`](catalog.json). 40 records.
 **Independent reproductions performed for this report (host-safe, labeled)**  
 - **Category / kind:** `evals` / `verification`
 - **Base:** Upstream tests and CI docs; no external eval published.
-- **Modification vs base:** Researcher ran, from pinned commit 808d723 extracted into scratch: (1) full upstream unittest suite; (2) independent_eval.py (own bash/socket harness for agent-shell headless display policy and desktop_mcp stdio MCP; artifact VERSION/sha256); (3) firewall_eval.py (own nftables netns topology for actual firewall.nft). No host changes, no installer execution, no root, no network calls beyond artifact fetch already done; all artifacts under research/t3os/repro and scratch temp dirs.
+- **Modification vs base:** Researcher ran, from pinned commit 808d723 extracted into scratch: (1) full upstream unittest suite; (2) historical independent_eval.py (own bash/socket harness for agent-shell headless display policy and desktop_mcp stdio MCP; artifact VERSION/sha256; now retired); (3) historical firewall_eval.py (own nftables netns topology for actual firewall.nft; now retired). No host changes, no installer execution, no root, no network calls beyond artifact fetch already done; historical logs remain under research/t3os/repro and scratch temp dirs were cleaned.
 - **Evidence:**
   - `repro/unit-tests.log`:all ([source](https://github.com/pingdotgg/t3os/blob/808d72338a3f6459b57f8f6be5b9ac6f38ce233f/repro/unit-tests.log#Lall)) — 177 tests, OK, 21.843s, zero skipped.
   - `repro/independent-eval.log`:1-17 ([source](https://github.com/pingdotgg/t3os/blob/808d72338a3f6459b57f8f6be5b9ac6f38ce233f/repro/independent-eval.log#L1-L17)) — 16/16 independent checks green (headless 10, MCP 4, artifact 2).
   - `repro/firewall-eval.log`:1-8 ([source](https://github.com/pingdotgg/t3os/blob/808d72338a3f6459b57f8f6be5b9ac6f38ce233f/repro/firewall-eval.log#L1-L8)) — 7/7 firewall expectations matched in isolated namespaces.
-  - `repro/independent_eval.py`:1-220 ([source](https://github.com/pingdotgg/t3os/blob/808d72338a3f6459b57f8f6be5b9ac6f38ce233f/repro/independent_eval.py#L1-L220)) — Self-contained reproduction script for headless/MCP/artifact checks.
-  - `repro/firewall_eval.py`:1-170 ([source](https://github.com/pingdotgg/t3os/blob/808d72338a3f6459b57f8f6be5b9ac6f38ce233f/repro/firewall_eval.py#L1-L170)) — Self-contained firewall netns reproduction script.
+  - `repro/independent_eval.py`:1-220 (historical local script, retired 2026-12-27; no longer tracked) — Self-contained reproduction script for headless/MCP/artifact checks.
+  - `repro/firewall_eval.py`:1-170 (historical local script, retired 2026-12-27; no longer tracked) — Self-contained firewall netns reproduction script.
   - `evidence.json`:all ([source](https://github.com/pingdotgg/t3os/blob/808d72338a3f6459b57f8f6be5b9ac6f38ce233f/evidence.json#Lall)) — Pinned metadata, checksums, CI results, local run summary.
 - **Problem:** Need evidence that pinned t3os mechanisms work in this environment and distinguish verified behavior from upstream claims/unverified paths.
 - **Affected users:** Parent session/bloodOS design; future reviewers wanting reproducible baseline.

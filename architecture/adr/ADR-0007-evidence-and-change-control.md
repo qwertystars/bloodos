@@ -14,16 +14,19 @@
   [evaluation/results/initial-host-baseline/report.md](../../evaluation/results/initial-host-baseline/report.md)).
 - T3OS's published performance claims have no reproducible public evaluation artifacts; independent
   checks verified mechanisms only ([research/t3os/REPORT.md](../../research/t3os/REPORT.md)).
-- The Ubuntu inventory's historical verification report preserves earlier findings; current
+- The Ubuntu inventory's historical verification report preserves earlier findings;
   [verification/inventory/RECHECK.md](../../verification/inventory/RECHECK.md) records recheck
   evidence while residual trust-anchor/architectural gaps are tracked in
   [coordination/status.json](../../coordination/status.json) and
-  [coordination/root-causes.json](../../coordination/root-causes.json). Explicit offline
-  verification exists (`inventory/scripts/verify_external_trust.py`,
-  `inventory/trust/external-anchor.json`, tests) with host ubuntu-keyring/dpkg provenance and
-  trusted gpg/gpgv limits, while default fetch/build still uses repo-local keyring/lock and
-  manifest/list side files remain unsigned/lock-only. Inventory outputs are not pending
-  regeneration.
+  [coordination/root-causes.json](../../coordination/root-causes.json). Historical explicit
+  offline verification was provided by now-retired `inventory/scripts/verify_external_trust.py`
+  with preserved `inventory/trust/external-anchor.json` and now-retired tests, with host
+  ubuntu-keyring/dpkg provenance and trusted gpg/gpgv limits, while the historical default
+  fetch/build flow used repo-local keyring/lock and manifest/list side files remained
+  unsigned/lock-only. Inventory outputs are not pending regeneration. Inventory, compatibility,
+  and architecture Python scripts/tests were retired on 2026-12-27 (archived under
+  `.bloodos/work/python-retired/trust-research/`); preserved outputs/locks/JSON/evidence remain
+  historical records and no active in-repo Python rebuild/recheck command remains.
 - Preserved v2 archival static review + independent warm heavy rerun + source snapshot, current v3
   integration handoff/initial own checks + independent static 95/0 and gated warm runtime
   88/0/81/81 report/evidence, historical v1 report, recent host-model
@@ -127,33 +130,40 @@
 
 ## Falsifiable tests (meta-tests and gate enforcement)
 
-- `python3 -B architecture/check_references.py` passes in its declared payload mode: public
-  metadata-only mode in a public clone without ignored `.deb` files reports BLOCKED payload
-  byte/hash checks + RETRIEVAL.md commands and still verifies metadata/reports; hydrated mode
-  requires/hashes all baseline+provider `.deb` payloads and fails on missing/mismatch; lightweight
-  mode defers full inventory scans explicitly. It verifies preserved v2 archival artifacts/source
-  snapshot (`boot/evidence/v2-source/SHA256SUMS`) + static review/`V2-HEAVY-RERUN.md` against
-  current v3 candidate `boot/out/v3/`/`expected-sha256sums.v3` + `V3-INTEGRATION-HANDOFF.md` +
-  W^X spec/initial own-check labels + independent `verification/boot/v3/REPORT.md` static 95/0
-  and gated warm runtime 88/0 + 81/81 evidence/logs (offline early-map 15/15 distinct; cold
-  provisioning pending), historical v1, inventory current
-  invariants/trust artifacts, recently verified host-model IPC/journal/VM/scheduler/VFS reports,
-  memory/recovery/sessions/introspection report chains, compatibility recheck/service-provider
-  evidence, stable coordination status links, and recorded evidence pointers. It separately pins
+- Historical pre-retirement check: `architecture/check_references.py` passed in its declared
+  payload mode: public metadata-only mode in a public clone without ignored `.deb` files reported
+  BLOCKED payload byte/hash checks + RETRIEVAL.md commands and still verified metadata/reports;
+  hydrated mode required/hashed all baseline+provider `.deb` payloads and failed on
+  missing/mismatch; lightweight mode deferred full inventory scans explicitly. It verified
+  preserved v2 archival artifacts/source snapshot (`boot/evidence/v2-source/SHA256SUMS`) + static
+  review/`V2-HEAVY-RERUN.md` against current v3 candidate
+  `boot/out/v3/`/`expected-sha256sums.v3` + `V3-INTEGRATION-HANDOFF.md` + W^X spec/initial
+  own-check labels + independent `verification/boot/v3/REPORT.md` static 95/0 and gated warm
+  runtime 88/0 + 81/81 evidence/logs (offline early-map 15/15 distinct; cold provisioning
+  pending), historical v1, inventory current invariants/trust artifacts, recently verified
+  host-model IPC/journal/VM/scheduler/VFS reports, memory/recovery/sessions/introspection report
+  chains, compatibility recheck/service-provider evidence, stable coordination status links, and
+  recorded evidence pointers. It separately pinned
   `verification/VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json` and every exact public file
   listed there to manifest `new_bytes`/`new_sha256`, rejecting tamper while accepting preserved
-  historical `old_sha256` claims only for those exact paths. Authorized path-migration edits are
+  historical `old_sha256` claims only for those exact paths. Authorized path-migration edits were
   pinned separately through lane-local `privacy-redaction-transitions.json` manifests with exact
   old/new hashes/sizes, cross-checked against the global manifest for shared evidence paths,
   requiring exact enumerated authorized paths with no directory-prefix bypass (8 scripts plus 2
   explicitly enumerated `components/introspection` docs), and requiring current targets to equal
   transition `new_sha256`/`new_bytes`. Any broken link/hash/invariant, unpinned/tampered redacted
   evidence, missing/reverted/unenumerated/tampered transition, legacy boot wording, or stale open
-  verdict fails. Historical reports/claims are not overwritten; latest rechecks/verdicts/status
-  links carry current disposition.
-- Existing coordination/evaluation validators reject mismatched evidence: `compare.py` refuses
-  mixed scopes/mocks/hardware/plans; deferred target adapters are not reported as executed;
-  reports carry explicit non-claims. Any accepted false claim fails.
+  verdict failed. Historical reports/claims are not overwritten; latest
+  rechecks/verdicts/status links carry current disposition. **Current coverage is reduced:** the
+  Python checker and lane-local Python scripts/tests were retired on 2026-12-27 (copies archived
+  under `.bloodos/work/python-retired/trust-research/`); no active in-repo command now performs
+  these checks, so a Blood or other non-Python replacement must pass them before fresh G0-style
+  verification may be claimed.
+- Historical coordination/evaluation Python validators rejected mismatched evidence:
+  `compare.py` refused mixed scopes/mocks/hardware/plans; deferred target adapters were not
+  reported as executed; reports carry explicit non-claims. Those Python validators were retired in
+  their owning lanes (see their README/retirement notes for reduced coverage); any accepted false
+  claim fails regardless, and fresh enforcement requires their replacement tooling.
 - Every architecture claim in review maps to a gate and evidence artifact; claims without a gate
   are flagged. No "Ubuntu-equivalent", "independent", "all-Blood", "secure", "performance/better",
   or "hardware-supported" statement may bypass G8/G7/G6/G1 evidence.

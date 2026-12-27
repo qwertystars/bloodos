@@ -1,11 +1,20 @@
 # BloodOS compatibility interface inventory (initial static slice)
 
-This directory is the initial, reproducible compatibility layer for the pinned Ubuntu
-target. It reads the authenticated package metadata from
-[`../inventory/`](../inventory/README.md), selects an explicit slice of baseline
-Ubuntu `.deb` packages for **core runtime, ELF loader, shell, init, and
-graphical/session services**, hash-verifies the actual package files, and extracts
-public interfaces without executing package code.
+This directory is the initial compatibility static slice for the pinned Ubuntu target,
+preserved as a historical artifact after Python tooling retirement. It reads the
+authenticated package metadata from [`../inventory/`](../inventory/README.md), selects an
+explicit slice of baseline Ubuntu `.deb` packages for **core runtime, ELF loader, shell,
+init, and graphical/session services**, and its preserved locks/extraction record
+hash-verified package files and extracted public interfaces without executing package code.
+
+**Python retirement note (2026-12-27):** the Python scripts and tests formerly in
+`compatibility/scripts/`, `compatibility/tests/`, `compatibility/service-providers/scripts/`,
+and `compatibility/service-providers/tests/` were removed from the tracked tree (copies
+archived under `.bloodos/work/python-retired/trust-research/`). All generated `dist/`
+artifacts, `debs.lock.json`/`build.lock.json` pins, JSON metadata, and evidence reports/logs
+are preserved unchanged. No active command in this lane invokes Python; rebuilding,
+re-fetching, or re-running the former tests/checks is reduced/unavailable until replaced by
+Blood or another non-Python implementation.
 
 The authoritative scope is [`selection.json`](selection.json); the authoritative
 layout/hash record for the downloaded packages is [`debs.lock.json`](debs.lock.json).
@@ -35,10 +44,11 @@ package and lock records. See `compatibility/dist/packages.jsonl.gz` and
 
 ## What is extracted
 
-`compatibility/scripts/build_interfaces.py` parses each `.deb` statically in memory
-with Python 3.14 stdlib only (`ar`/tar readers and a direct ELF64 little-endian
-reader). It never runs maintainer scripts, package binaries, or `dpkg` maintainer
-code; maintainer script contents are not extracted or executed.
+The now-retired Python builder `compatibility/scripts/build_interfaces.py` parsed each
+`.deb` statically in memory with Python 3.14 stdlib only (`ar`/tar readers and a direct
+ELF64 little-endian reader). It never ran maintainer scripts, package binaries, or `dpkg`
+maintainer code; maintainer script contents were not extracted or executed. The preserved
+`dist/` records below are its historical generated outputs; no active rebuild command remains.
 
 | Output under `compatibility/dist/` | Contents |
 |---|---|
@@ -59,46 +69,43 @@ code; maintainer script contents are not extracted or executed.
 1. The inventory lane authenticates Ubuntu archive metadata through signed
    `InRelease`/`Release`, signed `Packages.xz`, and the pinned keyring; see
    `../inventory/PROVENANCE.md`.
-2. `fetch_debs.py` verifies the pinned inventory identity: it checks that
-   `inventory/dist/build.lock.json` agrees with `inventory/sources.lock.json` and
-   `inventory/dist/inventory.jsonl.gz`, and loads selected records by exact ID. It
-   does **not** re-run `gpgv` itself; that is tracked as `C-GAP-AUTH-01` in
+2. The now-retired `fetch_debs.py` verified the pinned inventory identity: it checked that
+   `inventory/dist/build.lock.json` agreed with `inventory/sources.lock.json` and
+   `inventory/dist/inventory.jsonl.gz`, and loaded selected records by exact ID. It
+   did **not** re-run `gpgv` itself; that is tracked as `C-GAP-AUTH-01` in
    `dist/coverage.json`.
-3. Each `.deb` must equal the selected record's `sha256`/`size_bytes` and the
-   matching origin `sha256`; `build_interfaces.py` re-verifies every lock record
-   against the current inventory record hash, source, origins, categories, pinned URL
-   and deb bytes before parsing. Tampered deb/lock/inventory tests are in
-   `tests/test_interfaces.py`.
+3. Each `.deb` had to equal the selected record's `sha256`/`size_bytes` and the
+   matching origin `sha256`; the retired `build_interfaces.py` re-verified every lock record
+   against the inventory record hash, source, origins, categories, pinned URL and deb
+   bytes before parsing. Historical tamper tests lived in the now-retired
+   `tests/test_interfaces.py`; no active test suite remains.
 
-## Reproduce and verify
+## Reproduce and verify (historical; tooling retired)
 
-All final commands are offline unless `--download` is needed to materialize a missing
-pinned `.deb`; no packages are installed and the host system is not changed.
+The former Python workflow (`compatibility/scripts/fetch_debs.py`,
+`compatibility/scripts/build_interfaces.py`, and `tests/test_interfaces.py`) was retired on
+2026-12-27. No active in-repo command now downloads, verifies, rebuilds, or tests this
+slice. Preserved `dist/` outputs, `debs.lock.json`, and build locks remain unchanged
+historical artifacts; fresh verification/rebuild requires a Blood or another non-Python
+replacement. Historically the commands were offline unless `--download` was needed to
+materialize a missing pinned `.deb`; they did not install packages or change the host.
+They verified existing debs + lock, deterministically rebuilt `dist/`, and ran integrity,
+graph/schema, license, no-code-execution, fault-injection, and determinism tests.
 
-```sh
-# Optional only if primary/debs files are missing (fetches pinned URLs, verifies hashes):
-python3 -B compatibility/scripts/fetch_debs.py --download
-
-# Verify existing debs + lock, then deterministically rebuild dist/:
-python3 -B compatibility/scripts/fetch_debs.py
-python3 -B compatibility/scripts/build_interfaces.py
-
-# Integrity, graph/schema, license, no-code-execution, fault injection, determinism:
-python3 -B -m unittest discover -s compatibility/tests -v
-```
-
-To broaden or narrow the scope, edit `selection.json` (exact inventory IDs), run
-`fetch_debs.py --download` to update `debs.lock.json` and missing debs, then rebuild
-and test. `build_interfaces.py` refuses mismatched locks or inventory records rather
-than silently widening scope.
+To broaden or narrow scope, a future replacement must edit `selection.json` (exact
+inventory IDs), update `debs.lock.json`/missing debs with hash verification, then rebuild
+and test; it must refuse mismatched locks or inventory records rather than silently
+widening scope.
 
 ## Verification follow-up: schema changes and residuals
 
-These changes resolve the findings in
+These changes resolved the findings in
 [`../verification/compatibility/REPORT.md`](../verification/compatibility/REPORT.md)
 while preserving `selection.json`, `debs.lock.json` package/record IDs, and pinned
-inputs. Output hashes and totals are regenerated under `dist/` and recorded in
-`dist/build.lock.json`, `dist/summary.json`, and `dist/coverage.json`.
+inputs. Output hashes and totals were regenerated by the now-retired Python builder under
+`dist/` and recorded in `dist/build.lock.json`, `dist/summary.json`, and
+`dist/coverage.json`; those files are preserved unchanged historical artifacts, and no
+active rebuild/test command remains after the 2026-12-27 retirement.
 
 - **ELF metadata (`elf.jsonl.gz`, `summary.json#/counts/elf`)**: `_FLAGS_1` now maps
   `DF_1_STUB` and `DF_1_PIE`; each ELF gains `elf_classification`; the misleading
@@ -155,7 +162,7 @@ inputs. Output hashes and totals are regenerated under `dist/` and recorded in
 
 This lane owns `compatibility/` only and reads `inventory/` only. Selected `.deb`
 payloads and extracted copyright texts retain their upstream Ubuntu/package licenses
-and attribution; no project license is asserted for the lane's scripts/data
+and attribution; no project license is asserted for the lane's preserved data/artifacts
 (`G-LICENSE-02` in `../inventory/GAPS.md`, and `C-GAP-LICENSE-01` in
-`dist/coverage.json`). No commits, system changes, package installations, or
-delegation were performed.
+`dist/coverage.json`; retired Python scripts/tests are archived outside the tracked tree).
+No commits, system changes, package installations, or delegation were performed.

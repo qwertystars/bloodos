@@ -1,11 +1,19 @@
 # Service provider evidence lane (`compatibility/service-providers/`)
 
-This lane resolves the baseline unresolved service `Exec` paths and the dangling
-`/etc/modules-load.d/modules.conf -> ../modules` config link using **additional,
+This lane historically resolved the baseline unresolved service `Exec` paths and the
+dangling `/etc/modules-load.d/modules.conf -> ../modules` config link using **additional,
 independently fetched and hash-verified Ubuntu `.deb` payloads** pinned to exact
 `inventory/` records. It preserves all existing `compatibility/` baseline artifacts
 and inputs read-only (`README.md`; `selection.json`; `debs.lock.json`; `primary/debs/`;
 `dist/`).
+
+**Python retirement note (2026-12-27):** the Python scripts and tests formerly in
+`compatibility/service-providers/scripts/` and `compatibility/service-providers/tests/`
+were removed from the tracked tree (copies archived under
+`.bloodos/work/python-retired/trust-research/`). Preserved `dist/` artifacts, JSON
+metadata/pins, input `.deb`/lock files, reports, and evidence remain unchanged. No active
+command in this lane invokes Python; fetching, rebuilding, or re-testing is
+reduced/unavailable until replaced by Blood or another non-Python implementation.
 
 The authoritative scope is [`selection.json`](selection.json): 7 additional packages
 (`gjs`, `gnome-shell-extension-prefs`, `kmod`, `libkmod2` for kmod license attribution,
@@ -13,16 +21,18 @@ The authoritative scope is [`selection.json`](selection.json): 7 additional pack
 candidate providers are declared in [`targets.json`](targets.json). The provider
 download lock [`debs.lock.json`](debs.lock.json) records each provider's SHA-256, byte
 size, source, origins, pinned snapshot URL, `inventory_record_sha256` and queryable
-inventory ID. No package code is executed: `.deb` archives are parsed statically in
-memory with Python stdlib only.
+inventory ID. No package code was executed: `.deb` archives were historically parsed
+statically in memory by now-retired Python stdlib tooling; preserved outputs are its
+historical generated artifacts.
 
 ## Inputs and preservation
 
-- Additional provider `.deb` files: `primary/debs/` (verified against
+- Additional provider `.deb` files: `primary/debs/` (historically verified against
   `inventory/dist/inventory.jsonl.gz` records and pinned snapshot URLs).
 - Inventory identity: `inventory/sources.lock.json` and
-  `inventory/dist/inventory.jsonl.gz` hashes are verified at fetch and build time;
-  `inventory/dist/build.lock.json` must agree with both.
+  `inventory/dist/inventory.jsonl.gz` hashes were verified at fetch and build time by
+  now-retired scripts; `inventory/dist/build.lock.json` had to agree with both. Preserved
+  lock artifacts remain unchanged, but no active fetch/build verifier remains.
 - Preserved baseline inputs: `compatibility/dist/files.jsonl.gz`,
   `summary.json`, `services.jsonl.gz`, `compatibility/debs.lock.json`,
   `compatibility/selection.json` and `compatibility/dist/build.lock.json` are read
@@ -77,22 +87,19 @@ relations via another inventory binary sharing the provider source (`systemd -> 
 and `libglib2.0-0t64 -> libmount1` for `util-linux`; `udev -> libkmod2` for `kmod`).
 These are declared relation/source evidence, not a solved install closure.
 
-## Reproduce and verify
+## Reproduce and verify (historical; tooling retired)
 
-```sh
-# Offline verification of existing provider debs + lock (no network):
-python3 -B compatibility/service-providers/scripts/fetch_providers.py
-
-# Materialize missing/mismatched provider debs from pinned snapshot URLs only:
-python3 -B compatibility/service-providers/scripts/fetch_providers.py --download
-
-# Deterministically rebuild dist/:
-python3 -B compatibility/service-providers/scripts/build_providers.py
-
-# Tests: hashes, inventory ties, baseline preservation, target classifications,
-# primary-payload matches, licenses, tamper rejection, no-code-execution, determinism:
-python3 -B -m unittest discover -s compatibility/service-providers/tests -v
-```
+The former Python commands (`fetch_providers.py`, `build_providers.py`, and
+`compatibility/service-providers/tests/`) were retired on 2026-12-27. No active in-repo
+command now verifies provider debs/locks, downloads missing/mismatched pinned provider
+debs, deterministically rebuilds `dist/`, or runs the historical test suite. Preserved
+`primary/debs/`, locks, `dist/` outputs, JSON metadata, and reports remain unchanged
+historical records; fresh verification/rebuild requires a Blood or other non-Python
+replacement. Historically, the pipeline performed offline verification of existing
+provider debs + lock (no network), optional pinned-URL download of missing/mismatched
+provider debs, deterministic rebuild of `dist/`, and tests covering hashes, inventory
+ties, baseline preservation, target classifications, primary-payload matches, licenses,
+tamper rejection, no-code-execution, and determinism.
 
 ## Residuals and limits
 
@@ -102,7 +109,9 @@ python3 -B -m unittest discover -s compatibility/service-providers/tests -v
 - Provider packages are additional hash-verified payloads targeted at these paths;
   their dependencies are not solved or included (`E-GAP-PROVIDER-CLOSURE-01`).
 - No provider binary, maintainer script, systemd unit, or D-Bus service was executed
-  (`E-GAP-BEHAVIOR-01`); behavior criteria remain specifications.
+  (`E-GAP-BEHAVIOR-01`); behavior criteria remain specifications. Historical regression
+  tests were retired with the Python scripts, so preserved static/resolution evidence is
+  no longer rechecked by an active in-repo suite.
 - License texts are preserved verbatim and cross-doc symlinks resolved, but license
   expressions/hints are not legally reviewed SPDX (`E-GAP-LICENSE-01`).
 - Inventory trust-anchor caveat remains owned by the inventory lane.

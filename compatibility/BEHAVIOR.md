@@ -1,9 +1,17 @@
 # Behavioral test criteria (specifications, not executed here)
 
+**Python retirement note (2026-12-27):** the compatibility builder/test Python scripts
+were removed from the tracked tree (copies archived under
+`.bloodos/work/python-retired/trust-research/`). This retained specification,
+`dist/behavior_criteria.json`, and generated artifacts/locks/evidence are preserved
+unchanged. No active in-repo command validates or rebuilds them; reduced coverage means
+the historical build/test checks described below cannot be rerun without a Blood or other
+non-Python replacement.
+
 The machine-readable behavioral contract is
 [`dist/behavior_criteria.json`](dist/behavior_criteria.json) (authored in
-[`criteria/behavior.json`](criteria/behavior.json), validated against the extracted
-interfaces at build time; see `dist/summary.json#/counts/behavior_criteria`).
+[`criteria/behavior.json`](criteria/behavior.json), historically validated against the
+extracted interfaces at build time; see `dist/summary.json#/counts/behavior_criteria`).
 
 `dist/behavior_criteria.json#/executed` is `false`. The extraction pipeline never
 executes package code, and these criteria have **not** been run on a booted OS in this
@@ -24,10 +32,10 @@ image; host-process or static-parser checks are not booted-OS/equivalence eviden
 4. Update a separate runtime-results artifact with these observations; do not rewrite
    the static interface inventory or claim an executed result from static data.
 
-Criteria reference exact `inventory_id` + extracted path/symbol/service keys; the
-build fails if any reference does not exist in the generated datasets. The test suite
-also checks that every scope category is covered and that criteria remain marked
-unexecuted.
+Criteria reference exact `inventory_id` + extracted path/symbol/service keys; historically
+the now-retired build failed if any reference did not exist in the generated datasets, and
+its retired test suite checked that every scope category was covered and that criteria
+remained marked unexecuted. No active in-repo validator remains after Python retirement.
 
 ## Criteria index
 

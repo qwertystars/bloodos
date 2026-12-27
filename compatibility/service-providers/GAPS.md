@@ -1,5 +1,12 @@
 # Service-provider lane coverage, gaps, and residuals
 
+**Python retirement note (2026-12-27):** the service-provider Python scripts/tests were
+removed from the tracked tree (copies archived under
+`.bloodos/work/python-retired/trust-research/`). Preserved `dist/` outputs, locks, JSON
+metadata, and evidence remain unchanged historical records; no active in-repo command
+rebuilds or rechecks them. Closure actions below require a Blood or other non-Python
+replacement.
+
 Machine-readable evidence is in `dist/resolutions.json`,
 `dist/summary.json#/counts`, `dist/coverage.json#/gaps`,
 `dist/payload_index.jsonl.gz`, and `dist/licenses.jsonl.gz`. This file explains
@@ -22,8 +29,10 @@ the boundaries without duplicating generated totals.
 - Verbatim provider copyright attribution with SHA-256 ties, including kmod's
   `/usr/share/doc/kmod -> libkmod2` doc symlink resolution; common-license references
   checked against preserved base-files paths.
-- Regression tests for exact ties, baseline preservation, raw payload/license checks,
-  tamper rejection, no code execution, and byte-deterministic rebuild.
+- Historical regression tests (now retired with the Python scripts) covered exact ties,
+  baseline preservation, raw payload/license checks, tamper rejection, no code execution,
+  and byte-deterministic rebuild; preserved outputs/evidence remain, but no active in-repo
+  test suite remains.
 
 ## Structured gaps (`dist/coverage.json#/gaps`)
 

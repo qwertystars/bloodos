@@ -12,6 +12,13 @@ are maintained in [coordination/status.json](../coordination/status.json) and
 preserved. The central `coordination/` index remains owned by its lane and authoritative for release
 status; this proposal does not edit it or pass any of its release gates.
 
+**Python retirement note (2026-12-27):** `architecture/check_references.py` was removed from the
+tracked tree (copy archived under `.bloodos/work/python-retired/trust-research/`). Historical
+checker results, hashes, JSON metadata, and evidence reports/logs are preserved unchanged. No
+active command in this lane invokes Python; fresh link/hash/invariant checking is reduced and
+currently unavailable from the repository until replaced by Blood or another non-Python
+implementation.
+
 **Decision posture:** the evidence does not justify choosing a final kernel, ABI, package format, or
 performance target. It does justify a **provisional direction** and an ordered set of experiments
 and gates that can falsify each part before commitments harden. Every decision below is reopenable
@@ -103,46 +110,45 @@ until its named gates pass. See [GATES.md](GATES.md), [EXPERIMENTS.md](EXPERIMEN
 | Sessions policy model prototype (`components/sessions/`, historical `verification/sessions/REPORT.md`, current `RECHECK.md`) | Historical report/evidence preserved; adapted model-scope recheck verifies fixed failed-start capability invalidation/deep descendants, stale display reuse, unrelated-grant preservation, typed overflow without mutation, and green/randomized model suites in host runs; current disposition is also tracked in coordination status/root causes. | OS enforcement or I2 conformance: model only (caller-supplied/forgeable IDs, display rights only, no authentication/filesystem/network/secrets/portals/untrusted labels/real threads/in-flight cancellation/durable audit log/persistence). Audit remains a structural invariant checker; residual non-enforcement limits remain; not G3/G6 or booted guest evidence. |
 | Introspection model prototype (`components/introspection/`, historical `verification/introspection/REPORT.md`/`RECHECK.md`, current `VERDICT.md`) | Independent host policy-model verification confirms R1–R4 fixes and F1–F3 regressions preserved: unbound `Service.new` fails closed and strict isolation requires host-supplied explicit `Service.new_with_key` keys (reuse is a host trust obligation); uniform non-disclosing denials preserve own authority state; caller-scoped audit `id`/`sequence` projections avoid cross-caller gaps; `Depth.Summary` reports degraded diagnostic counts while Full retains details. Model covers scoped queries/snapshots/diagnostics/docs/evidence/pagination/audit over the real sessions model; historical evidence preserved. | OS enforcement, authentication, unforgeable handles, secret broker, durable/tamper-evident audit, booted guest, or full I5/I2/G3/G6 conformance. Missing actions (`list/preview/apply/verify`), watch/events, explain, schema/state registry/persistence, partial-scope providers, real concurrency, UI/guest transport, and real secret/consent handling; key/auth assumptions remain host-level. |
 | Recently verified host-model components (`components/{ipc,journal,vm,scheduler,vfs}/`, `verification/ipc/README.md` **7/7**, `verification/journal/README.md` **5/5**, `verification/vm/REPORT.md` **46/46**, `verification/scheduler/README.md` **5/5**, `verification/vfs/README.md` **8/8**) | Independent gated host Blood VM suites cover bounded IPC endpoint/handle/message/wait/revocation/cancellation/teardown-fault policy; journal sequence ownership over actual recovery slots; VM mapping-plan preparation/allocation over real ELF/placement/memory contracts; bounded logical-clock scheduler fairness/starvation/credit/generation handling; in-memory VFS confinement/symlink/mount/trailing-slash/handle-staleness/denial-atomicity policy. Scope is host-process model evidence only with explicit observations/counterlimits recorded; open integration/enforcement gaps remain tracked in coordination. | Kernel/syscall/wire ABI, real concurrency/IPC preemption/serialization, kernel page-table installation/mapping/copy/TLB/execution, kernel VFS or host filesystem/DAC/device/network, durable block/journal/fsync/atomic-sector/power-cut, booted guest integration, security proof, or G3/G4/I2/I3/I5/G6 claims. |
-| Ubuntu inventory (`inventory/`, historical `verification/inventory/REPORT.md`, current `RECHECK.md`) | Regenerated baseline is independently rechecked; script verifies current structural invariants (zero self-loops, positive-only dependency edges/separate relation edges, snap channel/revision separation, unique field maps, active/inactive separation), archive/build locks, and historical-report preservation. Explicit offline verification also exists via `inventory/scripts/verify_external_trust.py` and `inventory/trust/external-anchor.json` (with regression tests), checking repo keyring/signatures against the host OS-provisioned `ubuntu-keyring`/dpkg metadata; current mutable disposition is linked from coordination status/root causes. | Residual trust-anchor caveat remains tracked (`G-TRUST-01`/`RC-INV-08`): explicit offline verification relies on host dpkg/package provenance and trusted host `gpg`/`gpgv` (not a cryptographically signed offline root), removed-key check is limited to packaged removed keys, and the default fetch/build flow still uses repo-local keyring/lock with manifest/list side files unsigned/lock-only. Architectural gaps remain (no Contents index, source/build graph, licenses per closure, solver/install state, snap contents, other architectures, runtime behavior); metadata is not installed-state or Ubuntu equivalence. |
-| Compatibility static slice (`compatibility/`, historical `verification/compatibility/REPORT.md`, `RECHECK.md`, `SERVICE-PROVIDERS.md`) | Independent recheck confirms historical metadata/docs findings closed at static-schema scope and preserves historical evidence: ELF PIE flags/classification, copy-relocation VERNEED versions/library, udev logical/physical counts, service/config records, summary labels, freeform copyright metadata all static-verified; service-provider slice (7 additional debs, 6 target paths/13 Exec refs + admin-created `/etc/rc.local`, site-local `/etc/modules`) statically verified and reproducible; package code never executed. | Finding 7/RC-COMPAT-07 behavioral criteria remain static specs/unexecuted; no Contents index/archive-wide absence proof, no solved provider closure (`libgjs.so.0` absent), wrapper shell-script/runtime behavior untested, no ABI/type-layout/behavior/VM/install-rootfs compatibility, no legal SPDX review; auth relies on inventory pipeline; residual trust caveat remains. |
-| Evaluation (`evaluation/`) | Framework validation only: host-process workload baseline with a mock scripted harness, explicit non-OS/non-comparison labels and cleanup ledger; boot/VM/SSH targets are deferred adapter contracts. See the run report and `evaluation/config/targets.json`. | Any booted BloodOS/T3OS/Ubuntu run, boot timing/readiness, OS comparison, real-model/human task result, reboot/power-loss recovery, or architecture ranking. |
-| T3OS and systems research (`research/t3os/`, `research/systems/`) | Mechanism-level evidence, many failure modes, and Ubuntu/T3OS over Ubuntu observations. T3OS published performance claims lack reproducible artifacts; independent checks cover mechanisms only. | A BloodOS architecture, that T3OS-like ambient root is acceptable, or that any tested OS bundle is Ubuntu-equivalent. |
+| Ubuntu inventory (`inventory/`, historical `verification/inventory/REPORT.md`, current `RECHECK.md`) | Historical independent recheck recorded current structural invariants (zero self-loops, positive-only dependency edges/separate relation edges, snap channel/revision separation, unique field maps, active/inactive separation), archive/build locks, and historical-report preservation. Historical explicit offline verification was provided by now-retired `inventory/scripts/verify_external_trust.py` and preserved `inventory/trust/external-anchor.json` (regression tests retired), checking repo keyring/signatures against the host OS-provisioned `ubuntu-keyring`/dpkg metadata; current mutable disposition is linked from coordination status/root causes. Python scripts/tests were retired on 2026-12-27; preserved JSON/locks/outputs/evidence remain historical artifacts and fresh rebuild/recheck commands are unavailable in-repo. | Residual trust-anchor caveat remains tracked (`G-TRUST-01`/`RC-INV-08`): historical explicit offline verification relied on host dpkg/package provenance and trusted host `gpg`/`gpgv` (not a cryptographically signed offline root), removed-key check was limited to packaged removed keys, and the historical default fetch/build flow used repo-local keyring/lock with manifest/list side files unsigned/lock-only. Architectural gaps remain (no Contents index, source/build graph, licenses per closure, solver/install state, snap contents, other architectures, runtime behavior); metadata is not installed-state or Ubuntu equivalence. |
+| Compatibility static slice (`compatibility/`, historical `verification/compatibility/REPORT.md`, `RECHECK.md`, `SERVICE-PROVIDERS.md`) | Historical independent recheck confirms metadata/docs findings closed at static-schema scope and preserves evidence: ELF PIE flags/classification, copy-relocation VERNEED versions/library, udev logical/physical counts, service/config records, summary labels, freeform copyright metadata all static-verified; service-provider slice (7 additional debs, 6 target paths/13 Exec refs + admin-created `/etc/rc.local`, site-local `/etc/modules`) was statically verified and reproducible with now-retired tooling; package code was never executed. Preserved `dist/` outputs/locks/evidence remain unchanged; no active rebuild/test command remains after Python retirement. | Finding 7/RC-COMPAT-07 behavioral criteria remain static specs/unexecuted; no Contents index/archive-wide absence proof, no solved provider closure (`libgjs.so.0` absent), wrapper shell-script/runtime behavior untested, no ABI/type-layout/behavior/VM/install-rootfs compatibility, no legal SPDX review; auth relied on inventory pipeline (also retired); residual trust caveat remains. |
+| Evaluation (`evaluation/`) | Framework validation only: host-process workload baseline with a mock scripted harness, explicit non-OS/non-comparison labels and cleanup ledger; boot/VM/SSH targets are deferred adapter contracts. See the run report and `evaluation/config/targets.json`. (Owning lane retired its Python tooling; see its docs for reduced coverage.) | Any booted BloodOS/T3OS/Ubuntu run, boot timing/readiness, OS comparison, real-model/human task result, reboot/power-loss recovery, or architecture ranking. |
+| T3OS and systems research (`research/t3os/`, `research/systems/`) | Mechanism-level evidence, many failure modes, and Ubuntu/T3OS over Ubuntu observations. T3OS published performance claims lack reproducible artifacts; historical independent checks cover mechanisms only, and their Python scripts were retired with logs preserved. | A BloodOS architecture, that T3OS-like ambient root is acceptable, or that any tested OS bundle is Ubuntu-equivalent. |
 
-Independent verification reports are inputs owned by their own lanes; `architecture/check_references.py`
-checks their presence, preserved historical claims, current artifact invariants, and stable links
-to coordination statuses without rerunning their full test suites. Exact paths, hashes, and
-corrected claims are in [REFERENCES.md](REFERENCES.md). The checker also strictly pins the public
-SHA-256 hashes from
+Independent verification reports are inputs owned by their own lanes; the architecture lane
+historically used `architecture/check_references.py` to check their presence, preserved historical
+claims, current artifact invariants, and stable links to coordination statuses without rerunning
+their full test suites. That Python checker was retired on 2026-12-27 (copy archived under
+`.bloodos/work/python-retired/trust-research/`); its recorded results remain in
+[REFERENCES.md](REFERENCES.md), but no active in-repo command now repeats them. Exact paths, hashes,
+and corrected claims are in [REFERENCES.md](REFERENCES.md). Before retirement, the checker strictly
+pinned the public SHA-256 hashes from
 [verification/VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json](../verification/VERIFICATION-PRIVACY-REDACTION-MANIFEST-20261226.json)
 for the exact 200 privacy-redacted verification evidence files (including recovery, boot,
-introspection, compatibility, memory, sessions, and inventory logs), accepts historical old-hash
-claims only for those exact manifest entries, and rejects public-file size/hash tamper. Authorized
-path-migration edits are validated separately through pinned lane-local
+introspection, compatibility, memory, sessions, and inventory logs), accepted historical old-hash
+claims only for those exact manifest entries, and rejected public-file size/hash tamper. Authorized
+path-migration edits were validated separately through pinned lane-local
 `privacy-redaction-transitions.json` manifests with exact old/new hashes and sizes cross-checked
 against the global manifest for overlapping evidence paths. The compatibility manifest
-(`74d92205…30dc5`) explicitly enumerates five scripts (`run.sh`, `tests/test_recheck.py`,
+(`74d92205…30dc5`) explicitly enumerated five scripts (`run.sh`, `tests/test_recheck.py`,
 `scripts/verify.py`, `scripts/run-historical.sh`, `scripts/recheck.py`); the introspection manifest
-(`97433541…1101b4`) explicitly enumerates three scripts (`test_recheck.sh`, `test_r2.sh`,
+(`97433541…1101b4`) explicitly enumerated three scripts (`test_recheck.sh`, `test_r2.sh`,
 `test.sh`) plus exact docs `components/introspection/README.md` and `AGENTS.md`. No directory
-prefix bypass is accepted; missing, reverted, unenumerated, or tampered transitions fail. The
-checker separately verifies preserved v2 archival artifacts and `boot/evidence/v2-source/SHA256SUMS`,
+prefix bypass was accepted; missing, reverted, unenumerated, or tampered transitions failed. The
+checker separately verified preserved v2 archival artifacts and `boot/evidence/v2-source/SHA256SUMS`,
 current v3 candidate `boot/expected-sha256sums.v3`/`boot/out/v3/`, W^X spec, independent v3 static
 and warm report/evidence pins (`verification/boot/v3/evidence/{static-checks,gated-runtime}.log`),
 offline early-map distinction, and recent host-model evidence.
 
-Checker usage and public-clone behavior: the checker supports
+Historical checker usage and public-clone behavior: the retired checker supported
 `--mode auto|public-metadata-only|hydrated` and `--lightweight`. In a public clone without ignored
-`.deb` payloads, `auto` enters explicit `public-metadata-only` mode, reports `BLOCKED` payload
-byte/size/SHA-256 checks, and prints retrieval commands from [RETRIEVAL.md](../RETRIEVAL.md)
-(`compatibility/scripts/fetch_debs.py --download` and
-`compatibility/service-providers/scripts/fetch_providers.py --download`). `--mode hydrated`
-retains strict validation of all pinned baseline + provider payloads and fails on missing or
-mismatched files. `--lightweight` defers full inventory graph/build-lock output scans and
-corpus-wide selection resolution; fresh public metadata-only lightweight invocation:
-
-```sh
-python3 -B architecture/check_references.py --mode public-metadata-only --lightweight
-```
+`.deb` payloads, `auto` entered explicit `public-metadata-only` mode, reported `BLOCKED` payload
+byte/size/SHA-256 checks, and printed retrieval commands from [RETRIEVAL.md](../RETRIEVAL.md)
+referring to the compatibility/service-provider scripts now also retired in this lane.
+`--mode hydrated` strictly validated all pinned baseline + provider payloads and failed on missing
+or mismatched files. `--lightweight` deferred full inventory graph/build-lock output scans and
+corpus-wide selection resolution. A historical public metadata-only lightweight invocation
+recorded exit 0; no active command is provided after Python retirement.
 
 ## Document map
 
