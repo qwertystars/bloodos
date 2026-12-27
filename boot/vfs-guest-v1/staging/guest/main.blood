@@ -1,0 +1,1133 @@
+/// Isolated v3 QEMU guest experiment: pinned published `components/vfs/vfs.blood`
+/// semantics through the isolated in-place borrowed-storage adaptation staged by this lane.
+///
+/// Guest-only, deterministic in-memory namespace/confinement/stale-authority/storage
+/// scenario. Not a Linux VFS, kernel/syscall ABI, DAC checker, persistent filesystem,
+/// enforcement boundary, security proof, or booted-OS release claim. Uses a bounded
+/// caller-owned reserved workspace in fixed non-stack guest storage plus the unchanged
+/// 4-page v3 guest stack; no host execution and no whole-`Vfs` value copies.
+namespace guest.vfs;
+
+priv struct GuestError {
+    code: u8,
+}
+
+priv fn need(ok: bool, code: u8) -> () fails { GuestError } {
+    if !ok {
+        fail GuestError { code }
+    }
+}
+
+priv fn path(raw: [u8]) -> vfs.Path fails { vfs.VfsError } {
+    vfs.Path.from_bytes(raw)?
+}
+
+priv fn base_policy(mode: vfs.ResolveMode) -> vfs.ResolvePolicy {
+    vfs.ResolvePolicy {
+        mode,
+        no_symlinks: false,
+        no_magic_links: false,
+        no_xdev: false,
+        follow_final_symlink: true,
+        require_directory: false,
+        symlink_budget: vfs.MAX_SYMLINK_FOLLOWS,
+    }
+}
+
+priv fn same_node(a: vfs.NodeRef, b: vfs.NodeRef) -> bool {
+    a.id() == b.id() && a.generation() == b.generation()
+}
+
+priv fn same_mount(a: vfs.MountRef, b: vfs.MountRef) -> bool {
+    a.id() == b.id() && a.generation() == b.generation()
+}
+
+priv fn same_handle(a: vfs.HandleId, b: vfs.HandleId) -> bool {
+    a.id() == b.id() && a.generation() == b.generation()
+}
+
+priv fn same_counts(a: vfs.Counts, b: vfs.Counts) -> bool {
+    a.nodes == b.nodes && a.handles == b.handles && a.mounts == b.mounts
+}
+
+priv fn vfs_error_code(e: vfs.VfsError) -> u8 {
+    match e {
+        .InvalidConfig => 1u8,
+        .InvalidPrincipal => 2u8,
+        .InvalidName => 3u8,
+        .NameTooLong => 4u8,
+        .InvalidPath => 5u8,
+        .InvalidSymlink => 6u8,
+        .InvalidPolicy => 7u8,
+        .InvalidRights => 8u8,
+        .RightsEscalation => 9u8,
+        .EmptyPath => 10u8,
+        .PathTooLong => 11u8,
+        .StaleHandle => 12u8,
+        .RevokedHandle => 13u8,
+        .WrongHolder => 14u8,
+        .RightMissing => 15u8,
+        .StaleObject => 16u8,
+        .NotDirectory => 17u8,
+        .NotFound => 18u8,
+        .AlreadyExists => 19u8,
+        .RootEscape => 20u8,
+        .MountBoundary => 21u8,
+        .SymlinkLoop => 22u8,
+        .SymlinksDenied => 23u8,
+        .MagicLinkDenied => 24u8,
+        .NodeLimit => 25u8,
+        .HandleLimit => 26u8,
+        .MountLimit => 27u8,
+        .GenerationExhausted => 28u8,
+    }
+}
+
+priv fn same_vfs_error(a: vfs.VfsError, b: vfs.VfsError) -> bool {
+    vfs_error_code(a) == vfs_error_code(b)
+}
+
+priv fn workspace_error_code(e: vfs.WorkspaceError) -> u8 {
+    match e {
+        .ZeroRange => 1u8,
+        .InvalidAlignment => 2u8,
+        .UnalignedBase => 3u8,
+        .TooSmall => 4u8,
+        .TooLarge => 5u8,
+        .Overflow => 6u8,
+        .InvalidReservation => 7u8,
+        .OutsideReservation => 8u8,
+        .InvalidReservedRange => 9u8,
+        .OverlapsReserved => 10u8,
+    }
+}
+
+priv fn same_workspace_error(a: vfs.WorkspaceError, b: vfs.WorkspaceError) -> bool {
+    workspace_error_code(a) == workspace_error_code(b)
+}
+
+priv fn reservation_error_code(e: vfs.ReservationError) -> u8 {
+    match e {
+        .InvalidRange => 1u8,
+        .Overlap => 2u8,
+        .Capacity => 3u8,
+        .RollbackMismatch => 4u8,
+    }
+}
+
+priv fn same_reservation_error(a: vfs.ReservationError, b: vfs.ReservationError) -> bool {
+    reservation_error_code(a) == reservation_error_code(b)
+}
+
+/// Structural Rights comparison without the derived `Eq` impl for bool fields,
+/// which would reference an unavailable std `Eq_for_bool` provider symbol in the
+/// standalone freestanding link.
+priv fn rights_equal(a: vfs.Rights, b: vfs.Rights) -> bool {
+    if a.search { if !b.search { return false } } else { if b.search { return false } }
+    if a.read { if !b.read { return false } } else { if b.read { return false } }
+    if a.write { if !b.write { return false } } else { if b.write { return false } }
+    if a.manage { if !b.manage { return false } } else { if b.manage { return false } }
+    true
+}
+
+/// Bounded caller-owned workspace and v3 reserved control ranges. The workspace lives in
+/// the fixed 7-page non-stack RW+NX window `[0x02020000, 0x02027000)` (PT_STACK entries
+/// 32..38), above the exception guard+IST1 stack and above the actual QEMU multiboot
+/// metadata placement. QEMU 10.2.1 places cmdline/bootloader/modules at
+/// `elf_low + TARGET_PAGE_ALIGN(elf_high - elf_low)`; for the pinned v3 image
+/// `elf_low=0x00100000`, `elf_high=0x02014000`, so metadata starts at `0x02014000`
+/// (not the stale v2 example `0x02008000`). The slice header at the workspace base is
+/// written only to lend the typed view and is disjoint from the workspace data.
+priv const WORKSPACE_BASE: u64 = 0x02020000u64;
+priv const WORKSPACE_BYTES: u64 = 0x7000u64;
+priv const WORKSPACE_END: u64 = 0x02027000u64;
+priv const WORKSPACE_ALIGN: u64 = 16u64;
+/// 16-byte mutable-slice header lives at the workspace base; the single Vfs cell begins at
+/// `WORKSPACE_BASE + 0x100`, disjoint from the header and both inside the caller workspace.
+/// No reserved v3 page (including the bitmap/header page) is repurposed as a header alias.
+priv const WORKSPACE_HEADER: u64 = 0x02020000u64;
+priv const CELL_BASE: u64 = 0x02020100u64;
+/// Exact dynamic multiboot metadata window/tail page for pinned v3/guest geometry:
+/// QEMU places cmdline/bootloader/module metadata at `0x02014000` (the highest
+/// PT_LOAD end) and page-aligns the final kernel+metadata buffer, so the option ROM
+/// writes `[0x02014000, 0x02015000)`; the page is derived from each ELF image's own
+/// PT_LOAD geometry (not copied from v3 or the stale `0x02008000` v2 example).
+/// Reserve that one page before workspace validation so the workspace cannot alias it.
+priv const METADATA_WINDOW_START: u64 = 0x02014000u64;
+priv const METADATA_WINDOW_END: u64 = 0x02015000u64;
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// Fixed-array constants for byte-string arguments (avoids materialized temporary
+/// slice literals that require LLVM-generated type glue in direct-x64 standalone).
+priv const TXT_00: [u8; 0] = b"";
+priv const TXT_01: [u8; 1] = b".";
+priv const TXT_02: [u8; 2] = b"..";
+priv const TXT_03: [u8; 7] = b"../../f";
+priv const TXT_04: [u8; 3] = b"/..";
+priv const TXT_05: [u8; 5] = b"/d//f";
+priv const TXT_06: [u8; 4] = b"/d/f";
+priv const TXT_07: [u8; 2] = b"/f";
+priv const TXT_08: [u8; 3] = b"abs";
+priv const TXT_09: [u8; 1] = b"d";
+priv const TXT_10: [u8; 2] = b"d/";
+priv const TXT_11: [u8; 12] = b"d/./sub/../f";
+priv const TXT_12: [u8; 3] = b"d/f";
+priv const TXT_13: [u8; 4] = b"d/f/";
+priv const TXT_14: [u8; 8] = b"d/f/more";
+priv const TXT_15: [u8; 2] = b"df";
+priv const TXT_16: [u8; 1] = b"f";
+priv const TXT_17: [u8; 2] = b"ld";
+priv const TXT_18: [u8; 3] = b"ld/";
+priv const TXT_19: [u8; 5] = b"ld/df";
+priv const TXT_20: [u8; 2] = b"lf";
+priv const TXT_21: [u8; 3] = b"lf/";
+priv const TXT_22: [u8; 4] = b"loop";
+priv const TXT_23: [u8; 1] = b"m";
+priv const TXT_24: [u8; 8] = b"m/md/mdf";
+priv const TXT_25: [u8; 4] = b"m/mf";
+priv const TXT_26: [u8; 2] = b"m2";
+priv const TXT_27: [u8; 2] = b"md";
+priv const TXT_28: [u8; 6] = b"md/mdf";
+priv const TXT_29: [u8; 3] = b"mdf";
+priv const TXT_30: [u8; 2] = b"mf";
+priv const TXT_31: [u8; 7] = b"missing";
+priv const TXT_32: [u8; 2] = b"ml";
+priv const TXT_33: [u8; 2] = b"mm";
+priv const TXT_34: [u8; 3] = b"out";
+priv const TXT_35: [u8; 3] = b"sub";
+priv const TXT_36: [u8; 6] = b"sub/..";
+priv const TXT_37: [u8; 13] = b"sub/../../out";
+priv const TXT_38: [u8; 6] = b"sub/df";
+priv const TXT_39: [u8; 2] = b"up";
+priv const TXT_40: [u8; 1] = b"x";
+
+priv fn valid_workspace() -> vfs.WorkspaceSpec {
+    vfs.WorkspaceSpec {
+        base: WORKSPACE_BASE,
+        bytes: WORKSPACE_BYTES,
+        alignment: WORKSPACE_ALIGN,
+        reservation: vfs.ReservedRange { start: WORKSPACE_BASE, end: WORKSPACE_END },
+    }
+}
+
+/// Eight static control ranges for workspace validation: the six shared v3 system
+/// ranges (boot segment, page tables, normal guard+4-page stack, handoff page,
+/// 2-page bitmap backing, exception guard+4-page IST1 stack) plus two contiguous
+/// halves covering the entire payload window `[0x00400000,0x00600000)`. The
+/// payload window is reserved image-agnostically: each emitted guest image's
+/// per-payload PT_LOAD tail ranges are validated separately against that image's
+/// own ELF/handoff geometry. The absent guards `0x02000000` and `0x0200f000` are
+/// inside the two guard ranges. Workspaces may abut but never overlap or alias
+/// any of them or the guards.
+priv fn reserved_controls() -> [vfs.ReservedRange; 8] {
+    [
+        vfs.ReservedRange { start: 0x00100000u64, end: 0x00103000u64 },
+        vfs.ReservedRange { start: 0x01000000u64, end: 0x01007000u64 },
+        vfs.ReservedRange { start: 0x02000000u64, end: 0x02005000u64 },
+        vfs.ReservedRange { start: 0x02005000u64, end: 0x02006000u64 },
+        vfs.ReservedRange { start: 0x02006000u64, end: 0x02008000u64 },
+        vfs.ReservedRange { start: 0x0200f000u64, end: 0x02014000u64 },
+        vfs.ReservedRange { start: 0x00400000u64, end: 0x00500000u64 },
+        vfs.ReservedRange { start: 0x00500000u64, end: 0x00600000u64 },
+    ]
+}
+
+priv fn workspace_ok(ws: vfs.WorkspaceSpec, control: [vfs.ReservedRange; 8]) -> bool {
+    match (try vfs.WorkspaceSpec.validate(ws, control)) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+}
+
+priv fn workspace_denied(
+    ws: vfs.WorkspaceSpec,
+    control: [vfs.ReservedRange; 8],
+    want: vfs.WorkspaceError,
+) -> bool {
+    match (try vfs.WorkspaceSpec.validate(ws, control)) {
+        .Ok(_) => false,
+        .Err(err) => same_workspace_error(err, want),
+    }
+}
+
+/// Phase 0: validate the caller-owned workspace descriptor before touching storage:
+/// acceptance, alignment, size bounds, overflow, reservation containment, and overlap with
+/// every v3 reserved/control range (guards, stack, handoff, bitmap/header, payload, low).
+priv fn phase_workspace() -> () fails { GuestError } {
+    let control = reserved_controls()
+    let ws = valid_workspace()
+    need(workspace_ok(ws, control), 49u8)?
+
+    let zero = ws
+    zero.bytes = 0u64
+    need(workspace_denied(zero, control, vfs.WorkspaceError.ZeroRange), 50u8)?
+
+    let align_zero = ws
+    align_zero.alignment = 0u64
+    need(workspace_denied(align_zero, control, vfs.WorkspaceError.InvalidAlignment), 51u8)?
+
+    let align_nonpow2 = ws
+    align_nonpow2.alignment = 24u64
+    need(workspace_denied(align_nonpow2, control, vfs.WorkspaceError.InvalidAlignment), 52u8)?
+
+    let unaligned = ws
+    unaligned.base = WORKSPACE_BASE + 1u64
+    need(workspace_denied(unaligned, control, vfs.WorkspaceError.UnalignedBase), 53u8)?
+
+    let too_small = ws
+    too_small.bytes = vfs.VFS_WORKSPACE_MIN_BYTES - 1u64
+    need(workspace_denied(too_small, control, vfs.WorkspaceError.TooSmall), 54u8)?
+
+    let too_large = ws
+    too_large.bytes = vfs.VFS_WORKSPACE_MAX_BYTES + 1u64
+    need(workspace_denied(too_large, control, vfs.WorkspaceError.TooLarge), 55u8)?
+
+    let overflow = ws
+    overflow.base = 0xfffffffffffffff0u64
+    overflow.bytes = vfs.VFS_WORKSPACE_MIN_BYTES
+    overflow.reservation = vfs.ReservedRange {
+        start: 0xfffffffffffffff0u64,
+        end: U64_MAX,
+    }
+    need(workspace_denied(overflow, control, vfs.WorkspaceError.Overflow), 56u8)?
+
+    let outside = ws
+    outside.base = 0x02005000u64
+    need(workspace_denied(outside, control, vfs.WorkspaceError.OutsideReservation), 57u8)?
+
+    let bad_res = ws
+    bad_res.reservation = vfs.ReservedRange { start: WORKSPACE_BASE, end: WORKSPACE_BASE }
+    let ok_res = workspace_denied(bad_res, control, vfs.WorkspaceError.InvalidReservation)
+
+    // Every control range (including guard, stack, handoff, bitmap/header, exception
+    // guard+stack, payload RX, low boot) rejects an otherwise valid aligned bounded span.
+    let ok_overlap = true
+    let i = 0u64
+    while i < vfs.VFS_WORKSPACE_CONTROLS {
+        let r = control[i]
+        let overlap = ws
+        overlap.base = r.start
+        overlap.bytes = vfs.VFS_WORKSPACE_MIN_BYTES
+        overlap.reservation = vfs.ReservedRange {
+            start: r.start,
+            end: r.start + vfs.VFS_WORKSPACE_MIN_BYTES,
+        }
+        ok_overlap = ok_overlap
+            && workspace_denied(overlap, control, vfs.WorkspaceError.OverlapsReserved)
+        i += 1u64
+    }
+    need(ok_res && ok_overlap, 58u8)?
+}
+
+/// Phase 0b: dynamic metadata reservation ledger and collision/rollback checks. Kept in
+/// a separate bounded frame so the ledger local does not add to the static workspace
+/// validation call path. The ledger reserves the derived QEMU multiboot metadata
+/// tail page `[0x02014000, 0x02015000)` before validating the new workspace; failed
+/// reservations/rollbacks leave the ledger unchanged.
+priv fn phase_reservations() -> () fails { GuestError } {
+    let control = reserved_controls()
+    let ws = valid_workspace()
+    let ledger = vfs.ReservationLedger {
+        count: 0u64,
+        ranges: [vfs.ReservedRange { start: 0u64, end: 0u64 }; 8],
+    }
+    let ok_meta_reserve = match (try vfs.ReservationLedger.reserve(
+        mut ledger, METADATA_WINDOW_START, METADATA_WINDOW_END
+    )) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    need(ok_meta_reserve && ledger.count == 1u64, 61u8)?
+
+    let ok_ws = match (try vfs.WorkspaceSpec.validate_with_ledger(ws, control, ledger)) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    need(ok_ws, 67u8)?
+
+    // A workspace at the actual metadata start 0x02014000 aliases the dynamic metadata
+    // window; static validation alone accepts it (it abuts the exception stack control),
+    // but the ledger rejects it as reserved.
+    let meta_alias = ws
+    meta_alias.base = METADATA_WINDOW_START
+    meta_alias.bytes = vfs.VFS_WORKSPACE_MIN_BYTES
+    meta_alias.reservation = vfs.ReservedRange {
+        start: METADATA_WINDOW_START,
+        end: METADATA_WINDOW_START + vfs.VFS_WORKSPACE_MIN_BYTES,
+    }
+    let ok_meta_alias = match (try vfs.WorkspaceSpec.validate_with_ledger(
+        meta_alias, control, ledger
+    )) {
+        .Ok(_) => false,
+        .Err(err) => same_workspace_error(err, vfs.WorkspaceError.OverlapsReserved),
+    }
+    need(ok_meta_alias, 64u8)?
+
+    // Collision: reserving a range overlapping the metadata window fails atomically.
+    let before_meta_collision = ledger.count
+    let ok_meta_collision = match (try vfs.ReservationLedger.reserve(
+        mut ledger, METADATA_WINDOW_START, METADATA_WINDOW_START + 0x100u64
+    )) {
+        .Ok(_) => false,
+        .Err(err) => same_reservation_error(err, vfs.ReservationError.Overlap),
+    }
+    need(ok_meta_collision && ledger.count == before_meta_collision, 62u8)?
+
+    // Collision + rollback: reserve a static control range, reject an overlapping
+    // reservation without mutation, then roll back the transaction to its mark.
+    let mark = ledger.count
+    let ok_static_reserve = match (try vfs.ReservationLedger.reserve(
+        mut ledger, 0x02005000u64, 0x02006000u64
+    )) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    let before_static_collision = ledger.count
+    let ok_static_collision = match (try vfs.ReservationLedger.reserve(
+        mut ledger, 0x02005800u64, 0x02006800u64
+    )) {
+        .Ok(_) => false,
+        .Err(err) => same_reservation_error(err, vfs.ReservationError.Overlap),
+    }
+    let after_static_collision = ledger.count
+    let ok_static_rollback = match (try vfs.ReservationLedger.rollback_to(mut ledger, mark)) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    need(ok_static_reserve && ok_static_collision
+        && after_static_collision == before_static_collision
+        && ok_static_rollback && ledger.count == mark, 63u8)?
+
+    // Workspace reservation + rollback: validate against metadata, reserve the new
+    // workspace, roll back to the mark (entry cleared), then re-reserve successfully.
+    let ws_mark = ledger.count
+    let ok_ws_validate = match (try vfs.WorkspaceSpec.validate_with_ledger(
+        ws, control, ledger
+    )) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    let ok_ws_reserve = match (try vfs.ReservationLedger.reserve(
+        mut ledger, ws.base, ws.base + ws.bytes
+    )) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    let ok_ws_overlap = vfs.ReservationLedger.overlaps(ledger, ws.base, ws.base + ws.bytes)
+    let ok_ws_rollback = match (try vfs.ReservationLedger.rollback_to(mut ledger, ws_mark)) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    let ok_ws_clear = ledger.count == ws_mark
+        && !vfs.ReservationLedger.overlaps(ledger, ws.base, ws.base + ws.bytes)
+    let ok_ws_reserve2 = match (try vfs.ReservationLedger.reserve(
+        mut ledger, ws.base, ws.base + ws.bytes
+    )) {
+        .Ok(_) => true,
+        .Err(_) => false,
+    }
+    need(ok_ws_validate && ok_ws_reserve && ok_ws_overlap
+        && ok_ws_rollback && ok_ws_clear && ok_ws_reserve2, 65u8)?
+
+    // Rollback mismatch: a mark beyond the current count fails without mutation.
+    let before_mismatch = ledger.count
+    let ok_mismatch = match (try vfs.ReservationLedger.rollback_to(
+        mut ledger, before_mismatch + 1u64
+    )) {
+        .Ok(_) => false,
+        .Err(err) => same_reservation_error(err, vfs.ReservationError.RollbackMismatch),
+    }
+    need(ok_mismatch && ledger.count == before_mismatch, 66u8)?
+}
+
+@derive(Copy)
+priv struct ScenarioState {
+    root: vfs.HandleId,
+    d: vfs.HandleId,
+    sub: vfs.HandleId,
+    df: vfs.HandleId,
+    d_f: vfs.HandleId,
+    lf: vfs.HandleId,
+    ld: vfs.HandleId,
+    abs: vfs.HandleId,
+    up: vfs.HandleId,
+    loop_link: vfs.HandleId,
+    root_f: vfs.HandleId,
+    out: vfs.HandleId,
+    m: vfs.HandleId,
+    mf: vfs.HandleId,
+    md: vfs.HandleId,
+    mdf: vfs.HandleId,
+    mm: vfs.HandleId,
+    ml: vfs.HandleId,
+}
+
+// Expected-denial helpers wrap `try` locally so the scenario asserts typed failures
+// without propagating them; unexpected Ok or a wrong/absent variant returns false.
+priv fn resolve_denied(
+    mut cells: [vfs.Vfs],
+    actor: u64,
+    start: vfs.HandleId,
+    raw: [u8],
+    policy: vfs.ResolvePolicy,
+    want: vfs.VfsError,
+) -> bool {
+    match (try path(raw)) {
+        .Ok(p) => match (try vfs.Vfs.resolve_path_in_place(mut cells, actor, start, p, policy)) {
+            .Ok(_) => false,
+            .Err(err) => same_vfs_error(err, want),
+        },
+        .Err(_) => false,
+    }
+}
+
+priv fn open_denied(
+    mut cells: [vfs.Vfs],
+    actor: u64,
+    start: vfs.HandleId,
+    raw: [u8],
+    policy: vfs.ResolvePolicy,
+    rights: vfs.Rights,
+    want: vfs.VfsError,
+) -> bool {
+    match (try path(raw)) {
+        .Ok(p) => match (try vfs.Vfs.open_path(mut cells, actor, start, p, policy, rights)) {
+            .Ok(_) => false,
+            .Err(err) => same_vfs_error(err, want),
+        },
+        .Err(_) => false,
+    }
+}
+
+priv fn handle_denied(
+    mut cells: [vfs.Vfs],
+    actor: u64,
+    handle: vfs.HandleId,
+    want: vfs.VfsError,
+) -> bool {
+    match (try vfs.Vfs.handle_info_in_place(mut cells, actor, handle)) {
+        .Ok(_) => false,
+        .Err(err) => same_vfs_error(err, want),
+    }
+}
+
+priv fn grant_denied(
+    mut cells: [vfs.Vfs],
+    actor: u64,
+    parent: vfs.HandleId,
+    holder: u64,
+    rights: vfs.Rights,
+    want: vfs.VfsError,
+) -> bool {
+    match (try vfs.Vfs.grant(mut cells, actor, parent, holder, rights)) {
+        .Ok(_) => false,
+        .Err(err) => same_vfs_error(err, want),
+    }
+}
+
+priv fn create_dir_denied(
+    mut cells: [vfs.Vfs],
+    actor: u64,
+    dir: vfs.HandleId,
+    raw_name: [u8],
+    want: vfs.VfsError,
+) -> bool {
+    match (try vfs.Vfs.create_dir(mut cells, actor, dir, raw_name)) {
+        .Ok(_) => false,
+        .Err(err) => same_vfs_error(err, want),
+    }
+}
+
+priv fn mount_denied(
+    mut cells: [vfs.Vfs],
+    actor: u64,
+    dir: vfs.HandleId,
+    raw_name: [u8],
+    want: vfs.VfsError,
+) -> bool {
+    match (try vfs.Vfs.mount_dir(mut cells, actor, dir, raw_name)) {
+        .Ok(_) => false,
+        .Err(err) => same_vfs_error(err, want),
+    }
+}
+
+priv fn close_denied(
+    mut cells: [vfs.Vfs],
+    actor: u64,
+    handle: vfs.HandleId,
+    want: vfs.VfsError,
+) -> bool {
+    match (try vfs.Vfs.close_handle(mut cells, actor, handle)) {
+        .Ok(_) => false,
+        .Err(err) => same_vfs_error(err, want),
+    }
+}
+
+/// Phase 1: deterministic namespace construction (fixed slot/handle allocation order)
+/// plus ordinary traversal, dot/dotdot, repeated/trailing slash, and typed path errors.
+/// Split into bounded frame-sized construction and traversal slices.
+priv fn phase_namespace(mut cells: [vfs.Vfs]) -> ScenarioState
+    fails { GuestError, vfs.VfsError } {
+    let st = namespace_create(mut cells)?
+    namespace_traversal_a(mut cells, st)?
+    namespace_traversal_b(mut cells, st)?
+    st
+}
+
+priv fn namespace_create(mut cells: [vfs.Vfs]) -> ScenarioState
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let root = vfs.Vfs.init_in_place(mut cells, alice, vfs.VfsConfig {
+        max_nodes: 32u64,
+        max_handles: 32u64,
+        max_mounts: 4u64,
+    })?
+    need(root.id() == 1u64 && root.generation() == 1u64, 1u8)?
+    need(vfs.Vfs.audit_in_place(mut cells).count == 0u64, 2u8)?
+
+    let d = vfs.Vfs.create_dir(mut cells, alice, root, TXT_09)?
+    let sub = vfs.Vfs.create_dir(mut cells, alice, d, TXT_35)?
+    let df = vfs.Vfs.create_file(mut cells, alice, sub, TXT_15)?
+    let d_f = vfs.Vfs.create_file(mut cells, alice, d, TXT_16)?
+    let lf = vfs.Vfs.create_symlink(mut cells, alice, d, TXT_20, TXT_16)?
+    let ld = vfs.Vfs.create_symlink(mut cells, alice, d, TXT_17, TXT_35)?
+    let abs = vfs.Vfs.create_symlink(mut cells, alice, d, TXT_08, TXT_07)?
+    let up = vfs.Vfs.create_symlink(mut cells, alice, d, TXT_39, TXT_03)?
+    let loop_link = vfs.Vfs.create_symlink(mut cells, alice, d, TXT_22, TXT_22)?
+    let root_f = vfs.Vfs.create_file(mut cells, alice, root, TXT_16)?
+    let out = vfs.Vfs.create_file(mut cells, alice, root, TXT_34)?
+    let m = vfs.Vfs.mount_dir(mut cells, alice, root, TXT_23)?
+    let mf = vfs.Vfs.create_file(mut cells, alice, m, TXT_30)?
+    let md = vfs.Vfs.create_dir(mut cells, alice, m, TXT_27)?
+    let mdf = vfs.Vfs.create_file(mut cells, alice, md, TXT_29)?
+    let mm = vfs.Vfs.create_magic_link(mut cells, alice, root, TXT_33, mf)?
+    let ml = vfs.Vfs.create_magic_link(mut cells, alice, d, TXT_32, d_f)?
+    need(d.id() == 2u64 && d.generation() == 1u64
+        && sub.id() == 3u64 && sub.generation() == 1u64, 3u8)?
+    need(m.id() == 13u64 && mdf.id() == 16u64
+        && ml.id() == 18u64 && ml.generation() == 1u64, 4u8)?
+    let counts = vfs.Vfs.counts_in_place(mut cells)
+    need(counts.nodes == 18u64 && counts.handles == 18u64 && counts.mounts == 2u64, 5u8)?
+
+    let root_info = vfs.Vfs.handle_info_in_place(mut cells, alice, root)?
+    let d_info = vfs.Vfs.handle_info_in_place(mut cells, alice, d)?
+    let m_info = vfs.Vfs.handle_info_in_place(mut cells, alice, m)?
+    let d_node = d_info.node
+    need(d_node.id() == 2u64 && d_node.generation() == 1u64
+        && root_info.mount.id() == 1u64 && m_info.mount.id() == 2u64
+        && m_info.mount.generation() == 1u64
+        && !(same_mount(m_info.mount, root_info.mount)), 6u8)?
+    need(vfs.Vfs.audit_in_place(mut cells).count == 0u64, 7u8)?
+    ScenarioState {
+        root, d, sub, df, d_f, lf, ld, abs, up, loop_link, root_f, out, m, mf, md, mdf, mm, ml,
+    }
+}
+
+priv fn namespace_traversal_a(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let root = st.root
+    let d = st.d
+    let root_node = vfs.Vfs.handle_info_in_place(mut cells, alice, root)?.node
+    let d_node = vfs.Vfs.handle_info_in_place(mut cells, alice, d)?.node
+    let d_f_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.d_f)?.node
+    let root_f_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.root_f)?.node
+
+    let normal = base_policy(vfs.ResolveMode.Normal)
+    let r_dot = vfs.Vfs.resolve_path_in_place(mut cells, alice, root, path(TXT_11)?, normal)?
+    need(r_dot.kind is .File && same_node(r_dot.target, d_f_node)
+        && r_dot.symlinks_followed == 0u64 && r_dot.mount_crossings == 0u64, 8u8)?
+    let r_slash = vfs.Vfs.resolve_path_in_place(mut cells, alice, root, path(TXT_05)?, normal)?
+    need(same_node(r_slash.target, r_dot.target), 9u8)?
+    let r_abs = vfs.Vfs.resolve_path_in_place(mut cells, alice, d, path(TXT_07)?, normal)?
+    need(same_node(r_abs.target, root_f_node), 10u8)?
+    let r_up = vfs.Vfs.resolve_path_in_place(mut cells, alice, d, path(TXT_02)?, normal)?
+    let r_clamp = vfs.Vfs.resolve_path_in_place(mut cells, alice, root, path(TXT_04)?, normal)?
+    need(same_node(r_up.target, root_node) && same_node(r_clamp.target, root_node), 11u8)?
+    let r_dir = vfs.Vfs.resolve_path_in_place(mut cells, alice, root, path(TXT_10)?, normal)?
+    need(r_dir.kind is .Directory && same_node(r_dir.target, d_node), 12u8)?
+}
+
+priv fn namespace_traversal_b(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let root = st.root
+    let normal = base_policy(vfs.ResolveMode.Normal)
+    let ok_typed = resolve_denied(mut cells, alice, root, TXT_13, normal, vfs.VfsError.NotDirectory)
+    ok_typed = ok_typed
+        && resolve_denied(mut cells, alice, root, TXT_00, normal, vfs.VfsError.EmptyPath)
+    ok_typed = ok_typed
+        && resolve_denied(mut cells, alice, root, TXT_31, normal, vfs.VfsError.NotFound)
+    ok_typed = ok_typed
+        && resolve_denied(mut cells, alice, root, TXT_14, normal, vfs.VfsError.NotDirectory)
+    need(ok_typed, 13u8)?
+    need(vfs.Vfs.audit_in_place(mut cells).count == 0u64, 14u8)?
+}
+
+/// Phase 2: confinement modes (`Normal`/`Beneath`/`InRoot`), final-symlink and flag
+/// controls, bounded follow budget, magic links, explicit mount crossings and `no_xdev`.
+/// Split into bounded frame-sized slices (all 15..34 checks preserved in order).
+priv fn phase_confinement(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    confinement_a1(mut cells, st)?
+    confinement_a2(mut cells, st)?
+    confinement_b1(mut cells, st)?
+    confinement_b2(mut cells, st)?
+    confinement_c(mut cells, st)?
+    confinement_d1(mut cells, st)?
+    confinement_d2(mut cells, st)?
+}
+
+priv fn confinement_a1(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let beneath = base_policy(vfs.ResolveMode.Beneath)
+    let d_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.d)?.node
+    let df_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.df)?.node
+
+    let r_b = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_38)?, beneath)?
+    need(r_b.kind is .File && same_node(r_b.target, df_node)
+        && r_b.symlinks_followed == 0u64 && r_b.mount_crossings == 0u64, 15u8)?
+
+    let ok_escape = resolve_denied(mut cells, alice, st.d, TXT_06, beneath, vfs.VfsError.RootEscape)
+    ok_escape = ok_escape
+        && resolve_denied(mut cells, alice, st.d, TXT_02, beneath, vfs.VfsError.RootEscape)
+    ok_escape = ok_escape
+        && resolve_denied(mut cells, alice, st.d, TXT_37, beneath, vfs.VfsError.RootEscape)
+    ok_escape = ok_escape
+        && resolve_denied(mut cells, alice, st.d, TXT_08, beneath, vfs.VfsError.RootEscape)
+    ok_escape = ok_escape
+        && resolve_denied(mut cells, alice, st.d, TXT_39, beneath, vfs.VfsError.RootEscape)
+    need(ok_escape, 16u8)?
+    let r_bsub = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_36)?, beneath)?
+    let r_bdot = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_01)?, beneath)?
+    need(same_node(r_bsub.target, d_node) && same_node(r_bdot.target, d_node), 17u8)?
+}
+
+priv fn confinement_a2(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let normal = base_policy(vfs.ResolveMode.Normal)
+    let inroot = base_policy(vfs.ResolveMode.InRoot)
+    let d_f_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.d_f)?.node
+    let root_f_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.root_f)?.node
+
+    let r_ir_f = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_07)?, inroot)?
+    let r_n_f = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_07)?, normal)?
+    need(same_node(r_ir_f.target, d_f_node) && same_node(r_n_f.target, root_f_node), 18u8)?
+    let r_ir_abs = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_08)?, inroot)?
+    let r_n_abs = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_08)?, normal)?
+    need(same_node(r_ir_abs.target, d_f_node) && same_node(r_n_abs.target, root_f_node), 19u8)?
+    let r_ir_up2 = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_03)?, inroot)?
+    let r_n_up2 = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_03)?, normal)?
+    need(same_node(r_ir_up2.target, d_f_node) && same_node(r_n_up2.target, root_f_node), 20u8)?
+}
+
+priv fn confinement_b1(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let normal = base_policy(vfs.ResolveMode.Normal)
+    let inroot = base_policy(vfs.ResolveMode.InRoot)
+    let nofollow = base_policy(vfs.ResolveMode.Normal)
+    nofollow.follow_final_symlink = false
+    let d_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.d)?.node
+    let d_f_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.d_f)?.node
+    let root_f_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.root_f)?.node
+
+    let r_ir_dotdot = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_02)?, inroot)?
+    let r_ir_up = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_39)?, inroot)?
+    let r_n_up = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_39)?, normal)?
+    need(same_node(r_ir_dotdot.target, d_node) && same_node(r_ir_up.target, d_f_node)
+        && same_node(r_n_up.target, root_f_node), 21u8)?
+
+    let r_lf_nf = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_20)?, nofollow)?
+    let r_lf = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_20)?, normal)?
+    need(r_lf_nf.kind is .Symlink && r_lf_nf.symlinks_followed == 0u64
+        && r_lf.kind is .File && same_node(r_lf.target, d_f_node)
+        && r_lf.symlinks_followed == 1u64, 22u8)?
+}
+
+priv fn confinement_b2(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let nofollow = base_policy(vfs.ResolveMode.Normal)
+    nofollow.follow_final_symlink = false
+    let sub_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.sub)?.node
+
+    let r_ld_nf = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_17)?, nofollow)?
+    let r_ld_slash = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_18)?, nofollow)?
+    need(r_ld_nf.kind is .Symlink
+        && r_ld_slash.kind is .Directory && same_node(r_ld_slash.target, sub_node)
+        && r_ld_slash.symlinks_followed == 1u64
+        && resolve_denied(mut cells, alice, st.d, TXT_21, nofollow, vfs.VfsError.NotDirectory), 23u8)?
+
+    let reqdir = base_policy(vfs.ResolveMode.Normal)
+    reqdir.require_directory = true
+    let r_req = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_17)?, reqdir)?
+    need(resolve_denied(mut cells, alice, st.d, TXT_20, reqdir, vfs.VfsError.NotDirectory)
+        && r_req.kind is .Directory && same_node(r_req.target, sub_node), 24u8)?
+}
+
+priv fn confinement_c(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let normal = base_policy(vfs.ResolveMode.Normal)
+    let beneath = base_policy(vfs.ResolveMode.Beneath)
+    let inroot = base_policy(vfs.ResolveMode.InRoot)
+    let nofollow = base_policy(vfs.ResolveMode.Normal)
+    nofollow.follow_final_symlink = false
+    let d_f_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.d_f)?.node
+
+    let nosym = base_policy(vfs.ResolveMode.Normal)
+    nosym.no_symlinks = true
+    let nosym_nf = base_policy(vfs.ResolveMode.Normal)
+    nosym_nf.no_symlinks = true
+    nosym_nf.follow_final_symlink = false
+    let r_sl_nf = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_20)?, nosym_nf)?
+    let ok_nosym = resolve_denied(mut cells, alice, st.d, TXT_20, nosym, vfs.VfsError.SymlinksDenied)
+    ok_nosym = ok_nosym
+        && resolve_denied(mut cells, alice, st.d, TXT_19, nosym, vfs.VfsError.SymlinksDenied)
+    need(ok_nosym && r_sl_nf.kind is .Symlink
+        && r_sl_nf.symlinks_followed == 0u64, 25u8)?
+
+    let budget1 = base_policy(vfs.ResolveMode.Normal)
+    budget1.symlink_budget = 1u64
+    let budget0 = base_policy(vfs.ResolveMode.Normal)
+    budget0.symlink_budget = 0u64
+    let budget41 = base_policy(vfs.ResolveMode.Normal)
+    budget41.symlink_budget = 41u64
+    let ok_budget = resolve_denied(mut cells, alice, st.d, TXT_22, budget1, vfs.VfsError.SymlinkLoop)
+    let r_lf1 = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_20)?, budget1)?
+    ok_budget = ok_budget && r_lf1.kind is .File && same_node(r_lf1.target, d_f_node)
+        && r_lf1.symlinks_followed == 1u64
+    ok_budget = ok_budget
+        && resolve_denied(mut cells, alice, st.d, TXT_16, budget0, vfs.VfsError.InvalidPolicy)
+    ok_budget = ok_budget
+        && resolve_denied(mut cells, alice, st.d, TXT_16, budget41, vfs.VfsError.InvalidPolicy)
+    need(ok_budget, 26u8)?
+
+    let r_ml = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_32)?, normal)?
+    let r_ml_nf = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.d, path(TXT_32)?, nofollow)?
+    let nomagic = base_policy(vfs.ResolveMode.Normal)
+    nomagic.no_magic_links = true
+    let ok_magic = r_ml.kind is .File && same_node(r_ml.target, d_f_node)
+        && r_ml.symlinks_followed == 1u64
+        && r_ml_nf.kind is .MagicLink && r_ml_nf.symlinks_followed == 0u64
+    ok_magic = ok_magic
+        && resolve_denied(mut cells, alice, st.d, TXT_32, nomagic, vfs.VfsError.MagicLinkDenied)
+    need(ok_magic, 27u8)?
+
+    let ok_confined_magic =
+        resolve_denied(mut cells, alice, st.d, TXT_32, beneath, vfs.VfsError.MagicLinkDenied)
+    ok_confined_magic = ok_confined_magic
+        && resolve_denied(mut cells, alice, st.d, TXT_32, inroot, vfs.VfsError.MagicLinkDenied)
+    ok_confined_magic = ok_confined_magic
+        && resolve_denied(mut cells, alice, st.root, TXT_33, beneath, vfs.VfsError.MagicLinkDenied)
+    need(ok_confined_magic, 28u8)?
+}
+
+priv fn confinement_d1(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let normal = base_policy(vfs.ResolveMode.Normal)
+    let root_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.root)?.node
+    let m_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.m)?.node
+    let mf_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.mf)?.node
+    let mdf_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.mdf)?.node
+
+    let r_m = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.root, path(TXT_25)?, normal)?
+    let r_mdeep = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.root, path(TXT_24)?, normal)?
+    let r_mup = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.m, path(TXT_02)?, normal)?
+    let r_mlocal = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.m, path(TXT_28)?, normal)?
+    need(r_m.kind is .File && same_node(r_m.target, mf_node)
+        && r_m.mount_crossings == 1u64 && r_m.symlinks_followed == 0u64
+        && r_mdeep.kind is .File && same_node(r_mdeep.target, mdf_node)
+        && r_mdeep.mount_crossings == 1u64
+        && same_node(r_mup.target, root_node) && r_mup.mount_crossings == 1u64
+        && same_node(r_mlocal.target, mdf_node) && r_mlocal.mount_crossings == 0u64, 29u8)?
+
+    let nox = base_policy(vfs.ResolveMode.Normal)
+    nox.no_xdev = true
+    let ok_nox = resolve_denied(mut cells, alice, st.root, TXT_25, nox, vfs.VfsError.MountBoundary)
+    ok_nox = ok_nox
+        && resolve_denied(mut cells, alice, st.m, TXT_02, nox, vfs.VfsError.MountBoundary)
+    ok_nox = ok_nox
+        && resolve_denied(mut cells, alice, st.root, TXT_33, nox, vfs.VfsError.MountBoundary)
+    let r_in_nox = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.m, path(TXT_28)?, nox)?
+    need(ok_nox && same_node(r_in_nox.target, mdf_node) && r_in_nox.mount_crossings == 0u64, 30u8)?
+}
+
+priv fn confinement_d2(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let normal = base_policy(vfs.ResolveMode.Normal)
+    let beneath = base_policy(vfs.ResolveMode.Beneath)
+    let inroot = base_policy(vfs.ResolveMode.InRoot)
+    let m_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.m)?.node
+    let mf_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.mf)?.node
+
+    let bnx = base_policy(vfs.ResolveMode.Beneath)
+    bnx.no_xdev = true
+    let r_bmnt = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.root, path(TXT_25)?, beneath)?
+    let ok_bmnt = same_node(r_bmnt.target, mf_node) && r_bmnt.mount_crossings == 1u64
+    ok_bmnt = ok_bmnt
+        && resolve_denied(mut cells, alice, st.root, TXT_25, bnx, vfs.VfsError.MountBoundary)
+    ok_bmnt = ok_bmnt
+        && resolve_denied(mut cells, alice, st.m, TXT_02, beneath, vfs.VfsError.RootEscape)
+    need(ok_bmnt, 31u8)?
+
+    let ir_nox = base_policy(vfs.ResolveMode.InRoot)
+    ir_nox.no_xdev = true
+    let r_ir_m = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.m, path(TXT_02)?, inroot)?
+    let r_ir_m_nox = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.m, path(TXT_02)?, ir_nox)?
+    need(same_node(r_ir_m.target, m_node) && r_ir_m.mount_crossings == 0u64
+        && same_node(r_ir_m_nox.target, m_node) && r_ir_m_nox.mount_crossings == 0u64, 32u8)?
+
+    let r_mm = vfs.Vfs.resolve_path_in_place(mut cells, alice, st.root, path(TXT_33)?, normal)?
+    need(r_mm.kind is .File && same_node(r_mm.target, mf_node)
+        && r_mm.mount_crossings == 1u64 && r_mm.symlinks_followed == 1u64, 33u8)?
+    need(vfs.Vfs.audit_in_place(mut cells).count == 0u64, 34u8)?
+}
+
+/// Phase 3: stale/forged/revoked handle authority, wrong-holder and attenuation denials,
+/// grant/open lifecycle, generation reuse, close/revoke behavior, and final clean audit.
+priv fn phase_authority(mut cells: [vfs.Vfs], st: ScenarioState)
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let bob = 2u64
+    let normal = base_policy(vfs.ResolveMode.Normal)
+    let root_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.root)?.node
+    let d_f_node = vfs.Vfs.handle_info_in_place(mut cells, alice, st.d_f)?.node
+    let before = vfs.Vfs.counts_in_place(mut cells)
+
+    let ok_holder = handle_denied(mut cells, bob, st.root, vfs.VfsError.WrongHolder)
+    ok_holder = ok_holder
+        && resolve_denied(mut cells, bob, st.root, TXT_16, normal, vfs.VfsError.WrongHolder)
+    ok_holder = ok_holder
+        && close_denied(mut cells, bob, st.root, vfs.VfsError.WrongHolder)
+    need(ok_holder && same_counts(vfs.Vfs.counts_in_place(mut cells), before), 35u8)?
+
+    let ok_anon = handle_denied(mut cells, 0u64, st.root, vfs.VfsError.InvalidPrincipal)
+    ok_anon = ok_anon
+        && resolve_denied(mut cells, 0u64, st.root, TXT_16, normal, vfs.VfsError.InvalidPrincipal)
+    ok_anon = ok_anon
+        && grant_denied(mut cells, 0u64, st.root, bob, vfs.Rights { search: true }, vfs.VfsError.InvalidPrincipal)
+    need(ok_anon && same_counts(vfs.Vfs.counts_in_place(mut cells), before), 36u8)?
+
+    let ok_forged =
+        handle_denied(mut cells, alice, vfs.HandleId.from_parts(999u64, 1u64), vfs.VfsError.StaleHandle)
+    ok_forged = ok_forged
+        && handle_denied(mut cells, alice, vfs.HandleId.from_parts(1u64, 999u64), vfs.VfsError.StaleHandle)
+    ok_forged = ok_forged
+        && handle_denied(mut cells, alice, vfs.HandleId.from_parts(0u64, 0u64), vfs.VfsError.StaleHandle)
+    need(ok_forged, 37u8)?
+
+    let bob_search = vfs.Vfs.grant(mut cells, alice, st.root, bob, vfs.Rights { search: true })?
+    let bs_info = vfs.Vfs.handle_info_in_place(mut cells, bob, bob_search)?
+    let c38 = vfs.Vfs.counts_in_place(mut cells)
+    need(bob_search.id() == 19u64 && bob_search.generation() == 1u64
+        && same_node(bs_info.node, root_node) && bs_info.kind is .Directory
+        && rights_equal(bs_info.rights, vfs.Rights { search: true })
+        && c38.nodes == 18u64 && c38.handles == 19u64 && c38.mounts == 2u64, 38u8)?
+
+    let before39 = vfs.Vfs.counts_in_place(mut cells)
+    let ok_den = grant_denied(mut cells, alice, st.root, bob, vfs.Rights.none(), vfs.VfsError.InvalidRights)
+    ok_den = ok_den
+        && grant_denied(mut cells, alice, st.root, 0u64, vfs.Rights { search: true }, vfs.VfsError.InvalidPrincipal)
+    ok_den = ok_den
+        && grant_denied(mut cells, bob, bob_search, alice, vfs.Rights { search: true }, vfs.VfsError.RightMissing)
+    ok_den = ok_den
+        && grant_denied(mut cells, alice, bob_search, bob, vfs.Rights { search: true }, vfs.VfsError.WrongHolder)
+    ok_den = ok_den
+        && create_dir_denied(mut cells, bob, bob_search, TXT_40, vfs.VfsError.RightMissing)
+    ok_den = ok_den
+        && mount_denied(mut cells, bob, bob_search, TXT_26, vfs.VfsError.RightMissing)
+    ok_den = ok_den
+        && open_denied(mut cells, bob, bob_search, TXT_12, normal, vfs.Rights { read: true },
+            vfs.VfsError.RightsEscalation)
+    ok_den = ok_den
+        && open_denied(mut cells, alice, st.root, TXT_12, normal, vfs.Rights.none(), vfs.VfsError.InvalidRights)
+    ok_den = ok_den
+        && open_denied(mut cells, alice, bob_search, TXT_12, normal, vfs.Rights { search: true },
+            vfs.VfsError.WrongHolder)
+    need(ok_den && same_counts(vfs.Vfs.counts_in_place(mut cells), before39), 39u8)?
+
+    let alice_mgr = vfs.Vfs.grant(mut cells, alice, st.root, alice, vfs.Rights { search: true, manage: true })?
+    let am_info = vfs.Vfs.handle_info_in_place(mut cells, alice, alice_mgr)?
+    let before40 = vfs.Vfs.counts_in_place(mut cells)
+    let ok_mgr = alice_mgr.id() == 20u64 && alice_mgr.generation() == 1u64
+        && same_node(am_info.node, root_node)
+        && rights_equal(am_info.rights, vfs.Rights { search: true, manage: true })
+        && before40.handles == 20u64
+    ok_mgr = ok_mgr
+        && grant_denied(mut cells, alice, alice_mgr, bob, vfs.Rights { search: true, read: true },
+            vfs.VfsError.RightsEscalation)
+    need(ok_mgr && same_counts(vfs.Vfs.counts_in_place(mut cells), before40), 40u8)?
+
+    let bob_read = vfs.Vfs.grant(mut cells, alice, st.root, bob, vfs.Rights { search: true, read: true })?
+    let br_info = vfs.Vfs.handle_info_in_place(mut cells, bob, bob_read)?
+    need(bob_read.id() == 21u64 && bob_read.generation() == 1u64
+        && same_node(br_info.node, root_node) && rights_equal(br_info.rights, vfs.Rights { search: true, read: true })
+        && vfs.Vfs.counts_in_place(mut cells).handles == 21u64, 41u8)?
+
+    let opened = vfs.Vfs.open_path(mut cells, bob, bob_read, path(TXT_12)?, normal, vfs.Rights { read: true })?
+    let oi = vfs.Vfs.handle_info_in_place(mut cells, bob, opened.handle)?
+    need(opened.report.kind is .File && same_node(opened.report.target, d_f_node)
+        && oi.kind is .File && same_node(oi.node, d_f_node)
+        && rights_equal(oi.rights, vfs.Rights { read: true })
+        && vfs.Vfs.counts_in_place(mut cells).handles == 22u64, 42u8)?
+    need(open_denied(mut cells, bob, opened.handle, TXT_12, normal, vfs.Rights { read: true },
+        vfs.VfsError.NotDirectory), 43u8)?
+
+    let before44 = vfs.Vfs.counts_in_place(mut cells)
+    need(close_denied(mut cells, alice, opened.handle, vfs.VfsError.WrongHolder)
+        && same_counts(vfs.Vfs.counts_in_place(mut cells), before44), 44u8)?
+
+    vfs.Vfs.close_handle(mut cells, bob, opened.handle)?
+    need(handle_denied(mut cells, bob, opened.handle, vfs.VfsError.RevokedHandle)
+        && vfs.Vfs.counts_in_place(mut cells).handles == 21u64, 45u8)?
+
+    let reopened = vfs.Vfs.open_path(mut cells, bob, bob_read, path(TXT_12)?, normal, vfs.Rights { read: true })?
+    let ri = vfs.Vfs.handle_info_in_place(mut cells, bob, reopened.handle)?
+    let ok_reopen = reopened.handle.id() == opened.handle.id()
+        && reopened.handle.generation() == opened.handle.generation() + 1u64
+        && same_node(ri.node, d_f_node) && rights_equal(ri.rights, vfs.Rights { read: true })
+        && vfs.Vfs.counts_in_place(mut cells).handles == 22u64
+    let ok_stale = handle_denied(mut cells, bob, opened.handle, vfs.VfsError.StaleHandle)
+    need(ok_reopen && ok_stale, 46u8)?
+
+    vfs.Vfs.close_handle(mut cells, alice, st.root)?
+    let ok_closed = handle_denied(mut cells, alice, st.root, vfs.VfsError.RevokedHandle)
+    ok_closed = ok_closed
+        && resolve_denied(mut cells, alice, st.root, TXT_16, normal, vfs.VfsError.RevokedHandle)
+    ok_closed = ok_closed
+        && close_denied(mut cells, alice, st.root, vfs.VfsError.RevokedHandle)
+    need(ok_closed && vfs.Vfs.counts_in_place(mut cells).handles == 21u64, 47u8)?
+    need(vfs.Vfs.audit_in_place(mut cells).count == 0u64, 48u8)?
+}
+
+/// Phase 4: in-place re-initialization failure paths validate before mutation, leaving
+/// existing live/revoked state, counts, and audit unchanged.
+priv fn phase_storage_failures(mut cells: [vfs.Vfs])
+    fails { GuestError, vfs.VfsError } {
+    let alice = 1u64
+    let before = vfs.Vfs.counts_in_place(mut cells)
+    let bad_cfg = vfs.VfsConfig {
+        max_nodes: 0u64,
+        max_handles: 32u64,
+        max_mounts: 4u64,
+    }
+    let ok_cfg = match (try vfs.Vfs.init_in_place(mut cells, alice, bad_cfg)) {
+        .Ok(_) => false,
+        .Err(err) => same_vfs_error(err, vfs.VfsError.InvalidConfig),
+    }
+    need(ok_cfg && same_counts(vfs.Vfs.counts_in_place(mut cells), before)
+        && vfs.Vfs.audit_in_place(mut cells).count == 0u64, 59u8)?
+
+    let good_cfg = vfs.VfsConfig {
+        max_nodes: 32u64,
+        max_handles: 32u64,
+        max_mounts: 4u64,
+    }
+    let ok_owner = match (try vfs.Vfs.init_in_place(mut cells, 0u64, good_cfg)) {
+        .Ok(_) => false,
+        .Err(err) => same_vfs_error(err, vfs.VfsError.InvalidPrincipal),
+    }
+    need(ok_owner && same_counts(vfs.Vfs.counts_in_place(mut cells), before)
+        && vfs.Vfs.audit_in_place(mut cells).count == 0u64, 60u8)?
+}
+
+/// Runs all phases with the bounded model value in caller-owned fixed non-stack storage.
+priv fn run_scenario() -> () needs { std.Unsafe } fails { GuestError, vfs.VfsError } {
+    phase_workspace()?
+    phase_reservations()?
+    write_slice_header(WORKSPACE_HEADER, CELL_BASE, 1u64)
+    let cells: [vfs.Vfs] = std.phys_words_mut_at<vfs.Vfs>(WORKSPACE_HEADER)
+    let st = phase_namespace(mut cells)?
+    phase_confinement(mut cells, st)?
+    phase_authority(mut cells, st)?
+    phase_storage_failures(mut cells)?
+    ()
+}
+
+priv const STACK_LOW: u64 = 0x2001000u64;
+priv const STACK_TOP: u64 = 0x2004ff0u64;
+/// Leave the top ~2 KiB for the outer `main`/fill/measure frames; the scenario work must
+/// reach below this boundary for the canary measurement to observe its high-water mark.
+priv const CANARY_END: u64 = 0x2004800u64;
+priv const CANARY_LEN: u64 = CANARY_END - STACK_LOW;
+priv const CANARY_BYTE: u8 = 0xa5u8;
+/// Mutable-slice headers are written at `WORKSPACE_HEADER` inside the caller-owned
+/// workspace `[0x02020000, 0x02027000)` using the audited raw-physical byte view; no reserved
+/// v3 handoff/bitmap page is used as a slice-header alias. The canary view and the Vfs view
+/// share the header sequentially: canary first, then Vfs cell at `CELL_BASE`.
+/// Read-only v3 handoff range-table boundary at 0x2005098 holds the pair
+/// `(0x02014000, 0x00400000)`: range 5's exclusive end is the actual metadata start
+/// `0x02014000`, and range 6's start is the payload R segment start. It is used ONLY as a
+/// pre-existing slice-header source for the pinned `std.phys_words_mut_at<u64>` lend; the
+/// slice data pointer is `HEADER_SLICE_BASE=0x02014000` and the workspace header is written
+/// at word offset `(0x02020000-0x02014000)/8 = 0x1800`, inside the slice length
+/// `0x00400000` words. The reserved handoff/bitmap pages are never written.
+priv const HEADER_BOOTSTRAP: u64 = 0x2005098u64;
+priv const HEADER_SLICE_BASE: u64 = 0x02014000u64;
+
+priv fn write_slice_header(header_addr: u64, data: u64, len: u64)
+    -> () needs { std.Unsafe } {
+    let words: [u64] = std.phys_words_mut_at<u64>(HEADER_BOOTSTRAP)
+    let off = (header_addr - HEADER_SLICE_BASE) / 8u64
+    words[off] = data
+    words[off + 1u64] = len
+}
+
+priv fn fill_bytes(mut dst: [u8], fill: u8) {
+    let i = 0u64
+    while i < dst.len {
+        dst[i] = fill
+        i = i + 1u64
+    }
+}
+
+priv fn fill_canary() -> () needs { std.Unsafe } {
+    write_slice_header(WORKSPACE_HEADER, STACK_LOW, CANARY_LEN)
+    let bytes: [u8] = std.phys_words_mut_at<u8>(WORKSPACE_HEADER)
+    fill_bytes(mut bytes, CANARY_BYTE)
+}
+
+/// Lowest overwritten canary byte gives the guest stack high-water mark from initial RSP.
+priv fn measure_used() -> u64 needs { std.Unsafe } {
+    let phys = std.PhysRegion { addr: STACK_LOW, bytes: CANARY_LEN }
+    let bytes: [u8] = std.phys_bytes_from_parts(phys, STACK_LOW, CANARY_LEN)
+    let i = 0u64
+    while i < bytes.len {
+        if bytes[i] != CANARY_BYTE {
+            return STACK_TOP - (STACK_LOW + i)
+        }
+        i = i + 1u64
+    }
+    0u64
+}
+
+pub fn main() -> u8 {
+    // Fill the bounded lower stack window before entering the scenario frame.
+    provide { std.Unsafe } { fill_canary() }
+    let rc: u8 = try {
+        provide { std.Unsafe } { run_scenario()? }
+        0u8
+    } catch {
+        GuestError { code } => code,
+        _ => 63u8,
+    }
+    if rc != 0u8 {
+        return rc
+    }
+    let used: u64 = provide { std.Unsafe } { measure_used() }
+    if used == 0u64 || used >= STACK_TOP - STACK_LOW {
+        return 62u8
+    }
+    // Pass status encodes the measured high-water in 512-byte buckets: 65..96.
+    let bucket: u64 = (used + 511u64) / 512u64
+    if bucket == 0u64 || bucket > 32u64 {
+        return 62u8
+    }
+    64u8 + bucket.to_u8()
+}

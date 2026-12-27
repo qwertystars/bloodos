@@ -1,0 +1,764 @@
+{
+  "schema": 1,
+  "lane": "vfs-guest-v1",
+  "generator": "boot/vfs-guest-v1/scripts/gen_fixtures.py",
+  "constants": {
+    "min_bytes": 20480,
+    "max_bytes": 28672,
+    "alignment": 16,
+    "control_count": 8,
+    "metadata_control_count": 1,
+    "reservation_capacity": 8
+  },
+  "controls": [
+    {
+      "index": 0,
+      "start": "0x100000",
+      "end": "0x103000",
+      "note": "boot RX/RW/RX 3-page segment"
+    },
+    {
+      "index": 1,
+      "start": "0x1000000",
+      "end": "0x1007000",
+      "note": "page-table pages"
+    },
+    {
+      "index": 2,
+      "start": "0x2000000",
+      "end": "0x2005000",
+      "note": "normal absent guard + 4-page stack"
+    },
+    {
+      "index": 3,
+      "start": "0x2005000",
+      "end": "0x2006000",
+      "note": "handoff page"
+    },
+    {
+      "index": 4,
+      "start": "0x2006000",
+      "end": "0x2008000",
+      "note": "2-page bitmap backing"
+    },
+    {
+      "index": 5,
+      "start": "0x200f000",
+      "end": "0x2014000",
+      "note": "exception absent guard + IST1 stack"
+    },
+    {
+      "index": 6,
+      "start": "0x400000",
+      "end": "0x4012f0",
+      "note": "positive payload R segment"
+    },
+    {
+      "index": 7,
+      "start": "0x402000",
+      "end": "0x415d09",
+      "note": "positive payload RX segment"
+    }
+  ],
+  "metadata_controls": [
+    {
+      "index": 0,
+      "start": "0x2014000",
+      "end": "0x2015000",
+      "note": "actual QEMU multiboot metadata tail page (derived from pinned v3 ELF PT_LOAD geometry)"
+    }
+  ],
+  "precedence": [
+    "ZeroRange",
+    "InvalidReservation",
+    "InvalidAlignment",
+    "UnalignedBase",
+    "TooSmall",
+    "TooLarge",
+    "Overflow",
+    "OutsideReservation",
+    "InvalidReservedRange",
+    "OverlapsReserved"
+  ],
+  "cases": [
+    {
+      "id": "valid_full_window",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "error": null
+      },
+      "note": "full 7-page reserved workspace aligned 16"
+    },
+    {
+      "id": "valid_minimal_span",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2025000"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "error": null
+      },
+      "note": "minimum conservative VFS span inside smaller explicit reservation"
+    },
+    {
+      "id": "valid_page_alignment",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x1000",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "error": null
+      },
+      "note": "alignment above minimum power-of-two accepted"
+    },
+    {
+      "id": "zero_bytes",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x0",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "ZeroRange"
+      },
+      "note": "zero-length range rejected first"
+    },
+    {
+      "id": "alignment_zero",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x0",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "InvalidAlignment"
+      },
+      "note": "zero alignment rejected"
+    },
+    {
+      "id": "alignment_below_min",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x8",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "InvalidAlignment"
+      },
+      "note": "alignment below 16 rejected"
+    },
+    {
+      "id": "alignment_not_power_two",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x18",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "InvalidAlignment"
+      },
+      "note": "non-power-of-two alignment rejected"
+    },
+    {
+      "id": "unaligned_base",
+      "spec": {
+        "base": "0x2020001",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "UnalignedBase"
+      },
+      "note": "aligned required, base+1 rejected"
+    },
+    {
+      "id": "too_small",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x4fff",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "TooSmall"
+      },
+      "note": "one byte below conservative minimum rejected"
+    },
+    {
+      "id": "too_large",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7001",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027001"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "TooLarge"
+      },
+      "note": "one byte above bounded maximum rejected"
+    },
+    {
+      "id": "overflow",
+      "spec": {
+        "base": "0xfffffffffffffff0",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0xfffffffffffffff0",
+          "end": "0xffffffffffffffff"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "Overflow"
+      },
+      "note": "base + bytes wrap rejected before containment"
+    },
+    {
+      "id": "invalid_reservation_empty",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2020000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "InvalidReservation"
+      },
+      "note": "empty reservation rejected"
+    },
+    {
+      "id": "invalid_reservation_reversed",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2027000",
+          "end": "0x2020000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "InvalidReservation"
+      },
+      "note": "reversed reservation rejected"
+    },
+    {
+      "id": "outside_low",
+      "spec": {
+        "base": "0x2005000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OutsideReservation"
+      },
+      "note": "workspace starts in handoff/reserved below reservation"
+    },
+    {
+      "id": "outside_high",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2026000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OutsideReservation"
+      },
+      "note": "workspace end exceeds reservation end"
+    },
+    {
+      "id": "overlap_control_0",
+      "spec": {
+        "base": "0x100000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x100000",
+          "end": "0x105000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "aligned bounded span overlapping boot RX/RW/RX 3-page segment"
+    },
+    {
+      "id": "overlap_control_1",
+      "spec": {
+        "base": "0x1000000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x1000000",
+          "end": "0x1005000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "aligned bounded span overlapping page-table pages"
+    },
+    {
+      "id": "overlap_control_2",
+      "spec": {
+        "base": "0x2000000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2000000",
+          "end": "0x2005000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "aligned bounded span overlapping normal absent guard + 4-page stack"
+    },
+    {
+      "id": "overlap_control_3",
+      "spec": {
+        "base": "0x2005000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2005000",
+          "end": "0x200a000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "aligned bounded span overlapping handoff page"
+    },
+    {
+      "id": "overlap_control_4",
+      "spec": {
+        "base": "0x2006000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2006000",
+          "end": "0x200b000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "aligned bounded span overlapping 2-page bitmap backing"
+    },
+    {
+      "id": "overlap_control_5",
+      "spec": {
+        "base": "0x200f000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x200f000",
+          "end": "0x2014000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "aligned bounded span overlapping exception absent guard + IST1 stack"
+    },
+    {
+      "id": "overlap_control_6",
+      "spec": {
+        "base": "0x400000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x400000",
+          "end": "0x405000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "aligned bounded span overlapping positive payload R segment"
+    },
+    {
+      "id": "overlap_control_7",
+      "spec": {
+        "base": "0x402000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x402000",
+          "end": "0x407000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "aligned bounded span overlapping positive payload RX segment"
+    },
+    {
+      "id": "valid_abut_metadata_high",
+      "spec": {
+        "base": "0x2015000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2015000",
+          "end": "0x201a000"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "error": null
+      },
+      "note": "span abutting derived metadata tail page high end is accepted"
+    },
+    {
+      "id": "metadata_start_overlap",
+      "spec": {
+        "base": "0x2014000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2014000",
+          "end": "0x2019000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "span at actual metadata start rejected"
+    },
+    {
+      "id": "normal_guard_overlap",
+      "spec": {
+        "base": "0x2000000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2000000",
+          "end": "0x2005000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "workspace covering absent normal guard rejected"
+    },
+    {
+      "id": "exception_guard_overlap",
+      "spec": {
+        "base": "0x200f000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x200f000",
+          "end": "0x2014000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "workspace covering absent exception guard rejected"
+    },
+    {
+      "id": "workspace_crosses_exception_guard",
+      "spec": {
+        "base": "0x200a000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x200a000",
+          "end": "0x2011000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "7-page span crossing absent exception guard rejected"
+    },
+    {
+      "id": "bitmap_header_alias_overlap",
+      "spec": {
+        "base": "0x2006000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2006000",
+          "end": "0x200b000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "reserved bitmap/header page cannot host workspace/header"
+    },
+    {
+      "id": "actual_metadata_alias",
+      "spec": {
+        "base": "0x2014000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2014000",
+          "end": "0x201b000"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "workspace at actual metadata start aliases QEMU metadata"
+    },
+    {
+      "id": "old_documented_window_free",
+      "spec": {
+        "base": "0x2008000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2008000",
+          "end": "0x200f000"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "error": null
+      },
+      "note": "stale v2 documented window is free in v3; actual metadata is 0x02014000"
+    },
+    {
+      "id": "metadata_window_partial_overlap",
+      "spec": {
+        "base": "0x2014ff0",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2014ff0",
+          "end": "0x2019ff0"
+        }
+      },
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "workspace overlapping metadata tail page end rejected"
+    },
+    {
+      "id": "new_workspace_above_metadata_tail",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "expected": {
+        "ok": true,
+        "error": null
+      },
+      "note": "new workspace lies above derived metadata tail page and avoids it"
+    },
+    {
+      "id": "guest_source_full_window_payload_gap",
+      "spec": {
+        "base": "0x420000",
+        "bytes": "0x5000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x420000",
+          "end": "0x425000"
+        }
+      },
+      "controls_override": [
+        [
+          "0x100000",
+          "0x103000",
+          "boot RX/RW/RX 3-page segment"
+        ],
+        [
+          "0x1000000",
+          "0x1007000",
+          "page-table pages"
+        ],
+        [
+          "0x2000000",
+          "0x2005000",
+          "normal absent guard + 4-page stack"
+        ],
+        [
+          "0x2005000",
+          "0x2006000",
+          "handoff page"
+        ],
+        [
+          "0x2006000",
+          "0x2008000",
+          "2-page bitmap backing"
+        ],
+        [
+          "0x200f000",
+          "0x2014000",
+          "exception absent guard + IST1 stack"
+        ],
+        [
+          "0x400000",
+          "0x500000",
+          "guest payload window lower half"
+        ],
+        [
+          "0x500000",
+          "0x600000",
+          "guest payload window upper half"
+        ]
+      ],
+      "expected": {
+        "ok": false,
+        "error": "OverlapsReserved"
+      },
+      "note": "guest source full payload-window control reserves payload gaps beyond v3 exact payload segments"
+    },
+    {
+      "id": "invalid_control_range",
+      "spec": {
+        "base": "0x2020000",
+        "bytes": "0x7000",
+        "alignment": "0x10",
+        "reservation": {
+          "start": "0x2020000",
+          "end": "0x2027000"
+        }
+      },
+      "controls_override": [
+        [
+          "0x1000",
+          "0x1000",
+          "invalid equal-end control"
+        ],
+        [
+          "0x1000000",
+          "0x1007000",
+          "page-table pages"
+        ],
+        [
+          "0x2000000",
+          "0x2005000",
+          "normal absent guard + 4-page stack"
+        ],
+        [
+          "0x2005000",
+          "0x2006000",
+          "handoff page"
+        ],
+        [
+          "0x2006000",
+          "0x2008000",
+          "2-page bitmap backing"
+        ],
+        [
+          "0x200f000",
+          "0x2014000",
+          "exception absent guard + IST1 stack"
+        ],
+        [
+          "0x400000",
+          "0x4012f0",
+          "positive payload R segment"
+        ],
+        [
+          "0x402000",
+          "0x415d09",
+          "positive payload RX segment"
+        ]
+      ],
+      "expected": {
+        "ok": false,
+        "error": "InvalidReservedRange"
+      },
+      "note": "invalid control range rejected deterministically"
+    }
+  ]
+}

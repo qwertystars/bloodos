@@ -1,0 +1,340 @@
+--- a/components/vfs/vfs.blood
++++ b/components/vfs/vfs.blood
+@@ -28,6 +28,185 @@
+ pub const MAX_SYMLINK_FOLLOWS: u64 = 40u64;
+ 
+ priv const U64_MAX: u64 = 0xffffffffffffffffu64;
++
++/// Bounded caller-owned reserved workspace for in-place VFS storage. The conservative
++/// minimum covers the modeled 64-node/64-handle/8-mount table layout; the maximum bounds
++/// the v3 seven-page `PT_STACK` non-stack window. Callers pass storage by mutable borrow
++/// through `v: Vfs` read borrows or `mut v: Vfs` mutable borrows so no whole-`Vfs` value is
++/// copied on the guest stack.
++pub const VFS_WORKSPACE_MIN_BYTES: u64 = 20480u64;
++pub const VFS_WORKSPACE_MAX_BYTES: u64 = 28672u64;
++pub const VFS_WORKSPACE_ALIGN: u64 = 16u64;
++pub const VFS_WORKSPACE_CONTROLS: u64 = 8u64;
++/// Bounded reservation ledger capacity for dynamic metadata/workspace tracking.
++pub const VFS_RESERVATION_CAPACITY: u64 = 8u64;
++
++@derive(Eq, Show, Copy)
++pub enum WorkspaceError {
++    ZeroRange,
++    InvalidAlignment,
++    UnalignedBase,
++    TooSmall,
++    TooLarge,
++    Overflow,
++    InvalidReservation,
++    OutsideReservation,
++    InvalidReservedRange,
++    OverlapsReserved,
++}
++
++@derive(Eq, Show, Copy)
++pub struct ReservedRange {
++    pub start: u64,
++    pub end: u64,
++}
++
++@derive(Eq, Show, Copy)
++pub struct WorkspaceSpec {
++    pub base: u64,
++    pub bytes: u64,
++    pub alignment: u64,
++    pub reservation: ReservedRange,
++}
++
++/// Validate a bounded caller-owned workspace descriptor before any storage access.
++/// Rejects zero/overflowing/undersized/oversized spans, bad or unaligned bases, spans
++/// outside the explicit reservation, and any overlap/alias with the eight caller-supplied
++/// control ranges (guards, stack, handoff, bitmap/header, exception stack, payload RX).
++pub fn WorkspaceSpec.validate(
++    ws: WorkspaceSpec,
++    control: [ReservedRange; 8],
++) -> () fails { WorkspaceError } {
++    if ws.bytes == 0u64 {
++        fail WorkspaceError.ZeroRange
++    }
++    if ws.reservation.end <= ws.reservation.start {
++        fail WorkspaceError.InvalidReservation
++    }
++    if ws.alignment < VFS_WORKSPACE_ALIGN
++        || (ws.alignment & (ws.alignment - 1u64)) != 0u64
++    {
++        fail WorkspaceError.InvalidAlignment
++    }
++    if ws.base & (ws.alignment - 1u64) != 0u64 {
++        fail WorkspaceError.UnalignedBase
++    }
++    if ws.bytes < VFS_WORKSPACE_MIN_BYTES {
++        fail WorkspaceError.TooSmall
++    }
++    if ws.bytes > VFS_WORKSPACE_MAX_BYTES {
++        fail WorkspaceError.TooLarge
++    }
++    if ws.base > U64_MAX - ws.bytes {
++        fail WorkspaceError.Overflow
++    }
++    let end = ws.base + ws.bytes
++    if ws.base < ws.reservation.start || end > ws.reservation.end {
++        fail WorkspaceError.OutsideReservation
++    }
++    for i in 0..VFS_WORKSPACE_CONTROLS {
++        let r = control[i]
++        if r.end <= r.start {
++            fail WorkspaceError.InvalidReservedRange
++        }
++        if ws.base < r.end && r.start < end {
++            fail WorkspaceError.OverlapsReserved
++        }
++    }
++    ()
++}
++
++/// Typed reservation-ledger failures. `reserve` validates the whole range before
++/// appending, so a failed reservation leaves the ledger unchanged; `rollback_to`
++/// restores a previously recorded mark and clears discarded entries.
++@derive(Eq, Show, Copy)
++pub enum ReservationError {
++    InvalidRange,
++    Overlap,
++    Capacity,
++    RollbackMismatch,
++}
++
++/// Fixed bounded reservation ledger for dynamic metadata and workspace ranges.
++/// It is a caller-owned value (no heap/static state); entries are appended only
++/// after collision/capacity validation and can be rolled back transactionally.
++/// Array lengths and repeat counts are written-out literals (required by Blood
++/// grammar); the literal `8` must stay equal to `VFS_RESERVATION_CAPACITY`.
++@derive(Eq, Show)
++pub struct ReservationLedger {
++    pub count: u64,
++    pub ranges: [ReservedRange; 8],
++}
++
++pub fn ReservationLedger.empty() -> ReservationLedger {
++    ReservationLedger {
++        count: 0u64,
++        ranges: [ReservedRange { start: 0u64, end: 0u64 }; 8],
++    }
++}
++
++pub fn ReservationLedger.overlaps(v: ReservationLedger, start: u64, end: u64) -> bool {
++    let i = 0u64
++    while i < v.count {
++        let r = v.ranges[i]
++        if start < r.end && r.start < end {
++            return true
++        }
++        i += 1u64
++    }
++    false
++}
++
++pub fn ReservationLedger.reserve(
++    mut v: ReservationLedger,
++    start: u64,
++    end: u64,
++) -> () fails { ReservationError } {
++    if end <= start {
++        fail ReservationError.InvalidRange
++    }
++    if v.count >= VFS_RESERVATION_CAPACITY {
++        fail ReservationError.Capacity
++    }
++    if v.overlaps(start, end) {
++        fail ReservationError.Overlap
++    }
++    v.ranges[v.count] = ReservedRange { start, end }
++    v.count += 1u64
++    ()
++}
++
++pub fn ReservationLedger.rollback_to(
++    mut v: ReservationLedger,
++    mark: u64,
++) -> () fails { ReservationError } {
++    if mark > v.count {
++        fail ReservationError.RollbackMismatch
++    }
++    let i = mark
++    while i < v.count {
++        v.ranges[i] = ReservedRange { start: 0u64, end: 0u64 }
++        i += 1u64
++    }
++    v.count = mark
++    ()
++}
++
++/// Validate a workspace against the eight static v3 controls and then against
++/// the caller's dynamic reservation ledger (metadata/workspace reservations).
++/// Static validation runs first so existing typed-error precedence is preserved.
++pub fn WorkspaceSpec.validate_with_ledger(
++    ws: WorkspaceSpec,
++    control: [ReservedRange; 8],
++    ledger: ReservationLedger,
++) -> () fails { WorkspaceError } {
++    WorkspaceSpec.validate(ws, control)?
++    let end = ws.base + ws.bytes
++    if ledger.overlaps(ws.base, end) {
++        fail WorkspaceError.OverlapsReserved
++    }
++    ()
++}
+ 
+ /// Typed failures. Each variant names a concrete model condition; README.md
+ /// maps them to the Linux errno/behavior they approximate and where the model
+@@ -558,15 +737,93 @@
+     CreatedVfs { vfs: v, root: HandleId.from_parts(1u64, 1u64) }
+ }
+ 
++/// Initialize a caller-owned reserved VFS workspace in place with the exact root
++/// mount/node/handle state of published `Vfs.new`, returning the root handle id
++/// instead of a by-value `CreatedVfs`. Validates owner and config before any
++/// mutation so failure paths leave existing storage/counts untouched; clearing
++/// uses per-element fixed-record assignment, never whole-array/value temporaries.
++pub fn Vfs.init_in_place(
++    mut v: Vfs,
++    owner: u64,
++    config: VfsConfig,
++) -> HandleId fails { VfsError } {
++    if owner == 0u64 {
++        fail VfsError.InvalidPrincipal
++    }
++    if !valid_config(config) {
++        fail VfsError.InvalidConfig
++    }
++    v.config = config
++    let i = 0u64
++    while i < MAX_NODES {
++        v.nodes[i] = empty_node()
++        i += 1u64
++    }
++    let h = 0u64
++    while h < MAX_HANDLES {
++        v.handles[h] = empty_handle()
++        h += 1u64
++    }
++    let m = 0u64
++    while m < MAX_MOUNTS {
++        v.mounts[m] = empty_mount()
++        m += 1u64
++    }
++    let root_mount = MountRef.from_parts(1u64, 1u64)
++    let root_node = NodeRef.from_parts(1u64, 1u64)
++    let zero_node = NodeRef.from_parts(0u64, 0u64)
++    v.mounts[0] = MountRecord {
++        generation: 1u64,
++        live: true,
++        root: root_node,
++        mounted_on: zero_node,
++    }
++    v.nodes[0] = NodeRecord {
++        generation: 1u64,
++        state: NodeState.Live,
++        kind: NodeKind.Directory,
++        mount: root_mount,
++        parent: zero_node,
++        name: empty_name(),
++        target: Path.empty(),
++        magic_target: zero_node,
++    }
++    v.handles[0] = HandleRecord {
++        generation: 1u64,
++        state: HandleState.Live,
++        holder: owner,
++        node: root_node,
++        rights: Rights.all(),
++    }
++    v.node_count = 1u64
++    v.handle_count = 1u64
++    v.mount_count = 1u64
++    v.global_root = root_node
++    HandleId.from_parts(1u64, 1u64)
++}
++
+ pub fn Vfs.counts(v: Vfs) -> Counts {
++    v.counts_in_place()
++}
++
++/// Borrowed in-place counts accessor used by guest callers (no whole-struct copy).
++pub fn Vfs.counts_in_place(v: Vfs) -> Counts {
+     Counts { nodes: v.node_count, handles: v.handle_count, mounts: v.mount_count }
+ }
+ 
+ pub fn Vfs.config(v: Vfs) -> VfsConfig {
++    v.config_in_place()
++}
++
++pub fn Vfs.config_in_place(v: Vfs) -> VfsConfig {
+     v.config
+ }
+ 
+ pub fn Vfs.global_root(v: Vfs) -> NodeRef {
++    v.global_root_in_place()
++}
++
++pub fn Vfs.global_root_in_place(v: Vfs) -> NodeRef {
+     v.global_root
+ }
+ 
+@@ -670,10 +927,22 @@
+     }
+ }
+ 
+-/// Resolve a path from a live held directory handle. The caller must hold the
+-/// starting handle with `search`; this operation never mutates the VFS and
+-/// returns only an authority-free locator/report.
++/// Resolve a path from a live held directory handle (published host value API).
++/// Delegates to the borrowed in-place operation so guest callers avoid copying
++/// the whole VFS value on the bounded stack.
+ pub fn Vfs.resolve_path(
++    v: Vfs,
++    actor: u64,
++    start: HandleId,
++    path: Path,
++    policy: ResolvePolicy,
++) -> ResolveReport fails { VfsError } {
++    v.resolve_path_in_place(actor, start, path, policy)?
++}
++
++/// Borrowed in-place path resolution. Never mutates the VFS; all validation and
++/// traversal run against the caller-owned storage without a whole-value copy.
++pub fn Vfs.resolve_path_in_place(
+     v: Vfs,
+     actor: u64,
+     start: HandleId,
+@@ -1010,9 +1279,13 @@
+     }
+ }
+ 
+-/// Inspect a live held handle. The result is metadata only; no other caller's
+-/// handle can be read because `WrongHolder` / stale failures fail closed.
++/// Inspect a live held handle (published host value API).
+ pub fn Vfs.handle_info(v: Vfs, actor: u64, handle: HandleId) -> HandleInfo fails { VfsError } {
++    v.handle_info_in_place(actor, handle)?
++}
++
++/// Borrowed in-place handle inspection; no whole-struct copy.
++pub fn Vfs.handle_info_in_place(v: Vfs, actor: u64, handle: HandleId) -> HandleInfo fails { VfsError } {
+     let idx = require_handle(v, actor, handle)?
+     let rec = v.handles[idx]
+     let node_idx = require_node(v, rec.node)?
+@@ -1283,9 +1556,13 @@
+     v.handle_count -= 1u64
+ }
+ 
+-/// Read-only structural audit over bounded tables, mounts, node parents, and
+-/// live handle/node generation consistency. A healthy model returns count 0.
++/// Read-only structural audit (published host value API).
+ pub fn Vfs.audit(v: Vfs) -> AuditReport {
++    v.audit_in_place()
++}
++
++/// Borrowed in-place structural audit; no whole-struct copy.
++pub fn Vfs.audit_in_place(v: Vfs) -> AuditReport {
+     let report = AuditReport { count: 0u64, first: Option.None }
+     if !valid_config(v.config) {
+         note_audit(mut report, Violation.ConfigInvalid)

@@ -1,0 +1,1707 @@
+/// Pure Blood bounded directory traversal and object-handle core for a future
+/// guest VFS. It models explicit directory handles as authority, path
+/// resolution with Linux-derived confinement modes (`RESOLVE_BENEATH`,
+/// `RESOLVE_IN_ROOT`, `RESOLVE_NO_XDEV`, `RESOLVE_NO_SYMLINKS`,
+/// `RESOLVE_NO_MAGICLINKS`, trailing-slash directory forcing, and a bounded
+/// symlink-follow budget), explicit mount boundaries, generation-qualified
+/// stale handles, attenuation, and typed failures.
+///
+/// This is a bounded in-memory policy/mechanism model, not a Linux VFS, procfs,
+/// page cache, permission checker, syscall ABI, persistent filesystem, or
+/// booted-kernel component. It has no heap, `std`, `Vec`, `String`, FFI, libc,
+/// syscalls, writable static state, dangling entries, hard links, rename, unlink,
+/// device nodes, or fsync semantics.
+namespace vfs;
+
+/// Hard compile-time table bounds.
+pub const MAX_NODES: u64 = 64u64;
+pub const MAX_HANDLES: u64 = 64u64;
+pub const MAX_MOUNTS: u64 = 8u64;
+
+/// Bounded path and component storage.
+pub const MAX_PATH_BYTES: u64 = 128u64;
+pub const MAX_NAME_BYTES: u64 = 16u64;
+
+/// Linux `MAXSYMLINKS` (path_resolution(7), pathname lookup docs). The model
+/// also bounds a caller policy to this ceiling and counts magic-link jumps
+/// conservatively against the same follow budget.
+pub const MAX_SYMLINK_FOLLOWS: u64 = 40u64;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// Bounded caller-owned reserved workspace for in-place VFS storage. The conservative
+/// minimum covers the modeled 64-node/64-handle/8-mount table layout; the maximum bounds
+/// the v3 seven-page `PT_STACK` non-stack window. Callers pass storage by mutable borrow
+/// through `v: Vfs` read borrows or `mut v: Vfs` mutable borrows so no whole-`Vfs` value is
+/// copied on the guest stack.
+pub const VFS_WORKSPACE_MIN_BYTES: u64 = 20480u64;
+pub const VFS_WORKSPACE_MAX_BYTES: u64 = 28672u64;
+pub const VFS_WORKSPACE_ALIGN: u64 = 16u64;
+pub const VFS_WORKSPACE_CONTROLS: u64 = 8u64;
+/// Bounded reservation ledger capacity for dynamic metadata/workspace tracking.
+pub const VFS_RESERVATION_CAPACITY: u64 = 8u64;
+
+@derive(Eq, Show, Copy)
+pub enum WorkspaceError {
+    ZeroRange,
+    InvalidAlignment,
+    UnalignedBase,
+    TooSmall,
+    TooLarge,
+    Overflow,
+    InvalidReservation,
+    OutsideReservation,
+    InvalidReservedRange,
+    OverlapsReserved,
+}
+
+@derive(Eq, Show, Copy)
+pub struct ReservedRange {
+    pub start: u64,
+    pub end: u64,
+}
+
+@derive(Eq, Show, Copy)
+pub struct WorkspaceSpec {
+    pub base: u64,
+    pub bytes: u64,
+    pub alignment: u64,
+    pub reservation: ReservedRange,
+}
+
+/// Validate a bounded caller-owned workspace descriptor before any storage access.
+/// Rejects zero/overflowing/undersized/oversized spans, bad or unaligned bases, spans
+/// outside the explicit reservation, and any overlap/alias with the eight caller-supplied
+/// control ranges (guards, stack, handoff, bitmap/header, exception stack, payload RX).
+pub fn WorkspaceSpec.validate(
+    ws: WorkspaceSpec,
+    control: [ReservedRange; 8],
+) -> () fails { WorkspaceError } {
+    if ws.bytes == 0u64 {
+        fail WorkspaceError.ZeroRange
+    }
+    if ws.reservation.end <= ws.reservation.start {
+        fail WorkspaceError.InvalidReservation
+    }
+    if ws.alignment < VFS_WORKSPACE_ALIGN
+        || (ws.alignment & (ws.alignment - 1u64)) != 0u64
+    {
+        fail WorkspaceError.InvalidAlignment
+    }
+    if ws.base & (ws.alignment - 1u64) != 0u64 {
+        fail WorkspaceError.UnalignedBase
+    }
+    if ws.bytes < VFS_WORKSPACE_MIN_BYTES {
+        fail WorkspaceError.TooSmall
+    }
+    if ws.bytes > VFS_WORKSPACE_MAX_BYTES {
+        fail WorkspaceError.TooLarge
+    }
+    if ws.base > U64_MAX - ws.bytes {
+        fail WorkspaceError.Overflow
+    }
+    let end = ws.base + ws.bytes
+    if ws.base < ws.reservation.start || end > ws.reservation.end {
+        fail WorkspaceError.OutsideReservation
+    }
+    for i in 0..VFS_WORKSPACE_CONTROLS {
+        let r = control[i]
+        if r.end <= r.start {
+            fail WorkspaceError.InvalidReservedRange
+        }
+        if ws.base < r.end && r.start < end {
+            fail WorkspaceError.OverlapsReserved
+        }
+    }
+    ()
+}
+
+/// Typed reservation-ledger failures. `reserve` validates the whole range before
+/// appending, so a failed reservation leaves the ledger unchanged; `rollback_to`
+/// restores a previously recorded mark and clears discarded entries.
+@derive(Eq, Show, Copy)
+pub enum ReservationError {
+    InvalidRange,
+    Overlap,
+    Capacity,
+    RollbackMismatch,
+}
+
+/// Fixed bounded reservation ledger for dynamic metadata and workspace ranges.
+/// It is a caller-owned value (no heap/static state); entries are appended only
+/// after collision/capacity validation and can be rolled back transactionally.
+/// Array lengths and repeat counts are written-out literals (required by Blood
+/// grammar); the literal `8` must stay equal to `VFS_RESERVATION_CAPACITY`.
+@derive(Eq, Show)
+pub struct ReservationLedger {
+    pub count: u64,
+    pub ranges: [ReservedRange; 8],
+}
+
+pub fn ReservationLedger.empty() -> ReservationLedger {
+    ReservationLedger {
+        count: 0u64,
+        ranges: [ReservedRange { start: 0u64, end: 0u64 }; 8],
+    }
+}
+
+pub fn ReservationLedger.overlaps(v: ReservationLedger, start: u64, end: u64) -> bool {
+    let i = 0u64
+    while i < v.count {
+        let r = v.ranges[i]
+        if start < r.end && r.start < end {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+pub fn ReservationLedger.reserve(
+    mut v: ReservationLedger,
+    start: u64,
+    end: u64,
+) -> () fails { ReservationError } {
+    if end <= start {
+        fail ReservationError.InvalidRange
+    }
+    if v.count >= VFS_RESERVATION_CAPACITY {
+        fail ReservationError.Capacity
+    }
+    if v.overlaps(start, end) {
+        fail ReservationError.Overlap
+    }
+    v.ranges[v.count] = ReservedRange { start, end }
+    v.count += 1u64
+    ()
+}
+
+pub fn ReservationLedger.rollback_to(
+    mut v: ReservationLedger,
+    mark: u64,
+) -> () fails { ReservationError } {
+    if mark > v.count {
+        fail ReservationError.RollbackMismatch
+    }
+    let i = mark
+    while i < v.count {
+        v.ranges[i] = ReservedRange { start: 0u64, end: 0u64 }
+        i += 1u64
+    }
+    v.count = mark
+    ()
+}
+
+/// Validate a workspace against the eight static v3 controls and then against
+/// the caller's dynamic reservation ledger (metadata/workspace reservations).
+/// Static validation runs first so existing typed-error precedence is preserved.
+pub fn WorkspaceSpec.validate_with_ledger(
+    ws: WorkspaceSpec,
+    control: [ReservedRange; 8],
+    ledger: ReservationLedger,
+) -> () fails { WorkspaceError } {
+    WorkspaceSpec.validate(ws, control)?
+    let end = ws.base + ws.bytes
+    if ledger.overlaps(ws.base, end) {
+        fail WorkspaceError.OverlapsReserved
+    }
+    ()
+}
+
+/// Typed failures. Each variant names a concrete model condition; README.md
+/// maps them to the Linux errno/behavior they approximate and where the model
+/// intentionally differs from Linux.
+@derive(Eq, Show, Copy)
+pub enum VfsError {
+    InvalidConfig,
+    InvalidPrincipal,
+    InvalidName,
+    NameTooLong,
+    InvalidPath,
+    InvalidSymlink,
+    InvalidPolicy,
+    InvalidRights,
+    RightsEscalation,
+    EmptyPath,
+    PathTooLong,
+    StaleHandle,
+    RevokedHandle,
+    WrongHolder,
+    RightMissing,
+    StaleObject,
+    NotDirectory,
+    NotFound,
+    AlreadyExists,
+    RootEscape,
+    MountBoundary,
+    SymlinkLoop,
+    SymlinksDenied,
+    MagicLinkDenied,
+    NodeLimit,
+    HandleLimit,
+    MountLimit,
+    GenerationExhausted,
+}
+
+/// Resolve confinement mode derived from Linux openat2(2)'s resolve flags.
+@derive(Eq, Show, Copy)
+pub enum ResolveMode {
+    /// Linux ordinary path resolution: absolute paths start at the global
+    /// root, relative paths start at the handle, `..` clamps at the global
+    /// root, and mount points are crossed unless `no_xdev` is set.
+    Normal,
+    /// `RESOLVE_BENEATH`: reject absolute paths/absolute symlink targets and
+    /// any `..` that would leave the starting directory handle.
+    Beneath,
+    /// `RESOLVE_IN_ROOT`: treat the starting directory handle as `/` for
+    /// absolute paths, absolute symlink targets, and `..` clamping.
+    InRoot,
+}
+
+/// Resolution policy. `symlink_budget` is bounded to 1..=MAX_SYMLINK_FOLLOWS;
+/// the 40 default matches Linux MAXSYMLINKS. Magic links are governed by
+/// `no_magic_links` and are also denied under `Beneath`/`InRoot`, matching
+/// openat2(2)'s documented current behavior.
+@derive(Eq, Show, Copy)
+pub struct ResolvePolicy {
+    pub mode: ResolveMode,
+    pub no_symlinks: bool,
+    pub no_magic_links: bool,
+    pub no_xdev: bool,
+    pub follow_final_symlink: bool,
+    pub require_directory: bool,
+    pub symlink_budget: u64,
+}
+
+pub fn ResolvePolicy.normal() -> ResolvePolicy {
+    ResolvePolicy {
+        mode: ResolveMode.Normal,
+        no_symlinks: false,
+        no_magic_links: false,
+        no_xdev: false,
+        follow_final_symlink: true,
+        require_directory: false,
+        symlink_budget: MAX_SYMLINK_FOLLOWS,
+    }
+}
+
+pub fn ResolvePolicy.beneath() -> ResolvePolicy {
+    ResolvePolicy {
+        mode: ResolveMode.Beneath,
+        no_symlinks: false,
+        no_magic_links: false,
+        no_xdev: false,
+        follow_final_symlink: true,
+        require_directory: false,
+        symlink_budget: MAX_SYMLINK_FOLLOWS,
+    }
+}
+
+pub fn ResolvePolicy.in_root() -> ResolvePolicy {
+    ResolvePolicy {
+        mode: ResolveMode.InRoot,
+        no_symlinks: false,
+        no_magic_links: false,
+        no_xdev: false,
+        follow_final_symlink: true,
+        require_directory: false,
+        symlink_budget: MAX_SYMLINK_FOLLOWS,
+    }
+}
+
+/// Explicit capability rights carried by a handle. Empty rights are rejected;
+/// opening or granting never amplifies rights beyond the source handle.
+@derive(Eq, Show, Copy)
+pub struct Rights {
+    pub search: bool = false,
+    pub read: bool = false,
+    pub write: bool = false,
+    pub manage: bool = false,
+}
+
+pub fn Rights.all() -> Rights {
+    Rights { search: true, read: true, write: true, manage: true }
+}
+
+pub fn Rights.none() -> Rights {
+    Rights {}
+}
+
+pub fn Rights.is_empty(rights: Rights) -> bool {
+    !rights.search && !rights.read && !rights.write && !rights.manage
+}
+
+pub fn Rights.is_subset_of(child: Rights, parent: Rights) -> bool {
+    (!child.search || parent.search)
+        && (!child.read || parent.read)
+        && (!child.write || parent.write)
+        && (!child.manage || parent.manage)
+}
+
+/// Opaque generation-qualified object locator. Holding a NodeRef conveys no
+/// authority; operations require a live held handle.
+@derive(Eq, Show, Copy)
+pub struct NodeRef {
+    priv id: u64,
+    priv generation: u64,
+}
+
+pub fn NodeRef.from_parts(id: u64, generation: u64) -> NodeRef {
+    NodeRef { id, generation }
+}
+
+pub fn NodeRef.id(node: NodeRef) -> u64 {
+    node.id
+}
+
+pub fn NodeRef.generation(node: NodeRef) -> u64 {
+    node.generation
+}
+
+/// Opaque generation-qualified handle identifier. `from_parts` exists for
+/// model probes and negative forgery tests only, as in components/ipc.
+@derive(Eq, Show, Copy)
+pub struct HandleId {
+    priv id: u64,
+    priv generation: u64,
+}
+
+pub fn HandleId.from_parts(id: u64, generation: u64) -> HandleId {
+    HandleId { id, generation }
+}
+
+pub fn HandleId.id(handle: HandleId) -> u64 {
+    handle.id
+}
+
+pub fn HandleId.generation(handle: HandleId) -> u64 {
+    handle.generation
+}
+
+/// Explicit mount identity. A node whose mount differs from its parent is a
+/// mount root; crossing that edge is a mount traversal.
+@derive(Eq, Show, Copy)
+pub struct MountRef {
+    priv id: u64,
+    priv generation: u64,
+}
+
+pub fn MountRef.from_parts(id: u64, generation: u64) -> MountRef {
+    MountRef { id, generation }
+}
+
+pub fn MountRef.id(mount: MountRef) -> u64 {
+    mount.id
+}
+
+pub fn MountRef.generation(mount: MountRef) -> u64 {
+    mount.generation
+}
+
+pub fn MountRef.is_zero(mount: MountRef) -> bool {
+    mount.id == 0u64 && mount.generation == 0u64
+}
+
+@derive(Eq, Show, Copy)
+pub enum NodeKind {
+    Directory,
+    File,
+    Symlink,
+    MagicLink,
+}
+
+/// Fixed bounded byte path. Empty path is represented explicitly and rejected
+/// by resolution like Linux ENOENT; NUL bytes are rejected at construction.
+@derive(Eq, Show, Copy)
+pub struct Path {
+    priv bytes: [u8; 128],
+    priv len: u64,
+}
+
+pub fn Path.empty() -> Path {
+    Path { bytes: [0u8; 128], len: 0u64 }
+}
+
+pub fn Path.from_bytes(raw: [u8]) -> Path fails { VfsError } {
+    if raw.len() > MAX_PATH_BYTES {
+        fail VfsError.PathTooLong
+    }
+    let p = Path.empty()
+    for i in 0..raw.len() {
+        if raw[i] == 0u8 {
+            fail VfsError.InvalidPath
+        }
+        p.bytes[i] = raw[i]
+    }
+    p.len = raw.len()
+    p
+}
+
+pub fn Path.len(p: Path) -> u64 {
+    p.len
+}
+
+pub fn Path.is_empty(p: Path) -> bool {
+    p.len == 0u64
+}
+
+/// Fixed bounded component name used by directory entries.
+@derive(Eq, Show, Copy)
+priv struct Name {
+    bytes: [u8; 16],
+    len: u64,
+}
+
+priv fn empty_name() -> Name {
+    Name { bytes: [0u8; 16], len: 0u64 }
+}
+
+priv fn name_from_bytes(raw: [u8]) -> Name fails { VfsError } {
+    if raw.len() == 0u64 || raw.len() > MAX_NAME_BYTES {
+        fail VfsError.InvalidName
+    }
+    let n = empty_name()
+    for i in 0..raw.len() {
+        n.bytes[i] = raw[i]
+    }
+    n.len = raw.len()
+    if !name_is_valid(n) {
+        fail VfsError.InvalidName
+    }
+    n
+}
+
+priv fn name_from_component(p: Path, start: u64, len: u64) -> Name fails { VfsError } {
+    if len == 0u64 {
+        fail VfsError.InvalidName
+    }
+    if len > MAX_NAME_BYTES {
+        fail VfsError.NameTooLong
+    }
+    let n = empty_name()
+    for i in 0..len {
+        n.bytes[i] = p.bytes[start + i]
+    }
+    n.len = len
+    n
+}
+
+priv fn name_is_valid(n: Name) -> bool {
+    if n.len == 0u64 || n.len > MAX_NAME_BYTES {
+        return false
+    }
+    if n.len == 1u64 && n.bytes[0] == 46u8 {
+        return false
+    }
+    if n.len == 2u64 && n.bytes[0] == 46u8 && n.bytes[1] == 46u8 {
+        return false
+    }
+    for i in 0..n.len {
+        let b = n.bytes[i]
+        if b == 0u8 || b == 47u8 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn names_equal(a: Name, b: Name) -> bool {
+    if a.len != b.len {
+        return false
+    }
+    for i in 0..a.len {
+        if a.bytes[i] != b.bytes[i] {
+            return false
+        }
+    }
+    true
+}
+
+/// Configuration caps table usage below the fixed compile-time maxima.
+@derive(Eq, Show, Copy)
+pub struct VfsConfig {
+    pub max_nodes: u64 = 32u64,
+    pub max_handles: u64 = 32u64,
+    pub max_mounts: u64 = 4u64,
+}
+
+/// Creation result for a fresh namespace: the model and its initial root
+/// handle. Boot/authority services must hand this handle to exactly the
+/// intended holder; path names alone never reconstruct it.
+pub struct CreatedVfs {
+    pub vfs: Vfs,
+    pub root: HandleId,
+}
+
+/// Authority-free resolution report. `target` is a locator only; use
+/// `open_path` or `grant` to obtain an operable handle.
+@derive(Eq, Show, Copy)
+pub struct ResolveReport {
+    pub target: NodeRef,
+    pub kind: NodeKind,
+    pub mount: MountRef,
+    pub symlinks_followed: u64,
+    pub mount_crossings: u64,
+}
+
+/// Result of opening a path into a new held handle plus its resolution report.
+@derive(Eq, Show, Copy)
+pub struct Opened {
+    pub handle: HandleId,
+    pub report: ResolveReport,
+}
+
+@derive(Eq, Show, Copy)
+pub struct HandleInfo {
+    pub node: NodeRef,
+    pub kind: NodeKind,
+    pub mount: MountRef,
+    pub rights: Rights,
+}
+
+@derive(Eq, Show, Copy)
+pub struct Counts {
+    pub nodes: u64,
+    pub handles: u64,
+    pub mounts: u64,
+}
+
+/// Structural audit findings. `count == 0` is the only healthy result.
+@derive(Eq, Show, Copy)
+pub enum Violation {
+    ConfigInvalid,
+    NodeCountMismatch,
+    NodeShape,
+    NodeParent,
+    NodeMount,
+    NodeName,
+    DuplicateName,
+    MountCountMismatch,
+    MountShape,
+    HandleCountMismatch,
+    HandleShape,
+    HandleNode,
+}
+
+@derive(Eq, Show, Copy)
+pub struct AuditReport {
+    pub count: u64,
+    pub first: Option<Violation>,
+}
+
+pub fn AuditReport.is_clean(report: AuditReport) -> bool {
+    report.count == 0u64
+}
+
+@derive(Eq, Show, Copy)
+priv enum NodeState {
+    Free,
+    Live,
+}
+
+@derive(Eq, Show, Copy)
+priv enum HandleState {
+    Free,
+    Live,
+    Revoked,
+}
+
+@derive(Eq, Show, Copy)
+priv struct NodeRecord {
+    generation: u64,
+    state: NodeState,
+    kind: NodeKind,
+    mount: MountRef,
+    parent: NodeRef,
+    name: Name,
+    target: Path,
+    magic_target: NodeRef,
+}
+
+@derive(Eq, Show, Copy)
+priv struct MountRecord {
+    generation: u64,
+    live: bool,
+    root: NodeRef,
+    mounted_on: NodeRef,
+}
+
+@derive(Eq, Show, Copy)
+priv struct HandleRecord {
+    generation: u64,
+    state: HandleState,
+    holder: u64,
+    node: NodeRef,
+    rights: Rights,
+}
+
+/// Fixed-storage VFS object and handle table. It is single-owner and must be
+/// serialized by the future kernel/lock boundary; it performs no blocking or
+/// host I/O and has no ambient authority for arbitrary numeric IDs.
+pub struct Vfs {
+    priv config: VfsConfig,
+    priv nodes: [NodeRecord; 64],
+    priv handles: [HandleRecord; 64],
+    priv mounts: [MountRecord; 8],
+    priv node_count: u64,
+    priv handle_count: u64,
+    priv mount_count: u64,
+    priv global_root: NodeRef,
+}
+
+priv fn empty_node() -> NodeRecord {
+    NodeRecord {
+        generation: 0u64,
+        state: NodeState.Free,
+        kind: NodeKind.Directory,
+        mount: MountRef.from_parts(0u64, 0u64),
+        parent: NodeRef.from_parts(0u64, 0u64),
+        name: empty_name(),
+        target: Path.empty(),
+        magic_target: NodeRef.from_parts(0u64, 0u64),
+    }
+}
+
+priv fn empty_mount() -> MountRecord {
+    MountRecord {
+        generation: 0u64,
+        live: false,
+        root: NodeRef.from_parts(0u64, 0u64),
+        mounted_on: NodeRef.from_parts(0u64, 0u64),
+    }
+}
+
+priv fn empty_handle() -> HandleRecord {
+    HandleRecord {
+        generation: 0u64,
+        state: HandleState.Free,
+        holder: 0u64,
+        node: NodeRef.from_parts(0u64, 0u64),
+        rights: Rights.none(),
+    }
+}
+
+priv fn valid_config(config: VfsConfig) -> bool {
+    config.max_nodes >= 1u64 && config.max_nodes <= MAX_NODES
+        && config.max_handles >= 1u64 && config.max_handles <= MAX_HANDLES
+        && config.max_mounts >= 1u64 && config.max_mounts <= MAX_MOUNTS
+}
+
+pub fn Vfs.new(owner: u64, config: VfsConfig) -> CreatedVfs fails { VfsError } {
+    if owner == 0u64 {
+        fail VfsError.InvalidPrincipal
+    }
+    if !valid_config(config) {
+        fail VfsError.InvalidConfig
+    }
+    let v = Vfs {
+        config,
+        nodes: [empty_node(); 64],
+        handles: [empty_handle(); 64],
+        mounts: [empty_mount(); 8],
+        node_count: 0u64,
+        handle_count: 0u64,
+        mount_count: 0u64,
+        global_root: NodeRef.from_parts(0u64, 0u64),
+    }
+    let root_mount = MountRef.from_parts(1u64, 1u64)
+    let root_node = NodeRef.from_parts(1u64, 1u64)
+    let zero_node = NodeRef.from_parts(0u64, 0u64)
+    v.mounts[0] = MountRecord {
+        generation: 1u64,
+        live: true,
+        root: root_node,
+        mounted_on: zero_node,
+    }
+    v.nodes[0] = NodeRecord {
+        generation: 1u64,
+        state: NodeState.Live,
+        kind: NodeKind.Directory,
+        mount: root_mount,
+        parent: zero_node,
+        name: empty_name(),
+        target: Path.empty(),
+        magic_target: zero_node,
+    }
+    v.handles[0] = HandleRecord {
+        generation: 1u64,
+        state: HandleState.Live,
+        holder: owner,
+        node: root_node,
+        rights: Rights.all(),
+    }
+    v.node_count = 1u64
+    v.handle_count = 1u64
+    v.mount_count = 1u64
+    v.global_root = root_node
+    CreatedVfs { vfs: v, root: HandleId.from_parts(1u64, 1u64) }
+}
+
+/// Initialize a caller-owned reserved VFS workspace in place with the exact root
+/// mount/node/handle state of published `Vfs.new`, returning the root handle id
+/// instead of a by-value `CreatedVfs`. Validates owner and config before any
+/// mutation so failure paths leave existing storage/counts untouched; clearing
+/// uses per-element fixed-record assignment, never whole-array/value temporaries.
+pub fn Vfs.init_in_place(
+    mut v: Vfs,
+    owner: u64,
+    config: VfsConfig,
+) -> HandleId fails { VfsError } {
+    if owner == 0u64 {
+        fail VfsError.InvalidPrincipal
+    }
+    if !valid_config(config) {
+        fail VfsError.InvalidConfig
+    }
+    v.config = config
+    let i = 0u64
+    while i < MAX_NODES {
+        v.nodes[i] = empty_node()
+        i += 1u64
+    }
+    let h = 0u64
+    while h < MAX_HANDLES {
+        v.handles[h] = empty_handle()
+        h += 1u64
+    }
+    let m = 0u64
+    while m < MAX_MOUNTS {
+        v.mounts[m] = empty_mount()
+        m += 1u64
+    }
+    let root_mount = MountRef.from_parts(1u64, 1u64)
+    let root_node = NodeRef.from_parts(1u64, 1u64)
+    let zero_node = NodeRef.from_parts(0u64, 0u64)
+    v.mounts[0] = MountRecord {
+        generation: 1u64,
+        live: true,
+        root: root_node,
+        mounted_on: zero_node,
+    }
+    v.nodes[0] = NodeRecord {
+        generation: 1u64,
+        state: NodeState.Live,
+        kind: NodeKind.Directory,
+        mount: root_mount,
+        parent: zero_node,
+        name: empty_name(),
+        target: Path.empty(),
+        magic_target: zero_node,
+    }
+    v.handles[0] = HandleRecord {
+        generation: 1u64,
+        state: HandleState.Live,
+        holder: owner,
+        node: root_node,
+        rights: Rights.all(),
+    }
+    v.node_count = 1u64
+    v.handle_count = 1u64
+    v.mount_count = 1u64
+    v.global_root = root_node
+    HandleId.from_parts(1u64, 1u64)
+}
+
+pub fn Vfs.counts(v: Vfs) -> Counts {
+    v.counts_in_place()
+}
+
+/// Borrowed in-place counts accessor used by guest callers (no whole-struct copy).
+pub fn Vfs.counts_in_place(v: Vfs) -> Counts {
+    Counts { nodes: v.node_count, handles: v.handle_count, mounts: v.mount_count }
+}
+
+pub fn Vfs.config(v: Vfs) -> VfsConfig {
+    v.config_in_place()
+}
+
+pub fn Vfs.config_in_place(v: Vfs) -> VfsConfig {
+    v.config
+}
+
+pub fn Vfs.global_root(v: Vfs) -> NodeRef {
+    v.global_root_in_place()
+}
+
+pub fn Vfs.global_root_in_place(v: Vfs) -> NodeRef {
+    v.global_root
+}
+
+/// Validate an explicit directory handle and return its handle-table index.
+priv fn require_handle(v: Vfs, actor: u64, handle: HandleId) -> u64 fails { VfsError } {
+    if actor == 0u64 {
+        fail VfsError.InvalidPrincipal
+    }
+    if handle.id == 0u64 || handle.id > MAX_HANDLES || handle.id > v.config.max_handles {
+        fail VfsError.StaleHandle
+    }
+    let idx = handle.id - 1u64
+    let rec = v.handles[idx]
+    if rec.generation != handle.generation {
+        fail VfsError.StaleHandle
+    }
+    if rec.state is .Free {
+        fail VfsError.StaleHandle
+    }
+    if rec.state is .Revoked {
+        fail VfsError.RevokedHandle
+    }
+    if rec.holder != actor {
+        fail VfsError.WrongHolder
+    }
+    idx
+}
+
+/// Validate a generation-qualified node locator and return its slot index.
+priv fn require_node(v: Vfs, node: NodeRef) -> u64 fails { VfsError } {
+    if node.id == 0u64 || node.id > MAX_NODES || node.id > v.config.max_nodes {
+        fail VfsError.StaleObject
+    }
+    let idx = node.id - 1u64
+    let rec = v.nodes[idx]
+    if rec.state is .Free {
+        fail VfsError.StaleObject
+    }
+    if rec.generation != node.generation {
+        fail VfsError.StaleObject
+    }
+    idx
+}
+
+priv fn same_node(a: NodeRef, b: NodeRef) -> bool {
+    a.id == b.id && a.generation == b.generation
+}
+
+priv fn same_mount(a: MountRef, b: MountRef) -> bool {
+    a.id == b.id && a.generation == b.generation
+}
+
+priv fn next_generation(current: u64) -> u64 fails { VfsError } {
+    if current == U64_MAX {
+        fail VfsError.GenerationExhausted
+    }
+    current + 1u64
+}
+
+priv fn find_free_node(v: Vfs) -> Option<u64> {
+    for i in 0..v.config.max_nodes {
+        if v.nodes[i].state is .Free {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn find_free_handle(v: Vfs) -> Option<u64> {
+    for i in 0..v.config.max_handles {
+        let st = v.handles[i].state
+        if st is .Free || st is .Revoked {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn find_free_mount(v: Vfs) -> Option<u64> {
+    for i in 0..v.config.max_mounts {
+        if !v.mounts[i].live {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn find_child(v: Vfs, parent: NodeRef, name: Name) -> Option<u64> {
+    for i in 0..v.config.max_nodes {
+        let nd = v.nodes[i]
+        if nd.state is .Live && same_node(nd.parent, parent) && names_equal(nd.name, name) {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn validate_policy(policy: ResolvePolicy) -> () fails { VfsError } {
+    if policy.symlink_budget == 0u64 || policy.symlink_budget > MAX_SYMLINK_FOLLOWS {
+        fail VfsError.InvalidPolicy
+    }
+}
+
+/// Resolve a path from a live held directory handle (published host value API).
+/// Delegates to the borrowed in-place operation so guest callers avoid copying
+/// the whole VFS value on the bounded stack.
+pub fn Vfs.resolve_path(
+    v: Vfs,
+    actor: u64,
+    start: HandleId,
+    path: Path,
+    policy: ResolvePolicy,
+) -> ResolveReport fails { VfsError } {
+    v.resolve_path_in_place(actor, start, path, policy)?
+}
+
+/// Borrowed in-place path resolution. Never mutates the VFS; all validation and
+/// traversal run against the caller-owned storage without a whole-value copy.
+pub fn Vfs.resolve_path_in_place(
+    v: Vfs,
+    actor: u64,
+    start: HandleId,
+    path: Path,
+    policy: ResolvePolicy,
+) -> ResolveReport fails { VfsError } {
+    let trace = trace_path(v, actor, start, path, policy)?
+    ResolveReport {
+        target: trace.target,
+        kind: trace.kind,
+        mount: trace.mount,
+        symlinks_followed: trace.links_followed,
+        mount_crossings: trace.mount_crossings,
+    }
+}
+
+/// Resolve a path and allocate a new live handle for the target held by
+/// `actor`, with `requested` rights (non-empty subset of the starting
+/// handle's rights). No table state changes unless resolution and handle
+/// preflight both succeed.
+pub fn Vfs.open_path(
+    mut v: Vfs,
+    actor: u64,
+    start: HandleId,
+    path: Path,
+    policy: ResolvePolicy,
+    requested: Rights,
+) -> Opened fails { VfsError } {
+    let start_idx = require_handle(v, actor, start)?
+    let start_rec = v.handles[start_idx]
+    let start_node_idx = require_node(v, start_rec.node)?
+    if !(v.nodes[start_node_idx].kind is .Directory) {
+        fail VfsError.NotDirectory
+    }
+    if !start_rec.rights.search {
+        fail VfsError.RightMissing
+    }
+    if Rights.is_empty(requested) {
+        fail VfsError.InvalidRights
+    }
+    if !Rights.is_subset_of(requested, start_rec.rights) {
+        fail VfsError.RightsEscalation
+    }
+    validate_policy(policy)?
+    let trace = trace_path(v, actor, start, path, policy)?
+    if v.handle_count >= v.config.max_handles {
+        fail VfsError.HandleLimit
+    }
+    let hidx = match find_free_handle(v) {
+        .Some(i) => i,
+        .None => fail VfsError.HandleLimit,
+    }
+    let hgen = next_generation(v.handles[hidx].generation)?
+    let handle = HandleId.from_parts(hidx + 1u64, hgen)
+    v.handles[hidx] = HandleRecord {
+        generation: hgen,
+        state: HandleState.Live,
+        holder: actor,
+        node: trace.target,
+        rights: requested,
+    }
+    v.handle_count += 1u64
+    let report = ResolveReport {
+        target: trace.target,
+        kind: trace.kind,
+        mount: trace.mount,
+        symlinks_followed: trace.links_followed,
+        mount_crossings: trace.mount_crossings,
+    }
+    Opened { handle, report }
+}
+
+@derive(Eq, Show, Copy)
+priv struct Trace {
+    target: NodeRef,
+    kind: NodeKind,
+    mount: MountRef,
+    links_followed: u64,
+    mount_crossings: u64,
+}
+
+priv fn copy_path(p: Path) -> Path {
+    let copy = Path.empty()
+    for i in 0..p.len {
+        copy.bytes[i] = p.bytes[i]
+    }
+    copy.len = p.len
+    copy
+}
+
+/// Core iterative path walk. Symlinks replace the pending-path buffer and reset
+/// scanning from the link's containing directory (or the selected root for an
+/// absolute target), with every symlink/magic-link follow charged to the bounded
+/// budget. No recursion and no heap are used.
+priv fn trace_path(
+    v: Vfs,
+    actor: u64,
+    start: HandleId,
+    path: Path,
+    policy: ResolvePolicy,
+) -> Trace fails { VfsError } {
+    if actor == 0u64 {
+        fail VfsError.InvalidPrincipal
+    }
+    validate_policy(policy)?
+    let start_idx = require_handle(v, actor, start)?
+    let start_rec = v.handles[start_idx]
+    let start_node_idx = require_node(v, start_rec.node)?
+    let start_node = start_rec.node
+    let start_kind = v.nodes[start_node_idx].kind
+    if !(start_kind is .Directory) {
+        fail VfsError.NotDirectory
+    }
+    if !start_rec.rights.search {
+        fail VfsError.RightMissing
+    }
+    if path.len == 0u64 {
+        fail VfsError.EmptyPath
+    }
+    let root_boundary = start_node
+    let cur_ref = start_node
+    let pending = copy_path(path)
+    if pending.bytes[0] == 47u8 {
+        if policy.mode is .Beneath {
+            fail VfsError.RootEscape
+        }
+        if policy.mode is .InRoot {
+            cur_ref = start_node
+        } else {
+            cur_ref = v.global_root
+        }
+    }
+    let pos = 0u64
+    let links = 0u64
+    let crossings = 0u64
+    let done = false
+    let final_ref = cur_ref
+    while !done {
+        while pos < pending.len && pending.bytes[pos] == 47u8 {
+            pos += 1u64
+        }
+        if pos >= pending.len {
+            final_ref = cur_ref
+            done = true
+        } else {
+            let comp_start = pos
+            while pos < pending.len && pending.bytes[pos] != 47u8 {
+                pos += 1u64
+            }
+            let comp_len = pos - comp_start
+            let more = false
+            let q = pos
+            while q < pending.len {
+                if pending.bytes[q] != 47u8 {
+                    more = true
+                }
+                q += 1u64
+            }
+            let is_final = !more
+            let trailing_slash = is_final && pos < pending.len
+            let needs_dir = policy.require_directory || trailing_slash
+
+            let is_dot = comp_len == 1u64 && pending.bytes[comp_start] == 46u8
+            let is_dotdot = comp_len == 2u64
+                && pending.bytes[comp_start] == 46u8
+                && pending.bytes[comp_start + 1u64] == 46u8
+            if is_dot {
+                if is_final {
+                    final_ref = cur_ref
+                    done = true
+                }
+            } else if is_dotdot {
+                let cur_idx = require_node(v, cur_ref)?
+                let cur_rec = v.nodes[cur_idx]
+                let stay = false
+                if policy.mode is .InRoot && same_node(cur_ref, root_boundary) {
+                    stay = true
+                }
+                if policy.mode is .Beneath && same_node(cur_ref, root_boundary) {
+                    fail VfsError.RootEscape
+                }
+                if !stay {
+                    if cur_rec.parent.id == 0u64 {
+                        stay = true
+                    } else {
+                        let par_idx = require_node(v, cur_rec.parent)?
+                        let par_rec = v.nodes[par_idx]
+                        if !same_mount(cur_rec.mount, par_rec.mount) {
+                            if policy.no_xdev {
+                                fail VfsError.MountBoundary
+                            }
+                            crossings += 1u64
+                        }
+                        cur_ref = cur_rec.parent
+                    }
+                }
+                if is_final {
+                    final_ref = cur_ref
+                    done = true
+                }
+            } else {
+                if comp_len > MAX_NAME_BYTES {
+                    fail VfsError.NameTooLong
+                }
+                let name = name_from_component(pending, comp_start, comp_len)?
+                let cur_idx = require_node(v, cur_ref)?
+                let cur_rec = v.nodes[cur_idx]
+                if !(cur_rec.kind is .Directory) {
+                    fail VfsError.NotDirectory
+                }
+                let child_idx = match find_child(v, cur_ref, name) {
+                    .Some(i) => i,
+                    .None => fail VfsError.NotFound,
+                }
+                let child = v.nodes[child_idx]
+                let child_ref = NodeRef.from_parts(child_idx + 1u64, child.generation)
+                if child.kind is .Symlink {
+                    if is_final && !policy.follow_final_symlink && !needs_dir {
+                        final_ref = child_ref
+                        done = true
+                    } else {
+                        if policy.no_symlinks {
+                            fail VfsError.SymlinksDenied
+                        }
+                        if links >= policy.symlink_budget {
+                            fail VfsError.SymlinkLoop
+                        }
+                        links += 1u64
+                        if child.target.len == 0u64 {
+                            fail VfsError.InvalidSymlink
+                        }
+                        let absolute = child.target.bytes[0] == 47u8
+                        let next = Path.empty()
+                        let total = child.target.len + (pending.len - pos)
+                        if total > MAX_PATH_BYTES {
+                            fail VfsError.PathTooLong
+                        }
+                        if absolute {
+                            if policy.mode is .Beneath {
+                                fail VfsError.RootEscape
+                            }
+                            if policy.mode is .InRoot {
+                                cur_ref = root_boundary
+                            } else {
+                                cur_ref = v.global_root
+                            }
+                        }
+                        for i in 0..child.target.len {
+                            next.bytes[i] = child.target.bytes[i]
+                        }
+                        let rest_len = pending.len - pos
+                        for i in 0..rest_len {
+                            next.bytes[child.target.len + i] = pending.bytes[pos + i]
+                        }
+                        next.len = total
+                        pending = next
+                        pos = 0u64
+                        continue
+                    }
+                } else if child.kind is .MagicLink {
+                    if is_final && !policy.follow_final_symlink && !needs_dir {
+                        final_ref = child_ref
+                        done = true
+                    } else {
+                        if policy.no_magic_links
+                            || (policy.mode is .Beneath)
+                            || (policy.mode is .InRoot)
+                        {
+                            fail VfsError.MagicLinkDenied
+                        }
+                        if links >= policy.symlink_budget {
+                            fail VfsError.SymlinkLoop
+                        }
+                        links += 1u64
+                        let target_idx = require_node(v, child.magic_target)?
+                        let target_rec = v.nodes[target_idx]
+                        if !same_mount(cur_rec.mount, target_rec.mount) {
+                            if policy.no_xdev {
+                                fail VfsError.MountBoundary
+                            }
+                            crossings += 1u64
+                        }
+                        let target_ref = child.magic_target
+                        if target_rec.kind is .Directory {
+                            cur_ref = target_ref
+                            if is_final {
+                                final_ref = cur_ref
+                                done = true
+                            }
+                        } else {
+                            if !is_final || needs_dir {
+                                fail VfsError.NotDirectory
+                            }
+                            cur_ref = target_ref
+                            final_ref = cur_ref
+                            done = true
+                        }
+                    }
+                } else if child.kind is .Directory {
+                    if !same_mount(cur_rec.mount, child.mount) {
+                        if policy.no_xdev {
+                            fail VfsError.MountBoundary
+                        }
+                        crossings += 1u64
+                    }
+                    cur_ref = child_ref
+                    if is_final {
+                        final_ref = cur_ref
+                        done = true
+                    }
+                } else {
+                    // Regular file (or any future non-directory object).
+                    if !is_final || needs_dir {
+                        fail VfsError.NotDirectory
+                    }
+                    cur_ref = child_ref
+                    final_ref = cur_ref
+                    done = true
+                }
+            }
+        }
+    }
+    let final_idx = require_node(v, final_ref)?
+    let final_rec = v.nodes[final_idx]
+    if policy.require_directory && !(final_rec.kind is .Directory) {
+        fail VfsError.NotDirectory
+    }
+    Trace {
+        target: final_ref,
+        kind: final_rec.kind,
+        mount: final_rec.mount,
+        links_followed: links,
+        mount_crossings: crossings,
+    }
+}
+
+/// Inspect a live held handle (published host value API).
+pub fn Vfs.handle_info(v: Vfs, actor: u64, handle: HandleId) -> HandleInfo fails { VfsError } {
+    v.handle_info_in_place(actor, handle)?
+}
+
+/// Borrowed in-place handle inspection; no whole-struct copy.
+pub fn Vfs.handle_info_in_place(v: Vfs, actor: u64, handle: HandleId) -> HandleInfo fails { VfsError } {
+    let idx = require_handle(v, actor, handle)?
+    let rec = v.handles[idx]
+    let node_idx = require_node(v, rec.node)?
+    let rec_node = v.nodes[node_idx]
+    HandleInfo {
+        node: rec.node,
+        kind: rec_node.kind,
+        mount: rec_node.mount,
+        rights: rec.rights,
+    }
+}
+
+/// Create an empty directory under a held directory handle. Requires the
+/// parent handle's `manage` right; the child handle inherits the parent's
+/// rights (never escalates).
+pub fn Vfs.create_dir(
+    mut v: Vfs,
+    actor: u64,
+    dir: HandleId,
+    raw_name: [u8],
+) -> HandleId fails { VfsError } {
+    create_entry(mut v, actor, dir, raw_name, NodeKind.Directory, Path.empty(), NodeRef.from_parts(0u64, 0u64))?
+}
+
+pub fn Vfs.create_file(
+    mut v: Vfs,
+    actor: u64,
+    dir: HandleId,
+    raw_name: [u8],
+) -> HandleId fails { VfsError } {
+    create_entry(mut v, actor, dir, raw_name, NodeKind.File, Path.empty(), NodeRef.from_parts(0u64, 0u64))?
+}
+
+pub fn Vfs.create_symlink(
+    mut v: Vfs,
+    actor: u64,
+    dir: HandleId,
+    raw_name: [u8],
+    raw_target: [u8],
+) -> HandleId fails { VfsError } {
+    let target = Path.from_bytes(raw_target)?
+    if target.len == 0u64 {
+        fail VfsError.InvalidSymlink
+    }
+    create_entry(mut v, actor, dir, raw_name, NodeKind.Symlink, target, NodeRef.from_parts(0u64, 0u64))?
+}
+
+/// Create a magic-link object that refers directly to an object behind a live
+/// held target handle. This is a bounded model of Linux procfs magic links, not
+/// a procfs implementation; following it is denied under confinement or
+/// `no_magic_links` and checked against `no_xdev`.
+pub fn Vfs.create_magic_link(
+    mut v: Vfs,
+    actor: u64,
+    dir: HandleId,
+    raw_name: [u8],
+    target_handle: HandleId,
+) -> HandleId fails { VfsError } {
+    let target_hidx = require_handle(v, actor, target_handle)?
+    let target_rec = v.handles[target_hidx]
+    // A live held target handle is required even though only its locator is stored.
+    let _target_idx = require_node(v, target_rec.node)?
+    create_entry(mut v, actor, dir, raw_name, NodeKind.MagicLink, Path.empty(), target_rec.node)?
+}
+
+/// Mount a fresh empty directory at `raw_name` under a held directory handle.
+/// The new node belongs to a distinct mount identity, so descending into it and
+/// walking `..` out of it cross an explicit mount boundary (blocked by
+/// `no_xdev`). Creation requires the parent handle's `manage` right.
+pub fn Vfs.mount_dir(
+    mut v: Vfs,
+    actor: u64,
+    dir: HandleId,
+    raw_name: [u8],
+) -> HandleId fails { VfsError } {
+    let hidx = require_handle(v, actor, dir)?
+    let hrec = v.handles[hidx]
+    if !hrec.rights.manage {
+        fail VfsError.RightMissing
+    }
+    let parent_idx = require_node(v, hrec.node)?
+    let parent_rec = v.nodes[parent_idx]
+    if !(parent_rec.kind is .Directory) {
+        fail VfsError.NotDirectory
+    }
+    let name = name_from_bytes(raw_name)?
+    match find_child(v, hrec.node, name) {
+        .Some(_) => fail VfsError.AlreadyExists,
+        .None => {},
+    }
+    if v.node_count >= v.config.max_nodes {
+        fail VfsError.NodeLimit
+    }
+    if v.mount_count >= v.config.max_mounts {
+        fail VfsError.MountLimit
+    }
+    if v.handle_count >= v.config.max_handles {
+        fail VfsError.HandleLimit
+    }
+    let nidx = match find_free_node(v) {
+        .Some(i) => i,
+        .None => fail VfsError.NodeLimit,
+    }
+    let midx = match find_free_mount(v) {
+        .Some(i) => i,
+        .None => fail VfsError.MountLimit,
+    }
+    let new_hidx = match find_free_handle(v) {
+        .Some(i) => i,
+        .None => fail VfsError.HandleLimit,
+    }
+    let ngen = next_generation(v.nodes[nidx].generation)?
+    let mgen = next_generation(v.mounts[midx].generation)?
+    let hgen = next_generation(v.handles[new_hidx].generation)?
+    let nref = NodeRef.from_parts(nidx + 1u64, ngen)
+    let mref = MountRef.from_parts(midx + 1u64, mgen)
+    let handle = HandleId.from_parts(new_hidx + 1u64, hgen)
+    v.mounts[midx] = MountRecord {
+        generation: mgen,
+        live: true,
+        root: nref,
+        mounted_on: hrec.node,
+    }
+    v.nodes[nidx] = NodeRecord {
+        generation: ngen,
+        state: NodeState.Live,
+        kind: NodeKind.Directory,
+        mount: mref,
+        parent: hrec.node,
+        name,
+        target: Path.empty(),
+        magic_target: NodeRef.from_parts(0u64, 0u64),
+    }
+    v.handles[new_hidx] = HandleRecord {
+        generation: hgen,
+        state: HandleState.Live,
+        holder: actor,
+        node: nref,
+        rights: hrec.rights,
+    }
+    v.node_count += 1u64
+    v.mount_count += 1u64
+    v.handle_count += 1u64
+    handle
+}
+
+/// Shared atomic entry creation (directory/file/symlink/magic link in the
+/// parent's mount). Every validation and slot/generation precheck finishes
+/// before any table assignment.
+priv fn create_entry(
+    mut v: Vfs,
+    actor: u64,
+    dir: HandleId,
+    raw_name: [u8],
+    kind: NodeKind,
+    target: Path,
+    magic_target: NodeRef,
+) -> HandleId fails { VfsError } {
+    let hidx = require_handle(v, actor, dir)?
+    let hrec = v.handles[hidx]
+    if !hrec.rights.manage {
+        fail VfsError.RightMissing
+    }
+    let parent_idx = require_node(v, hrec.node)?
+    let parent_rec = v.nodes[parent_idx]
+    if !(parent_rec.kind is .Directory) {
+        fail VfsError.NotDirectory
+    }
+    let name = name_from_bytes(raw_name)?
+    match find_child(v, hrec.node, name) {
+        .Some(_) => fail VfsError.AlreadyExists,
+        .None => {},
+    }
+    if v.node_count >= v.config.max_nodes {
+        fail VfsError.NodeLimit
+    }
+    if v.handle_count >= v.config.max_handles {
+        fail VfsError.HandleLimit
+    }
+    let nidx = match find_free_node(v) {
+        .Some(i) => i,
+        .None => fail VfsError.NodeLimit,
+    }
+    let new_hidx = match find_free_handle(v) {
+        .Some(i) => i,
+        .None => fail VfsError.HandleLimit,
+    }
+    let ngen = next_generation(v.nodes[nidx].generation)?
+    let hgen = next_generation(v.handles[new_hidx].generation)?
+    let nref = NodeRef.from_parts(nidx + 1u64, ngen)
+    let handle = HandleId.from_parts(new_hidx + 1u64, hgen)
+    let mount_ref = parent_rec.mount
+    v.nodes[nidx] = NodeRecord {
+        generation: ngen,
+        state: NodeState.Live,
+        kind,
+        mount: mount_ref,
+        parent: hrec.node,
+        name,
+        target,
+        magic_target,
+    }
+    v.handles[new_hidx] = HandleRecord {
+        generation: hgen,
+        state: HandleState.Live,
+        holder: actor,
+        node: nref,
+        rights: hrec.rights,
+    }
+    v.node_count += 1u64
+    v.handle_count += 1u64
+    handle
+}
+
+/// Delegate an attenuated handle to the same live object to `holder`. Requires
+/// the actor to hold the parent handle with `manage`, rejects empty rights and
+/// any escalation, and fails atomically on limit/generation exhaustion.
+pub fn Vfs.grant(
+    mut v: Vfs,
+    actor: u64,
+    parent: HandleId,
+    holder: u64,
+    rights: Rights,
+) -> HandleId fails { VfsError } {
+    if holder == 0u64 {
+        fail VfsError.InvalidPrincipal
+    }
+    let pidx = require_handle(v, actor, parent)?
+    let prec = v.handles[pidx]
+    let _node_idx = require_node(v, prec.node)?
+    if !prec.rights.manage {
+        fail VfsError.RightMissing
+    }
+    if Rights.is_empty(rights) {
+        fail VfsError.InvalidRights
+    }
+    if !Rights.is_subset_of(rights, prec.rights) {
+        fail VfsError.RightsEscalation
+    }
+    if v.handle_count >= v.config.max_handles {
+        fail VfsError.HandleLimit
+    }
+    let hidx = match find_free_handle(v) {
+        .Some(i) => i,
+        .None => fail VfsError.HandleLimit,
+    }
+    let hgen = next_generation(v.handles[hidx].generation)?
+    let handle = HandleId.from_parts(hidx + 1u64, hgen)
+    v.handles[hidx] = HandleRecord {
+        generation: hgen,
+        state: HandleState.Live,
+        holder,
+        node: prec.node,
+        rights,
+    }
+    v.handle_count += 1u64
+    handle
+}
+
+/// Drop the caller's own handle. The slot remains distinguishable as revoked
+/// until reuse increments its generation, making the old handle stale.
+pub fn Vfs.close_handle(mut v: Vfs, actor: u64, handle: HandleId) -> () fails { VfsError } {
+    let idx = require_handle(v, actor, handle)?
+    if !(v.handles[idx].state is .Live) {
+        fail VfsError.RevokedHandle
+    }
+    v.handles[idx].state = HandleState.Revoked
+    v.handle_count -= 1u64
+}
+
+/// Read-only structural audit (published host value API).
+pub fn Vfs.audit(v: Vfs) -> AuditReport {
+    v.audit_in_place()
+}
+
+/// Borrowed in-place structural audit; no whole-struct copy.
+pub fn Vfs.audit_in_place(v: Vfs) -> AuditReport {
+    let report = AuditReport { count: 0u64, first: Option.None }
+    if !valid_config(v.config) {
+        note_audit(mut report, Violation.ConfigInvalid)
+    }
+    let live_nodes = 0u64
+    for i in 0..MAX_NODES {
+        let nd = v.nodes[i]
+        if i >= v.config.max_nodes {
+            if nd.state is .Live {
+                note_audit(mut report, Violation.NodeCountMismatch)
+            }
+        }
+        if nd.state is .Live {
+            live_nodes += 1u64
+            if nd.generation == 0u64 {
+                note_audit(mut report, Violation.NodeShape)
+            }
+            if nd.mount.id == 0u64 || nd.mount.id > MAX_MOUNTS
+                || nd.mount.id > v.config.max_mounts
+            {
+                note_audit(mut report, Violation.NodeMount)
+            } else {
+                let mr = v.mounts[nd.mount.id - 1u64]
+                if !mr.live || mr.generation != nd.mount.generation {
+                    note_audit(mut report, Violation.NodeMount)
+                }
+            }
+            if same_node(nd.parent, NodeRef.from_parts(0u64, 0u64)) {
+                if !same_node(NodeRef.from_parts(i + 1u64, nd.generation), v.global_root) {
+                    note_audit(mut report, Violation.NodeParent)
+                }
+                if nd.name.len != 0u64 {
+                    note_audit(mut report, Violation.NodeName)
+                }
+            } else {
+                if nd.parent.id == 0u64 || nd.parent.id > MAX_NODES
+                    || nd.parent.id > v.config.max_nodes
+                {
+                    note_audit(mut report, Violation.NodeParent)
+                } else {
+                    let pr = v.nodes[nd.parent.id - 1u64]
+                    if !(pr.state is .Live) || pr.generation != nd.parent.generation {
+                        note_audit(mut report, Violation.NodeParent)
+                    }
+                }
+                if !name_is_valid(nd.name) {
+                    note_audit(mut report, Violation.NodeName)
+                }
+            }
+            if nd.kind is .MagicLink {
+                let t = nd.magic_target
+                if t.id == 0u64 || t.id > MAX_NODES || t.id > v.config.max_nodes {
+                    note_audit(mut report, Violation.NodeShape)
+                } else {
+                    let tnode = v.nodes[t.id - 1u64]
+                    if !(tnode.state is .Live) || tnode.generation != t.generation {
+                        note_audit(mut report, Violation.NodeShape)
+                    }
+                }
+            } else if nd.kind is .Symlink {
+                if nd.target.len == 0u64 || nd.target.len > MAX_PATH_BYTES {
+                    note_audit(mut report, Violation.NodeShape)
+                }
+            }
+            for j in i + 1u64..MAX_NODES {
+                let other = v.nodes[j]
+                if other.state is .Live && same_node(nd.parent, other.parent)
+                    && names_equal(nd.name, other.name)
+                {
+                    note_audit(mut report, Violation.DuplicateName)
+                }
+            }
+        }
+    }
+    if live_nodes != v.node_count {
+        note_audit(mut report, Violation.NodeCountMismatch)
+    }
+    let live_mounts = 0u64
+    for i in 0..MAX_MOUNTS {
+        let mr = v.mounts[i]
+        if i >= v.config.max_mounts {
+            if mr.live {
+                note_audit(mut report, Violation.MountCountMismatch)
+            }
+        }
+        if mr.live {
+            live_mounts += 1u64
+            if mr.generation == 0u64 || mr.root.id == 0u64 || mr.root.id > MAX_NODES
+                || mr.root.id > v.config.max_nodes
+            {
+                note_audit(mut report, Violation.MountShape)
+            } else {
+                let rnode = v.nodes[mr.root.id - 1u64]
+                if !(rnode.state is .Live) || rnode.generation != mr.root.generation
+                    || !same_mount(rnode.mount, MountRef.from_parts(i + 1u64, mr.generation))
+                {
+                    note_audit(mut report, Violation.MountShape)
+                }
+                if !same_node(rnode.parent, mr.mounted_on) {
+                    note_audit(mut report, Violation.MountShape)
+                }
+            }
+        }
+    }
+    if live_mounts != v.mount_count {
+        note_audit(mut report, Violation.MountCountMismatch)
+    }
+    let live_handles = 0u64
+    for i in 0..MAX_HANDLES {
+        let hr = v.handles[i]
+        if i >= v.config.max_handles {
+            if hr.state is .Live {
+                note_audit(mut report, Violation.HandleCountMismatch)
+            }
+        }
+        if hr.state is .Live {
+            live_handles += 1u64
+            if hr.generation == 0u64 || hr.holder == 0u64 || Rights.is_empty(hr.rights) {
+                note_audit(mut report, Violation.HandleShape)
+            }
+            if hr.node.id == 0u64 || hr.node.id > MAX_NODES || hr.node.id > v.config.max_nodes {
+                note_audit(mut report, Violation.HandleNode)
+            } else {
+                let hnode = v.nodes[hr.node.id - 1u64]
+                if !(hnode.state is .Live) || hnode.generation != hr.node.generation {
+                    note_audit(mut report, Violation.HandleNode)
+                }
+            }
+        }
+    }
+    if live_handles != v.handle_count {
+        note_audit(mut report, Violation.HandleCountMismatch)
+    }
+    report
+}
+
+priv fn note_audit(mut report: AuditReport, violation: Violation) {
+    if report.first is .None {
+        report.first = Option.Some(violation)
+    }
+    report.count += 1u64
+}

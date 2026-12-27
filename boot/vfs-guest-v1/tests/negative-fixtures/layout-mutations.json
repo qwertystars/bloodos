@@ -1,0 +1,198 @@
+{
+  "schema": 1,
+  "target": "fixtures/layout.json -> check_evidence.validate_layout",
+  "mutations": [
+    {
+      "id": "workspace_base_outside_scratch_window",
+      "set": {
+        "workspace.base": "0x2005000",
+        "workspace.end": "0x200c000"
+      },
+      "expected_error": "workspace not moved above actual QEMU multiboot metadata window"
+    },
+    {
+      "id": "workspace_bitmap_page_outside_scratch_window",
+      "set": {
+        "workspace.base": "0x2006000",
+        "workspace.end": "0x200d000"
+      },
+      "expected_error": "workspace not moved above actual QEMU multiboot metadata window"
+    },
+    {
+      "id": "workspace_overlaps_reserved_handoff_range",
+      "mutate": "append_reserved_on_workspace",
+      "range": [
+        "0x201f000",
+        "0x2021000"
+      ],
+      "expected_error": "workspace overlaps actual v3 reserved range"
+    },
+    {
+      "id": "workspace_overlaps_reserved_bitmap_range",
+      "mutate": "append_reserved_on_workspace",
+      "range": [
+        "0x2026000",
+        "0x2028000"
+      ],
+      "expected_error": "workspace overlaps actual v3 reserved range"
+    },
+    {
+      "id": "workspace_overlaps_reserved_exception_guard_stack",
+      "mutate": "append_reserved_on_workspace",
+      "range": [
+        "0x201e000",
+        "0x2022000"
+      ],
+      "expected_error": "workspace overlaps actual v3 reserved range"
+    },
+    {
+      "id": "workspace_overlaps_guard_without_reserved_overlap",
+      "mutate": "append_guard_on_workspace",
+      "range": [
+        "0x2020000",
+        "0x2021000"
+      ],
+      "expected_error": "workspace overlaps actual v3 absent guard"
+    },
+    {
+      "id": "header_aliases_reserved_bitmap",
+      "set": {
+        "workspace.slice_header.addr": "0x2006000"
+      },
+      "expected_error": "slice header must live at workspace base"
+    },
+    {
+      "id": "header_aliases_cell_data",
+      "set": {
+        "workspace.cell_base": "0x2020080"
+      },
+      "expected_error": "cell base must be workspace base + 0x100"
+    },
+    {
+      "id": "metadata_window_start_drift",
+      "set": {
+        "metadata_window.start": "0x2015000"
+      },
+      "expected_error": "layout metadata_window does not match actual derived metadata tail page"
+    },
+    {
+      "id": "metadata_window_end_drift",
+      "set": {
+        "metadata_window.end": "0x2016000"
+      },
+      "expected_error": "layout metadata_window does not match actual derived metadata tail page"
+    },
+    {
+      "id": "metadata_controls_drift",
+      "set": {
+        "metadata_controls.0.end": "0x2016000"
+      },
+      "expected_error": "layout metadata_controls != derived metadata tail page"
+    },
+    {
+      "id": "metadata_window_reservation_flag_drift",
+      "set": {
+        "metadata_window.reserved_by_ledger": false
+      },
+      "expected_error": "layout metadata_window reservation flags drifted"
+    },
+    {
+      "id": "metadata_window_static_flag_drift",
+      "set": {
+        "metadata_window.statically_reserved_by_v3": true
+      },
+      "expected_error": "layout metadata_window reservation flags drifted"
+    },
+    {
+      "id": "reservation_ledger_capacity_drift",
+      "set": {
+        "reservation_ledger.capacity": 7
+      },
+      "expected_error": "layout reservation_ledger contract drift"
+    },
+    {
+      "id": "guest_workspace_constant_drift",
+      "mutate": "guest_constant_replace",
+      "expected_error": ""
+    },
+    {
+      "id": "guest_metadata_constant_drift",
+      "mutate": "guest_metadata_constant_replace",
+      "expected_error": "guest metadata window constants differ"
+    },
+    {
+      "id": "guest_reservation_phase_missing",
+      "mutate": "guest_remove_reservation_phase",
+      "expected_error": "reservation validation not before first slice header write"
+    },
+    {
+      "id": "guest_slice_header_callsite_aliases_bitmap",
+      "mutate": "guest_slice_header_callsite_replace",
+      "expected_error": "guest missing workspace-base header bootstrap call"
+    },
+    {
+      "id": "guest_direct_vfs_slice_declaration_missing",
+      "mutate": "guest_remove_cells_decl",
+      "expected_error": "guest missing direct single-level [vfs.Vfs] slice declaration"
+    },
+    {
+      "id": "guest_reserved_controls_missing_guard",
+      "mutate": "guest_remove_control_entry",
+      "expected_error": "guest reserved_controls != actual v3 handoff ranges"
+    },
+    {
+      "id": "guard_fixture_drift",
+      "mutate": "guard_pages_drift",
+      "expected_error": "layout guard_pages != actual v3 PT_STACK absent guards"
+    },
+    {
+      "id": "stack_rsp0_span_drift",
+      "set": {
+        "stack.rsp0_span_bytes": 16360
+      },
+      "expected_error": "stack rsp0 span drift"
+    },
+    {
+      "id": "stack_usable_entry_drift",
+      "set": {
+        "stack.usable_entry_bytes": 16368
+      },
+      "expected_error": "stack usable entry capacity drift"
+    },
+    {
+      "id": "stack_available_mixed_basis",
+      "set": {
+        "stack.available_bytes": 16368
+      },
+      "expected_error": "stack available_bytes must be payload usable entry capacity 16360"
+    },
+    {
+      "id": "stack_fixed_entry_root_overhead_drift",
+      "set": {
+        "stack.fixed_entry_root_overhead_bytes": 24
+      },
+      "expected_error": "stack fixed entry root overhead drift"
+    },
+    {
+      "id": "stack_fixed_stack_top_extra_drift",
+      "set": {
+        "stack.fixed_stack_top_extra_bytes": 16
+      },
+      "expected_error": "stack fixed STACK_TOP extra overhead drift"
+    },
+    {
+      "id": "runtime_headroom_min_drift",
+      "set": {
+        "runtime_stack_bucket.headroom_min_bytes": 8184
+      },
+      "expected_error": "runtime headroom minimum drift"
+    },
+    {
+      "id": "runtime_basis_delta_drift",
+      "set": {
+        "runtime_stack_bucket.basis_delta_bytes": 0
+      },
+      "expected_error": "runtime basis delta drift"
+    }
+  ]
+}

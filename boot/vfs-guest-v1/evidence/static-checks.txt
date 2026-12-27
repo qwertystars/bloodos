@@ -1,0 +1,401 @@
+== provenance-check rc=0 ==
+write_provenance: CHECK PASS (75 overlay files)
+== prior-evidence rc=0 ==
+check_prior_evidence: PASS prior-run=recorded candidate-source=integrated historical-results-transferred=false independent-reproduction=pending publication=pending
+== fixtures-check rc=0 ==
+gen_fixtures: CHECK PASS 3 fixtures
+== patch-check rc=0 ==
+make_patch: CHECK PASS (340 diff lines)
+== negative-fixtures-check rc=0 ==
+gen_negative_fixtures: CHECK PASS
+== stage-check rc=0 ==
+stage: CHECK PASS files=33 dest=boot/vfs-guest-v1/staging
+== static-tests rc=0 ==
+PASS required lane files present (missing=[])
+PASS published vfs.blood matches pin
+PASS source/host/vfs_tests.blood byte-identical to published
+PASS source/host/package.blood byte-identical to published
+PASS source/host/blood-lint.json byte-identical to published
+PASS v3/toolchain/component pins all match tracked files
+PASS adapted vfs.blood delimiters balanced
+PASS adapted VFS avoids forbidden token 'Vec'
+PASS adapted VFS avoids forbidden token 'Box'
+PASS adapted VFS avoids forbidden token 'String'
+PASS adapted VFS avoids forbidden token 'std.'
+PASS adapted VFS avoids forbidden token 'libc'
+PASS adapted VFS avoids forbidden token 'unsafe'
+PASS adapted VFS avoids forbidden token 'extern'
+PASS adapted VFS avoids forbidden token 'syscall'
+PASS adapted VFS avoids forbidden token 'asm'
+PASS adapted VFS avoids forbidden token 'malloc'
+PASS adapted VFS avoids forbidden token 'ffi'
+PASS adapted VFS avoids forbidden token 'Map'
+PASS adapted VFS avoids forbidden token 'Set'
+PASS adapted VFS has no empty slice literal
+PASS adapted VFS has no host test syntax
+PASS borrowed in-place API additions exact (['Vfs.audit_in_place', 'Vfs.config_in_place', 'Vfs.counts_in_place', 'Vfs.global_root_in_place', 'Vfs.handle_info_in_place', 'Vfs.init_in_place', 'Vfs.resolve_path_in_place'])
+PASS all published VFS public methods preserved
+PASS original published VFS method signatures unchanged
+PASS published Vfs.new body preserved byte-identically
+PASS read-only helper find_child takes read borrow v: Vfs
+PASS read-only helper find_free_handle takes read borrow v: Vfs
+PASS read-only helper find_free_mount takes read borrow v: Vfs
+PASS read-only helper find_free_node takes read borrow v: Vfs
+PASS read-only helper require_handle takes read borrow v: Vfs
+PASS read-only helper require_node takes read borrow v: Vfs
+PASS read-only helper trace_path takes read borrow v: Vfs
+PASS read-only method Vfs.counts_in_place takes read borrow v: Vfs
+PASS read-only method Vfs.config_in_place takes read borrow v: Vfs
+PASS read-only method Vfs.global_root_in_place takes read borrow v: Vfs
+PASS read-only method Vfs.resolve_path_in_place takes read borrow v: Vfs
+PASS read-only method Vfs.handle_info_in_place takes read borrow v: Vfs
+PASS read-only method Vfs.audit_in_place takes read borrow v: Vfs
+PASS host value wrapper Vfs.counts delegates to read-borrow counts_in_place
+PASS host value wrapper Vfs.config delegates to read-borrow config_in_place
+PASS host value wrapper Vfs.global_root delegates to read-borrow global_root_in_place
+PASS host value wrapper Vfs.resolve_path delegates to read-borrow resolve_path_in_place
+PASS host value wrapper Vfs.handle_info delegates to read-borrow handle_info_in_place
+PASS host value wrapper Vfs.audit delegates to read-borrow audit_in_place
+PASS internal read-only helper calls do not request mut on v
+PASS mutating/init method Vfs.init_in_place takes mut v: Vfs
+PASS mutating/init method Vfs.open_path takes mut v: Vfs
+PASS mutating/init method Vfs.create_dir takes mut v: Vfs
+PASS mutating/init method Vfs.create_file takes mut v: Vfs
+PASS mutating/init method Vfs.create_symlink takes mut v: Vfs
+PASS mutating/init method Vfs.create_magic_link takes mut v: Vfs
+PASS mutating/init method Vfs.mount_dir takes mut v: Vfs
+PASS mutating/init method Vfs.grant takes mut v: Vfs
+PASS mutating/init method Vfs.close_handle takes mut v: Vfs
+PASS init_in_place validates owner/config before first workspace mutation
+PASS init_in_place clears fixed tables with bounded loops
+PASS init_in_place installs token 'empty_node()'
+PASS init_in_place installs token 'empty_handle()'
+PASS init_in_place installs token 'empty_mount()'
+PASS init_in_place installs token 'v.mounts[0] = MountRecord {'
+PASS init_in_place installs token 'v.nodes[0] = NodeRecord {'
+PASS init_in_place installs token 'v.handles[0] = HandleRecord {'
+PASS init_in_place installs token 'holder: owner'
+PASS init_in_place installs token 'rights: Rights.all()'
+PASS init_in_place installs token 'v.node_count = 1u64'
+PASS init_in_place installs token 'v.handle_count = 1u64'
+PASS init_in_place installs token 'v.mount_count = 1u64'
+PASS init_in_place installs token 'v.global_root = root_node'
+PASS init_in_place installs token 'HandleId.from_parts(1u64, 1u64)'
+PASS Vfs.create_dir fail guards precede first table mutation
+PASS Vfs.create_dir validates held handle before mutation
+PASS Vfs.create_file fail guards precede first table mutation
+PASS Vfs.create_file validates held handle before mutation
+PASS Vfs.create_symlink fail guards precede first table mutation
+PASS Vfs.create_symlink validates held handle before mutation
+PASS Vfs.create_magic_link fail guards precede first table mutation
+PASS Vfs.create_magic_link validates held handle before mutation
+PASS Vfs.mount_dir fail guards precede first table mutation
+PASS Vfs.mount_dir validates held handle before mutation
+PASS Vfs.grant fail guards precede first table mutation
+PASS Vfs.grant validates held handle before mutation
+PASS Vfs.open_path fail guards precede first table mutation
+PASS Vfs.open_path validates held handle before mutation
+PASS Vfs.close_handle fail guards precede first table mutation
+PASS Vfs.close_handle validates held handle before mutation
+PASS workspace constant VFS_WORKSPACE_MIN_BYTES = 20480u64
+PASS workspace constant VFS_WORKSPACE_MAX_BYTES = 28672u64
+PASS workspace constant VFS_WORKSPACE_ALIGN = 16u64
+PASS workspace constant VFS_WORKSPACE_CONTROLS = 8u64
+PASS workspace constant VFS_RESERVATION_CAPACITY = 8u64
+PASS WorkspaceSpec.validate failure precedence deterministic and complete
+PASS workspace validates every control range overlap/alias
+PASS workspace validates overflow and reservation containment
+PASS reservation API ReservationLedger.empty present
+PASS reservation API ReservationLedger.overlaps present
+PASS reservation API ReservationLedger.reserve present
+PASS reservation API ReservationLedger.rollback_to present
+PASS reservation API WorkspaceSpec.validate_with_ledger present
+PASS ReservationLedger.reserve validates before append
+PASS ReservationLedger.rollback_to validates mark and clears discarded entries
+PASS validate_with_ledger preserves static precedence then checks ledger collision
+PASS reservation type ReservationError present
+PASS reservation type ReservationLedger present
+PASS adapted vfs array lengths/repeats are written-out numeric literals (issues=[])
+PASS adapted vfs avoids bare Some/None outside Option./dot-pattern forms
+PASS adapted vfs uses Blood mutable-let convention without `let mut`
+PASS guest vfs array lengths/repeats are written-out numeric literals (issues=[])
+PASS guest vfs avoids bare Some/None outside Option./dot-pattern forms
+PASS guest vfs uses Blood mutable-let convention without `let mut`
+PASS guest main array lengths/repeats are written-out numeric literals (issues=[])
+PASS guest main avoids bare Some/None outside Option./dot-pattern forms
+PASS guest main uses Blood mutable-let convention without `let mut`
+PASS guest package array lengths/repeats are written-out numeric literals (issues=[])
+PASS guest package avoids bare Some/None outside Option./dot-pattern forms
+PASS guest package uses Blood mutable-let convention without `let mut`
+PASS adapted vfs literal ReservationLedger array/repeat 8 matches runtime VFS_RESERVATION_CAPACITY=8
+PASS adapted vfs reservation reserve/rollback use mut borrows while overlaps/validate_with_ledger use read borrows
+PASS guest vfs literal ReservationLedger array/repeat 8 matches runtime VFS_RESERVATION_CAPACITY=8
+PASS guest vfs reservation reserve/rollback use mut borrows while overlaps/validate_with_ledger use read borrows
+PASS guest main literal ReservationLedger repeat 8 matches runtime capacity
+PASS phase_reservations snapshots post-collision count before rollback and preserves collision/rollback assertions (issues=[])
+PASS workspace control and ledger capacity literals tied to runtime constants (issues=[])
+PASS guest main.blood delimiters balanced
+PASS guest only audited intrinsics (['std.PhysRegion', 'std.Unsafe', 'std.phys_bytes_from_parts', 'std.phys_words_mut_at'])
+PASS guest excludes forbidden token 'Vec'
+PASS guest excludes forbidden token 'Box'
+PASS guest excludes forbidden token 'String'
+PASS guest excludes forbidden token 'Map'
+PASS guest excludes forbidden token 'Set'
+PASS guest excludes forbidden token 'malloc'
+PASS guest excludes forbidden token 'ffi'
+PASS guest excludes forbidden token 'extern'
+PASS guest excludes forbidden token 'libc'
+PASS guest excludes forbidden token 'asm'
+PASS guest has no host test syntax
+PASS guest uses single-level [vfs.Vfs] cells, no nested field-projection copy
+PASS guest lends direct Vfs slice from workspace header
+PASS guest initializes caller-owned Vfs via in-place init
+PASS guest never calls by-value Vfs.new
+PASS guest avoids by-value receiver method resolve_path(
+PASS guest avoids by-value receiver method audit(
+PASS guest avoids by-value receiver method counts(
+PASS guest avoids by-value receiver method handle_info(
+PASS guest avoids by-value receiver method config(
+PASS guest avoids by-value receiver method global_root(
+PASS guest calls borrowed/atomic operation resolve_path_in_place(
+PASS guest calls borrowed/atomic operation audit_in_place(
+PASS guest calls borrowed/atomic operation counts_in_place(
+PASS guest calls borrowed/atomic operation handle_info_in_place(
+PASS guest calls borrowed/atomic operation create_dir(
+PASS guest calls borrowed/atomic operation create_file(
+PASS guest calls borrowed/atomic operation create_symlink(
+PASS guest calls borrowed/atomic operation create_magic_link(
+PASS guest calls borrowed/atomic operation mount_dir(
+PASS guest calls borrowed/atomic operation grant(
+PASS guest calls borrowed/atomic operation close_handle(
+PASS guest calls borrowed/atomic operation open_path(
+PASS workspace constants above actual metadata window and exception stack
+PASS guest models exact derived QEMU multiboot metadata tail page
+PASS guest no longer aliases reserved bitmap/handoff slice headers
+PASS guest reserved_controls cover full payload window independent of image payloads
+PASS guest bootstraps workspace slice header via read-only handoff pair
+PASS workspace and reservation validation run before lending storage slice
+PASS guest exercises reservation token 'ReservationLedger.reserve('
+PASS guest exercises reservation token 'ReservationLedger.rollback_to('
+PASS guest exercises reservation token 'WorkspaceSpec.validate_with_ledger('
+PASS guest exercises reservation token 'ReservationError.Overlap'
+PASS guest exercises reservation token 'ReservationError.RollbackMismatch'
+PASS guest has unique contiguous 67 need() checks (got 67)
+PASS guest stack canary/pass bucket encoding preserved
+PASS guest package pure caps: [] with guest.vfs.main entry
+PASS fixture manifest hash workspace-cases.json
+PASS fixture manifest hash layout.json
+PASS fixture manifest hash failure-paths.json
+PASS workspace-cases controls equal actual v3 handoff ranges
+PASS fixtures agree on actual reserved controls
+PASS workspace-cases metadata controls equal derived QEMU metadata tail page
+PASS fixtures agree on metadata controls
+PASS all workspace fixture cases match independent model
+PASS workspace fixtures include actual boundary/guard/metadata cases
+PASS workspace fixture exercises guest full-payload-window gap
+PASS failure-path aliasing rule distinguishes v3 ranges from guest full payload window
+PASS workspace bounded and >= conservative Vfs upper bound
+PASS workspace moved above actual QEMU multiboot metadata window
+PASS workspace header/data disjoint and inside caller workspace
+PASS layout records actual QEMU multiboot metadata window and ledger reservation
+PASS layout records reservation ledger collision/rollback contract
+PASS layout guard pages equal actual v3 PT_STACK absent guards
+PASS disassembly limits reject whole-Vfs copies and bound frames
+PASS stack fixture records reconciled 16360 entry / 16368 RSP0 bases
+PASS runtime stack fixture reconciles 16360-8192=8168 with 8176 headroom
+PASS runtime status band 74..80 excludes all guest failure/safe-fault aliases
+PASS layout canary bounds/byte mirror guest canary source
+PASS static stack accounting reconciles 7744+8/16 and 8608 headroom
+PASS explicit 16360 minus 8192 arithmetic and coordinate reconciliation
+PASS failure-path fixture mirrors workspace validation precedence plus metadata alias
+PASS failure-path fixture records atomic reservation failures
+PASS failure-path fixture records reservation rollback contract
+PASS failure-path aliasing rules record actual v3/header/cell/metadata/ledger fixes
+PASS adaptation patch is exact deterministic diff from published source
+PASS geometry.py enforces fixed ELF32 phdr stride, per-image payload handoff, and identity map
+PASS fixture generator records this overlay's owning script
+PASS patch applies cleanly and reproduces adapted VFS exactly
+PASS runner contract marker 'BLOODOS_HEAVY_SERIAL'
+PASS runner contract marker 'BLOODOS_BUILD_JOBS'
+PASS runner contract marker 'TMPDIR="$TMP" TMP="$TMP" TEMP="$TMP"'
+PASS runner contract marker 'XDG_CACHE_HOME="$XDG"'
+PASS runner contract marker 'BLOOD_STD_STORE="$PATCHED_STD_STORE"'
+PASS runner contract marker 'sha256sum -c "$OVERLAY/source/published-vfs.sha256"'
+PASS runner contract marker 'sha256sum -c "$OVERLAY/source/v3-pins.sha256"'
+PASS runner contract marker 'check_warm_cache.py'
+PASS runner contract marker '--print-env'
+PASS runner contract marker 'refusing before staging'
+PASS runner contract marker 'CLANG_BIN='
+PASS runner contract marker 'scripts/write_provenance.py'
+PASS runner contract marker '--check'
+PASS runner contract marker 'scripts/check_prior_evidence.py'
+PASS runner contract marker 'scripts/stage.py'
+PASS runner contract marker '--stage-dir'
+PASS runner contract marker '--dev guest.vfs.main -o'
+PASS runner contract marker 'BLOOD_DEV_STANDALONE=freestanding'
+PASS runner contract marker 'check_disassembly.py'
+PASS runner contract marker 'check_emitted_wx.py'
+PASS runner contract marker 'QEMU emulator version 10.2.1'
+PASS runner contract marker 'guest64a'
+PASS runner contract marker 'guest64b'
+PASS runner contract marker 'guest96'
+PASS runner contract marker 'guest128'
+PASS runner contract marker 'check_evidence.py'
+PASS runner contract marker 'scripts/geometry.py'
+PASS runner contract marker 'inspect_generated=PASS'
+PASS runner contract marker 'trap cleanup_transient EXIT'
+PASS runner contract marker 'trap cleanup_transient EXIT'
+PASS runner contract marker 'staged emitter main differs from tracked owner'
+PASS runner contract marker 'emitter-source-sha256.txt'
+PASS runner contract marker 'test --engine vm'
+PASS runner contract marker 'components/vfs/vfs.blood'
+PASS runner contract marker 'fixtures/layout.json'
+PASS runner contract marker 'scripts/check_disassembly.py'
+PASS runner contract marker 'inspect_generated.py'
+PASS runner contract marker '--out "$RUN/evidence/results.json"'
+PASS runner contract marker '--pre-final'
+PASS runner contract marker 'check-evidence-final.log'
+PASS runner discovers checkout root dynamically and pins overlay location
+PASS runner avoids Git commands/metadata
+PASS runner isolates HOME/TMP under lane scratch
+PASS runner avoids external/private/cold token external tmp
+PASS runner avoids external/private/cold token external var tmp
+PASS runner avoids external/private/cold token home tilde
+PASS runner avoids external/private/cold token private subtree
+PASS runner avoids external/private/cold token sibling runtime lane
+PASS runner avoids external/private/cold token prior storage lane
+PASS runner avoids external/private/cold token cold provisioner
+PASS runner shell syntax bash -n passes
+PASS python scripts compile under lightweight syntax check
+PASS check_evidence marker 'actual v3 handoff reserved ranges'
+PASS check_evidence marker 'workspace overlaps v3 reserved range'
+PASS check_evidence marker 'workspace overlaps v3 absent guard'
+PASS check_evidence marker 'cyclic call edges skipped'
+PASS check_evidence marker 'report schema must be 2'
+PASS check_evidence marker 'stage order/set drift'
+PASS check_evidence marker 'missing v3/geometry pin entries'
+PASS check_evidence marker 'v3/input pin drift'
+PASS check_evidence marker 'artifact hash drift'
+PASS check_evidence marker 'input key set drift'
+PASS check_evidence marker 'staged source parity mismatch'
+PASS check_evidence marker 'missing staged input pin'
+PASS check_evidence marker 'stale staged input pin'
+PASS check_evidence marker 'fixtures/layout.json'
+PASS check_evidence marker 'direct bitmap writes'
+PASS check_evidence marker 'whole-Vfs-scale copy loop'
+PASS check_evidence marker 'published owner'
+PASS check_evidence marker 'disassembly report differs from independent ELF recomputation'
+PASS check_evidence marker 'pre-QEMU inspection differs from independent recomputation'
+PASS check_evidence marker 'W^X static log not PASS'
+PASS check_evidence marker 'exact success counters'
+PASS check_evidence marker 'canary bucket upper'
+PASS check_evidence marker 'frozen source anchor'
+PASS check_evidence marker '16360 - 8192 reconciliation'
+PASS check_evidence marker 'boot trampoline does not call main directly'
+PASS check_evidence marker 'boot trampoline calls payload entry stub instead of main'
+PASS check_evidence marker 'boot trampoline RSP0 drift'
+PASS check_evidence marker 'dynamic multiboot metadata window'
+PASS check_evidence marker 'reservation ledger'
+PASS check_evidence marker 'derive_actual_guest'
+PASS check_evidence marker 'actual guest QEMU multiboot metadata tail'
+PASS check_evidence marker 'derive_qemu'
+PASS check_evidence marker 'validate_inspection_output'
+PASS check_evidence marker 'malformed pre-QEMU inspection'
+PASS check_evidence marker 'pre-QEMU inspection not pass'
+PASS check_evidence marker 'check-evidence.log'
+PASS check_evidence marker 'guest ELF fixed handoff reserved ranges differ'
+PASS check_evidence marker 'inspection static headroom differs from actual candidate stack accounting'
+PASS check_evidence marker 'inspection conservative headroom below layout minimum'
+PASS check_evidence marker 'guest_failure_codes'
+PASS check_evidence marker 'cannot be accepted'
+PASS check_evidence marker 'ambiguous guest status 67'
+PASS check_evidence marker 'payload ranges must cover full payload window'
+PASS check_evidence marker 'local emitter relaxation patch unexpectedly present'
+PASS check_evidence marker 'emitter build source hashes differ from tracked owner'
+PASS check_evidence marker 'raw non-instruction 0f05 bytes present despite strict emitter raw scan'
+PASS check_evidence marker 'emitter_strict_raw_scan'
+PASS check_evidence marker 'verify_live_input_pins'
+PASS check_evidence marker 'pinned live input drift'
+PASS check_evidence marker 'heavy_gate_pin_record'
+PASS check_evidence marker 'result["heavy_gate_pin"]'
+PASS check_evidence marker 'result["pinned_live_inputs_verified"]'
+PASS check_evidence marker 'QEMU emulator version 10\\.2\\.1(?:'
+PASS inspect_generated marker 'direct_bitmap_writes'
+PASS inspect_generated marker 'whole_vfs'
+PASS inspect_generated marker 'reachable copy loop'
+PASS inspect_generated marker 'workspace overlaps v3 reserved'
+PASS inspect_generated marker 'workspace overlaps guard'
+PASS inspect_generated marker 'static_entry_footprint_bytes'
+PASS inspect_generated marker 'explicit_usable_minus_rsp0_bucket_bytes'
+PASS inspect_generated marker 'v3_stack_usable_entry_bytes'
+PASS inspect_generated marker 'geometry.validate_image_layout'
+PASS inspect_generated marker 'Never leave a stale PASS output'
+PASS inspect_generated marker 'do not cover full payload window'
+PASS inspect_generated avoids stale per-lane reference key
+PASS disassembly checker marker 'decoded syscall'
+PASS disassembly checker marker 'copy_loops'
+PASS disassembly checker marker 'analyze_frame'
+PASS disassembly checker marker 'parse_probe_at'
+PASS disassembly checker marker 'unresolved indirect transfer'
+PASS disassembly checker marker 'string-copy instruction'
+PASS disassembly checker marker 'reachable_stack_sum_upper_bound_bytes'
+PASS disassembly checker marker 'whole-Vfs copy loop'
+PASS disassembly parser extracts simple frame size
+PASS disassembly parser sums probed 4 KiB loop + remainder frame
+PASS disassembly parser detects constant-count qword copy loop
+PASS boot trampoline parser decodes direct main call
+PASS direct main trampoline accepted
+PASS entry-stub trampoline rejected as not direct main
+SCOPE lightweight static source/fixture/patch/runner audit only; no compile/build/QEMU
+PASS static checks
+== unittests rc=0 ==
+test_actual_image_bounds_and_workspace_reservation_invariants (test_geometry_integration.GeometryIntegrationTests.test_actual_image_bounds_and_workspace_reservation_invariants) ... ok
+test_changed_image_extent_and_malformed_elf_fail_closed (test_geometry_integration.GeometryIntegrationTests.test_changed_image_extent_and_malformed_elf_fail_closed) ... ok
+test_earliest_failures_and_frozen_boundary_preserved (test_geometry_integration.GeometryIntegrationTests.test_earliest_failures_and_frozen_boundary_preserved) ... ok
+test_missing_or_stale_geometry_pins_fail_closed (test_geometry_integration.GeometryIntegrationTests.test_missing_or_stale_geometry_pins_fail_closed) ... ok
+test_stage_markers_and_malformed_inspection_output_rejected (test_geometry_integration.GeometryIntegrationTests.test_stage_markers_and_malformed_inspection_output_rejected) ... ok
+test_checker_stack_direct_main_and_negative_coverage (test_merge_regressions.MergeRegressionTests.test_checker_stack_direct_main_and_negative_coverage) ... ok
+test_historical_evidence_frozen_and_modified_guest_rejected (test_merge_regressions.MergeRegressionTests.test_historical_evidence_frozen_and_modified_guest_rejected) ... ok
+test_manifest_provenance_and_frozen_anchors (test_merge_regressions.MergeRegressionTests.test_manifest_provenance_and_frozen_anchors) ... ok
+test_reservation_and_loader_geometry_integrated (test_merge_regressions.MergeRegressionTests.test_reservation_and_loader_geometry_integrated) ... ok
+test_staging_containment_and_hygiene (test_merge_regressions.MergeRegressionTests.test_staging_containment_and_hygiene) ... ok
+test_boot_trampoline_direct_main_vs_entry_stub (test_overlay.OverlayTests.test_boot_trampoline_direct_main_vs_entry_stub) ... ok
+test_clean_staging_parity_and_tamper_refusal (test_overlay.OverlayTests.test_clean_staging_parity_and_tamper_refusal) ... ok
+test_historical_results_cannot_certify_modified_guest (test_overlay.OverlayTests.test_historical_results_cannot_certify_modified_guest) ... ok
+test_layout_copy_bitmap_guard_negative_fixtures (test_overlay.OverlayTests.test_layout_copy_bitmap_guard_negative_fixtures) ... ok
+test_negative_layout_and_evidence_tamper (test_overlay.OverlayTests.test_negative_layout_and_evidence_tamper) ... ok
+test_portable_containment_provenance_warm_invariants (test_overlay.OverlayTests.test_portable_containment_provenance_warm_invariants) ... ok
+test_prior_evidence_sanitized_and_anchored (test_overlay.OverlayTests.test_prior_evidence_sanitized_and_anchored) ... ok
+test_public_hygiene_pins_provenance_manifests (test_overlay.OverlayTests.test_public_hygiene_pins_provenance_manifests) ... ok
+test_stack_reconciliation_and_checker_tamper_helpers (test_overlay.OverlayTests.test_stack_reconciliation_and_checker_tamper_helpers) ... ok
+test_warm_only_refusal_readonly (test_overlay.OverlayTests.test_warm_only_refusal_readonly) ... ok
+test_adapted_source_array_lengths_literal_and_capacity_match (test_ready_resume_regressions.ReadyResumeTests.test_adapted_source_array_lengths_literal_and_capacity_match) ... ok
+test_docs_copy_and_status_claims_reconciled (test_ready_resume_regressions.ReadyResumeTests.test_docs_copy_and_status_claims_reconciled) ... ok
+test_evidence_binds_live_gate_pin_and_rejects_drift (test_ready_resume_regressions.ReadyResumeTests.test_evidence_binds_live_gate_pin_and_rejects_drift) ... ok
+test_exact_qemu_exit_token_handling (test_ready_resume_regressions.ReadyResumeTests.test_exact_qemu_exit_token_handling) ... ok
+test_guest_handoff_payload_ranges_are_payload_specific (test_ready_resume_regressions.ReadyResumeTests.test_guest_handoff_payload_ranges_are_payload_specific) ... ok
+test_historical_evidence_symlink_dir_and_nonregular_rejected (test_ready_resume_regressions.ReadyResumeTests.test_historical_evidence_symlink_dir_and_nonregular_rejected) ... ok
+test_historical_evidence_tamper_cannot_be_reblessed (test_ready_resume_regressions.ReadyResumeTests.test_historical_evidence_tamper_cannot_be_reblessed) ... ok
+test_image_specific_metadata_placement_derives_per_elf (test_ready_resume_regressions.ReadyResumeTests.test_image_specific_metadata_placement_derives_per_elf) ... ok
+test_inspection_static_headroom_derives_from_actual_upper (test_ready_resume_regressions.ReadyResumeTests.test_inspection_static_headroom_derives_from_actual_upper) ... ok
+test_phase_reservations_order_preserves_collision_and_rollback_assertions (test_ready_resume_regressions.ReadyResumeTests.test_phase_reservations_order_preserves_collision_and_rollback_assertions) ... ok
+test_qemu_status_below_worst_bucket_accepted_with_headroom (test_ready_resume_regressions.ReadyResumeTests.test_qemu_status_below_worst_bucket_accepted_with_headroom) ... ok
+test_runner_inert_refusals_leave_no_scratch_or_symlink_writes (test_ready_resume_regressions.ReadyResumeTests.test_runner_inert_refusals_leave_no_scratch_or_symlink_writes) ... ok
+test_shifted_elf_paddr_mismatch_and_tampered_handoff_fail_closed (test_ready_resume_regressions.ReadyResumeTests.test_shifted_elf_paddr_mismatch_and_tampered_handoff_fail_closed) ... ok
+test_staging_rejects_non_regular_entry (test_ready_resume_regressions.ReadyResumeTests.test_staging_rejects_non_regular_entry) ... ok
+test_subprocess_environment_inheritance_and_replacement (test_ready_resume_regressions.ReadyResumeTests.test_subprocess_environment_inheritance_and_replacement) ... ok
+test_warm_cache_inputs_reject_path_symlinks_and_wrong_lld (test_ready_resume_regressions.ReadyResumeTests.test_warm_cache_inputs_reject_path_symlinks_and_wrong_lld) ... ok
+test_warm_cache_rejects_internal_symlink_components_readonly (test_ready_resume_regressions.ReadyResumeTests.test_warm_cache_rejects_internal_symlink_components_readonly) ... ok
+test_workspace_control_and_ledger_capacity_literals_and_guards (test_ready_resume_regressions.ReadyResumeTests.test_workspace_control_and_ledger_capacity_literals_and_guards) ... ok
+test_workspace_fixture_and_failure_paths_model_payload_window_gap (test_ready_resume_regressions.ReadyResumeTests.test_workspace_fixture_and_failure_paths_model_payload_window_gap) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in <elapsed>s
+
+OK
+== bash-syntax rc=0 ==
+
+run_all_rc=0
+stopped_at=none
+scope=lightweight host-side static/model/tamper/staging/prior-evidence checks only; no Blood compiler/build/QEMU/scope/Git/delegation
+prior_run=recorded-sanitized attempt-20 own self-run; fresh gated reproduction and independent review/publication pending; preserved v3/v2 pins untouched

@@ -1,0 +1,248 @@
+{
+  "schema": 1,
+  "lane": "vfs-guest-v1",
+  "generator": "boot/vfs-guest-v1/scripts/gen_fixtures.py",
+  "v3_pins": {
+    "boot_expected_sha256sums": "321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790",
+    "boot_image_sha256": "bd5be4d7888dc06d13a9ee994e9e6b7d8874f5bdc48e47e38d82fcaf73190988",
+    "kernel_payload_sha256": "67550f54014bd9b912189f5d5e02e71f7fc4b770f88b7f0af40bbd8917ba99a6",
+    "toolchain_patch_sha256": "c2db3cd77746466da1dc0cbc3ac61bc13a0b77f99e3a80c8f4c6eb1a73c3e8e0"
+  },
+  "metadata_geometry": {
+    "derivation": "QEMU 10.2.1 load_elf p_paddr/effective p_memsz + load_multiboot; option ROM final page-aligned FW_CFG_KERNEL_SIZE tail",
+    "pinned_v3_elf_low": "0x100000",
+    "pinned_v3_elf_high": "0x2014000",
+    "metadata_start": "0x2014000",
+    "metadata_tail_page": [
+      "0x2014000",
+      "0x2015000"
+    ],
+    "filename_len_4089_pages": 1,
+    "filename_len_4090_pages": 2
+  },
+  "stack": {
+    "low": "0x02001000",
+    "rsp0": "0x02004ff0",
+    "entry_rsp": "0x02004fe8",
+    "top_rsp": "0x02004ff0",
+    "rsp0_span_bytes": 16368,
+    "usable_entry_bytes": 16360,
+    "entry_to_rsp0_bytes": 8,
+    "available_bytes": 16360,
+    "fixed_entry_root_overhead_bytes": 8,
+    "fixed_stack_top_extra_bytes": 8,
+    "guard_below": [
+      "0x02000000",
+      "0x02001000"
+    ],
+    "pages": 4
+  },
+  "canary": {
+    "low": "0x2001000",
+    "top": "0x2004ff0",
+    "end": "0x2004800",
+    "bytes": 14336,
+    "byte": 165
+  },
+  "workspace": {
+    "base": "0x2020000",
+    "end": "0x2027000",
+    "bytes": 28672,
+    "alignment": 16,
+    "min_reserved_vfs_bytes": 20480,
+    "conservative_vfs_upper_bound_bytes": 19872,
+    "headroom_min_bytes": 8800,
+    "slice_header": {
+      "addr": "0x2020000",
+      "bytes": 16,
+      "overlaps_workspace_data": true,
+      "overlaps_vfs_cell_data": false,
+      "cell_base": "0x2020100",
+      "note": "workspace-base 16-byte mutable slice header written via audited raw physical byte view; Vfs cell starts +0x100, disjoint from header; no reserved bitmap/handoff page alias"
+    },
+    "cell_base": "0x2020100",
+    "cell_span_bytes": 28416,
+    "pt_stack_entries": "32..38",
+    "metadata_window_disjoint": true
+  },
+  "metadata_window": {
+    "start": "0x2014000",
+    "end": "0x2015000",
+    "note": "actual QEMU multiboot metadata tail page (derived from pinned v3 ELF PT_LOAD geometry)",
+    "statically_reserved_by_v3": false,
+    "reserved_by_ledger": true
+  },
+  "reservation_ledger": {
+    "capacity": 8,
+    "static_controls": 8,
+    "metadata_controls": 1,
+    "workspace_reserved": true,
+    "collision_error": "Overlap",
+    "rollback_error": "RollbackMismatch",
+    "workspace_collision_error": "OverlapsReserved"
+  },
+  "guard_pages": [
+    {
+      "start": "0x02000000",
+      "end": "0x02001000",
+      "note": "normal stack absent guard"
+    },
+    {
+      "start": "0x0200F000",
+      "end": "0x02010000",
+      "note": "exception absent guard"
+    }
+  ],
+  "reserved_controls": [
+    {
+      "start": "0x100000",
+      "end": "0x103000",
+      "note": "boot RX/RW/RX 3-page segment"
+    },
+    {
+      "start": "0x1000000",
+      "end": "0x1007000",
+      "note": "page-table pages"
+    },
+    {
+      "start": "0x2000000",
+      "end": "0x2005000",
+      "note": "normal absent guard + 4-page stack"
+    },
+    {
+      "start": "0x2005000",
+      "end": "0x2006000",
+      "note": "handoff page"
+    },
+    {
+      "start": "0x2006000",
+      "end": "0x2008000",
+      "note": "2-page bitmap backing"
+    },
+    {
+      "start": "0x200f000",
+      "end": "0x2014000",
+      "note": "exception absent guard + IST1 stack"
+    },
+    {
+      "start": "0x400000",
+      "end": "0x4012f0",
+      "note": "positive payload R segment"
+    },
+    {
+      "start": "0x402000",
+      "end": "0x415d09",
+      "note": "positive payload RX segment"
+    }
+  ],
+  "metadata_controls": [
+    {
+      "start": "0x2014000",
+      "end": "0x2015000",
+      "note": "actual QEMU multiboot metadata tail page (derived from pinned v3 ELF PT_LOAD geometry)"
+    }
+  ],
+  "actual_v3_reserved_source": "pinned boot/out/v3/boot-image.elf handoff page [0x2005000,0x2006000)+0x40 table; derived QEMU 10.2.1 metadata tail (stale v2 example in boot/MEMORY-HANDOFF.md:39 is not live placement)",
+  "runtime_stack_bucket": {
+    "encoding": "64 + ceil(used_bytes / 512)",
+    "coordinate": "rsp0",
+    "canary_min_status": 68,
+    "guest_failure_max_status": 67,
+    "guest_failure_codes": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60,
+      61,
+      62,
+      63,
+      64,
+      65,
+      66,
+      67
+    ],
+    "fault_alias_statuses": [
+      64,
+      65,
+      66,
+      67,
+      68,
+      69,
+      70,
+      72,
+      73
+    ],
+    "fault_alias_max_status": 73,
+    "alias_free_min_status": 74,
+    "min_status": 74,
+    "max_status": 80,
+    "max_used_bytes": 8192,
+    "headroom_min_bytes": 8176,
+    "explicit_usable_minus_rsp0_bucket_upper_bytes": 8168,
+    "entry_coordinate_bucket_upper_bytes": 8184,
+    "basis_delta_bytes": 8
+  },
+  "disassembly_limits": {
+    "max_reachable_frame_bytes": 4096,
+    "max_reachable_stack_sum_bytes": 8192,
+    "max_copy_loop_bytes": 4096,
+    "whole_vfs_copy_min_bytes": 17856,
+    "require_zero_decoded_syscalls": true
+  }
+}

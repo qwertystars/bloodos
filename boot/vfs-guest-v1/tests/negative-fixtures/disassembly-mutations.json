@@ -1,0 +1,132 @@
+{
+  "schema": 1,
+  "target": "evidence/prior-attempt-20/disassembly.json -> check_evidence.validate_disassembly",
+  "mutations": [
+    {
+      "id": "decoded_syscall_present",
+      "op": "set",
+      "path": [
+        "decoded_syscall_instructions"
+      ],
+      "value": 1,
+      "expected_error": "decoded syscall instruction count nonzero"
+    },
+    {
+      "id": "whole_vfs_scale_copy_reachable",
+      "op": "append_copy_loop",
+      "bytes": 17856,
+      "expected_error": "copy loop"
+    },
+    {
+      "id": "copy_loop_over_limit",
+      "op": "append_copy_loop",
+      "bytes": 4097,
+      "expected_error": "copy loop"
+    },
+    {
+      "id": "reachable_frame_over_limit",
+      "op": "bump_frame",
+      "function": "0x403100",
+      "delta": 4097,
+      "expected_error": "frame"
+    },
+    {
+      "id": "reachable_stack_upper_over_limit",
+      "op": "bump_frame",
+      "function": "0x415570",
+      "delta": 800,
+      "expected_error": "stack upper bound"
+    },
+    {
+      "id": "cyclic_call_edges_skipped",
+      "op": "set",
+      "path": [
+        "cyclic_call_edges_skipped"
+      ],
+      "value": true,
+      "expected_error": "cyclic call edges skipped"
+    },
+    {
+      "id": "string_copy_hazard",
+      "op": "set",
+      "path": [
+        "string_copy_hazards"
+      ],
+      "value": [
+        {
+          "at": "0x0",
+          "asm": "rep movsb"
+        }
+      ],
+      "expected_error": "string copy hazards present"
+    },
+    {
+      "id": "unresolved_indirect_call",
+      "op": "set",
+      "path": [
+        "unresolved_indirect_calls"
+      ],
+      "value": [
+        "0x0"
+      ],
+      "expected_error": "unresolved indirect calls present"
+    },
+    {
+      "id": "schema_drift",
+      "op": "set",
+      "path": [
+        "schema"
+      ],
+      "value": 1,
+      "expected_error": "report schema must be 2"
+    },
+    {
+      "id": "limits_drift",
+      "op": "set",
+      "path": [
+        "limits",
+        "max_copy_loop_bytes"
+      ],
+      "value": 8192,
+      "expected_error": "disassembly limits drift"
+    },
+    {
+      "id": "frame_detail_sum_mismatch",
+      "op": "set",
+      "path": [
+        "frame_details",
+        "0x415570",
+        "frame_bytes"
+      ],
+      "value": 145,
+      "expected_error": "frame detail sum mismatch"
+    },
+    {
+      "id": "reachable_frame_count_mismatch",
+      "op": "set",
+      "path": [
+        "reachable_function_count"
+      ],
+      "value": 82,
+      "expected_error": "reachable function"
+    },
+    {
+      "id": "max_frame_arithmetic_mismatch",
+      "op": "set",
+      "path": [
+        "max_frame_bytes"
+      ],
+      "value": 2257,
+      "expected_error": "max_frame_bytes not max"
+    }
+  ],
+  "valid_control_anchors": {
+    "function_count": 95,
+    "reachable_function_count": 81,
+    "max_frame_bytes": 2256,
+    "max_reachable_frame_bytes": 2256,
+    "reachable_stack_sum_upper_bound_bytes": 7744,
+    "max_reachable_copy_loop_bytes": 1024,
+    "decoded_syscall_instructions": 0
+  }
+}

@@ -1,0 +1,170 @@
+{
+  "schema": 1,
+  "lane": "vfs-guest-v1",
+  "generator": "boot/vfs-guest-v1/scripts/gen_fixtures.py",
+  "workspace_validation_before_access": true,
+  "workspace_failures": [
+    {
+      "case": "zero_bytes",
+      "error": "ZeroRange",
+      "mutation": "none"
+    },
+    {
+      "case": "invalid_reservation",
+      "error": "InvalidReservation",
+      "mutation": "none"
+    },
+    {
+      "case": "bad_alignment",
+      "error": "InvalidAlignment",
+      "mutation": "none"
+    },
+    {
+      "case": "unaligned_base",
+      "error": "UnalignedBase",
+      "mutation": "none"
+    },
+    {
+      "case": "too_small",
+      "error": "TooSmall",
+      "mutation": "none"
+    },
+    {
+      "case": "too_large",
+      "error": "TooLarge",
+      "mutation": "none"
+    },
+    {
+      "case": "overflow",
+      "error": "Overflow",
+      "mutation": "none"
+    },
+    {
+      "case": "outside_reservation",
+      "error": "OutsideReservation",
+      "mutation": "none"
+    },
+    {
+      "case": "invalid_control",
+      "error": "InvalidReservedRange",
+      "mutation": "none"
+    },
+    {
+      "case": "overlap_or_alias_control",
+      "error": "OverlapsReserved",
+      "mutation": "none"
+    },
+    {
+      "case": "metadata_window_alias",
+      "error": "OverlapsReserved",
+      "mutation": "none"
+    }
+  ],
+  "reservation_failures": [
+    {
+      "case": "invalid_range",
+      "error": "InvalidRange",
+      "preserves_ledger": true
+    },
+    {
+      "case": "overlap_metadata",
+      "error": "Overlap",
+      "preserves_ledger": true
+    },
+    {
+      "case": "overlap_static_control",
+      "error": "Overlap",
+      "preserves_ledger": true
+    },
+    {
+      "case": "capacity_exhausted",
+      "error": "Capacity",
+      "preserves_ledger": true
+    },
+    {
+      "case": "rollback_mismatch",
+      "error": "RollbackMismatch",
+      "preserves_ledger": true
+    }
+  ],
+  "reservation_rollback": {
+    "mark_restores_count": true,
+    "clears_discarded_entries": true,
+    "failed_reserve_leaves_ledger_unchanged": true,
+    "workspace_reserve_rollback_re_reserve": true
+  },
+  "init_in_place_failures": [
+    {
+      "condition": "owner == 0",
+      "error": "InvalidPrincipal",
+      "preserves_counts": true,
+      "preserves_audit": true,
+      "code": 60
+    },
+    {
+      "condition": "invalid config limits",
+      "error": "InvalidConfig",
+      "preserves_counts": true,
+      "preserves_audit": true,
+      "code": 59
+    }
+  ],
+  "init_in_place_preflight_order": [
+    "validate owner != 0",
+    "validate config bounds before mutation",
+    "clear fixed tables in bounded loops",
+    "install root mount/node/handle and counts 1/1/1"
+  ],
+  "operation_atomicity": {
+    "mutating_ops": [
+      "create_dir",
+      "create_file",
+      "create_symlink",
+      "create_magic_link",
+      "mount_dir",
+      "grant",
+      "close_handle",
+      "open_path",
+      "init_in_place"
+    ],
+    "preflight_before_first_mutation": true,
+    "failed_operation_preserves_counts": true,
+    "guard_errors": [
+      "StaleHandle",
+      "RevokedHandle",
+      "WrongHolder",
+      "RightMissing",
+      "InvalidPrincipal",
+      "InvalidRights",
+      "RightsEscalation",
+      "InvalidName",
+      "NameTooLong",
+      "InvalidSymlink",
+      "InvalidPath",
+      "PathTooLong",
+      "AlreadyExists",
+      "NodeLimit",
+      "HandleLimit",
+      "MountLimit",
+      "GenerationExhausted",
+      "InvalidConfig"
+    ],
+    "read_only_ops_never_mutate": [
+      "counts_in_place",
+      "config_in_place",
+      "global_root_in_place",
+      "resolve_path_in_place",
+      "handle_info_in_place",
+      "audit_in_place"
+    ]
+  },
+  "aliasing_rules": [
+    "workspace span rejected if overlapping actual v3 boot/tables/guard+stack/handoff/bitmap/exception guard+IST ranges; guest source reserves the full payload window [0x400000,0x600000) via two static halves while each image's handoff payload PT_LOAD tail is validated per image",
+    "actual absent normal guard 0x02000000 and exception guard 0x0200f000 are excluded inside their reserved ranges; new workspace [0x02020000,0x02027000) lies above the derived metadata tail page [0x02014000,0x02015000)",
+    "actual dynamic multiboot metadata tail page [0x02014000,0x02015000) is derived per ELF image from QEMU 10.2.1 load_multiboot placement (elf_low + TARGET_PAGE_ALIGN(elf_high - elf_low); option ROM copies final page-aligned FW_CFG_KERNEL_SIZE tail); the stale v2 example [0x02008000,0x0200f000) is free in v3; the reservation ledger reserves the derived tail page before workspace validation and rejects the actual metadata alias",
+    "workspace-base 16-byte slice header and Vfs cell data (+0x100) are both inside caller workspace and disjoint; reserved bitmap/handoff pages are never used as slice-header aliases",
+    "canary and Vfs sequential slice views share the workspace header address, never concurrently aliased",
+    "single-level cells: [vfs.Vfs] direct slice storage avoids nested GuestCell field-projection copy lowering; Vfs values are borrowed in place, never copied by value",
+    "reservation ledger reserve/rollback validate before mutation; failed collision/capacity/rollback leaves count and entries unchanged"
+  ]
+}
