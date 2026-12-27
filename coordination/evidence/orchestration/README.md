@@ -193,21 +193,31 @@ or silently skipped.
   The generator records exact per-input and combined hashes for all configured
   preserve paths, published Git head/subject, immutable snapshot tree identity,
   and current config/orchestrator hashes. The latest refresh was generated from
-  a clean isolated public snapshot at published head `ac7c1d8` (`Publish verified
-  clock-samples public candidate`) with pinned hydration debs only, including
-  `components/pipe`, `PROJECT.md`, and `components/ipc/ipc.blood` via the
-  `pipe-model` closure, tracked decoder/vm/task/serial/journal lanes, the
-  published static/stage-only map-guest-v1 overlay, the contract-provider-
-  candidate package, the bounded-storage package under `verification/sessions/`,
-  and the published `verification/scheduler/clock-samples/` package under the
-  existing `verification/scheduler` preserve path (no preserve-path widening),
-  excluding unrelated untracked overlays, generated `__pycache__/`, and runner
-  logs; the tracked published head/identity metadata is recorded in
-  `input-profiles.json`. The refresh updates the existing
-  `verification/scheduler` content/mode hashes, `orchestrator_sha256`,
-  published head/subject, and combined hashes; other per-path inputs remain
-  unchanged. Later published verification/boot/stack-analysis/ adds no orchestration suite and is outside all preserve paths, so it is absent from
-  both profiles and requires no profile refresh. Published components/fdtable/
+  a clean isolated public snapshot at published head `2a77870` (`Separate
+  current gate pin from archived map-guest evidence`) with pinned hydration
+  debs only, including `components/pipe`, `PROJECT.md`, and
+  `components/ipc/ipc.blood` via the `pipe-model` closure, tracked
+  decoder/vm/task/serial/journal lanes, the published map-guest-v1 overlay with
+  archived gated own-check evidence and dated current-vs-archived gate-pin
+  separation, the contract-provider-candidate package, the bounded-storage
+  package under `verification/sessions/`, and the published
+  `verification/scheduler/clock-samples/` package under the existing
+  `verification/scheduler` preserve path (no preserve-path widening), excluding
+  unrelated untracked overlays, generated `__pycache__/`, and runner logs; the
+  tracked published head/identity metadata is recorded in
+  `input-profiles.json`. The refresh updates the existing `boot` and
+  `boot/map-guest-v1` content hashes, published head/subject, and combined
+  input hashes; all mode hashes, `orchestrator_sha256`,
+  `verification/scheduler`/clock-samples, and other per-path inputs remain
+  unchanged. The map-guest gate-pin separation keeps the current
+  `coordination/scripts/heavy_job.py` pin
+  `239ddf593ab035801ef5a55b38eaa0dc67d8bd9315127b19cadaee1565f78ecc`
+  distinct from the archived tested hash
+  `12e3e17f7ede0911fa9383b73b9646cc19874f1a7bf116f1f19fc42e0cc97f9a`
+  preserved byte-for-byte in `evidence/runtime/input-sha256.txt`/results, with
+  no QEMU/runtime rerun claimed. Later published verification/boot/stack-analysis/ adds no orchestration suite
+  and is outside all preserve paths, so it is absent from both profiles and
+  requires no profile refresh. Published components/fdtable/
   is likewise outside all preserve paths, adds no suite, and is absent from
   both profiles with no profile refresh required. Staged/committed
   clean-export parity
@@ -542,7 +552,7 @@ after any later serial/VM integration):
    Heavy gated suites remain deferred until explicitly authorized under
    `coordination/scripts/heavy_job.py`.
 
-## Map-guest opt-in suite, static/stage-only limits, and future runtime refresh
+## Map-guest opt-in suite, archived gated own-check limits, and gate-pin separation
 
 `map-guest-v1` is an explicit opt-in (`default_enabled: false`) isolated suite
 for the additive early-map overlay at `boot/map-guest-v1/` over the frozen boot
@@ -566,21 +576,27 @@ cache view to runner scratch, sanitizes logs/provision stderr, and refuses
 nested heavy markers (exit 77) before the warm probe. The suite was not run in
 this lightweight pass.
 
-**Stage-only limitation and future runtime refresh.** Published
-`boot/map-guest-v1/` evidence is lightweight static/oracle/stage-only
-(`status=lightweight-static-only-runtime-pending`, `runtime.state=pending`,
-20 QEMU fixtures unexecuted, one offline-only case,
+**Archived gated evidence, gate-pin separation, and future runtime refresh.**
+Published `boot/map-guest-v1/` evidence is archived sanitized own-check gated
+warm QEMU 10.2.1/SeaBIOS/isa-debug-exit emulator output plus independent
+static/runtime artifact review
+(`status=lightweight-static-plus-gated-own-check-runtime-evidence`,
+`runtime.state=gated-own-check-evidence-recorded`, one offline-only case,
 `artifacts_published=false`, no `boot/out/map-guest-v1/` namespace or
-`boot/expected-sha256sums.map-guest-v1` pin file). A future authorized gated
-run may produce own-check QEMU fixture evidence under runner scratch
-(`evidence/results.json`, logs, candidate artifact hashes) only through
-`coordination/scripts/heavy_job.py`; do not claim runtime, artifact publication,
-independent review, booted-OS, hardware, security, performance, or release
-results from static/stage checks. After an actual runtime pass, sanitize and
-publish evidence only from runner-owned outputs, regenerate overlay manifests
-with `boot/map-guest-v1/scripts/generate_manifests.py --write` if the overlay
-changes, and publish the separate artifact namespace/pins only through the
-boot owner after independent review. Then regenerate
+`boot/expected-sha256sums.map-guest-v1` pin file). Following commit `83c2dc5`
+hardening current `coordination/scripts/heavy_job.py` to
+`239ddf593ab035801ef5a55b38eaa0dc67d8bd9315127b19cadaee1565f78ecc`,
+published head `2a77870` records the dated 2026-12-27 gate-pin separation:
+current checks pin the current gate hash, while archived
+`evidence/runtime/input-sha256.txt`/`results.json` retain the historical tested
+gate hash `12e3e17f7ede0911fa9383b73b9646cc19874f1a7bf116f1f19fc42e0cc97f9a`
+byte-for-byte and all other archived tested inputs still match published bytes;
+the pin-separation correction performed no QEMU or runtime rerun. A future
+authorized gated rerun remains deferred to `coordination/scripts/heavy_job.py`
+with independent review/publication decisions; do not claim hardware/booted-OS/
+security/performance/release evidence or artifact publication from this
+overlay. If the overlay changes, regenerate overlay manifests with
+`boot/map-guest-v1/scripts/generate_manifests.py --write` and regenerate
 `input-profiles.json` from a fresh isolated clean hydrated tree containing the
 final published commit and intended overlay (pinned `.deb` payloads copied only
 for the hydrated matrix; public candidate deb-free), using
