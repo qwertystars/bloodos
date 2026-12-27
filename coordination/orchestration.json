@@ -1202,6 +1202,65 @@
       "scope": "serial_driver_logic_model_only_not_port_io_qemu_guest_hardware_or_verified_serial_suite"
     },
     {
+      "id": "pipe-model",
+      "title": "Bounded no-heap Blood byte pipe prototype (isolated component harness; warm host evidence, independent review pending; no kernel/blocking/QEMU claim)",
+      "kind": "isolated_copy_commands",
+      "default_enabled": false,
+      "copies": [
+        "components/pipe",
+        "PROJECT.md",
+        "components/ipc/ipc.blood"
+      ],
+      "preserve_paths": [
+        "components/pipe",
+        "PROJECT.md",
+        "components/ipc/ipc.blood"
+      ],
+      "workdir": "{repo}/components/pipe",
+      "required_prerequisites": [
+        "tool:bash",
+        "tool:python3",
+        "blood",
+        "tool:file",
+        "tool:readelf",
+        "tool:ldd",
+        "tool:strings",
+        "tool:sha256sum",
+        "tool:timeout",
+        "tool:grep",
+        "tool:cp",
+        "tool:mkdir",
+        "tool:chmod",
+        "tool:rm",
+        "tool:realpath"
+      ],
+      "optional_prerequisites": [
+        "llvm-bin"
+      ],
+      "timeout_s": 180,
+      "env": {
+        "BLOOD": "{blood}",
+        "BLOODOS_TOOLCHAIN": "{toolchain}",
+        "BLOODOS_PIPE_WORK": "{suite_root}/pipe-work",
+        "BLOODOS_PIPE_CACHE": "{suite_root}/pipe-cache",
+        "BLOOD_CACHE_DIR": "{cache}",
+        "BLOOD_PKG_CACHE": "{pkgcache}"
+      },
+      "prepend_path": [
+        "{llvm_bin}"
+      ],
+      "steps": [
+        {
+          "name": "component-test-sh",
+          "argv": [
+            "bash",
+            "./test.sh"
+          ]
+        }
+      ],
+      "scope": "byte_pipe_model_only_warm_host_evidence_no_kernel_blocking_concurrency_qemu_or_release_claim"
+    },
+    {
       "id": "evaluation-v3-current-source",
       "title": "Explicit warm v3 tracked-source evaluation under heavy gate (distinct from v2 archive; synthetic fixtures; cold pending)",
       "kind": "isolated_copy_commands",

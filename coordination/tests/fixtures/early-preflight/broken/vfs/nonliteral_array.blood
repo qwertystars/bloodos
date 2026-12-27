@@ -1,0 +1,12 @@
+// Minimal preserved-shape fixture from the VFS attempt-2 host_check failure.
+pub struct ReservationLedger {
+    pub ranges: [ReservedRange; VFS_RESERVATION_CAPACITY],
+}
+fn empty() -> ReservationLedger {
+    ReservationLedger {
+        ranges: [ReservedRange { start: 0u64, end: 0u64 }; VFS_RESERVATION_CAPACITY],
+    }
+}
+fn guest() -> [vfs.ReservedRange; 8] {
+    [vfs.ReservedRange { start: 0u64, end: 0u64 }; vfs.VFS_RESERVATION_CAPACITY]
+}

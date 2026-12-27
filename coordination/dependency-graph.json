@@ -517,7 +517,7 @@
       "title": "Actual session ownership/capability policy model (native Blood prototype)",
       "kind": "artifact",
       "state": "actual",
-      "summary": "Actual deterministic Blood Realm policy model. Independent REPORT.md recorded Defect 1 (failed display start capability/audit leak) and Limit 2 (clock overflow trap); RECHECK.md confirms both fixed/closed at policy-model scope with original report/evidence preserved. Opt-in verification/sessions/bounded-storage/ adds static/model/mocked-only comparison evidence for isolated ready and quota_release variants; runtime status remains UNRUN with no compiler, VM/native, QEMU, enforcement, booted-OS, or release claim. Still model-only: not booted/enforced/integrated; enforcement gaps remain RC-COMP-SESS-01.",
+      "summary": "Actual deterministic Blood Realm policy model. Independent REPORT.md recorded Defect 1 (failed display start capability/audit leak) and Limit 2 (clock overflow trap); RECHECK.md confirms both fixed/closed at policy-model scope with original report/evidence preserved. Opt-in verification/sessions/bounded-storage/ records attempt 3 warm host-process Blood 0.0.23 check/lint/VM/native PASS (published_host 30/30, ready 37/37, quota_release 44/44) under versioned evidence evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/ with tested snapshot identity intact; earlier attempt-1 lint-fail and attempt-2 quota-vm-fail archives remain preserved immutably as FAIL and live evidence/gated is absent. Warm host-process only: no QEMU/guest boot, cold-toolchain, hardware, booted-OS, enforcement, security, performance, durability, or release claim. Still model-only: not booted/enforced/integrated; enforcement gaps remain RC-COMP-SESS-01.",
       "evidence": [
         {
           "path": "components/sessions/README.md",
@@ -558,7 +558,7 @@
         },
         {
           "path": "verification/sessions/bounded-storage/STATUS.md",
-          "contains": "runtime status UNRUN"
+          "contains": "host-process runtime status PASS"
         },
         {
           "path": "verification/sessions/bounded-storage/evidence/lightweight-verify.txt",
@@ -567,6 +567,25 @@
         {
           "path": "verification/sessions/bounded-storage/evidence/fixture-discovery.txt",
           "contains": "published_host: total=30 expected=30"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/README.md",
+          "heading": "Validated warm host-first result and deferred rerun handoff"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/evidence/gated/results.json",
+          "json_pointer": "/status",
+          "json_contains": "PASS"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/gated-results.txt",
+          "contains": "status: PASS"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/evidence/historical/gated-attempt-1-lint-fail/MANIFEST.json"
+        },
+        {
+          "path": "verification/sessions/bounded-storage/evidence/historical/gated-attempt-2-quota-vm-fail/MANIFEST.json"
         }
       ],
       "root_causes": [
@@ -1621,6 +1640,124 @@
       "root_causes": [
         "RC-TOOLCHAIN-CONTRACT-01"
       ]
+    },
+    {
+      "id": "pipe-component-prototype",
+      "title": "Actual bounded no-heap Blood byte pipe prototype (warm host evidence; independent review pending)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Actual pure Blood no-heap bounded byte pipe mechanism prototype over published components/ipc concepts with FIFO byte stream, partial reads, atomic small writes/backpressure, drain-then-EOF close, broken-pipe semantics, earliest failure ordering, and ipc rights/attenuation/revocation/lineage/tombstone reclaim. Carried warm-only host original plus separate independent reproduction evidence (check/lint/16 VM/standalone static ELF64 with matching hash) and preserved provenance/failed evidence; independent review pending. No cold/QEMU/guest, booted-OS, kernel enforcement, syscall ABI, blocking/signal/concurrency, security, performance, hardware, compatibility, or release claim (RC-COMP-PIPE-01).",
+      "evidence": [
+        {
+          "path": "components/pipe/README.md",
+          "heading": "Scope and non-claims"
+        },
+        {
+          "path": "components/pipe/README.md",
+          "heading": "Provenance and preserved failed evidence"
+        },
+        {
+          "path": "components/pipe/HANDOFF.md",
+          "heading": "Evidence labels and limits"
+        },
+        {
+          "path": "components/pipe/evidence/ready.json",
+          "contains": "PASS pins_check rc=0"
+        },
+        {
+          "path": "components/pipe/evidence/independent-repro/README.md"
+        },
+        {
+          "path": "components/pipe/pipe.blood"
+        },
+        {
+          "path": "components/pipe/pipe_tests.blood"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-PIPE-01",
+        "RC-COMP-IPC-01"
+      ]
+    },
+    {
+      "id": "waitset-timed-verification",
+      "title": "Timed waitset adapter portable verification candidate (imported warm-only; review pending)",
+      "kind": "artifact",
+      "state": "partial",
+      "summary": "Published portable timed multi-endpoint waitset adapter candidate over published waitset@905bbda and corrected scheduler/clock inputs. Imported warm-only gated run2 check/lint/8 VM/standalone static direct-x64 evidence from the completed frozen runtime lane; no independent reproduction claim and separate independent review pending. Lightweight/contract/mixed-run/relocation/privacy controls pass; single non-blocking clock.MonotonicClock unmarked_copy lint advisory; terminal scheduler CounterOverflow near u64::MAX is private-state injection model-only. No QEMU/guest, cold, kernel enforcement/real concurrency/driver integration, security, performance, hardware, compatibility, or release claim (RC-COMP-IPC-02).",
+      "evidence": [
+        {
+          "path": "verification/ipc/waitset-timed/README.md",
+          "heading": "Evidence basis and honest limits"
+        },
+        {
+          "path": "verification/ipc/waitset-timed/README.md",
+          "heading": "Packaging and privacy"
+        },
+        {
+          "path": "verification/ipc/waitset-timed/REVIEW.md",
+          "heading": "Post-publication binding reconciliation (2026-12-27)"
+        },
+        {
+          "path": "verification/ipc/waitset-timed/REVIEW.md",
+          "heading": "Resume audit reconciliation (2026-12-27)"
+        },
+        {
+          "path": "verification/ipc/waitset-timed/evidence/lightweight.txt",
+          "contains": "PASS candidate_privacy_clean findings=0 historical_exceptions=9"
+        },
+        {
+          "path": "verification/ipc/waitset-timed/evidence/ready.json",
+          "contains": "PASS publication rc=0"
+        },
+        {
+          "path": "verification/ipc/waitset-timed/source/waitset_deadlines.blood"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-IPC-02",
+        "RC-COMP-IPC-01",
+        "RC-COMP-SCHED-01"
+      ]
+    },
+    {
+      "id": "vfs-init-archive-verification",
+      "title": "init_vfs newc archive staging adapter portable verification candidate (carried warm evidence; gated deferred)",
+      "kind": "artifact",
+      "state": "partial",
+      "summary": "Published portable init_vfs newc archive to isolated VFS staging adapter candidate with bundled corrected parser snapshot inputs/init_archive.blood and published components/vfs bytes. Carried warm-only host run2 check/lint/9 VM/standalone evidence from the frozen runtime lane (no independent rerun claim); embedded review authorship/independence UNKNOWN; post-publication seven-false-accept semantic binding correction with permanent regressions; lightweight/portability/privacy checks PASS; gated Blood checks deferred; corrected parser snapshot has no tracked parser path yet. No booted-OS/kernel/initramfs loader/persistence/DAC/extraction/device/security/performance/hardware/compatibility/independent-runtime/release claim (RC-COMP-VFS-02).",
+      "evidence": [
+        {
+          "path": "verification/vfs/init-archive/README.md",
+          "heading": "Carried runtime evidence and original failures"
+        },
+        {
+          "path": "verification/vfs/init-archive/REVIEW.md",
+          "heading": "Scope and non-independence of embedded reviews"
+        },
+        {
+          "path": "verification/vfs/init-archive/REVIEW.md",
+          "heading": "Post-publication semantic binding review"
+        },
+        {
+          "path": "verification/vfs/init-archive/evidence/ready-verification.txt",
+          "contains": "PASS top pins declare no independent runtime reproduction"
+        },
+        {
+          "path": "verification/vfs/init-archive/source/init_vfs.blood"
+        },
+        {
+          "path": "verification/vfs/init-archive/inputs/init_archive.blood"
+        },
+        {
+          "path": "verification/vfs/init-archive/stage/MANIFEST.sha256"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-VFS-02",
+        "RC-COMP-VFS-01",
+        "RC-CROSS-VERIFY-01"
+      ]
     }
   ],
   "edges": [
@@ -2055,6 +2192,30 @@
       "to": "evaluation-framework",
       "relation": "validates",
       "reason": "Boot v3 static/warm-runtime review validates preserved artifact/control assumptions used by distinct evaluation modes; cold provisioning and booted target-OS comparison remain outside."
+    },
+    {
+      "from": "pipe-component-prototype",
+      "to": "ipc-component-prototype",
+      "relation": "requires",
+      "reason": "Pipe mechanism reuses published ipc rights/attenuation/revocation/lineage concepts; no kernel ABI, blocking, concurrency, or enforcement follows from the host model."
+    },
+    {
+      "from": "pipe-component-prototype",
+      "to": "os-kernel-core",
+      "relation": "validates",
+      "reason": "Bounded byte pipe model validates FIFO/atomic-write/close/broken-pipe and lineage-revocation assumptions; kernel pipefs/syscalls/signals/blocking/scheduler integration and guest enforcement remain required."
+    },
+    {
+      "from": "waitset-timed-verification",
+      "to": "ipc-component-prototype",
+      "relation": "validates",
+      "reason": "Timed waitset adapter publication candidate exercises published IPC endpoint/wait semantics plus corrected scheduler/clock deadlines; separate independent review and kernel scheduler/blocking enforcement remain required."
+    },
+    {
+      "from": "vfs-init-archive-verification",
+      "to": "vfs-component-prototype",
+      "relation": "validates",
+      "reason": "init_vfs newc staging adapter validates isolated VFS staging expectations over published VFS bytes; independent runtime reproduction, tracked parser ownership, gated verification, and kernel/initramfs loader integration remain required."
     }
   ]
 }

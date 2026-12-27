@@ -595,11 +595,23 @@ class RepositoryCoordinationTests(unittest.TestCase):
             "verification/sessions/bounded-storage/evidence/lightweight-verify.txt",
             "verification/sessions/bounded-storage/evidence/fixture-discovery.txt",
             "verification/sessions/bounded-storage/tests/test_mocked_gated.py",
+            "verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/evidence/gated/results.json",
+            "verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/gated-results.txt",
+            "verification/sessions/bounded-storage/evidence/historical/gated-attempt-1-lint-fail/MANIFEST.json",
+            "verification/sessions/bounded-storage/evidence/historical/gated-attempt-2-quota-vm-fail/MANIFEST.json",
         ):
             self.assertTrue((ROOT / path).is_file(), path)
         bounded_status = (ROOT / "verification/sessions/bounded-storage/STATUS.md").read_text(encoding="utf-8")
-        self.assertIn("runtime status UNRUN", bounded_status)
+        self.assertIn("host-process runtime status PASS", bounded_status)
+        self.assertIn("archived gated attempts **FAIL**", bounded_status)
         self.assertFalse((ROOT / "verification/sessions/bounded-storage/evidence/gated").exists())
+        attempt1 = json.loads((ROOT / "verification/sessions/bounded-storage/evidence/historical/gated-attempt-1-lint-fail/MANIFEST.json").read_text(encoding="utf-8"))
+        attempt2 = json.loads((ROOT / "verification/sessions/bounded-storage/evidence/historical/gated-attempt-2-quota-vm-fail/MANIFEST.json").read_text(encoding="utf-8"))
+        self.assertEqual(attempt1["status"], "archived-first-gated-attempt-FAIL")
+        self.assertEqual(attempt2["status"], "archived-second-gated-attempt-FAIL")
+        attempt3 = json.loads((ROOT / "verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/evidence/gated/results.json").read_text(encoding="utf-8"))
+        self.assertEqual(attempt3["status"], "PASS")
+        self.assertEqual(attempt3["scope"], "host-first isolated Blood check/lint/VM/native comparison; bounded logs; no QEMU/guest boot")
         self.assertTrue(
             any(
                 ref.get("path") == "verification/sessions/bounded-storage/README.md"

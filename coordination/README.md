@@ -120,6 +120,28 @@ The validator is stdlib-only, offline, and read-only. It checks:
 - that no snapshot count/observed-value blocks are duplicated into coordination
   JSON files.
 
+## Early fast preflight
+
+Cheap, read-only checks over canonical component owners use
+[`scripts/fast_preflight.py`](scripts/fast_preflight.py); validators stay
+owner-local and the public-HEAD clean subset (`sessions`/`pipe`) does not assume
+undeployed VFS or introspection overlays. Introspection requires exact
+owner-supplied receipts at its documented handoff path and fails closed when
+missing; no receipt fixtures are bundled. See
+[`evidence/early-preflight/README.md`](evidence/early-preflight/README.md) and
+[`evidence/early-preflight/HANDOFF.md`](evidence/early-preflight/HANDOFF.md).
+
+```sh
+python3 -B coordination/scripts/fast_preflight.py --self-test
+python3 -B coordination/scripts/fast_preflight.py --list-components
+python3 -B coordination/scripts/fast_preflight.py \
+  --check --component sessions --component pipe
+python3 -B coordination/scripts/fast_preflight.py \
+  --check --component introspection
+TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover \
+  -s coordination/tests -p 'test_fast_preflight.py' -v
+```
+
 ## Known baseline state
 
 - The inventory is a reproducible **metadata** baseline. Historical findings are
@@ -203,14 +225,22 @@ The validator is stdlib-only, offline, and read-only. It checks:
   fixtures and `components/memory` allocator interfaces without mirrored sources
   (static audit, host VM tests, standalone direct-x64 demo, and independent 46/46
   host-model verification plus 6/6 baseline tests; no page tables, actual
-  mapping, payload execution, isolation, or loader/booted-guest). The IPC,
-  journal, VM, scheduler, VFS, and serial components and their evidence or
-  explicit gaps are indexed with implementation scope, lane evidence,
-  dependencies, and open integration/enforcement gaps in
+  mapping, payload execution, isolation, or loader/booted-guest), and
+  [`components/pipe/`](../components/pipe/README.md) is a pure Blood no-heap
+  bounded byte pipe prototype over published IPC concepts (FIFO/partial reads,
+  atomic small writes/backpressure, drain-then-EOF close, broken-pipe and
+  lineage/tombstone semantics; carried warm-only original plus separate
+  independent reproduction evidence with check/lint/16 VM tests/standalone
+  static ELF hash match and preserved historical failed provenance; independent
+  review pending; no cold/kernel/blocking/concurrency/QEMU/booted-OS claim).
+  The IPC, journal, VM, scheduler, VFS, serial, and pipe components and their
+  evidence or explicit gaps are indexed with implementation scope, lane
+  evidence, dependencies, and open integration/enforcement gaps in
   [`status.json`](status.json) `component_models`,
   [`repositories.json`](repositories.json), [`dependency-graph.json`](dependency-graph.json),
   and `RC-COMP-IPC-01` / `RC-COMP-JOURNAL-01` / `RC-COMP-VM-01` /
-  `RC-COMP-SCHED-01` / `RC-COMP-VFS-01` / `RC-COMP-SERIAL-01`.
+  `RC-COMP-SCHED-01` / `RC-COMP-VFS-01` / `RC-COMP-SERIAL-01` /
+  `RC-COMP-PIPE-01`.
   Their implemented scope, test evidence, and remaining verification/integration
   gaps are indexed in [`status.json`](status.json) `component_models`,
   `repositories.json`, `dependency-graph.json`, and `RC-COMP-SESS-01` /
@@ -226,8 +256,29 @@ The validator is stdlib-only, offline, and read-only. It checks:
   [`verification/sessions/bounded-storage/`](../verification/sessions/bounded-storage/README.md)
   package compares the tracked sessions baseline with isolated `ready` and
   `quota_release` variants using static/model, snapshot/staging, oracle,
-  refusal, and mocked-command checks only; runtime status remains **UNRUN**
-  with no compiler, VM/native, QEMU, enforcement, booted-OS, or release claim.
+  refusal, mocked-command, and **attempt 3 warm host-process** Blood 0.0.23
+  `check`/`lint`/VM/native PASS evidence (published_host 30/30, ready 37/37,
+  quota_release 44/44) preserved under versioned
+  `evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/` with tested
+  snapshot identity kept intact. Earlier attempt-1 lint-fail and attempt-2
+  quota-vm-fail archives remain immutable historical **FAIL** records; live
+  `evidence/gated/` is absent. Warm host-process evidence is not QEMU/guest
+  boot, cold-toolchain, booted-OS, enforcement, security, performance,
+  durability, or release evidence. Published
+  [`verification/ipc/waitset-timed/`](../verification/ipc/waitset-timed/README.md)
+  carries an imported warm-only run2 check/lint/8 VM/standalone candidate for
+  the timed waitset adapter over published waitset@905bbda and corrected
+  scheduler/clock inputs (no independent reproduction claim; separate
+  independent review pending; single non-blocking `clock.MonotonicClock`
+  `unmarked_copy` advisory; model-only terminal exhaustion boundary; no
+  kernel/scheduler/concurrency/QEMU/release claim) under `RC-COMP-IPC-02`.
+  Published [`verification/vfs/init-archive/`](../verification/vfs/init-archive/README.md)
+  carries the portable newc-to-isolated-VFS staging adapter candidate with
+  bundled corrected parser/VFS snapshots, carried warm-only host run2 evidence
+  only, UNKNOWN embedded-review authorship, post-publication semantic
+  binding-correction regressions, and deferred gated checks under
+  `RC-COMP-VFS-02` (no kernel/initramfs loader, persistence, DAC, extraction,
+  device, independent-runtime, or release claim).
   Independent recovery verification
   [`verification/recovery/REPORT.md`](../verification/recovery/REPORT.md),
   [`RECHECK.md`](../verification/recovery/RECHECK.md), and
@@ -257,7 +308,7 @@ The validator is stdlib-only, offline, and read-only. It checks:
 - [`components/`](../components/sessions/sessions.blood) contains pure Blood
   prototype component models (sessions, recovery, memory, ELF static
   validation/placement, introspection, IPC, journal, scheduler, VFS, serial
-  PC16550D driver logic, and VM mapping plan); independent verification in these
+  PC16550D driver logic, VM mapping plan, and bounded byte pipe); independent verification in these
   lanes is host-model evidence only and does not make them booted/integrated OS
   enforcement, durability, mapping, serial/hardware support, or release
   acceptance. Published independent model verification at `8ab3163`
@@ -544,9 +595,12 @@ orchestration suite is explicit opt-in
 the read-only warm freestanding cache with nested-gate refusal, and remains
 static/stage-only until an authorized gated run; safe profile refresh for
 future runtime results is documented with the suite. The published
-IPC/journal/VM, scheduler/VFS, and serial component lanes have opt-in
-configuration where applicable and host-model evidence only; future heavy
-checks must route through the mandatory gate (none were run for this update).
+IPC/journal/VM, scheduler/VFS, serial, and bounded byte pipe component lanes
+have opt-in configuration where applicable and host-model/warm-evidence only;
+the `pipe-model` suite copies and preserves the exact `PROJECT.md`,
+`components/ipc/ipc.blood`, and `components/pipe` closure (overlapping
+preserve paths across suites are supported), and future heavy checks must route
+through the mandatory gate (none were run for this update).
 
 ## Publication instructions
 
@@ -572,9 +626,12 @@ checks must route through the mandatory gate (none were run for this update).
    `toolchain/contract-provider-candidate/`
    static candidate package and evidence, standalone static
    `verification/toolchain/contract-provider-candidate/` verification package
-   and evidence, opt-in static/model-only
-   `verification/sessions/bounded-storage/` package (runtime **UNRUN**; no
-   `evidence/gated/`), frozen evaluation
+   and evidence, opt-in bounded-storage session package with static/model,
+   mocked-command, and attempt-3 warm host-process PASS versioned evidence
+   (immutable attempt-1/attempt-2 FAIL archives; live `evidence/gated/` absent),
+   published `components/pipe`, `verification/ipc/waitset-timed/`, and
+   `verification/vfs/init-archive/` packages with their documented
+   pending-review/carried-evidence boundaries, frozen evaluation
    results/V2+V3 handoffs/schema, and manifests). Do not stage `.bloodos/`,
    unrelated concurrent untracked overlays (including
    `verification/boot/stack-analysis/`, concurrent guest overlays, and

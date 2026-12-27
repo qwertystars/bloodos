@@ -1,0 +1,11 @@
+// Minimal preserved-shape fixture from the session gated lint failure.
+test "bare unused create_session binding" {
+    let h = r.create_session(sessions.SessionKind.Human)?
+    let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let main = main_of(r, h)
+    let cap1 = r.grant(h, a, main, sessions.Rights.view_only(), 8u64)?
+    let cap2 = r.grant(h, b, main, sessions.Rights.view_only(), 8u64)?
+    assert sessions.SessionId.raw(h) == 1u64
+}

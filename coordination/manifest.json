@@ -165,13 +165,13 @@
       "id": "heavy_job_runner",
       "path": "coordination/scripts/heavy_job.py",
       "type": "heavy_job_runner",
-      "role": "Opt-in memory-bounded serialized heavy build/test runner (user-wide lock, 5 GiB/cgroup preflight, transient user scope MemoryHigh=3G/MemoryMax=4G/MemorySwapMax=0/TasksMax=256, verified child limits and serial env)"
+      "role": "Opt-in memory-bounded serialized heavy build/test runner: UID-wide abstract-socket lock, 5 GiB/cgroup preflight, fixed transient user scope with MemoryHigh=3G/MemoryMax=4G/MemorySwapMax=0/TasksMax=256, serial child env/private XDG_CACHE_HOME, canonical-cgroup readiness handshake before execvp, continuous caller/job/sibling PSI/cgroup/swap and outside-job aggregate monitoring with PID/starttime attribution, fail-closed bounded teardown, and validated owned-cgroup/pidfd stop (synthetic/lightweight evidence only; no live pressure claim)"
     },
     {
       "id": "heavy_job_tests",
       "path": "coordination/tests/test_heavy_job.py",
       "type": "heavy_job_tests",
-      "role": "Lightweight tests for heavy-job preflight failure, lock conflict, actual harmless child cgroup verification, and fail-closed scope checks"
+      "role": "Lightweight tests for heavy-job preflight failure, lock conflict, harmless child cgroup verification, fail-closed scope/readiness/teardown checks, and synthetic outside-scope aggregate/PID attribution regressions (no live pressure/scope claim)"
     },
     {
       "id": "orchestration_freshness_deferred",
@@ -183,13 +183,49 @@
       "id": "orchestration_input_profiles",
       "path": "coordination/evidence/orchestration/input-profiles.json",
       "type": "orchestration_input_profiles",
-      "role": "Generated reproducible public_checkout (clean deb-free candidate with regular-file mode metadata) and hydrated_inputs (real pinned hydrated compatibility/service-provider debs included) source-identity matrices from an isolated clean tree at the intended snapshot (including tracked decoder, vm, task, serial, journal, and bounded-storage verification packages plus the contract-provider-candidate package); concurrent untracked guest/stack-analysis overlays and ignored .bloodos excluded; explicit Git-tree snapshot validation is read-only and distinct from strict live profile checks; regenerate from a fresh isolated clean hydrated tree after tracked-tree changes; original strict hydration tests retained"
+      "role": "Generated reproducible public_checkout (clean deb-free candidate with regular-file mode metadata) and hydrated_inputs (real pinned hydrated compatibility/service-provider debs included) source-identity matrices from an isolated intended public snapshot at published head b60a0d6 with coordination integration changes; includes components/pipe plus its PROJECT.md and components/ipc/ipc.blood closure via the opt-in pipe-model preserve path, accepts overlapping preserve paths across suites, and excludes unrelated unpublished untracked guest/stack-analysis overlays and ignored .bloodos; explicit Git-tree snapshot validation is read-only and distinct from strict live profile checks; regenerate via owning generate_profiles.py after final publication if published_git_head or preserve paths/config change"
     },
     {
       "id": "journal_guest_profiles_tests",
       "path": "coordination/tests/test_guest_profiles.py",
       "type": "validation_tests",
       "role": "Lightweight anti-substitution, closure, containment, warm-cache-only refusal, source-hash identity, gate nesting, public/hydrated profile parity, explicit no-QEMU-success/no-recovery labels, and decoder-publication regeneration tests for boot/journal-guest-v1"
+    },
+    {
+      "id": "heavy_job_aggregate_tests",
+      "path": "coordination/tests/test_heavy_job_aggregate.py",
+      "type": "heavy_job_aggregate_tests",
+      "role": "Focused synthetic regressions for heavy-job outside-scope aggregate accounting, sibling-cgroup observation, PID/starttime/ancestry attribution, readiness handshake, canonical paths, and fail-closed teardown/stop (lightweight synthetic fixtures only; no live pressure, scope, build, or boot claim)"
+    },
+    {
+      "id": "heavy_job_psi_pidfd_check",
+      "path": "verification/orchestration/HEAVY-JOB-PSI-PIDFD-CHECK.md",
+      "type": "heavy_job_independent_lightweight_check",
+      "role": "Independent lightweight PSI/pidfd/abstract-lock check record for the heavy-job gate; synthetic/read-only host evidence, not live pressure or build acceptance"
+    },
+    {
+      "id": "sessions_bounded_storage_attempt3_summary",
+      "path": "verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/gated-results.txt",
+      "type": "gated_results_summary",
+      "role": "Versioned attempt-3 warm host-process bounded-storage gated summary: 12/12 check/lint/VM/native commands PASS (published_host 30/30, ready 37/37, quota_release 44/44), tested snapshot 625188a0 identity intact; no QEMU/guest/cold/enforcement/security/performance/durability/release claim"
+    },
+    {
+      "id": "pipe_component_model_guide",
+      "path": "components/pipe/README.md",
+      "type": "component_model_guide",
+      "role": "Published bounded no-heap Blood byte pipe prototype scope, non-claims, preserved failed-evidence provenance, warm-only original and independently reproduced host evidence, 16 native tests, and pending independent review"
+    },
+    {
+      "id": "verification_waitset_timed_guide",
+      "path": "verification/ipc/waitset-timed/README.md",
+      "type": "verification_package_guide",
+      "role": "Published portable timed waitset adapter candidate guide: imported warm-only run2 check/lint/8 VM/standalone demo evidence (no independent reproduction claim), strengthened gate verifier, mixed-run/privacy controls, relocation, exact source/dependency identities, and pending separate independent review"
+    },
+    {
+      "id": "verification_vfs_init_archive_guide",
+      "path": "verification/vfs/init-archive/README.md",
+      "type": "verification_package_guide",
+      "role": "Published portable init_vfs newc-to-isolated-VFS staging adapter candidate guide: bundled corrected parser/VFS snapshots, carried warm-only run2 evidence only, preserved findings/failures, post-publication semantic binding correction/regressions, privacy/portability checks, deferred gated checks, and UNKNOWN embedded-review authorship"
     }
   ],
   "authoritative_evidence_roots": [
@@ -227,7 +263,7 @@
     },
     {
       "path": "verification/sessions/bounded-storage/README.md",
-      "role": "Opt-in bounded-storage comparison package with static/model/mocked-only evidence and runtime status UNRUN"
+      "role": "Opt-in bounded-storage comparison package scope/non-claims plus attempt-3 warm host-process PASS versioned evidence, immutable attempt-1/attempt-2 FAIL archives, and tested snapshot identity; no QEMU/enforcement/release claim"
     },
     {
       "path": "verification/sessions/evidence/summary.txt",
@@ -920,6 +956,54 @@
     {
       "path": "coordination/tests/test_guest_profiles.py",
       "role": "Lightweight regression tests for journal-guest-v1 closure, containment, warm-cache-only refusal, source hash identity, gate nesting, public/hydrated parity, no-QEMU/recovery labels, and decoder-publication documentation"
+    },
+    {
+      "path": "coordination/scripts/fast_preflight.py",
+      "role": "Cheap read-only early preflight orchestrating owner-local VFS/pipe/sessions validators over relative canonical roots, consuming owner manifest plus six real introspection receipt files via owner stream-aware validators fail-closed, and using repo-local scratch"
+    },
+    {
+      "path": "coordination/tests/test_fast_preflight.py",
+      "role": "Lightweight tests for public-HEAD sessions/pipe subset, isolated portability, fail-closed missing/stale/empty inputs, privacy-safe relative output, no copied owner policy/private fixtures, mock receipt interface, and real owner receipt swapped header/stream/digest rejection"
+    },
+    {
+      "path": "coordination/evidence/early-preflight/README.md",
+      "role": "Early preflight guide: tested commands, owner-local validator reuse, owner discovery-receipts manifest/stream interface, failure behavior, evidence scope labels, and static-only non-claims"
+    },
+    {
+      "path": "coordination/evidence/early-preflight/HANDOFF.md",
+      "role": "Early preflight integration handoff reconciling all five audit findings, superseding introspection positive-fixture correction, tested commands, evidence map, and real owner receipt integration"
+    },
+    {
+      "path": "coordination/evidence/early-preflight/public-head-check-sessions-pipe.txt",
+      "role": "Public-HEAD clean export evidence: sessions/pipe subset passes with no VFS/introspection overlays"
+    },
+    {
+      "path": "coordination/evidence/early-preflight/public-head-check-all-fails-closed.txt",
+      "role": "Public-HEAD clean export evidence: --all fails closed on missing VFS/introspection roots"
+    },
+    {
+      "path": "coordination/evidence/early-preflight/current-check-introspection.txt",
+      "role": "Current checkout evidence: owner real discovery-receipts manifest plus six sibling files validate through current owner stream-aware validators"
+    },
+    {
+      "path": "coordination/evidence/early-preflight/current-check-introspection-missing-fails-closed.txt",
+      "role": "Current checkout evidence: missing receipt manifest override fails closed with introspection_receipts_missing"
+    },
+    {
+      "path": "verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/gated-results.txt",
+      "role": "Versioned attempt-3 warm host-process bounded-storage PASS summary (published_host 30/30, ready 37/37, quota_release 44/44; no QEMU/guest/cold/enforcement/release claim)"
+    },
+    {
+      "path": "components/pipe/README.md",
+      "role": "Published bounded no-heap byte pipe prototype guide with warm-only original/independent-reproduced evidence labels and pending independent review"
+    },
+    {
+      "path": "verification/ipc/waitset-timed/README.md",
+      "role": "Published timed waitset adapter candidate guide with imported warm-only run2 evidence, no independent reproduction claim, and pending independent review"
+    },
+    {
+      "path": "verification/vfs/init-archive/README.md",
+      "role": "Published init_vfs archive staging adapter candidate guide with carried warm-only run2 evidence, UNKNOWN embedded-review authorship, semantic binding correction, and deferred gated checks"
     }
   ]
 }

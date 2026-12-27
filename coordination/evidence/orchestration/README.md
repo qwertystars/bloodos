@@ -71,11 +71,18 @@ and no v2/legacy substitution. Both copy `evaluation`, `boot`, `toolchain`,
 (preflight then `heavy_job.py run -- ...`, no nested scope), use warm toolchain
 only and have a 180 s bound; neither cold-provisions. The lightweight
 `evaluation-tests` suite remains artifact-only/lightweight. Opt-in
-`serial-model`, `scheduler-model`, `vfs-model`, `verification-ipc`,
-`verification-journal`, `verification-vm`, `verification-scheduler`, and
-`verification-vfs` suites preserve their scoped inputs and remain disabled by
-default; published `verification/serial` model evidence at `8ab3163` is outside
-orchestration preserve profiles and cold-provisioning work is excluded. The
+`serial-model`, `scheduler-model`, `vfs-model`, `pipe-model`,
+`verification-ipc`, `verification-journal`, `verification-vm`,
+`verification-scheduler`, and `verification-vfs` suites preserve their scoped
+inputs and remain disabled by default; `pipe-model` copies and preserves the
+canonical `components/pipe` prototype plus its minimal relocation closure
+(`PROJECT.md` and `components/ipc/ipc.blood`) with warm-only
+original/independent-reproduced evidence labels, while published
+`verification/serial` model evidence at `8ab3163` is outside orchestration
+preserve profiles and cold-provisioning work is excluded. Overlapping preserve
+paths across suites (for example broad `components/ipc` plus pipe's nested
+`components/ipc/ipc.blood`, and repeated `PROJECT.md`) are accepted and hashed
+deterministically. The
 standalone `boot/serial-guest-v1/` overlay adds no orchestration suite; its
 independent static recheck at `verification/boot/serial-guest-v1/` adds no suite
 and remains outside profiles; the
@@ -97,9 +104,11 @@ release claim. The opt-in static/model-only
 `verification/sessions/bounded-storage/` package adds no new orchestration
 suite and is covered via the existing `verification/sessions` preserve-path
 hash with no heavy or gated run; its mocked-command checks and snapshot/model
-refusals are synthetic static evidence only, runtime status is **UNRUN** with
-`evidence/gated/` absent, and no compiler, VM/native, QEMU, enforcement,
-booted-OS, or release claim follows. The additive
+refusals are synthetic static evidence only; attempt 3 warm host-process PASS
+(30/37/44 across published_host/ready/quota_release) is versioned with tested
+snapshot identity intact, attempt-1/attempt-2 FAIL archives remain immutable,
+live `evidence/gated/` is absent, and no QEMU/guest, cold, enforcement, or
+release claim follows. The additive
 `boot/task-guest-v1/` lightweight scheduler/IPC
 overlay also adds no orchestration suite; its host-static runner stays
 lightweight/outside heavy orchestration and only the existing `boot` preserve
@@ -176,12 +185,14 @@ or silently skipped.
   The generator records exact per-input and combined hashes for all configured
   preserve paths, published Git head/subject, immutable snapshot tree identity,
   and current config/orchestrator hashes. The latest refresh was generated from
-  an isolated clean hydrated tree at the intended snapshot containing tracked
-  decoder/vm/task/serial/journal lanes, the published static/stage-only
-  map-guest-v1 overlay, the contract-provider-candidate package, and the
-  opt-in static/model-only bounded-storage package under
-  `verification/sessions/`, excluding concurrent untracked guest/stack-analysis
-  overlays, generated `__pycache__/`, and runner logs. Staged/committed
+  an isolated intended public snapshot at published head `b60a0d6` with
+  coordination integration changes, including `components/pipe`,
+  `PROJECT.md`, and `components/ipc/ipc.blood` via the `pipe-model` closure,
+  tracked decoder/vm/task/serial/journal lanes,
+  the published static/stage-only map-guest-v1 overlay, the
+  contract-provider-candidate package, and the bounded-storage package under
+  `verification/sessions/`, excluding unrelated unpublished untracked
+  guest/stack-analysis overlays, generated `__pycache__/`, and runner logs. Staged/committed
   clean-export parity
   is intentionally left for the Git owner after staging; do not edit historical
   orchestration outputs to force parity. Sanitization changed only historical

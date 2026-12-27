@@ -195,6 +195,7 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             "verification-scheduler",
             "verification-vfs",
             "serial-model",
+            "pipe-model",
             "evaluation-v3-current-source",
         ):
             self.assertIn(required, suites)
@@ -343,6 +344,7 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
             "verification-scheduler": ["verification/scheduler", "components/scheduler"],
             "verification-vfs": ["verification/vfs", "components/vfs"],
             "serial-model": ["components/serial"],
+            "pipe-model": ["PROJECT.md", "components/ipc/ipc.blood", "components/pipe"],
         }
         for sid, expected_paths in expected_new_suites.items():
             self.assertFalse(suites[sid]["default_enabled"], sid)
@@ -354,7 +356,23 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
         self.assertNotIn("verification-serial", suites)
         all_preserve = self._preserve_paths(self.config)
         self.assertIn("components/serial", all_preserve)
+        self.assertIn("components/pipe", all_preserve)
         self.assertNotIn("verification/serial", all_preserve)
+        pipe_suite = suites["pipe-model"]
+        self.assertEqual(
+            sorted(pipe_suite["copies"]),
+            ["PROJECT.md", "components/ipc/ipc.blood", "components/pipe"],
+        )
+        self.assertEqual(pipe_suite["copies"], pipe_suite["preserve_paths"])
+        self.assertIn("PROJECT.md", all_preserve)
+        self.assertIn("components/ipc/ipc.blood", all_preserve)
+        self.assertIn("components/ipc", all_preserve)
+        self.assertIn("BLOODOS_PIPE_WORK", pipe_suite["env"])
+        self.assertIn("BLOODOS_PIPE_CACHE", pipe_suite["env"])
+        self.assertEqual([st["name"] for st in pipe_suite["steps"]], ["component-test-sh"])
+        self.assertEqual(pipe_suite["steps"][0]["argv"], ["bash", "./test.sh"])
+        self.assertIn("warm_host", pipe_suite["scope"])
+        self.assertIn("no_kernel", pipe_suite["scope"])
         self.assertIn("llvm-bin", suites["recovery-model"]["optional_prerequisites"])
         bounds = self.config["bounds"]
         self.assertLessEqual(bounds["default_timeout_s"], bounds["max_timeout_s"])
@@ -364,6 +382,131 @@ class OrchestrationConfigTests(SourceIdentityAssertions, unittest.TestCase):
         scratch = orch._resolve_scratch_root(ROOT, self.config, None)
         self.assertEqual(scratch, (ROOT / ".bloodos" / "work").resolve())
         self.assertTrue(orch._is_within(ROOT / ".bloodos" / "work", scratch))
+
+    def test_pipe_model_isolated_closure_resolves_local_root_and_refuses_missing_or_changed_ipc(self) -> None:
+        suite = {s["id"]: s for s in self.config["suites"]}["pipe-model"]
+        expected_closure = ["PROJECT.md", "components/ipc/ipc.blood", "components/pipe"]
+        self.assertEqual(sorted(suite["copies"]), expected_closure)
+        self.assertEqual(sorted(suite["preserve_paths"]), expected_closure)
+
+        # Orchestration accepts overlapping preserve paths across suites and
+        # hashes nested preserve paths deterministically.
+        preserve_paths = self._preserve_paths(self.config)
+        self.assertIn("components/ipc", preserve_paths)
+        self.assertIn("components/ipc/ipc.blood", preserve_paths)
+        overlap = orch.tree_hash(
+            ROOT, ["PROJECT.md", "components/ipc", "components/ipc/ipc.blood", "components/pipe"]
+        )
+        self.assertEqual(overlap["missing"], [])
+
+        def fixture(td: Path, *, missing_ipc: bool = False, changed_ipc: bool = False) -> Path:
+            root = td / "source"
+            root.mkdir()
+            (root / ".bloodos" / "work").mkdir(parents=True)
+            shutil.copy2(ROOT / "PROJECT.md", root / "PROJECT.md")
+            ipc = root / "components" / "ipc" / "ipc.blood"
+            ipc.parent.mkdir(parents=True)
+            if not missing_ipc:
+                shutil.copy2(ROOT / "components" / "ipc" / "ipc.blood", ipc)
+                if changed_ipc:
+                    ipc.write_text(ipc.read_text(encoding="utf-8") + "\n// local ipc drift for regression\n", encoding="utf-8")
+            shutil.copytree(
+                ROOT / "components" / "pipe",
+                root / "components" / "pipe",
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".tmp-*"),
+            )
+            return root
+
+        def execute(root: Path, steps: list[dict], *, env_extra: dict | None = None) -> dict:
+            run_dir = root / ".bloodos" / "work" / f"pipe-regression-{time.monotonic_ns()}"
+            run_dir.mkdir()
+            local_suite = dict(suite)
+            local_suite["required_prerequisites"] = []
+            local_suite["optional_prerequisites"] = []
+            local_suite["prepend_path"] = []
+            local_suite["steps"] = steps
+            local_suite["env"] = dict(suite["env"])
+            local_suite["env"].pop("BLOOD", None)
+            local_suite["env"].pop("BLOODOS_TOOLCHAIN", None)
+            local_suite["env"].pop("BLOOD_CACHE_DIR", None)
+            local_suite["env"].pop("BLOOD_PKG_CACHE", None)
+            if env_extra:
+                local_suite["env"].update(env_extra)
+            cfg = {
+                "bounds": {
+                    "default_timeout_s": 10,
+                    "max_timeout_s": 20,
+                    "max_total_duration_s": 30,
+                    "max_output_bytes": 200000,
+                    "max_log_tail_chars": 4000,
+                }
+            }
+            return orch._execute_suite(
+                local_suite,
+                root=root,
+                config=cfg,
+                run_dir=run_dir,
+                blood="unused",
+                llvm_bin="unused",
+                toolchain="unused",
+                timeout_override=None,
+                max_tail_chars=4000,
+                deadline=time.monotonic() + 25,
+                config_sha256="0" * 64,
+                orchestrator_sha256="0" * 64,
+                git_head=None,
+            )
+
+        local_root_step = {
+            "name": "assert-local-root-and-copied-closure",
+            "argv": [
+                "{python}",
+                "-B",
+                "-c",
+                (
+                    "import os,sys; from pathlib import Path; "
+                    "repo=Path(os.environ['EXPECTED_ISOLATED_REPO']).resolve(); "
+                    "assert Path.cwd().resolve() == (repo/'components/pipe').resolve(), (Path.cwd(), repo); "
+                    "sys.path.insert(0, str(repo/'components/pipe/scripts')); "
+                    "import public_paths as pp; "
+                    "resolved=pp.find_checkout_root(repo/'components/pipe/scripts/public_paths.py'); "
+                    "assert resolved == repo, (resolved, repo); "
+                    "assert (resolved/'PROJECT.md').is_file(); "
+                    "assert (resolved/'components/ipc/ipc.blood').is_file(); "
+                    "assert (resolved/'components/pipe/pipe.blood').is_file(); "
+                    "print('PASS local-isolated-root', resolved)"
+                ),
+            ],
+        }
+        static_step = {
+            "name": "pipe-static-check",
+            "argv": ["{python}", "-B", "scripts/static_check.py", "--portable"],
+        }
+
+        with _scratch_dir() as td:
+            base = fixture(Path(td))
+            ok = execute(base, [local_root_step, static_step], env_extra={"EXPECTED_ISOLATED_REPO": "{repo}"})
+            self.assertEqual(ok["status"], "pass", ok)
+            self.assertEqual(
+                sorted(entry["path"] for entry in ok["copied_paths"]),
+                sorted(expected_closure),
+            )
+            self.assertIn("PASS local-isolated-root", ok["steps"][0]["diagnostic_excerpt"])
+
+        with _scratch_dir() as td:
+            missing = fixture(Path(td), missing_ipc=True)
+            refused = execute(missing, [static_step])
+            self.assertEqual(refused["status"], "failure", refused)
+            self.assertIn("source to copy missing: components/ipc/ipc.blood", refused["reason"])
+            self.assertTrue(refused["scratch_removed"])
+
+        with _scratch_dir() as td:
+            changed = fixture(Path(td), changed_ipc=True)
+            drifted = execute(changed, [static_step])
+            self.assertEqual(drifted["status"], "failure", drifted)
+            self.assertIn("step_failed:pipe-static-check:", drifted["reason"])
+            self.assertNotEqual(drifted["steps"][0]["exit_code"], 0)
+            self.assertIn("published IPC dependency drift or missing", drifted["steps"][0]["diagnostic_excerpt"])
 
     def test_profiles_match_clean_git_export_parity(self) -> None:
         self.assertCleanGitExportParity()

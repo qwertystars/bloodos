@@ -81,6 +81,9 @@ while coordination migrates.
 python3 -B coordination/scripts/validate.py
 mkdir -p .bloodos/tmp
 TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover -s coordination/tests -v
+python3 -B coordination/scripts/fast_preflight.py --self-test
+python3 -B coordination/scripts/fast_preflight.py \
+  --check --component sessions --component pipe
 python3 -B coordination/scripts/orchestrate.py list --json
 python3 -B coordination/scripts/heavy_job.py preflight
 python3 -B coordination/scripts/heavy_job.py run -- \

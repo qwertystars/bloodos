@@ -1,0 +1,15 @@
+// False-positive guard for the VFS literal-array-length validator.
+// Comments and strings may contain nonliteral-looking bracket text.
+const TEXT: str = "[T; NOT_A_LITERAL]"
+pub struct Good {
+    a: [u8; 4],
+    b: [u8; 0x10],
+    c: [u8; 8u64],
+    d: [u8; 4u32],
+}
+fn f() -> [u8; 4] {
+    let x: [u8; 4] = [0; 4];
+    let y: [u8; 8u64] = [1u8; 8u64];
+    let s: [u8] = x;
+    x
+}
