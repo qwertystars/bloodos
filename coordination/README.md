@@ -124,10 +124,12 @@ The validator is stdlib-only, offline, and read-only. It checks:
 
 Cheap, read-only checks over canonical component owners use
 [`scripts/fast_preflight.py`](scripts/fast_preflight.py); validators stay
-owner-local and the public-HEAD clean subset (`sessions`/`pipe`) does not assume
-undeployed VFS or introspection overlays. Introspection requires exact
-owner-supplied receipts at its documented handoff path and fails closed when
-missing; no receipt fixtures are bundled. See
+owner-local and the public-HEAD clean subset (`sessions`/`pipe`/`vfs`) covers
+tracked `boot/vfs-guest-v1` at `0494820+` without assuming the unpublished
+introspection overlay or its receipts. Historical `public-head-*` evidence
+files remain pre-`0494820` snapshots where VFS was absent. Introspection
+requires exact owner-supplied receipts at its documented handoff path and
+fails closed when missing; no receipt fixtures are bundled. See
 [`evidence/early-preflight/README.md`](evidence/early-preflight/README.md) and
 [`evidence/early-preflight/HANDOFF.md`](evidence/early-preflight/HANDOFF.md).
 
@@ -135,7 +137,9 @@ missing; no receipt fixtures are bundled. See
 python3 -B coordination/scripts/fast_preflight.py --self-test
 python3 -B coordination/scripts/fast_preflight.py --list-components
 python3 -B coordination/scripts/fast_preflight.py \
-  --check --component sessions --component pipe
+  --check --component sessions --component pipe --component vfs
+python3 -B coordination/scripts/fast_preflight.py \
+  --check --component vfs
 python3 -B coordination/scripts/fast_preflight.py \
   --check --component introspection
 TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover \
@@ -430,6 +434,22 @@ TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover \
   metadata, and artifact namespace/pin remain open under `RC-BOOT-VM-01`;
   mapping-plan-model warm emulator evidence only, not loader/enforcement/
   hardware/cold/booted-OS/security/performance/release evidence.
+  The tracked additive opt-in
+  [`boot/vfs-guest-v1/`](../boot/vfs-guest-v1/README.md) in-place VFS guest
+  overlay (published `0494820`, tested snapshot `90de2ea4…`) carries attempt-4
+  own self-run gated PASS (`check_evidence=PASS`, QEMU 10.2.1 four runs raw
+  `exit:161` -> guest status 80, strict emitter raw-`0f05` scan, W^X,
+  disassembly and inspection PASS) plus integrated byte-identical independent
+  rerun evidence (32 runtime files, sanitized provenance) under
+  `evidence/attempt4/`; preserved attempt-20 prior evidence is not transferred,
+  publication-profile docs/PROVENANCE historical fields are explicitly
+  superseded by the top note and attempt-4 evidence, and 39 lightweight tests
+  pass. Own self-run emulator/model evidence only: independent review,
+  kernel/allocator metadata-tail/workspace reservation, future strict-emitter
+  raw-`0f05`/R3 trap-alias decisions, cold/hardware/security/performance
+  limits remain open under `RC-BOOT-VFS-01`; no booted-OS, kernel VFS
+  enforcement, persistence, DAC, security, performance, hardware, or release
+  claim and no artifact namespace/pin is published.
   Temporary Blood
   seed/host toolchain remains tracked in
   [`temporary-dependencies.json`](temporary-dependencies.json).
@@ -619,7 +639,10 @@ through the mandatory gate (none were run for this update).
    `boot/task-guest-v1/` task overlay, independent
    `verification/boot/task-guest-v1/` static recheck, additive mapping-plan
    `boot/vm-guest-v1/` overlay, independent warm gated rerun
-   `verification/boot/vm-guest-v1/`, detached blocked RAM experiment
+   `verification/boot/vm-guest-v1/`, tracked opt-in in-place VFS guest overlay
+   `boot/vfs-guest-v1/` with attempt-4 own self-run/integrated independent
+   rerun evidence (independent review pending; no artifact namespace/pin),
+   detached blocked RAM experiment
    `boot/journal-guest-v1/` plus its sanitized `evidence/failed-attempt.txt`
    and static/self-check evidence, additive static/stage-only early-map overlay
    `boot/map-guest-v1/` (runtime pending; no artifact namespace yet), additive

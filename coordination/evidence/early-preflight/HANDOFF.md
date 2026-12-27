@@ -136,8 +136,11 @@ checks are reported to the owner rather than copied into public evidence.
   preflight/tests and preserve failures rather than synthesizing or weakening
   receipts.
 - No live heavy preflight, heavy tests, compiler, scope, or booted runtime was
-  run in this pass. VFS/introspection overlay/receipt presence is local to the
-  current working tree and is not assumed on clean public HEAD.
+  run in this pass. `boot/vfs-guest-v1` was subsequently tracked at public HEAD
+  `0494820`, so public `sessions`/`pipe`/`vfs` is now the clean tracked subset;
+  `boot/introspection-guest-v1` and its owner receipts remain an unpublished
+  additive overlay, and the historical `public-head-*` evidence files preserve
+  the earlier pre-0494820 state where VFS was absent.
 - `validate.txt` records `coordination validation OK` (validator rc=0) after
   the index owner's separate repair of the stale selector; this lane's
   manifest, Markdown link, duplicate-metric validation, and

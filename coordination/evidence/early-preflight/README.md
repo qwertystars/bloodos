@@ -11,14 +11,14 @@ gate/preflight command, live scope, Git write, or delegation is used.
 # List canonical component roots/availability with repository-relative paths
 python3 -B coordination/scripts/fast_preflight.py --list-components
 
-# Public-HEAD clean subset (sessions and pipe are present on public HEAD)
+# Public-HEAD clean subset (sessions, pipe, and tracked VFS guest overlay are present at 0494820+)
 python3 -B coordination/scripts/fast_preflight.py \
-  --check --component sessions --component pipe
+  --check --component sessions --component pipe --component vfs
 
 # Prove broken/fixed/false-positive behavior using current owner validators
 python3 -B coordination/scripts/fast_preflight.py --self-test
 
-# Hydrated-overlay checks (only when the overlay component is deployed)
+# VFS overlay check (tracked at public HEAD 0494820+; omitted from older public-head historical snapshots)
 python3 -B coordination/scripts/fast_preflight.py --check --component vfs
 
 # Introspection uses owner real receipts when present; fails closed when missing
@@ -30,9 +30,12 @@ TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover \
 ```
 
 `--all` requests every canonical component and fails closed if any requested
-component root or required input is missing. Do not treat a clean public-HEAD
-checkout as hydrated: `boot/vfs-guest-v1` and `boot/introspection-guest-v1` are
-additive overlays, not assumed public-HEAD contents.
+component root or required input is missing. `boot/vfs-guest-v1` is tracked at
+public HEAD since `0494820` and is part of the clean public `sessions`/`pipe`/
+`vfs` subset; `boot/introspection-guest-v1` and its owner receipts remain an
+additive unpublished overlay and are not assumed on clean public HEAD. The
+`public-head-*` evidence files below are preserved historical snapshots from
+before `boot/vfs-guest-v1` was tracked and still record VFS missing there.
 
 `--root` is contained before any read/import/write: it must be the checkout
 root or an isolated local copy in a subdirectory of the checkout `.bloodos`
@@ -110,12 +113,12 @@ public-HEAD `sessions`/`pipe` checks never depend on introspection receipts.
 | Evidence | Scope |
 |---|---|
 | [`public-head-list-components.txt`](public-head-list-components.txt) | Clean public-HEAD export: `pipe`/`sessions` present, `vfs`/`introspection` missing; relative paths only |
-| [`public-head-check-sessions-pipe.txt`](public-head-check-sessions-pipe.txt) | Clean public-HEAD export: clean subset passes |
+| [`public-head-check-sessions-pipe.txt`](public-head-check-sessions-pipe.txt) | Historical pre-0494820 clean public-HEAD export: sessions/pipe subset passes (VFS tracked public afterward) |
 | [`public-head-check-all-fails-closed.txt`](public-head-check-all-fails-closed.txt) | Clean public-HEAD export: `--all` fails closed on absent overlays |
 | [`public-head-self-test.txt`](public-head-self-test.txt) | Clean public-HEAD export: deployed pipe/session self-tests pass; VFS skipped |
 | [`current-list-components.txt`](current-list-components.txt) | Current hydrated checkout roots including owner introspection receipts |
 | [`current-check-sessions-pipe.txt`](current-check-sessions-pipe.txt) | Current checkout clean deployed subset passes |
-| [`current-check-vfs.txt`](current-check-vfs.txt) | Current hydrated VFS overlay passes (untracked local overlay) |
+| [`current-check-vfs.txt`](current-check-vfs.txt) | Current VFS overlay check passes (tracked at public HEAD 0494820+) |
 | [`current-check-introspection.txt`](current-check-introspection.txt) | Current owner real receipts validate through current owner validators |
 | [`current-check-introspection-missing-fails-closed.txt`](current-check-introspection-missing-fails-closed.txt) | Isolated local root without receipt manifest fails closed nonzero |
 | [`self-test.txt`](self-test.txt) | Current checkout self-test: current deployed validators, input fixtures, mock receipt interface |

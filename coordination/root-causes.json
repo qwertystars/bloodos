@@ -5661,6 +5661,106 @@
         "RC-COMP-VFS-01",
         "RC-CROSS-VERIFY-01"
       ]
+    },
+    {
+      "id": "RC-BOOT-VFS-01",
+      "title": "Tracked in-place VFS guest overlay carries attempt-4 own self-run PASS and integrated independent rerun; independent review, kernel/allocator integration, and hardware/security limits remain open",
+      "category": "boot_verification_scope_finding",
+      "layers": [
+        "L1",
+        "L2",
+        "L3",
+        "L5",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "Additive opt-in boot/vfs-guest-v1/ tracked in-place VFS guest overlay over published components/vfs bytes and preserved v3 boot artifacts (published 0494820; tested overlay snapshot 90de2ea4...; publication-profile docs/provenance note retained with historical PROVENANCE status/runtime fields declared pre-attempt-4 and superseded by the note/evidence/attempt4). Actual attempt-4 own self-run gated evidence records check_evidence=PASS, QEMU 10.2.1 all four 64M/64M/96M/128M runs raw exit:161 -> guest status 80, strict emitter raw-0f05 scan, W^X, disassembly, and inspection PASS, with an integrated byte-identical independent rerun from the preserved audit bundle (32 runtime files byte-identical, sanitized provenance); own self-run emulator/model evidence only, independent review pending. The overlay integrates ReservationLedger/workspace [0x02020000,0x02027000), metadata tail [0x02014000,0x02015000), 67 need() controls, per-image ELF/QEMU geometry, readiness/audit corrections, preserved prior-attempt-20 evidence (not transferred), and 39 lightweight tests. No booted-OS, kernel/VFS enforcement, persistence, DAC, security, performance, hardware, compatibility, or release claim is made; no artifact namespace/pin is published. Open gaps: independent review of overlay/runtime evidence, kernel handoff/allocator integration reserving and tracking the metadata tail page and workspace, any future strict emitter raw-0f05 rejection owner decision, R3 trap-stub/TRAPS-table alias validation or recorded trap set, and cold/hardware/security/performance/release verification.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "boot/vfs-guest-v1/README.md",
+          "heading": "Status and non-claims (read carefully)"
+        },
+        {
+          "path": "boot/vfs-guest-v1/README.md",
+          "heading": "Actual per-image bounds, reservation, and checker invariants"
+        },
+        {
+          "path": "boot/vfs-guest-v1/README.md",
+          "heading": "Prior attempt-20 evidence retained (sanitized, not transferred)"
+        },
+        {
+          "path": "boot/vfs-guest-v1/README.md",
+          "heading": "Publication and owner follow-ups (outside this lane)"
+        },
+        {
+          "path": "boot/vfs-guest-v1/HANDOFF.md",
+          "heading": "Attempt-4 own self-run PASS recorded; future reruns require a fresh heavy slot"
+        },
+        {
+          "path": "boot/vfs-guest-v1/evidence/attempt4/README.md",
+          "heading": "Evidence and immutable binding"
+        },
+        {
+          "path": "boot/vfs-guest-v1/evidence/attempt4/README.md",
+          "heading": "Historical attempt-3 preservation correction"
+        },
+        {
+          "path": "boot/vfs-guest-v1/evidence/attempt4/ATTEMPT4-REPORT.md",
+          "heading": "Gated result"
+        },
+        {
+          "path": "boot/vfs-guest-v1/evidence/static-checks.txt",
+          "contains": "run_all_rc=0"
+        },
+        {
+          "path": "boot/vfs-guest-v1/evidence/static-checks.txt",
+          "contains": "Ran 39 tests"
+        },
+        {
+          "path": "boot/vfs-guest-v1/evidence/attempt4/verify_public_evidence.py"
+        }
+      ],
+      "tests": [
+        {
+          "path": "boot/vfs-guest-v1/evidence/static-checks.txt",
+          "contains": "Ran 39 tests",
+          "state": "present"
+        },
+        {
+          "path": "boot/vfs-guest-v1/evidence/static-checks.txt",
+          "contains": "run_all_rc=0",
+          "state": "present"
+        },
+        {
+          "path": "boot/vfs-guest-v1/tests/test_ready_resume_regressions.py",
+          "symbol": "test_phase_reservations_order_preserves_collision_and_rollback_assertions",
+          "state": "present"
+        },
+        {
+          "path": "boot/vfs-guest-v1/evidence/attempt4/verify_public_evidence.py",
+          "contains": "verify_public_evidence: PASS",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_vfs_guest_enforcement.py",
+          "symbol": "test_vfs_guest_booted_kernel_enforcement_and_metadata_reservation",
+          "state": "required",
+          "purpose": "Booted kernel/VFS enforcement, allocator reservation/tracking of metadata tail and workspace, hardware/security/performance evidence, and independent review remain required beyond own self-run emulator evidence."
+        }
+      ],
+      "closure_criteria": [
+        "Independent review of published boot/vfs-guest-v1 bytes, attempt-4 own self-run evidence, and integrated independent rerun identifies no unresolved defect and preserves historical tested snapshot 90de2ea4 boundaries.",
+        "Kernel/allocator integration explicitly reserves and tracks the derived metadata tail page and workspace and verifies in-place VFS/storage behavior on booted targets with concurrency/teardown/performance evidence.",
+        "Any future strict-emitter raw-0f05 rejection and R3 trap-stub/TRAPS-table alias risk are resolved or explicitly bounded at the owning compiler/emitter source; hardware/security/performance/release claims have separate booted-target evidence."
+      ],
+      "related": [
+        "RC-COMP-VFS-01",
+        "RC-COMP-VFS-02",
+        "RC-BOOT-V3-01",
+        "RC-CROSS-VERIFY-01"
+      ]
     }
   ]
 }

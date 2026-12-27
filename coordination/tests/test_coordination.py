@@ -1017,6 +1017,72 @@ class RepositoryCoordinationTests(unittest.TestCase):
         ):
             self.assertTrue((ROOT / path).is_file(), path)
 
+    def test_vfs_guest_v1_overlay_indexed_with_scope_labels(self) -> None:
+        status = v.load_json(ROOT, "coordination/status.json")
+        impl = {item["id"]: item for item in status["implementation"]}
+        overlay_impl = impl["boot-vfs-guest-v1"]
+        self.assertEqual(overlay_impl["workstream_node"], "vfs-guest-v1")
+        self.assertEqual(overlay_impl["status"], "partial")
+        self.assertIn("RC-BOOT-VFS-01", overlay_impl["known_root_causes"])
+        overlay_evidence = {(ref.get("path"), ref.get("heading") or ref.get("contains")) for ref in overlay_impl["evidence"]}
+        self.assertIn(("boot/vfs-guest-v1/README.md", "Status and non-claims (read carefully)"), overlay_evidence)
+        self.assertIn(("boot/vfs-guest-v1/evidence/attempt4/README.md", "Evidence and immutable binding"), overlay_evidence)
+        self.assertIn(("boot/vfs-guest-v1/evidence/static-checks.txt", "run_all_rc=0"), overlay_evidence)
+        self.assertTrue(any(t.get("path", "").startswith("boot/vfs-guest-v1/") and t.get("state") == "present" for t in overlay_impl["tests"]))
+        self.assertTrue(any(t.get("state") == "required" for t in overlay_impl["tests"]))
+        boot_impl = impl["boot-milestone"]
+        self.assertIn("RC-BOOT-VFS-01", boot_impl["known_root_causes"])
+        self.assertIn("boot/vfs-guest-v1", boot_impl["summary"])
+
+        register = v.load_json(ROOT, "coordination/root-causes.json")
+        by_id = {entry["id"]: entry for entry in register["entries"]}
+        rc = by_id["RC-BOOT-VFS-01"]
+        self.assertEqual(rc["status"], "open")
+        self.assertEqual(rc["category"], "boot_verification_scope_finding")
+        summary_lower = rc["summary"].lower()
+        self.assertIn("own self-run", summary_lower)
+        self.assertIn("independent review pending", summary_lower)
+        self.assertIn("no booted-os", summary_lower)
+        self.assertIn("no artifact namespace/pin", summary_lower)
+        rc_paths = {ref.get("path") for ref in rc["evidence"]}
+        self.assertIn("boot/vfs-guest-v1/evidence/attempt4/README.md", rc_paths)
+        self.assertIn("boot/vfs-guest-v1/evidence/static-checks.txt", rc_paths)
+
+        graph = v.load_json(ROOT, "coordination/dependency-graph.json")
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        edges = {(edge["from"], edge["to"], edge["relation"]) for edge in graph["edges"]}
+        node = nodes["vfs-guest-v1"]
+        self.assertEqual(node["state"], "partial")
+        self.assertIn("RC-BOOT-VFS-01", node["root_causes"])
+        self.assertIn(("vfs-guest-v1", "vfs-component-prototype", "validates"), edges)
+        self.assertIn(("vfs-guest-v1", "os-kernel-core", "validates"), edges)
+
+        registry = v.load_json(ROOT, "coordination/repositories.json")
+        entries = {entry["id"]: entry for entry in registry["entries"]}
+        repo = entries["boot-vfs-guest-v1"]
+        self.assertEqual(repo["path"], "boot/vfs-guest-v1")
+        self.assertIn("attempt-4 own self-run", repo["scope"])
+        self.assertIn("independent review pending", repo["scope"])
+        self.assertIn("boot/vfs-guest-v1", entries["boot-prototype"]["scope"])
+
+        manifest = v.load_json(ROOT, "coordination/manifest.json")
+        manifest_ids = {a["id"] for a in manifest["artifacts"]}
+        for aid in (
+            "boot_vfs_guest_v1_readme",
+            "boot_vfs_guest_v1_attempt4_readme",
+            "boot_vfs_guest_v1_static_checks",
+            "boot_vfs_guest_v1_verify_public_evidence",
+        ):
+            self.assertIn(aid, manifest_ids)
+        root_paths = {entry["path"] for entry in manifest["authoritative_evidence_roots"]}
+        self.assertIn("boot/vfs-guest-v1/evidence/attempt4/README.md", root_paths)
+
+        criteria = v.load_json(ROOT, "coordination/release-criteria.json")
+        gate = next(g for g in criteria["gates"] if g["id"] == "G-EVIDENCE")
+        self.assertIn("RC-BOOT-VFS-01", gate["blocked_by_root_causes"])
+        self.assertTrue(any("boot/vfs-guest-v1" in req for req in gate["requirements"]))
+        self.assertTrue(any("boot/vfs-guest-v1" in val for val in gate["validation"]))
+
     def test_serial_model_frozen_evaluation_shim_and_final_profiles_indexed(self) -> None:
         status = v.load_json(ROOT, "coordination/status.json")
         models = status["component_models"]
