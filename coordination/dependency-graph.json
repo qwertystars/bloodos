@@ -1403,6 +1403,51 @@
       ]
     },
     {
+      "id": "clock-samples-verification",
+      "title": "Published clock_samples conversion-to-scheduler adapter candidate (single warm host run; review pending)",
+      "kind": "artifact",
+      "state": "partial",
+      "summary": "Published lean pure-Blood clock_samples adapter candidate over pinned time_conversion and fixed clock/scheduler inputs from the frozen time-conversion fix and published deadline-queue fixed inputs at commit 383c135. Carries one corrected warm-only host run receipt set (check ok, lint exit 0 with actual clock.MonotonicClock unmarked_copy advice preserved, exact native identities, VM pass, standalone static direct-x64 demo exit 0 and pinned binary hash; scope warm-only check/lint/test-list/vm-tests/standalone-build-run; no QEMU/physical/cold claim) and preserved earlier failed standalone-build receipts (derived Option equality missing std.Eq_for_Option provider symbol; not retried; earlier receipts omit lightweight.log). No independent reproduction/rerun or bundled verifier/model exists; independent review, fresh/independent rerun, and kernel/clock-source/timer IRQ/preemption/scheduler enforcement remain required under RC-COMP-SCHED-02; no booted-OS, QEMU/guest, cold, security, compatibility, performance, or release claim.",
+      "evidence": [
+        {
+          "path": "verification/scheduler/clock-samples/README.md",
+          "heading": "Carried warm-only evidence"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/STATUS.md",
+          "heading": "Carried evidence scopes"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/PROVENANCE.md",
+          "heading": "Real receipt provenance and sanitization"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/run.txt",
+          "contains": "scope=warm-only check/lint/test-list/vm-tests/standalone-build-run; no QEMU/physical/cold claim"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/test-vm.log",
+          "contains": "ok listed=0 picked=8 executed=8 passed=8 failed=0 skipped=0 refused=0"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/standalone.txt",
+          "contains": "standalone_run_exit=0"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/earlier-build-failure/status.txt",
+          "contains": "status=FAIL"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/stage/MANIFEST.sha256"
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-SCHED-02",
+        "RC-COMP-SCHED-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
       "id": "vfs-component-prototype",
       "title": "Actual bounded in-memory VFS traversal/handle model (native Blood prototype)",
       "kind": "artifact",
@@ -2494,6 +2539,12 @@
       "to": "os-kernel-core",
       "relation": "validates",
       "reason": "Bounded byte pipe model validates FIFO/atomic-write/close/broken-pipe and lineage-revocation assumptions; kernel pipefs/syscalls/signals/blocking/scheduler integration and guest enforcement remain required."
+    },
+    {
+      "from": "clock-samples-verification",
+      "to": "scheduler-component-prototype",
+      "relation": "validates",
+      "reason": "clock_samples adapter validates conversion-to-scheduler aligned clock/residual/wrap/resync/deadline atomicity over pinned scheduler/clock/time_conversion inputs; single corrected warm-only host run only, no independent reproduction, hardware clock/source, kernel/timer IRQ/preemption, or guest enforcement."
     },
     {
       "from": "waitset-timed-verification",

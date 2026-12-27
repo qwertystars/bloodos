@@ -80,6 +80,11 @@ canonical `components/pipe` prototype plus its minimal relocation closure
 original/independent-reproduced evidence labels, while published
 `verification/serial` model evidence at `8ab3163` is outside orchestration
 preserve profiles and cold-provisioning work is excluded. Published
+`verification/scheduler/clock-samples/` is covered by the existing
+`verification/scheduler` preserve path and adds no orchestration suite; the
+`verification-scheduler` suite copies/preserves that tree but runs only
+`verification/scheduler/test.sh` and does not execute the clock-samples stage
+commands. Published
 `components/fdtable/` adds no orchestration suite and remains outside
 configured preserve paths, so orchestration profiles do not include it and
 require no refresh; do not add a broad `components` preserve path to cover it.
@@ -188,20 +193,23 @@ or silently skipped.
   The generator records exact per-input and combined hashes for all configured
   preserve paths, published Git head/subject, immutable snapshot tree identity,
   and current config/orchestrator hashes. The latest refresh was generated from
-  an isolated intended public snapshot at published head `b60a0d6` with
-  coordination integration changes, including `components/pipe`,
-  `PROJECT.md`, and `components/ipc/ipc.blood` via the `pipe-model` closure,
-  tracked decoder/vm/task/serial/journal lanes,
-  the published static/stage-only map-guest-v1 overlay, the
-  contract-provider-candidate package, and the bounded-storage package under
-  `verification/sessions/`, excluding unrelated unpublished untracked guest
-  overlays, generated `__pycache__/`, and runner logs; the tracked published
-  head/identity metadata is recorded in `input-profiles.json`. Later published
-  verification/boot/stack-analysis/ adds no orchestration suite and is outside
-  all preserve paths, so it is absent from both profiles and requires no
-  profile refresh. Published components/fdtable/ is likewise outside all
-  preserve paths, adds no suite, and is absent from both profiles with no
-  profile refresh required. Staged/committed
+  a clean isolated public snapshot at published head `ac7c1d8` (`Publish verified
+  clock-samples public candidate`) with pinned hydration debs only, including
+  `components/pipe`, `PROJECT.md`, and `components/ipc/ipc.blood` via the
+  `pipe-model` closure, tracked decoder/vm/task/serial/journal lanes, the
+  published static/stage-only map-guest-v1 overlay, the contract-provider-
+  candidate package, the bounded-storage package under `verification/sessions/`,
+  and the published `verification/scheduler/clock-samples/` package under the
+  existing `verification/scheduler` preserve path (no preserve-path widening),
+  excluding unrelated untracked overlays, generated `__pycache__/`, and runner
+  logs; the tracked published head/identity metadata is recorded in
+  `input-profiles.json`. The refresh updates the existing
+  `verification/scheduler` content/mode hashes, `orchestrator_sha256`,
+  published head/subject, and combined hashes; other per-path inputs remain
+  unchanged. Later published verification/boot/stack-analysis/ adds no orchestration suite and is outside all preserve paths, so it is absent from
+  both profiles and requires no profile refresh. Published components/fdtable/
+  is likewise outside all preserve paths, adds no suite, and is absent from
+  both profiles with no profile refresh required. Staged/committed
   clean-export parity
   is intentionally left for the Git owner after staging; do not edit historical
   orchestration outputs to force parity. Sanitization changed only historical

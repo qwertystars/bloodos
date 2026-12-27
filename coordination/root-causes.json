@@ -4545,6 +4545,133 @@
       ]
     },
     {
+      "id": "RC-COMP-SCHED-02",
+      "title": "clock_samples conversion-to-scheduler adapter candidate has a single warm-only host VM/standalone result without independent reproduction, bundled verifier, or kernel/clock enforcement",
+      "category": "component_model_verification_gap",
+      "layers": [
+        "L3",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "verification/scheduler/clock-samples publishes a lean pure-Blood conversion-to-scheduler adapter candidate over pinned time_conversion and fixed clock/scheduler dependencies from the frozen time-conversion fix and published deadline-queue fixed inputs at commit 383c135. Evidence is one corrected warm-only host run on the pinned warm Blood toolchain: check ok, lint exit 0 with the preserved actual clock.MonotonicClock unmarked_copy advice left as an unallowed published advisory, exact native identities, VM tests passed, and standalone static direct-x64 demo exit 0 with pinned binary hash and scope 'warm-only check/lint/test-list/vm-tests/standalone-build-run; no QEMU/physical/cold claim'. An earlier failed warm-only run is preserved separately with its standalone build failure from derived Option equality; it was not retried. No independent reproduction/rerun or bundled verifier/model exists, and the earlier failed-run public receipts do not include lightweight.log (only the corrected-run receipts do). The candidate stage/stage.json retains pre-run scope wording; test-body Option comparisons remain off the standalone demo path; no hardware clocksource, kernel/timer/preemption/scheduler enforcement, booted-OS, QEMU/guest, cold, security, compatibility, performance, or release claim.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "verification/scheduler/clock-samples/README.md",
+          "heading": "Carried warm-only evidence"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/README.md",
+          "heading": "Open blockers / non-claims"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/STATUS.md",
+          "heading": "Carried evidence scopes"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/STATUS.md",
+          "heading": "Open blockers / caveats"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/PROVENANCE.md",
+          "heading": "Real receipt provenance and sanitization"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/PROVENANCE.md",
+          "heading": "Public-safety boundary"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/README.md"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/run.txt",
+          "contains": "scope=warm-only check/lint/test-list/vm-tests/standalone-build-run; no QEMU/physical/cold claim"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/status.txt",
+          "contains": "status=PASS"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/test-vm.log",
+          "contains": "ok listed=0 picked=8 executed=8 passed=8 failed=0 skipped=0 refused=0"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/standalone.txt",
+          "contains": "standalone_run_exit=0"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/lint.log",
+          "contains": "clock.MonotonicClock: advice lint[unmarked_copy]"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/lightweight.log",
+          "contains": "result: PASS checks=233 failures=0"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/earlier-build-failure/status.txt",
+          "contains": "status=FAIL"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/earlier-build-failure/build.log",
+          "contains": "requires provider symbol blood$std.Eq_for_Option"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/pins.json",
+          "json_pointer": "/warm_only_corrected_run/run_count",
+          "json_contains": 1
+        },
+        {
+          "path": "verification/scheduler/clock-samples/stage/MANIFEST.sha256"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/clock_samples.blood"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/clock_samples_tests.blood"
+        }
+      ],
+      "tests": [
+        {
+          "path": "verification/scheduler/clock-samples/clock_samples_tests.blood",
+          "contains": "adapter constructs aligned clock and rejects non-unit tick scale",
+          "state": "present"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/clock_samples_tests.blood",
+          "contains": "adapter deadline capacity and relative overflow refuse atomically",
+          "state": "present"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/test-vm.log",
+          "contains": "ok listed=0 picked=8 executed=8 passed=8 failed=0 skipped=0 refused=0",
+          "state": "present"
+        },
+        {
+          "path": "verification/scheduler/clock-samples/evidence/warm-only/standalone.txt",
+          "contains": "standalone_run_exit=0",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_clock_samples_enforcement.py",
+          "symbol": "test_clock_samples_kernel_clock_and_guest_conformance",
+          "state": "required",
+          "purpose": "Independent review/reproduction, clock-source/timer IRQ/preemption/kernel scheduler enforcement, and concurrent/cold/hardware/QEMU/guest verification remain required beyond the single warm host run."
+        }
+      ],
+      "closure_criteria": [
+        "Separate independent review of the published candidate and an authorized fresh or independent warm rerun verify stage-only check/lint/VM/standalone behavior without weakening provenance or adding lint allowances.",
+        "Kernel/clock-source/timer IRQ/preemption integration and scheduler enforcement are implemented and tested on booted targets, with concurrent/cold/hardware behavior measured rather than inferred from the logical adapter.",
+        "The preserved earlier standalone build failure remains historical; corrected stage metadata wording, preserved lint advisory, and test-body Option comparisons are resolved or explicitly bounded without hiding evidence."
+      ],
+      "related": [
+        "RC-COMP-SCHED-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
       "id": "RC-COMP-VFS-01",
       "title": "VFS traversal and object-handle model is bounded in-memory host policy only with no kernel VFS, persistence, concurrency, or enforcement verification",
       "category": "component_model_scope_gap",
