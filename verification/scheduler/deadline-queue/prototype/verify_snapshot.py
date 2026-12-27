@@ -25,6 +25,16 @@ EXPECTED_INPUTS = {
     "inputs/fixed/clock_tests.blood":
         "567c5de866f2c979d902023c2c9c382dba9866fffa1817140a11667480c392e8",
 }
+SNAPSHOT_ROOTS = (
+    "inputs",
+    "prototype",
+    "scripts",
+    "tests",
+    "evidence/runtime-run1",
+    "evidence/runtime-run2",
+    "evidence/runtime-runner",
+)
+RUNTIME_EVIDENCE_FILES = ("evidence/runtime-binding.json",)
 EXPECTED_PRODUCTION = {
     "components/scheduler/scheduler.blood":
         "4b8a60e0eb0894aac9d87e2c6945ff759ed91c27861ed7dbacdadde50e9005ef",
@@ -77,7 +87,7 @@ def verify() -> tuple[list[str], dict]:
     if order != sorted(order):
         errors.append("manifest paths are not sorted")
     actual = {}
-    for root in ("inputs", "prototype"):
+    for root in SNAPSHOT_ROOTS:
         for path in sorted((PACKAGE / root).rglob("*")):
             if path.is_symlink():
                 errors.append(f"symlink in snapshot tree: {path.relative_to(PACKAGE)}")
@@ -91,6 +101,15 @@ def verify() -> tuple[list[str], dict]:
                 errors.append(f"generated artifact present: {rel}")
                 continue
             actual[rel] = sha256(path)
+    for rel in RUNTIME_EVIDENCE_FILES:
+        path = PACKAGE / rel
+        if path.is_symlink():
+            errors.append(f"symlink in snapshot ledger: {rel}")
+            continue
+        if not path.is_file():
+            errors.append(f"missing snapshot ledger: {rel}")
+            continue
+        actual[rel] = sha256(path)
     for rel in sorted(set(manifest) - set(actual)):
         errors.append(f"manifest lists missing file: {rel}")
     for rel in sorted(set(actual) - set(manifest)):
@@ -125,6 +144,15 @@ def verify() -> tuple[list[str], dict]:
     pinned_proto = pins.get("prototype", {})
     if pinned_proto != {k: v for k, v in actual.items() if k.startswith("prototype/")}:
         errors.append("pins.json prototype hashes do not match snapshot")
+    pinned_scripts = pins.get("scripts", {})
+    if pinned_scripts != {k: v for k, v in actual.items() if k.startswith("scripts/")}:
+        errors.append("pins.json scripts hashes do not match snapshot")
+    pinned_tests = pins.get("tests", {})
+    if pinned_tests != {k: v for k, v in actual.items() if k.startswith("tests/")}:
+        errors.append("pins.json tests hashes do not match snapshot")
+    pinned_runtime = pins.get("runtime_evidence", {})
+    if pinned_runtime != {k: v for k, v in actual.items() if k.startswith("evidence/runtime-")}:
+        errors.append("pins.json runtime evidence hashes do not match snapshot")
     pinned_prod = pins.get("production_scheduler", {})
     if pinned_prod != EXPECTED_PRODUCTION:
         errors.append("pins.json production hashes do not match expected clean baseline")

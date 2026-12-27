@@ -1,0 +1,311 @@
+{
+  "later_guard_changes": {
+    "integrated_portable_guards": {
+      "scripts/cache_guard.sh": {
+        "bytes": 5265,
+        "sha256": "df5a5982c6b7db310c26a4adbf38d2808cce2e6a7963c950b3f4eee66119e36b"
+      },
+      "scripts/import_runtime_evidence.py": {
+        "bytes": 12090,
+        "sha256": "66abea20c9a340795a25c9b5725f0ae2a84373bca01d22f2f41bc0e0395f838a"
+      },
+      "scripts/mock_blood.sh": {
+        "bytes": 1971,
+        "sha256": "3191bcc756e3fb6d81e408ad942beb4971effad3b346e0e7776ef0589701c948"
+      },
+      "scripts/prepare_scratch.sh": {
+        "bytes": 1613,
+        "sha256": "591110992158541542aac3918fd1ae22d4094ac6d57a803b1c918149577fb87c"
+      },
+      "scripts/verify_integration.py": {
+        "bytes": 5911,
+        "sha256": "33e1f64f0ff0a7e9bf3c81d13950372dd1f56fd1aec381128d0a16e7394acbef"
+      },
+      "scripts/verify_runtime_evidence.py": {
+        "bytes": 28655,
+        "sha256": "7a9aa01df53179127fcb979421c9309ceba5c40b4c9a26a959d25e21d1769d95"
+      },
+      "tests/test_cache_guards.py": {
+        "bytes": 27763,
+        "sha256": "38b96a289becc3bedc3bf8614563b16a4743f85a19525d6a2059dcbe014f9ba5"
+      }
+    },
+    "review_staged_later_fixes": {
+      "cache_guard.sh": {
+        "bytes": 3607,
+        "sha256": "dfa674b4e319bb8b51aae2a84f18d7b697bbb43031eb25ab2c84224004dfa875"
+      },
+      "mock_blood.sh": {
+        "bytes": 1608,
+        "sha256": "4b75432541f9e9269f7e81ad4729901b605ae5b9727536e8622547bbb05b4229"
+      },
+      "prepare_scratch.sh": {
+        "bytes": 1755,
+        "sha256": "ee94fbe8143c277f14ace13873717e5bfcb6286591762a4bba680a01dd4102ec"
+      },
+      "run_gated.sh": {
+        "bytes": 9445,
+        "sha256": "1f1acdd13f0e70745d3a151c4d671eb26cec41038d7b467562591e1adee4f7a7"
+      }
+    },
+    "run2_tested_guards": "runtime correction only: umask 077, chmod 700 scratch tree, partial scratch cache mode assertion, and exact fallback warning grep",
+    "status": "later review fixes and integrated portable guards are static/inert-mock lightweight checks only; they were not compiled or executed in run2"
+  },
+  "model_only_exhaustion": {
+    "compiled_run2_coverage": "reachable deadline-queue capacity exhaustion, mixed due deadlines, and atomic tick retry only",
+    "detail": "near-u64::MAX FIFO next_order exhaustion is not public-API reachable in bounded tests and is absent from compiled native Blood tests",
+    "evidence": [
+      "prototype/checks.py",
+      "evidence/results.json"
+    ],
+    "scope": "host Python model private-state injection only"
+  },
+  "preserved_earliest_failures": [
+    {
+      "classification": "over-broad FIFO order prevalidation count",
+      "correction": "fixed tick prevalidates due_wake_count over attached Blocked due deadlines only; injected near-max order remains model-only",
+      "id": "scheduler-frozen-false-counteroverflow",
+      "kind": "source/model failure in published frozen baseline",
+      "observation": "frozen tick prevalidates broad due_count and falsely fails CounterOverflow on a generic due deadline at injected next_order=u64::MAX while explicit expiry succeeds",
+      "preserved": [
+        "inputs/frozen/scheduler.blood",
+        "evidence/results.json"
+      ]
+    },
+    {
+      "classification": "harness scratch-isolation defect, not Blood source defect",
+      "correction": "run2 used corrected prepare/runner; later portable guards and permanent inert-mock regressions remain lightweight only",
+      "id": "runtime-run1-cache-0775-fallback",
+      "kind": "gated runtime harness isolation failure",
+      "observation": "compiler warned ignoring cache directory writable by group or others and fell back externally while all Blood steps exited 0",
+      "preserved": [
+        "evidence/runtime-run1/check.log",
+        "evidence/runtime-run1/status.txt",
+        "evidence/runtime-run1/run.txt"
+      ]
+    }
+  ],
+  "published_baseline_commit": "1478fe0b1a23dd1f25550e168654c63f7c024fb791fe9eaf4e5f716078e92dc1",
+  "run1": {
+    "classification": "harness scratch-isolation defect: nested mkdir -p -m 0700 under umask 002 left an intermediate cache directory 0775; pinned compiler rejects mode & 022 and falls back externally while commands exit 0; not a Blood source defect",
+    "files": {
+      "build.log": {
+        "bytes": 217,
+        "original_sha256": "787b0c369f9e3bf1d186b469c443b2560bf3e74e13b612cd27d40fba692a5166",
+        "public_sha256": "43985a4287950f1ccd660c70be03946cea7df6afd937c10a44afda6e977e973a"
+      },
+      "check.log": {
+        "bytes": 161,
+        "original_sha256": "d8df65012f51e41e3bdcb41939961c623a37a9301c1b9cc4c404711b919d0ee6",
+        "public_sha256": "0f230ddb7400edd5adf8a356e41462f0553550d34a9ea6a8725fc5ddf3126907"
+      },
+      "demo-sha256.txt": {
+        "bytes": 65,
+        "original_sha256": "ca27e27a3c63e603dd720941d9f457e633961199f3422f9d9088f54bfa3f8542",
+        "public_sha256": "ca27e27a3c63e603dd720941d9f457e633961199f3422f9d9088f54bfa3f8542"
+      },
+      "identity-check.log": {
+        "bytes": 109,
+        "original_sha256": "31d9d7fd1d5340bcfe29f2f8728e6404fdd04fc25c06946372ea9fed6d14692c",
+        "public_sha256": "31d9d7fd1d5340bcfe29f2f8728e6404fdd04fc25c06946372ea9fed6d14692c"
+      },
+      "lint.log": {
+        "bytes": 479,
+        "original_sha256": "9f90e280d277a86bdebb3784cfaf65c7122300c72e27c5ae281c5da89f895242",
+        "public_sha256": "29bf6465711bac295ef0706b23807aefa55124d1b14b937eeb206e9fc36ca067"
+      },
+      "pkg-sha256.txt": {
+        "bytes": 815,
+        "original_sha256": "142515ea905da6c351ed4740cc5cfc9e1c044f481b69008e8adf98e41a4a4b2e",
+        "public_sha256": "142515ea905da6c351ed4740cc5cfc9e1c044f481b69008e8adf98e41a4a4b2e"
+      },
+      "run.txt": {
+        "bytes": 381,
+        "original_sha256": "4c6906eec68977b0e7194541143ef7794fe9e70446e3fea2b02d3827e91197e2",
+        "public_sha256": "0d333e7037496b96b7e8d8f42314fd20caded747c86d7dceef9d9844d0202e95"
+      },
+      "standalone.txt": {
+        "bytes": 1205,
+        "original_sha256": "34d70d61636299333bd8c100ddc77c49f6463b1d5a6d8da5f9e8d9d7e9e0e781",
+        "public_sha256": "80f27c6552714809f3339b335c08ffb4d302b0bfa9c47633f98a842f14f9c38b"
+      },
+      "static-check.log": {
+        "bytes": 153,
+        "original_sha256": "02ae750f8d82fa16fa832dd52d64bcc3359b4795de785f14865ff26cfbbeef62",
+        "public_sha256": "02ae750f8d82fa16fa832dd52d64bcc3359b4795de785f14865ff26cfbbeef62"
+      },
+      "status.txt": {
+        "bytes": 93,
+        "original_sha256": "7612d010c0f2b77af680a7859d6bfbf550dd11293bdfd221329d33d51602aa2b",
+        "public_sha256": "7612d010c0f2b77af680a7859d6bfbf550dd11293bdfd221329d33d51602aa2b"
+      },
+      "test-list.log": {
+        "bytes": 3350,
+        "original_sha256": "702b8fc8772131ba6c114177a587af29bb0cb07bffeff7776c25ed76bedaf018",
+        "public_sha256": "fa96255fb82de9da0e224f822ee6e0db88c4842afd91384953d20164f77e3382"
+      },
+      "test-vm.log": {
+        "bytes": 375,
+        "original_sha256": "e6daa9d87a369286f1f8db9fbdf66a3841cdba8a9c1f440280e31807ff216ae0",
+        "public_sha256": "96b582d91b0e6a285cddb241e2f6f2ac0f876bf584c97e950b634f74f9992220"
+      },
+      "version.log": {
+        "bytes": 50,
+        "original_sha256": "0052bc491cd299d2120fea8fed221437e7e9cd7f90c8bf0c184c2b3189742f89",
+        "public_sha256": "0052bc491cd299d2120fea8fed221437e7e9cd7f90c8bf0c184c2b3189742f89"
+      },
+      "vm-summary-check.log": {
+        "bytes": 98,
+        "original_sha256": "dd2a9d559ff044263b4ba8d6e1113d402ce1fa63b2d570d7b3b9b1f94c72b4b0",
+        "public_sha256": "dd2a9d559ff044263b4ba8d6e1113d402ce1fa63b2d570d7b3b9b1f94c72b4b0"
+      }
+    },
+    "run": "earliest preserved gated runtime failure"
+  },
+  "run2": {
+    "files": {
+      "build.log": {
+        "bytes": 66,
+        "original_sha256": "e7dc95d1b1cb66b89143d8b95aef215e00d0aefdc3a826aa48602bce8197a2a3",
+        "public_sha256": "4759a7f049a7e16874507a0eb1c4c9283ef05e48d9925af36e7b59604064c66a"
+      },
+      "check.log": {
+        "bytes": 10,
+        "original_sha256": "6df7c4d4ff013dba756ec601a2aac50f7db529170292416bc0225f84d008ad90",
+        "public_sha256": "6df7c4d4ff013dba756ec601a2aac50f7db529170292416bc0225f84d008ad90"
+      },
+      "demo-sha256.txt": {
+        "bytes": 65,
+        "original_sha256": "ca27e27a3c63e603dd720941d9f457e633961199f3422f9d9088f54bfa3f8542",
+        "public_sha256": "ca27e27a3c63e603dd720941d9f457e633961199f3422f9d9088f54bfa3f8542"
+      },
+      "identity-check.log": {
+        "bytes": 109,
+        "original_sha256": "31d9d7fd1d5340bcfe29f2f8728e6404fdd04fc25c06946372ea9fed6d14692c",
+        "public_sha256": "31d9d7fd1d5340bcfe29f2f8728e6404fdd04fc25c06946372ea9fed6d14692c"
+      },
+      "lint.log": {
+        "bytes": 328,
+        "original_sha256": "0b939d284cb296ce9a0e6641df3845510e149bc2ae132a7d1cd6c890f9d7bfa9",
+        "public_sha256": "0b939d284cb296ce9a0e6641df3845510e149bc2ae132a7d1cd6c890f9d7bfa9"
+      },
+      "pkg-sha256.txt": {
+        "bytes": 815,
+        "original_sha256": "142515ea905da6c351ed4740cc5cfc9e1c044f481b69008e8adf98e41a4a4b2e",
+        "public_sha256": "142515ea905da6c351ed4740cc5cfc9e1c044f481b69008e8adf98e41a4a4b2e"
+      },
+      "run.txt": {
+        "bytes": 381,
+        "original_sha256": "4c6906eec68977b0e7194541143ef7794fe9e70446e3fea2b02d3827e91197e2",
+        "public_sha256": "0d333e7037496b96b7e8d8f42314fd20caded747c86d7dceef9d9844d0202e95"
+      },
+      "standalone.txt": {
+        "bytes": 1205,
+        "original_sha256": "34d70d61636299333bd8c100ddc77c49f6463b1d5a6d8da5f9e8d9d7e9e0e781",
+        "public_sha256": "80f27c6552714809f3339b335c08ffb4d302b0bfa9c47633f98a842f14f9c38b"
+      },
+      "static-check.log": {
+        "bytes": 153,
+        "original_sha256": "02ae750f8d82fa16fa832dd52d64bcc3359b4795de785f14865ff26cfbbeef62",
+        "public_sha256": "02ae750f8d82fa16fa832dd52d64bcc3359b4795de785f14865ff26cfbbeef62"
+      },
+      "status.txt": {
+        "bytes": 93,
+        "original_sha256": "7612d010c0f2b77af680a7859d6bfbf550dd11293bdfd221329d33d51602aa2b",
+        "public_sha256": "7612d010c0f2b77af680a7859d6bfbf550dd11293bdfd221329d33d51602aa2b"
+      },
+      "test-list.log": {
+        "bytes": 2726,
+        "original_sha256": "0a0932b60eecc76c54dd0115c1ff784d8c6bc05de02f6a47ee5d6ee5ce51a67d",
+        "public_sha256": "0a0932b60eecc76c54dd0115c1ff784d8c6bc05de02f6a47ee5d6ee5ce51a67d"
+      },
+      "test-vm.log": {
+        "bytes": 73,
+        "original_sha256": "77c494011faf8cfe82d78f133a8c999b5d10308deb693fb71e69433ea5b40d42",
+        "public_sha256": "77c494011faf8cfe82d78f133a8c999b5d10308deb693fb71e69433ea5b40d42"
+      },
+      "version.log": {
+        "bytes": 50,
+        "original_sha256": "0052bc491cd299d2120fea8fed221437e7e9cd7f90c8bf0c184c2b3189742f89",
+        "public_sha256": "0052bc491cd299d2120fea8fed221437e7e9cd7f90c8bf0c184c2b3189742f89"
+      },
+      "vm-summary-check.log": {
+        "bytes": 98,
+        "original_sha256": "dd2a9d559ff044263b4ba8d6e1113d402ce1fa63b2d570d7b3b9b1f94c72b4b0",
+        "public_sha256": "dd2a9d559ff044263b4ba8d6e1113d402ce1fa63b2d570d7b3b9b1f94c72b4b0"
+      }
+    },
+    "run": "warm-only gated runtime pass after runner/prepare correction"
+  },
+  "sanitization": {
+    "method": "explicit token replacement applied before privacy-pattern scan",
+    "tokens": [
+      "checkout-scratch",
+      "lane-scratch",
+      "lane-token",
+      "ignored-root-slash",
+      "ignored-root-bare",
+      "home-token"
+    ]
+  },
+  "schema": 1,
+  "scope": "public binding ledger for sanitized runtime lane evidence; runtime evidence is warm host-process VM/native and standalone demo only; import itself performs no compiler/build/VM/QEMU/scope run",
+  "tested_runner": {
+    "run1_binding_basis": "preserved pre-correction runner is the uncorrected runner that passed run1 despite the emitted cache-fallback warning",
+    "run1_pre_correction_runner": {
+      "bytes": 8866,
+      "original_sha256": "92e78a3f13f0df6a808f32aeb83c95be4c77cff45f91c8bf899f7727e598df0f",
+      "public_sha256": "1e166553afabf1787bdae6a8213d3bbd2648d8717975982f42e65f3da9538e9d"
+    },
+    "run2_binding_basis": "runtime lane handoff and preserved corrected runner/prepare scripts; run2 logs record the exact stage manifest/source hashes but do not embed script hashes",
+    "run2_corrected_prepare": {
+      "bytes": 896,
+      "original_sha256": "2d9412e79712426e04fb988495a80f6ba0cd3335efc9fa63111b150faf58d68b",
+      "public_sha256": "adc36bc99f6ebe7c3c2082985e1cb89ca40f318c23d17e567626fa6080fb1f58"
+    },
+    "run2_corrected_runner": {
+      "bytes": 8937,
+      "original_sha256": "0feb7b05bd9f7e76be9182b2088ac834b0b9824fb2163c0dcc0abc0385b80594",
+      "public_sha256": "7aa865593a5cc5431239038da9645a106cdbe92c06ede9325d74c9c2480fca18"
+    }
+  },
+  "tested_sources": {
+    "published_fixed_inputs": {
+      "clock.blood": "ea2a4678dc897708cf15de241033d2f763bd89f1d22e4a29a8f4082b47f41e85",
+      "clock_tests.blood": "567c5de866f2c979d902023c2c9c382dba9866fffa1817140a11667480c392e8",
+      "scheduler.blood": "81b6c3adfb2ca5c4ce12399602613a8f53852472b1b60d92230bb3a9086c6c79"
+    },
+    "runtime_pins_production_baseline": {
+      "components/scheduler/demo.blood": "d1e486c58df33285c991d34b5c8176a801203dcad132598a9e85763b8ca9023a",
+      "components/scheduler/package.blood": "58ae4a69ad8ae668bfec4c1a8078bab0129e429df71acb58feb1e72a4b7d7d2d",
+      "components/scheduler/scheduler.blood": "4b8a60e0eb0894aac9d87e2c6945ff759ed91c27861ed7dbacdadde50e9005ef",
+      "components/scheduler/scheduler_tests.blood": "bbb78980e545b137518f2a0316e39e6ff4ae3ef637ad29b2767c679ab5f84409",
+      "components/scheduler/scripts/static_check.py": "57f20089f4ca459631be3ebcde3dda6ea1b9c868f71020c416b552a61eab0d78",
+      "components/scheduler/test.sh": "2c32c4aa450166c013e64ccfe59d733cfe3e11e5df8dac587e5fc19c72a5d96e"
+    },
+    "runtime_pins_stage_manifest_sha256": "09e7cdfe1bb55bb161742d2b477e39323cec92491855f63757c881478658ccbf",
+    "source_baseline_pinned": {
+      "demo.blood": "d1e486c58df33285c991d34b5c8176a801203dcad132598a9e85763b8ca9023a",
+      "package.blood": "58ae4a69ad8ae668bfec4c1a8078bab0129e429df71acb58feb1e72a4b7d7d2d",
+      "scheduler.blood": "4b8a60e0eb0894aac9d87e2c6945ff759ed91c27861ed7dbacdadde50e9005ef",
+      "scheduler_tests.blood": "bbb78980e545b137518f2a0316e39e6ff4ae3ef637ad29b2767c679ab5f84409",
+      "scripts/static_check.py": "57f20089f4ca459631be3ebcde3dda6ea1b9c868f71020c416b552a61eab0d78",
+      "test.sh": "2c32c4aa450166c013e64ccfe59d733cfe3e11e5df8dac587e5fc19c72a5d96e"
+    },
+    "stage_files": {
+      "AGENTS.md": "63e76bcade657b671cd85f367c0afbea9a95de91068b68960d64696f36f149bf",
+      "HANDOFF.md": "6b36f2262eeb8657e4726f378c81832d43fdbcb412c3a4a09a093a90ea726bc1",
+      "README.md": "6c3ef615cc138bd880d37ffd1657bab6a77a301947ec4ec28a9bb9f19be4c706",
+      "blood-lint.json": "03cca215e8ce26c60ee33d4105cbe6fb9f88e47dacc3d64033a74702eafc073f",
+      "clock.blood": "ea2a4678dc897708cf15de241033d2f763bd89f1d22e4a29a8f4082b47f41e85",
+      "clock_tests.blood": "567c5de866f2c979d902023c2c9c382dba9866fffa1817140a11667480c392e8",
+      "demo.blood": "d1e486c58df33285c991d34b5c8176a801203dcad132598a9e85763b8ca9023a",
+      "package.blood": "58ae4a69ad8ae668bfec4c1a8078bab0129e429df71acb58feb1e72a4b7d7d2d",
+      "scheduler.blood": "81b6c3adfb2ca5c4ce12399602613a8f53852472b1b60d92230bb3a9086c6c79",
+      "scheduler_tests.blood": "bbb78980e545b137518f2a0316e39e6ff4ae3ef637ad29b2767c679ab5f84409",
+      "scripts/static_check.py": "68f2a747979aadd5fa96fad6cdf36dd5341be1eecc0e63fbf1895b974ac9db3c",
+      "test.sh": "6da03f11ae4b49cde722d0066e0f9b033a1d548908966941c9e710afc6944b78"
+    },
+    "stage_manifest_sha256": "09e7cdfe1bb55bb161742d2b477e39323cec92491855f63757c881478658ccbf"
+  }
+}
