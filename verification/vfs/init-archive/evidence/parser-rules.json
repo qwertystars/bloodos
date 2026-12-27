@@ -1,0 +1,189 @@
+{
+  "model_checks": {
+    "model_rejected_cases": 660,
+    "ordering_cases": [
+      {
+        "derived_expected": "InvalidPath",
+        "model_code": "InvalidPath",
+        "path": "aaaaaaaaaaaaaaaa\\"
+      },
+      {
+        "derived_expected": "InvalidPath",
+        "model_code": "InvalidPath",
+        "path": "aaaaaaaaaaaaaaaa\u0001"
+      },
+      {
+        "derived_expected": "NameTooLong",
+        "model_code": "NameTooLong",
+        "path": "aaaaaaaaaaaaaaaaa"
+      }
+    ],
+    "ordering_model_ok": true,
+    "parser_rejected_cases": 660,
+    "trailer_model_ok": true,
+    "trailer_mutation_cases": 740,
+    "unsound_accept_count": 0,
+    "unsound_accept_examples": []
+  },
+  "path_error_precedence": {
+    "derived_order": [
+      "EmptyPath(len==0)",
+      "PathTooLong(len>max_path)",
+      "AbsolutePath(raw[start]=='/')",
+      "InvalidPath(empty component before '/')",
+      "InvalidPath(single '.' component)",
+      "PathTraversal('..' component)",
+      "InvalidPath(byte<32 or byte>126 or byte=='\\\\')",
+      "NameTooLong(component len>max_name)",
+      "InvalidPath(empty trailing component)"
+    ],
+    "derived_order_ok": true,
+    "dot_component_is_InvalidPath": true,
+    "dotdot_component_is_PathTraversal": true,
+    "invalid_byte_checked_before_component_increment_and_NameTooLong": true,
+    "overlong_component_with_invalid_byte_is_InvalidPath": true,
+    "source_lines": {
+      "validate_component": [
+        361,
+        368
+      ],
+      "validate_path": [
+        371,
+        412
+      ]
+    },
+    "validate_component_failures_in_source_order": [
+      {
+        "code": "InvalidPath",
+        "context": "if len == 1u64 && raw[start] == 46u8 { fail ArchiveError.InvalidPath",
+        "line": 363
+      },
+      {
+        "code": "PathTraversal",
+        "context": "fail ArchiveError.InvalidPath } if len == 2u64 && raw[start] == 46u8 && raw[start + 1u64] == 46u8 { fail ArchiveError.PathTraversal",
+        "line": 366
+      }
+    ],
+    "validate_path_failures_in_source_order": [
+      {
+        "code": "EmptyPath",
+        "context": "if len == 0u64 { fail ArchiveError.EmptyPath",
+        "line": 379
+      },
+      {
+        "code": "PathTooLong",
+        "context": "if len == 0u64 { fail ArchiveError.EmptyPath } if len > max_path { fail ArchiveError.PathTooLong",
+        "line": 382
+      },
+      {
+        "code": "AbsolutePath",
+        "context": "EmptyPath } if len > max_path { fail ArchiveError.PathTooLong } if raw[start] == 47u8 { fail ArchiveError.AbsolutePath",
+        "line": 385
+      },
+      {
+        "code": "InvalidPath",
+        "context": "r i in 0..len { let b = raw[start + i] if b == 47u8 { if comp_len == 0u64 { fail ArchiveError.InvalidPath",
+        "line": 393
+      },
+      {
+        "code": "InvalidPath",
+        "context": "+ 1u64 comp_len = 0u64 } else { if b < 32u8 || b > 126u8 || b == 92u8 { fail ArchiveError.InvalidPath",
+        "line": 400
+      },
+      {
+        "code": "NameTooLong",
+        "context": "rchiveError.InvalidPath } comp_len += 1u64 if comp_len > max_name { fail ArchiveError.NameTooLong",
+        "line": 404
+      },
+      {
+        "code": "InvalidPath",
+        "context": "ax_name { fail ArchiveError.NameTooLong } } } if comp_len == 0u64 { fail ArchiveError.InvalidPath",
+        "line": 409
+      }
+    ]
+  },
+  "pinned_parser": {
+    "path": "inputs/init_archive.blood",
+    "sha256": "1ce749c83f07d08fb09621b2d3fb10209b1d3ca7904bfafeab091ec65eae7764"
+  },
+  "pinned_vfs": {
+    "path": "inputs/vfs.blood",
+    "sha256": "5705fffdab608e36726a835f4b7dc86cb84ba0bbeb7b5bb095031bfcce99d184"
+  },
+  "result": "PASS",
+  "scope": "host-process source derivation/static/model only; no compiler/build/QEMU",
+  "source_mirror_markers": {
+    "newc_magic_constant": true,
+    "parse_hex8_checked": true,
+    "path_byte_validity_before_length": true,
+    "trailer_field_offsets": true,
+    "trailer_matches": true,
+    "trailer_matches_called_before_trailing_and_records": true,
+    "trailer_name_and_zero_padding": true,
+    "trailer_name_constant": true
+  },
+  "source_mirror_ok": true,
+  "trailer_content_rules": {
+    "all_derived_rules_ok": true,
+    "checksum_must_be_zero": true,
+    "header_alignment": 4,
+    "header_bytes": 110,
+    "header_field_count": 13,
+    "header_field_offsets": {
+      "checksum": 102,
+      "dev_major": 62,
+      "dev_minor": 70,
+      "file_size": 54,
+      "gid": 30,
+      "ino": 6,
+      "mode": 14,
+      "mtime": 46,
+      "name_size": 94,
+      "nlink": 38,
+      "rdev_major": 78,
+      "rdev_minor": 86,
+      "uid": 22
+    },
+    "header_hex_fields_in_order": [
+      "ino",
+      "mode",
+      "uid",
+      "gid",
+      "nlink",
+      "mtime",
+      "file_size",
+      "dev_major",
+      "dev_minor",
+      "rdev_major",
+      "rdev_minor",
+      "name_size",
+      "checksum"
+    ],
+    "index_records_trailer_offset_and_end_offset": true,
+    "magic": "070701",
+    "magic_byte_length": 6,
+    "matches_trailer_branch_precedes_entry_validation": true,
+    "source_lines": {
+      "matches_trailer": [
+        300,
+        310
+      ],
+      "parse": [
+        463,
+        673
+      ],
+      "parse_header": [
+        313,
+        359
+      ]
+    },
+    "trailer_file_size_must_be_zero": true,
+    "trailer_matches_requires_len_10_and_TRAILER_NAME": true,
+    "trailer_name": "TRAILER!!!",
+    "trailer_name_byte_length": 10,
+    "trailer_name_has_nul_and_path_len_is_10": true,
+    "trailer_name_padding_must_be_zero": true,
+    "trailer_name_size_bounds": true,
+    "trailer_trailing_bytes_must_be_zero": true
+  }
+}

@@ -1,0 +1,10 @@
+== inert in-memory alias reproduction ==
+result: PASS
+reported alias: parser=PathTraversal legacy_accepts=True vfs_path_accepts=True frozen_blocks=True fixed_blocks=True
+extent oversized_over_MAX_ARCHIVE_BYTES: len=4097 frozen_match=True fixed_match=False fixed_stage={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'}
+extent truncated_before_trailer: len=487 frozen_match=True fixed_match=False fixed_stage={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'}
+extent trailing_nonzero_byte: len=489 frozen_match=True fixed_match=False fixed_stage={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'}
+extent valid_trailing_zeros: len=496 frozen_match=True fixed_match=True fixed_stage={'ok': True, 'nodes': 4, 'handles': 1}
+stable target: frozen_target=tool fixed_target=evil fixed_original=tool
+source guards: frozen_extent=True fixed_guards=True
+classification: canonical slice revalidation + stable input ownership

@@ -1,0 +1,58 @@
+/// Standalone no-heap smoke for the bounded newc -> VFS staging adapter.
+/// Parses and stages the deterministic inert fixture, checks isolated counts,
+/// audit, and confined resolution with no `std`, heap, host I/O, extraction,
+/// device access, or test syntax. Host-run/static evidence only; not booted-OS
+/// or kernel initramfs-loader evidence.
+namespace init_vfs.demo;
+
+priv fn demo_config() -> vfs.VfsConfig {
+    vfs.VfsConfig {
+        max_nodes: 8u64,
+        max_handles: 8u64,
+        max_mounts: 2u64,
+    }
+}
+
+priv fn run() -> () fails { init_vfs.StageError } {
+    let raw = init_vfs.fixtures.VALID_NESTED
+    let staged = init_vfs.stage_archive(
+        raw,
+        init_archive.ArchivePolicy.confined(),
+        1u64,
+        demo_config(),
+    )?
+    if staged.entries != 4u64 {
+        fail init_vfs.StageError.AuditFailed
+    }
+    let v = staged.vfs
+    let root = staged.root
+    if v.counts().nodes != 5u64 || v.counts().handles != 1u64 {
+        fail init_vfs.StageError.AuditFailed
+    }
+    if v.audit().count != 0u64 {
+        fail init_vfs.StageError.AuditFailed
+    }
+    let path = match (try vfs.Path.from_bytes(b"a/b/f")) {
+        .Ok(value) => value,
+        .Err(err) => fail init_vfs.StageError.Vfs(err),
+    }
+    let resolved = match (try v.resolve_path(
+        1u64,
+        root,
+        path,
+        vfs.ResolvePolicy.beneath(),
+    )) {
+        .Ok(value) => value,
+        .Err(err) => fail init_vfs.StageError.Vfs(err),
+    }
+    if !(resolved.kind == vfs.NodeKind.File) {
+        fail init_vfs.StageError.AuditFailed
+    }
+}
+
+pub fn main() -> u8 {
+    match (try run()) {
+        .Ok(_) => 0u8,
+        .Err(_) => 1u8,
+    }
+}

@@ -1,0 +1,170 @@
+{
+  "fixtures": [
+    {
+      "constant": "VALID_SMALL",
+      "covers": [
+        "valid-import",
+        "file-metadata",
+        "root-and-child"
+      ],
+      "expected_error": null,
+      "expected_ok": true,
+      "file": "valid_small.newc",
+      "id": "valid_small",
+      "sha256": "17ad675b23cea2379ce23ea457ef28739995f5a1d650481e6296d2ca9e2201ba",
+      "size": 488
+    },
+    {
+      "constant": "VALID_NESTED",
+      "covers": [
+        "valid-import",
+        "parent-ordering",
+        "capacity-boundary"
+      ],
+      "expected_error": null,
+      "expected_ok": true,
+      "file": "valid_nested.newc",
+      "id": "valid_nested",
+      "sha256": "f82900acb14e8f35c7e1b2b01789f2b246b5bbff93d7bfd47f31fc7675bebd94",
+      "size": 588
+    },
+    {
+      "constant": "VALID_SYMLINK",
+      "covers": [
+        "valid-import",
+        "symlink-kind",
+        "policy"
+      ],
+      "expected_error": null,
+      "expected_ok": true,
+      "file": "valid_symlink.newc",
+      "id": "valid_symlink",
+      "sha256": "60653e3a6847c9226310b55e435a408be61727c2de973158b1e2be07b98ec01e",
+      "size": 488
+    },
+    {
+      "constant": "VALID_TRAILER_ONLY",
+      "covers": [
+        "valid-import",
+        "empty-import"
+      ],
+      "expected_error": null,
+      "expected_ok": true,
+      "file": "valid_trailer_only.newc",
+      "id": "valid_trailer_only",
+      "sha256": "23d0422b4fea28f771e872741bb370790b3cd0538eafb461233e820b84b57a2e",
+      "size": 124
+    },
+    {
+      "constant": "ALIAS_SYMLINK_TRAVERSAL",
+      "covers": [
+        "aliasing",
+        "symlink-policy",
+        "malformed-earliest-failure"
+      ],
+      "expected_error": "PathTraversal",
+      "expected_ok": false,
+      "file": "alias_symlink_traversal.newc",
+      "id": "alias_symlink_traversal",
+      "sha256": "7e5d5e235543bdff36e2502a8c2e4f2c52020ea90f9a4993146f41db34b5f77b",
+      "size": 488
+    },
+    {
+      "constant": "DUPLICATE_PATH",
+      "covers": [
+        "duplicate-path"
+      ],
+      "expected_error": "DuplicatePath",
+      "expected_ok": false,
+      "file": "duplicate_path.newc",
+      "id": "duplicate_path",
+      "sha256": "95f41ac0a38ff7a23dc487801b9608deae04e055b310152d2486e67810aeb25d",
+      "size": 476
+    },
+    {
+      "constant": "REORDERED_PARENT",
+      "covers": [
+        "parent-ordering"
+      ],
+      "expected_error": "MissingParentDirectory",
+      "expected_ok": false,
+      "file": "reordered_parent.newc",
+      "id": "reordered_parent",
+      "sha256": "997e349401630a76419f05d4df3c07cbca9acfd479c1a9087f757e486e3cae3b",
+      "size": 356
+    },
+    {
+      "constant": "PARENT_NOT_DIRECTORY",
+      "covers": [
+        "parent-ordering"
+      ],
+      "expected_error": "ParentNotDirectory",
+      "expected_ok": false,
+      "file": "parent_not_directory.newc",
+      "id": "parent_not_directory",
+      "sha256": "3cd2487291406e2d39dc67e07781a9ccb80fbf688377b31a86a3707721f92eca",
+      "size": 360
+    },
+    {
+      "constant": "UNSUPPORTED_DEVICE",
+      "covers": [
+        "unsupported-entry"
+      ],
+      "expected_error": "UnsupportedType",
+      "expected_ok": false,
+      "file": "unsupported_device.newc",
+      "id": "unsupported_device",
+      "sha256": "31cada748a800d09c524470a09b7b049e049fa50a0996741aaa4fe10f070c8b0",
+      "size": 240
+    },
+    {
+      "constant": "UNSUPPORTED_HARDLINK",
+      "covers": [
+        "unsupported-entry"
+      ],
+      "expected_error": "HardLinkUnsupported",
+      "expected_ok": false,
+      "file": "unsupported_hardlink.newc",
+      "id": "unsupported_hardlink",
+      "sha256": "140fa69876db0b9b1e32736cf2ab1eecc6f3fc63b16dd495afa07337983a4f6f",
+      "size": 240
+    },
+    {
+      "constant": "TRUNCATED_HEADER",
+      "covers": [
+        "malformed-earliest-failure"
+      ],
+      "expected_error": "TruncatedHeader",
+      "expected_ok": false,
+      "file": "truncated_header.newc",
+      "id": "truncated_header",
+      "sha256": "ff7e2383ba28cec8e60fd5cbd277d8b4c32b280e02d35fc0d924842c70e1b980",
+      "size": 109
+    },
+    {
+      "constant": "LONG_INVALID_COMPONENT",
+      "covers": [
+        "malformed-earliest-failure",
+        "path-policy"
+      ],
+      "expected_error": "InvalidPath",
+      "expected_ok": false,
+      "file": "long_invalid_component.newc",
+      "id": "long_invalid_component",
+      "sha256": "60faf58114de157bc0220e847722f6b6437d076feeb5518634ff95417ea14bbc",
+      "size": 252
+    }
+  ],
+  "generator": "scripts/gen_fixtures.py",
+  "policy_cases": [
+    {
+      "expected_error": "SymlinksDisabled",
+      "fixture": "valid_symlink",
+      "id": "symlinks_disabled",
+      "policy": {
+        "allow_symlinks": false
+      }
+    }
+  ],
+  "schema": 1
+}

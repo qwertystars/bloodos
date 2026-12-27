@@ -1,0 +1,426 @@
+== portable package pins ==
+pins: PASS dependencies=2 source_files=7 tests=9 runtime_demo_match=True
+== deterministic inert fixtures ==
+gen-check: PASS (12 inert fixtures deterministic)
+== clean deterministic regeneration ==
+Clean regeneration: PASS (26 generated files byte-identical)
+changed_paths=[]
+rc=0 /usr/bin/python3 -B scripts/gen_fixtures.py: generated 12 inert fixtures, manifests, and source/init_vfs_fixtures.blood
+rc=0 /usr/bin/python3 -B scripts/stage.py --replace: stage: wrote 8 package files to stage
+rc=0 /usr/bin/python3 -B scripts/gen_fixtures.py --check: gen-check: PASS (12 inert fixtures deterministic)
+rc=0 /usr/bin/python3 -B scripts/stage.py --check: stage-check: PASS stage
+pycache=[] pyc=[]
+== derived parser rules from actual parser ==
+Parser error precedence derived from pinned init_archive.blood
+parser: inputs/init_archive.blood
+parser sha256: 1ce749c83f07d08fb09621b2d3fb10209b1d3ca7904bfafeab091ec65eae7764
+validate_path failures in source order: EmptyPath@L379, PathTooLong@L382, AbsolutePath@L385, InvalidPath@L393, InvalidPath@L400, NameTooLong@L404, InvalidPath@L409
+validate_component failures in source order: InvalidPath@L363, PathTraversal@L366
+derived precedence: EmptyPath(len==0) -> PathTooLong(len>max_path) -> AbsolutePath(raw[start]=='/') -> InvalidPath(empty component before '/') -> InvalidPath(single '.' component) -> PathTraversal('..' component) -> InvalidPath(byte<32 or byte>126 or byte=='\\') -> NameTooLong(component len>max_name) -> InvalidPath(empty trailing component)
+invalid byte before comp increment/NameTooLong: True
+invalid byte in overlong component => InvalidPath: True
+Trailer content rules derived from parse_header/matches_trailer/parse:
+  magic=070701 (6 bytes), header_bytes=110, alignment=4
+  13 hex fields in order: ino, mode, uid, gid, nlink, mtime, file_size, dev_major, dev_minor, rdev_major, rdev_minor, name_size, checksum
+  checksum offset=102 must be zero; file_size offset=54 must be zero
+  name_size offset=94 bounds 1..132; name='TRAILER!!!' length=10 + NUL; zero padding
+  trailer branch precedes entry validation; trailing bytes after aligned name end must be zero; index stores trailer_offset/end_offset
+  derived trailer rules ok: True
+Model/source mirror:
+  ordering cases: [{'path': 'aaaaaaaaaaaaaaaa\\', 'model_code': 'InvalidPath', 'derived_expected': 'InvalidPath'}, {'path': 'aaaaaaaaaaaaaaaa\x01', 'model_code': 'InvalidPath', 'derived_expected': 'InvalidPath'}, {'path': 'aaaaaaaaaaaaaaaaa', 'model_code': 'NameTooLong', 'derived_expected': 'NameTooLong'}]
+  ordering model ok: True
+  trailer mutations: 740 parser_rejected=660 model_rejected=660 unsound_accepts=0
+  trailer model ok: True
+  source mirror ok: True markers={'newc_magic_constant': True, 'trailer_name_constant': True, 'parse_hex8_checked': True, 'trailer_matches': True, 'trailer_matches_called_before_trailing_and_records': True, 'trailer_field_offsets': True, 'trailer_name_and_zero_padding': True, 'path_byte_validity_before_length': True}
+RESULT: PASS
+== differential verification ==
+differential: PASS counts={'parse': 12663, 'stage': 12663, 'mutations': 11767, 'trailer_fix_cases': 368} mismatches=0 fix_divergences=3 trailer_fix_cases=368
+ordering {'path': 'aaaaaaaaaaaaaaaa\\', 'fix': 'NameTooLong', 'our': 'InvalidPath', 'oracle': 'InvalidPath'}
+ordering {'path': 'aaaaaaaaaaaaaaaa\x01', 'fix': 'NameTooLong', 'our': 'InvalidPath', 'oracle': 'InvalidPath'}
+ordering {'path': 'aaaaaaaaaaaaaaaaa', 'fix': 'NameTooLong', 'our': 'NameTooLong', 'oracle': 'NameTooLong'}
+== three findings reproduction ==
+Three findings reproduction: PASS
+
+[1] finding-1-parser-error-ordering (source-or-model-defect)
+  malformed path: b'aaaaaaaaaaaaaaaa\\'
+  actual parser derived precedence: ['EmptyPath(len==0)', 'PathTooLong(len>max_path)', "AbsolutePath(raw[start]=='/')", "InvalidPath(empty component before '/')", "InvalidPath(single '.' component)", "PathTraversal('..' component)", "InvalidPath(byte<32 or byte>126 or byte=='\\\\')", 'NameTooLong(component len>max_name)', 'InvalidPath(empty trailing component)']
+  fixture:long_invalid_component: baseline_fix={'ok': False, 'code': 'NameTooLong'} corrected_ready={'ok': False, 'code': 'InvalidPath'} oracle={'ok': False, 'code': 'InvalidPath'} derived=InvalidPath reproduced=True
+  generated:a*16+backslash: baseline_fix={'ok': False, 'code': 'NameTooLong'} corrected_ready={'ok': False, 'code': 'InvalidPath'} oracle={'ok': False, 'code': 'InvalidPath'} derived=InvalidPath reproduced=True
+  generated:a*16+0x01: baseline_fix={'ok': False, 'code': 'NameTooLong'} corrected_ready={'ok': False, 'code': 'InvalidPath'} oracle={'ok': False, 'code': 'InvalidPath'} derived=InvalidPath reproduced=True
+  generated:a*17: baseline_fix={'ok': False, 'code': 'NameTooLong'} corrected_ready={'ok': False, 'code': 'NameTooLong'} oracle={'ok': False, 'code': 'NameTooLong'} derived=NameTooLong reproduced=True
+
+[2] finding-2-trailer-content-revalidation (source-or-model-defect)
+  fix source has trailer_matches=False; ready source has trailer_matches=True
+  valid_symlink trailer mutations: baseline_fix_accepted=368 baseline_parser_rejected=368 corrected_ready_rejected=368
+  exact accepted example pos=364 val=0: parser_after={'ok': False, 'code': 'UnsupportedMagic'} baseline={'ok': True, 'entries': 3, 'node_count': 4, 'handle_count': 1} corrected={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'}
+  exact accepted example pos=364 val=88: parser_after={'ok': False, 'code': 'UnsupportedMagic'} baseline={'ok': True, 'entries': 3, 'node_count': 4, 'handle_count': 1} corrected={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'}
+  exact accepted example pos=364 val=46: parser_after={'ok': False, 'code': 'UnsupportedMagic'} baseline={'ok': True, 'entries': 3, 'node_count': 4, 'handle_count': 1} corrected={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'}
+  trailer-magic: baseline={'ok': True, 'entries': 3, 'node_count': 4, 'handle_count': 1} parser_reparse={'ok': False, 'code': 'UnsupportedMagic'} corrected={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'} reproduced=True
+  trailer-name: baseline={'ok': True, 'entries': 3, 'node_count': 4, 'handle_count': 1} parser_reparse={'ok': False, 'code': 'UnsupportedType'} corrected={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'} reproduced=True
+  trailer-size: baseline={'ok': True, 'entries': 3, 'node_count': 4, 'handle_count': 1} parser_reparse={'ok': False, 'code': 'TrailerHasData'} corrected={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'} reproduced=True
+  trailer-checksum: baseline={'ok': True, 'entries': 3, 'node_count': 4, 'handle_count': 1} parser_reparse={'ok': False, 'code': 'NonZeroChecksum'} corrected={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'} reproduced=True
+  trailer-padding: baseline={'ok': True, 'entries': 3, 'node_count': 4, 'handle_count': 1} parser_reparse={'ok': False, 'code': 'NonZeroNamePadding'} corrected={'ok': False, 'cause': 'Adapter', 'code': 'InvalidRecord'} reproduced=True
+
+[3] finding-3-gated-handoff-grep-false-positive (harness-or-gate-script-defect)
+  fix gated line: if grep -R -n -E '/home/|/<user>|\.bloodos/' "$LANE/stage" >/dev/null 2>&1; then
+  fix grep returncode=0 match_count=1 would_exit=2
+  exact match: stage/stage.json:6:      "source": ".bloodos/work/team-init-archive-fix/isolated/.bloodos/work/team-init-archive/source/init_archive.blood",
+  legitimate stage.json pin source: .bloodos/work/team-init-archive-fix/isolated/.bloodos/work/team-init-archive/source/init_archive.blood
+  corrected stage grep rc=1 package grep rc=1 accepts_fix_stage=True
+
+Preserved exact failure evidence:
+  evidence/preserved/team-init-vfs-REVIEW.md frozen=frozen team-init-vfs/REVIEW.md sha256=59d4de5f132fc479bd684f49222a2519325a0929c6a2a8dea37f7c733310811c identical=True
+  evidence/preserved/team-init-vfs-fix-REVIEW.md frozen=frozen team-init-vfs-fix/REVIEW.md sha256=fba12008a34bae8afe2b1dfa6b29eb3d942250a99fc554295045fef8281d592d identical=True
+  evidence/preserved/fix-reproduction.json frozen=frozen team-init-vfs-fix/evidence/reproduction.json sha256=d9da9d4edcf324d0f1244a8a4af66afc6f353faeed01ed432dcb8be3b8385410 identical=True
+  evidence/preserved/fix-reproduction.txt frozen=frozen team-init-vfs-fix/evidence/reproduction.txt sha256=a14d33da1a8868e1a9cf85780eb69fd0c7f60d5ddc66dd91479579557b7230bd identical=True
+  evidence/preserved/final-review-differential.json frozen=frozen team-init-vfs-final-review/evidence/differential.json sha256=b8c8df502df5aaa08c55cfab30c436b8b976176ea10692514dcc33fcbe147fa4 identical=True
+  evidence/preserved/final-review-differential-run.txt frozen=frozen team-init-vfs-final-review/evidence/differential-run.txt sha256=2a24fc098061822d6317c794f22f67c260772d626041250e84305cdd3c252318 identical=True
+Embedded review authorship: UNKNOWN: preserved REVIEW.md bytes and hashes are established; authorship and independence are not established and not claimed
+RESULT: PASS
+== native Blood test discovery ==
+Native Blood test discovery: PASS (9 blocks)
+source: source/init_vfs_tests.blood sha256: 6693023a5b61044dff559b1c2d627558c9f4a04a37462294ef4866dbcf5191fd
+  1. L114-L178 balanced=True valid archives stage isolated VFS state with clean audit and confined paths
+  2. L180-L217 balanced=True valid symlink kind/target maps into VFS and symlink policy fails typed
+  3. L219-L272 balanced=True aliased symlink target archive fails InvalidRecord before VFS work
+  4. L274-L355 balanced=True canonical record alias rejections leave destination unchanged and retry succeeds
+  5. L357-L510 balanced=True extent trailer and target snapshot regressions leave destination unchanged and retry succeeds
+  6. L512-L559 balanced=True parent ordering duplicate paths and unsupported entries fail at parser earliest
+  7. L561-L618 balanced=True VFS capacity preflight fails atomically and exact boundaries succeed
+  8. L620-L712 balanced=True retry and unchanged destination across failures and isolated success
+  9. L714-L760 balanced=True staged root ownership and released transient handles reject stale probes
+markers: {'fix_lane_canonical_record_alias_block': True, 'final_review_extent_trailer_block': True, 'long_invalid_component_fixture': True, 'parser_invalid_path': True, 'trailer_mutations': True, 'safeguards_unchanged_destination': True}
+problems: []
+== portable isolated stage ==
+stage-check: PASS stage
+== public-package verification and negative privacy controls ==
+PASS package directory canonical
+PASS package has no symlinks ([])
+PASS no Python cache artifacts
+PASS no lane temp directories
+PASS pins cover two bundled dependencies
+PASS dependency snapshot package-local: init_archive
+PASS pin matches bundled snapshot: init_archive
+PASS pin records public provenance origin: init_archive
+PASS staged dependency byte-identical init_archive
+PASS dependency snapshot package-local: vfs
+PASS pin matches bundled snapshot: vfs
+PASS pin records public provenance origin: vfs
+PASS staged dependency byte-identical vfs
+PASS vfs pin names published source origin
+PASS init_archive pin names corrected parser snapshot origin
+PASS top pins bind candidate demo
+PASS top pins bind fixed-array demo delta to runtime run2
+PASS top pins derive nine test identities
+PASS top pins declare no independent runtime reproduction
+PASS PROVENANCE preserves unknown embedded-review authorship
+PASS findings preserve unknown embedded-review authorship
+PASS preserved failure evidence exact: team-init-vfs-REVIEW.md
+PASS preserved failure evidence exact: team-init-vfs-fix-REVIEW.md
+PASS preserved failure evidence exact: fix-reproduction.json
+PASS preserved failure evidence exact: fix-reproduction.txt
+PASS preserved failure evidence exact: final-review-differential.json
+PASS preserved failure evidence exact: final-review-differential-run.txt
+PASS findings bind preserved evidence: evidence/preserved/team-init-vfs-REVIEW.md
+PASS findings bind preserved evidence: evidence/preserved/team-init-vfs-fix-REVIEW.md
+PASS findings bind preserved evidence: evidence/preserved/fix-reproduction.json
+PASS findings bind preserved evidence: evidence/preserved/fix-reproduction.txt
+PASS findings bind preserved evidence: evidence/preserved/final-review-differential.json
+PASS findings bind preserved evidence: evidence/preserved/final-review-differential-run.txt
+PASS source marker records_match_archive
+PASS source marker MAX_ARCHIVE_BYTES
+PASS source marker index.trailer_offset()
+PASS source marker index.end_offset()
+PASS source marker trailer_matches
+PASS source marker parse_hex8_checked
+PASS source marker confined_path_bytes(target
+PASS source marker v.create_symlink(
+PASS source marker v.close_handle
+PASS source marker v.audit().count
+PASS parser precedes stage_records
+PASS record validation precedes VFS owner/config/capacity
+PASS no destination parameter in adapter signatures
+PASS no probe constructors in adapter
+PASS parser-rules evidence PASS
+PASS derived parser InvalidPath precedes NameTooLong
+PASS derived trailer content rules match pinned parser
+PASS parser-rules hash matches bundled parser pin
+PASS findings reproduction evidence PASS
+PASS two findings classified as source/model issues
+PASS one finding classified as harness issue
+PASS all three findings reproduced with exact failure evidence
+PASS differential result PASS with zero mismatches
+PASS frozen fix-lane divergences retained in differential evidence
+PASS native test discovery finds 9 ordered tests
+PASS native discovery matches pinned source-derived identities
+PASS runtime binding makes no independent reproduction claim
+PASS runtime run2 carried status PASS
+PASS runtime run2 demo hash equals candidate staged demo
+PASS runtime run2 package hashes equal candidate stage package
+PASS runtime run2 nine VM tests passed with zero failed
+PASS runtime run2 standalone demo exit 0
+PASS runtime run1 earliest build failure preserved
+PASS runtime run1 exact build error recorded
+PASS publication first failure classified as packaging/portability
+PASS carried run2 status file reports PASS
+PASS carried run2 VM summary is 9/9
+PASS carried run2 test-list names: valid archives stage isolated VF
+PASS carried run2 test-list names: valid symlink kind/target maps i
+PASS carried run2 test-list names: aliased symlink target archive f
+PASS carried run2 test-list names: canonical record alias rejection
+PASS carried run2 test-list names: extent trailer and target snapsh
+PASS carried run2 test-list names: parent ordering duplicate paths 
+PASS carried run2 test-list names: VFS capacity preflight fails ato
+PASS carried run2 test-list names: retry and unchanged destination 
+PASS carried run2 test-list names: staged root ownership and releas
+PASS carried run1 status records build failure
+PASS carried run1 build log preserves exact failure
+PASS carried run1 preceding check/VM logs preserved
+PASS runtime run2 pkg-sha256 equals exact candidate stage package
+PASS oversized alias rejected InvalidRecord
+PASS truncated-before-trailer rejected InvalidRecord
+PASS trailing nonzero rejected InvalidRecord
+PASS valid trailing zeros accepted
+PASS trailer-magic mutation rejected InvalidRecord
+PASS trailer-name mutation rejected InvalidRecord
+PASS trailer-size mutation rejected InvalidRecord
+PASS trailer-checksum mutation rejected InvalidRecord
+PASS trailer-padding mutation rejected InvalidRecord
+PASS aliased symlink traversal rejected InvalidRecord
+PASS long invalid component alias rejected InvalidRecord
+PASS current-slice confined target staged
+PASS original retry keeps target
+PASS parser duplicate earliest
+PASS parser error precedes invalid VFS
+PASS InvalidRecord precedes invalid VFS
+PASS long invalid component parser error InvalidPath
+PASS destination unchanged on refusal
+PASS destination unchanged on refusal
+PASS destination unchanged on refusal
+PASS fresh retry succeeds
+PASS destination unchanged on retry
+PASS clean regeneration byte-identical
+PASS stage schema public
+PASS stage dependency sources are package-local snapshots
+PASS stage marker public
+PASS legacy ready stage marker absent
+PASS stage manifest exact
+PASS privacy: public stage clean (findings=0)
+PASS privacy: scanner CLI accepts clean stage
+PASS privacy: whole package has no actual host path leaks ([])
+PASS privacy: negative control rejects host-home-path-in-package (matched=host-path)
+PASS privacy: scanner CLI rejects host-home-path-in-package
+PASS privacy: negative control rejects home-path-in-stage-json (matched=host-path)
+PASS privacy: scanner CLI rejects home-path-in-stage-json
+PASS privacy: negative control rejects checkout-absolute-path-in-package (matched=host-path)
+PASS privacy: scanner CLI rejects checkout-absolute-path-in-package
+PASS privacy: negative control rejects tmp-path-in-package (matched=host-path)
+PASS privacy: scanner CLI rejects tmp-path-in-package
+PASS privacy: negative control rejects bloodos-path-in-package (matched=bloodos-path)
+PASS privacy: scanner CLI rejects bloodos-path-in-package
+PASS privacy: negative control rejects bloodos-path-in-stage-json (matched=bloodos-path)
+PASS privacy: scanner CLI rejects bloodos-path-in-stage-json
+PASS privacy: negative control rejects bloodos-path-in-non-stagejson-stage-file (matched=bloodos-path)
+PASS privacy: scanner CLI rejects bloodos-path-in-non-stagejson-stage-file
+PASS privacy: privacy temp copies cleaned
+PASS no Python cache artifacts after verification
+RESULT: PASS (130/130 checks; host-process/static only, no compiler/build/QEMU)
+== static contract check (no compiler) ==
+PASS required lane files present (missing=[])
+PASS balanced delimiters: init_vfs.blood
+PASS balanced delimiters: init_vfs_tests.blood
+PASS balanced delimiters: init_vfs_fixtures.blood
+PASS balanced delimiters: demo.blood
+PASS no heap/std/FFI/syscall tokens: init_vfs.blood
+PASS top-level functions have pub/priv: init_vfs.blood
+PASS no heap/std/FFI/syscall tokens: init_vfs_tests.blood
+PASS top-level functions have pub/priv: init_vfs_tests.blood
+PASS no heap/std/FFI/syscall tokens: init_vfs_fixtures.blood
+PASS top-level functions have pub/priv: init_vfs_fixtures.blood
+PASS no heap/std/FFI/syscall tokens: demo.blood
+PASS top-level functions have pub/priv: demo.blood
+PASS no test syntax in core/demo/generated: init_vfs.blood
+PASS no empty slice literal: init_vfs.blood
+PASS no test syntax in core/demo/generated: demo.blood
+PASS no empty slice literal: demo.blood
+PASS no test syntax in core/demo/generated: init_vfs_fixtures.blood
+PASS no empty slice literal: init_vfs_fixtures.blood
+PASS package caps: []
+PASS package entry init_vfs.demo.main
+PASS core namespace init_vfs
+PASS tests namespace init_vfs.tests
+PASS demo namespace init_vfs.demo
+PASS generated fixtures namespace init_vfs.fixtures
+PASS scoped lint allowances present
+PASS unique public core functions
+PASS public adapter API plan
+PASS public adapter API stage_records
+PASS public adapter API stage_archive
+PASS core marker StageError.Archive
+PASS core marker StageError.Vfs
+PASS core marker StageError.InvalidRecord
+PASS core marker StageError.AuditFailed
+PASS core marker init_archive.parse
+PASS core marker stage_records(
+PASS core marker Vfs.new
+PASS core marker required_nodes
+PASS core marker required_handles
+PASS core marker NodeLimit
+PASS core marker HandleLimit
+PASS core marker records_match_archive
+PASS core marker find_parent_slot
+PASS core marker confined_path_bytes
+PASS core marker confined_component
+PASS core marker MAX_ARCHIVE_BYTES
+PASS core marker index.end_offset()
+PASS core marker index.trailer_offset()
+PASS core marker trailer_matches
+PASS core marker confined_path_bytes(target
+PASS core marker create_dir
+PASS core marker create_file
+PASS core marker create_symlink
+PASS core marker close_handle
+PASS core marker StagedVfs
+PASS parse precedes stage_records call
+PASS records_match_archive checks archive bound/extent/trailer before records
+PASS records -> capacity -> create -> local snapshot -> close -> audit order
+PASS no probe constructors in staging adapter
+PASS core has no test blocks
+PASS pins cover corrected init_archive and published vfs
+PASS pinned input is package-local snapshot: init_archive
+PASS pinned input source exists: init_archive
+PASS pin hash matches source: init_archive
+PASS staged dependency byte-identical: init_archive
+PASS pinned input is package-local snapshot: vfs
+PASS pinned input source exists: vfs
+PASS pin hash matches source: vfs
+PASS staged dependency byte-identical: vfs
+PASS corrected archive marker DuplicatePath
+PASS corrected archive marker MissingParentDirectory
+PASS corrected archive marker UnsupportedType
+PASS corrected archive marker HardLinkUnsupported
+PASS corrected archive marker ArchivePolicy
+PASS corrected archive marker ArchiveIndex
+PASS published VFS marker pub fn Vfs.new
+PASS published VFS marker pub fn Vfs.create_dir
+PASS published VFS marker pub fn Vfs.audit
+PASS portable stage byte-current
+PASS manifest lists exactly fixtures/*.newc
+PASS fixture identity one-to-one (errors=[])
+PASS expected outcomes consistent and typed (errors=[])
+PASS fixture bytes/hashes match manifest (12 .newc)
+PASS fixtures/MANIFEST.sha256 matches fixture files
+PASS generator --check reproduces fixtures and Blood constants
+PASS generated fixture constants one-to-one (errors=[])
+PASS all valid fixtures referenced in executable native tests
+PASS malformed fixtures paired with expected archive errors (unpaired=[])
+PASS malformed pairs asserted exactly once (duplicated=[])
+PASS no unexpected malformed pairings (unexpected=[])
+PASS native regression marker ArchiveError.DuplicatePath
+PASS native regression marker ArchiveError.MissingParentDirectory
+PASS native regression marker ArchiveError.ParentNotDirectory
+PASS native regression marker ArchiveError.UnsupportedType
+PASS native regression marker ArchiveError.HardLinkUnsupported
+PASS native regression marker ArchiveError.SymlinksDisabled
+PASS native regression marker ArchiveError.InvalidPolicy
+PASS native regression marker ArchiveError.TruncatedHeader
+PASS native regression marker ArchiveError.PathTraversal
+PASS native regression marker ArchiveError.InvalidPath
+PASS native regression marker VfsError.NodeLimit
+PASS native regression marker VfsError.HandleLimit
+PASS native regression marker VfsError.InvalidPrincipal
+PASS native regression marker VfsError.InvalidConfig
+PASS native regression marker VfsError.RevokedHandle
+PASS native regression marker VfsError.StaleHandle
+PASS native regression marker VfsError.WrongHolder
+PASS native regression marker StageError.InvalidRecord
+PASS distinct native test blocks (9)
+PASS native regression coverage keyword retry
+PASS native regression coverage keyword unchanged destination
+PASS native regression coverage keyword capacity
+PASS native regression coverage keyword parent ordering
+PASS native regression coverage keyword duplicate
+PASS native regression coverage keyword unsupported
+PASS native regression coverage keyword symlink
+PASS native regression coverage keyword aliased
+PASS native regression coverage keyword stale probes
+PASS native regression coverage keyword canonical record alias rejections
+PASS native regression coverage keyword extent trailer
+PASS README documents no compiler
+PASS README documents host extraction
+PASS README documents heavy_job.py
+PASS README documents atomic
+PASS README documents corrected
+PASS README documents published
+PASS HANDOFF documents no compiler
+PASS HANDOFF documents host extraction
+PASS HANDOFF documents heavy_job.py
+PASS HANDOFF documents atomic
+PASS HANDOFF documents corrected
+PASS HANDOFF documents published
+PASS provenance documents unknown/established boundary: UNKNOWN
+PASS provenance documents unknown/established boundary: authorship
+PASS provenance documents unknown/established boundary: not established
+PASS CAUSES distinguishes source/model from harness issues
+PASS findings evidence PASS with 2 source + 1 harness classification
+PASS parser-rules evidence derives precedence and trailer rules from parser
+PASS clean regeneration evidence byte-identical
+PASS stage schema public
+PASS stage marker public content
+PASS gated handoff retains privacy_scan.py
+PASS gated handoff retains sha256sum -c MANIFEST.sha256
+PASS gated handoff retains BLOOD_DEV_STANDALONE=1
+PASS gated handoff retains heavy_job.py
+PASS gated handoff replaced broad host greps with privacy scanner
+PASS privacy scanner accepts ready stage
+PASS STATUS.md <= 90 words (74)
+PASS REPORT.md <= 85 words (73)
+PASS no Python cache artifacts (dirs=[], files=[])
+RESULT: PASS (150 lightweight checks; no compiler/build/QEMU)
+== model/source/stage unit tests ==
+test_alias_extent_trailer_and_stable_target_bytes (test_init_vfs.TestFixturesAndModel.test_alias_extent_trailer_and_stable_target_bytes) ... ok
+test_alias_symlink_target_rejected_before_vfs_and_retry (test_init_vfs.TestFixturesAndModel.test_alias_symlink_target_rejected_before_vfs_and_retry) ... ok
+test_capacity_boundaries_max_entries_and_empty_import (test_init_vfs.TestFixturesAndModel.test_capacity_boundaries_max_entries_and_empty_import) ... ok
+test_capacity_failures_and_exact_boundaries (test_init_vfs.TestFixturesAndModel.test_capacity_failures_and_exact_boundaries) ... ok
+test_duplicate_order_and_unsupported_entries_preserve_parser_error (test_init_vfs.TestFixturesAndModel.test_duplicate_order_and_unsupported_entries_preserve_parser_error) ... ok
+test_fixture_manifest_hashes_and_generator_determinism (test_init_vfs.TestFixturesAndModel.test_fixture_manifest_hashes_and_generator_determinism) ... ok
+test_parser_expectations_match_model_and_are_not_model_generated (test_init_vfs.TestFixturesAndModel.test_parser_expectations_match_model_and_are_not_model_generated) ... ok
+test_partial_construction_failure_discards_local_state (test_init_vfs.TestFixturesAndModel.test_partial_construction_failure_discards_local_state) ... ok
+test_plan_budget_and_invalid_record_fail_closed (test_init_vfs.TestFixturesAndModel.test_plan_budget_and_invalid_record_fail_closed) ... ok
+test_policy_failures_and_manifest_cover_required_categories (test_init_vfs.TestFixturesAndModel.test_policy_failures_and_manifest_cover_required_categories) ... ok
+test_retry_determinism_and_unchanged_destination (test_init_vfs.TestFixturesAndModel.test_retry_determinism_and_unchanged_destination) ... ok
+test_stale_handles_ownership_and_root_liveness (test_init_vfs.TestFixturesAndModel.test_stale_handles_ownership_and_root_liveness) ... ok
+test_symlink_policy_fails_at_parser (test_init_vfs.TestFixturesAndModel.test_symlink_policy_fails_at_parser) ... ok
+test_valid_fixtures_stage_with_bounded_counts_and_paths (test_init_vfs.TestFixturesAndModel.test_valid_fixtures_stage_with_bounded_counts_and_paths) ... ok
+test_lane_has_no_cache_or_scratch_artifacts (test_init_vfs.TestPortableStage.test_lane_has_no_cache_or_scratch_artifacts) ... ok
+test_stage_contains_pinned_dependencies_and_package (test_init_vfs.TestPortableStage.test_stage_contains_pinned_dependencies_and_package) ... ok
+test_stage_is_current_and_contained (test_init_vfs.TestPortableStage.test_stage_is_current_and_contained) ... ok
+test_core_demo_and_generated_purity (test_init_vfs.TestSourceContract.test_core_demo_and_generated_purity) ... ok
+test_lightweight_static_contract_passes (test_init_vfs.TestSourceContract.test_lightweight_static_contract_passes) ... ok
+test_native_tests_cover_required_scenarios (test_init_vfs.TestSourceContract.test_native_tests_cover_required_scenarios) ... ok
+test_pins_match_read_only_inputs_and_corrected_package (test_init_vfs.TestSourceContract.test_pins_match_read_only_inputs_and_corrected_package) ... ok
+test_public_api_and_atomicity_markers (test_init_vfs.TestSourceContract.test_public_api_and_atomicity_markers) ... ok
+test_clean_regeneration_is_byte_identical (test_ready.TestReadyConsolidation.test_clean_regeneration_is_byte_identical) ... ok
+test_fixed_array_demo_delta_shape (test_ready.TestReadyConsolidation.test_fixed_array_demo_delta_shape) ... ok
+test_native_test_discovery_exactly_nine_ordered_blocks (test_ready.TestReadyConsolidation.test_native_test_discovery_exactly_nine_ordered_blocks) ... ok
+test_parser_rules_derive_precedence_and_trailer_from_actual_parser (test_ready.TestReadyConsolidation.test_parser_rules_derive_precedence_and_trailer_from_actual_parser) ... ok
+test_positive_and_negative_privacy_controls_clean_temps (test_ready.TestReadyConsolidation.test_positive_and_negative_privacy_controls_clean_temps) ... ok
+test_provenance_preserves_unknown_authorship_and_exact_evidence (test_ready.TestReadyConsolidation.test_provenance_preserves_unknown_authorship_and_exact_evidence) ... ok
+test_public_path_portability_regression (test_ready.TestReadyConsolidation.test_public_path_portability_regression)
+Regression for first publication failure: fixed root depth and ... ok
+test_runtime_run2_binding_and_original_failure_provenance (test_ready.TestReadyConsolidation.test_runtime_run2_binding_and_original_failure_provenance) ... ok
+test_source_and_fixtures_match_runtime_verified_identities (test_ready.TestReadyConsolidation.test_source_and_fixtures_match_runtime_verified_identities) ... ok
+test_stage_manifest_public_identity_and_clean_lane (test_ready.TestReadyConsolidation.test_stage_manifest_public_identity_and_clean_lane) ... ok
+test_three_findings_reproduced_with_source_harness_classification (test_ready.TestReadyConsolidation.test_three_findings_reproduced_with_source_harness_classification) ... ok
+test_identity_checker_accepts_pins_identities_and_rejects_drift (test_runner_guards.RunnerIsolationTests.test_identity_checker_accepts_pins_identities_and_rejects_drift) ... ok
+test_runner_private_checkout_bloodos_scratch_and_cache (test_runner_guards.RunnerIsolationTests.test_runner_private_checkout_bloodos_scratch_and_cache) ... ok
+test_runner_requires_identity_stage_and_standalone_checks (test_runner_guards.RunnerIsolationTests.test_runner_requires_identity_stage_and_standalone_checks) ... ok
+test_archive_bounds_and_ownership_invariants_retained (test_source_regressions.DemoStandaloneRegressionTests.test_archive_bounds_and_ownership_invariants_retained) ... ok
+test_demo_uses_fixed_array_path_const_not_slice_literal (test_source_regressions.DemoStandaloneRegressionTests.test_demo_uses_fixed_array_path_const_not_slice_literal) ... ok
+test_nine_native_test_identities (test_source_regressions.DemoStandaloneRegressionTests.test_nine_native_test_identities) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in 1.293s
+
+OK
+PASS lightweight init-vfs public candidate checks

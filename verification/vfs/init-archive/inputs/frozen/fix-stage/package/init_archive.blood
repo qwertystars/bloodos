@@ -1,0 +1,673 @@
+/// Pure Blood, no-heap, read-only parser for uncompressed SVR4 "newc" init
+/// archives (`070701`). It validates every header, alignment pad, bound, path,
+/// symlink target, and trailer without extracting files, allocating memory, or
+/// mutating the borrowed archive bytes.
+///
+/// The accepted path policy is deliberately narrower than Linux ramfs: paths
+/// are relative canonical archive paths, components are 1..=16 ASCII bytes
+/// (excluding `/` and `\`), components never spell `.` or `..`, and complete
+/// paths are at most 128 bytes. Those bounds match the published `components/
+/// vfs` `MAX_NAME_BYTES`/`MAX_PATH_BYTES`; supported entry kinds map directly
+/// to `vfs.NodeKind` Directory/File/Symlink. This parser is an archive-index
+/// mechanism only, not a kernel initramfs loader, host extractor, DAC checker,
+/// symlink resolver, or booted-OS component.
+///
+/// Primary format sources (accessed 2026-12-27):
+/// - Linux kernel `Documentation/driver-api/early-userspace/buffer-format.rst`
+///   (the newc/crc grammar, 13 8-hex-digit fields, namesize/trailer rules);
+/// - Linux kernel `init/initramfs.c` (`parse_header`, `N_ALIGN`, trailer and
+///   symlink handling).
+namespace init_archive;
+
+/// Hard compile-time bounds for the fixed index and bounded inputs.
+pub const MAX_INDEX_ENTRIES: u64 = 32u64;
+pub const MAX_ARCHIVE_BYTES: u64 = 4096u64;
+pub const MAX_PATH_BYTES: u64 = 128u64;
+pub const MAX_NAME_BYTES: u64 = 16u64;
+pub const MAX_FILE_BYTES: u64 = 1024u64;
+pub const ENTRY_ALIGNMENT: u64 = 4u64;
+pub const HEADER_BYTES: u64 = 110u64;
+pub const NAME_FIELD_MAX_BYTES: u64 = 132u64;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+priv const MODE_TYPE_MASK: u64 = 0x000000000000f000u64;
+priv const MODE_DIRECTORY: u64 = 0x0000000000004000u64;
+priv const MODE_REGULAR: u64 = 0x0000000000008000u64;
+priv const MODE_SYMLINK: u64 = 0x000000000000a000u64;
+priv const NEWC_MAGIC: [u8; 6] = b"070701";
+priv const CRC_MAGIC: [u8; 6] = b"070702";
+priv const TRAILER_NAME: [u8; 10] = b"TRAILER!!!";
+
+/// Typed parser refusals. Every malformed or out-of-policy archive fails with
+/// one deterministic variant; there is no partial extraction or silent skip.
+@derive(Eq, Show, Copy)
+pub enum ArchiveError {
+    InvalidPolicy,
+    EmptyArchive,
+    ArchiveTooLarge,
+    TruncatedHeader,
+    MisalignedHeader,
+    UnsupportedMagic,
+    UnsupportedCrcMagic,
+    InvalidHex,
+    NonZeroChecksum,
+    NameSizeZero,
+    NameFieldTooLong,
+    TruncatedName,
+    MissingNameNul,
+    NameTrailingNonZero,
+    NonZeroNamePadding,
+    TruncatedPadding,
+    EmptyPath,
+    PathTooLong,
+    AbsolutePath,
+    PathTraversal,
+    InvalidPath,
+    NameTooLong,
+    EntryLimit,
+    InvalidMode,
+    UnsupportedType,
+    HardLinkUnsupported,
+    InvalidNlink,
+    DirectoryHasData,
+    FileTooLarge,
+    InvalidSymlink,
+    SymlinksDisabled,
+    TruncatedData,
+    NonZeroDataPadding,
+    DuplicatePath,
+    ParentNotDirectory,
+    MissingParentDirectory,
+    TrailerHasData,
+    TrailingBytes,
+    MissingTrailer,
+    OffsetOverflow,
+    IndexOutOfRange,
+}
+
+/// Supported archive entry kinds (only these newc file types are accepted).
+@derive(Eq, Show, Copy)
+pub enum EntryKind {
+    Directory,
+    File,
+    Symlink,
+}
+
+/// Explicit typed-confinement and bounded-index policy. Path confinement is
+/// not optional: all accepted archives obey the relative/canonical policy in
+/// the module comment. `allow_symlinks=false` rejects symlink entries while
+/// leaving ordinary Directory/File entries accepted.
+@derive(Eq, Show, Copy)
+pub struct ArchivePolicy {
+    pub max_entries: u64 = 16u64,
+    pub max_archive_bytes: u64 = 2048u64,
+    pub max_path_bytes: u64 = 128u64,
+    pub max_name_bytes: u64 = 16u64,
+    pub max_file_bytes: u64 = 1024u64,
+    pub allow_symlinks: bool = true,
+}
+
+pub fn ArchivePolicy.confined() -> ArchivePolicy {
+    ArchivePolicy {
+        max_entries: 16u64,
+        max_archive_bytes: 2048u64,
+        max_path_bytes: MAX_PATH_BYTES,
+        max_name_bytes: MAX_NAME_BYTES,
+        max_file_bytes: MAX_FILE_BYTES,
+        allow_symlinks: true,
+    }
+}
+
+/// One indexed archive entry. Offsets refer to the borrowed archive bytes;
+/// `name_offset..name_offset+path_len` is the path (without the NUL terminator)
+/// and `data_offset..data_offset+data_len` is file data or symlink target.
+/// The fixed path copy lets index checks work without heap or borrowed slices.
+@derive(Eq, Show, Copy)
+pub struct ArchiveEntry {
+    pub ino: u64,
+    pub mode: u64,
+    pub kind: EntryKind,
+    pub uid: u64,
+    pub gid: u64,
+    pub nlink: u64,
+    pub mtime: u64,
+    pub dev_major: u64,
+    pub dev_minor: u64,
+    pub rdev_major: u64,
+    pub rdev_minor: u64,
+    pub header_offset: u64,
+    pub name_offset: u64,
+    pub name_field_len: u64,
+    pub path_len: u64,
+    pub data_offset: u64,
+    pub data_len: u64,
+    priv path: [u8; 128],
+}
+
+pub fn ArchiveEntry.path_len(entry: ArchiveEntry) -> u64 {
+    entry.path_len
+}
+
+/// Byte at `index` of the validated path, or `None` outside the path bounds.
+pub fn ArchiveEntry.path_byte(entry: ArchiveEntry, index: u64) -> Option<u8> {
+    if index >= entry.path_len {
+        return Option<u8>.None
+    }
+    Option.Some(entry.path[index])
+}
+
+/// Compare an entry path with caller bytes without allocating or slicing.
+pub fn ArchiveEntry.path_matches(entry: ArchiveEntry, raw: [u8]) -> bool {
+    if raw.len != entry.path_len {
+        return false
+    }
+    for i in 0..raw.len {
+        if entry.path[i] != raw[i] {
+            return false
+        }
+    }
+    true
+}
+
+/// Bounded read-only archive index. No entry table grows beyond 32 slots and
+/// the active count is bounded by policy `max_entries`.
+@derive(Eq, Show, Copy)
+pub struct ArchiveIndex {
+    priv entries: [ArchiveEntry; 32],
+    priv count: u64,
+    priv trailer_offset: u64,
+    priv end_offset: u64,
+}
+
+pub fn ArchiveIndex.count(index: ArchiveIndex) -> u64 {
+    index.count
+}
+
+pub fn ArchiveIndex.trailer_offset(index: ArchiveIndex) -> u64 {
+    index.trailer_offset
+}
+
+pub fn ArchiveIndex.end_offset(index: ArchiveIndex) -> u64 {
+    index.end_offset
+}
+
+pub fn ArchiveIndex.entry(index: ArchiveIndex, slot: u64) -> ArchiveEntry fails { ArchiveError } {
+    if slot >= index.count {
+        fail ArchiveError.IndexOutOfRange
+    }
+    index.entries[slot]
+}
+
+priv fn empty_entry() -> ArchiveEntry {
+    ArchiveEntry {
+        ino: 0u64,
+        mode: 0u64,
+        kind: EntryKind.File,
+        uid: 0u64,
+        gid: 0u64,
+        nlink: 0u64,
+        mtime: 0u64,
+        dev_major: 0u64,
+        dev_minor: 0u64,
+        rdev_major: 0u64,
+        rdev_minor: 0u64,
+        header_offset: 0u64,
+        name_offset: 0u64,
+        name_field_len: 0u64,
+        path_len: 0u64,
+        data_offset: 0u64,
+        data_len: 0u64,
+        path: [0u8; 128],
+    }
+}
+
+priv struct Header {
+    ino: u64,
+    mode: u64,
+    uid: u64,
+    gid: u64,
+    nlink: u64,
+    mtime: u64,
+    file_size: u64,
+    dev_major: u64,
+    dev_minor: u64,
+    rdev_major: u64,
+    rdev_minor: u64,
+    name_size: u64,
+    checksum: u64,
+}
+
+pub fn ArchivePolicy.is_valid(policy: ArchivePolicy) -> bool {
+    policy.max_entries >= 1u64
+        && policy.max_entries <= MAX_INDEX_ENTRIES
+        && policy.max_archive_bytes >= 1u64
+        && policy.max_archive_bytes <= MAX_ARCHIVE_BYTES
+        && policy.max_path_bytes >= 1u64
+        && policy.max_path_bytes <= MAX_PATH_BYTES
+        && policy.max_name_bytes >= 1u64
+        && policy.max_name_bytes <= MAX_NAME_BYTES
+        && policy.max_name_bytes <= policy.max_path_bytes
+        && policy.max_file_bytes >= 1u64
+        && policy.max_file_bytes <= MAX_FILE_BYTES
+        && policy.max_file_bytes <= policy.max_archive_bytes
+}
+
+priv fn align4_checked(value: u64) -> u64 fails { ArchiveError } {
+    if value > U64_MAX - 3u64 {
+        fail ArchiveError.OffsetOverflow
+    }
+    (value + 3u64) & 0xfffffffffffffffcu64
+}
+
+priv fn add_checked(a: u64, b: u64) -> u64 fails { ArchiveError } {
+    if a > U64_MAX - b {
+        fail ArchiveError.OffsetOverflow
+    }
+    a + b
+}
+
+priv fn hex_digit(raw: u8) -> u64 fails { ArchiveError } {
+    if raw >= 48u8 && raw <= 57u8 {
+        return (raw - 48u8).to_u64()
+    }
+    if raw >= 65u8 && raw <= 70u8 {
+        return (raw - 65u8).to_u64() + 10u64
+    }
+    if raw >= 97u8 && raw <= 102u8 {
+        return (raw - 97u8).to_u64() + 10u64
+    }
+    fail ArchiveError.InvalidHex
+}
+
+priv fn parse_hex8(raw: [u8], start: u64) -> u64 fails { ArchiveError } {
+    let value = 0u64
+    for i in 0..8u64 {
+        let digit = hex_digit(raw[start + i])?
+        value = value * 16u64 + digit
+    }
+    value
+}
+
+priv fn bytes_match(raw: [u8], start: u64, expected: [u8; 6]) -> bool {
+    for i in 0..6u64 {
+        if raw[start + i] != expected[i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn matches_trailer(raw: [u8], start: u64, len: u64) -> bool {
+    if len != 10u64 {
+        return false
+    }
+    for i in 0..10u64 {
+        if raw[start + i] != TRAILER_NAME[i] {
+            return false
+        }
+    }
+    true
+}
+
+/// Parse one 110-byte newc header at a 4-byte-aligned offset.
+priv fn parse_header(raw: [u8], offset: u64) -> Header fails { ArchiveError } {
+    if offset % ENTRY_ALIGNMENT != 0u64 {
+        fail ArchiveError.MisalignedHeader
+    }
+    let header_end = add_checked(offset, HEADER_BYTES)?
+    if header_end > raw.len {
+        fail ArchiveError.TruncatedHeader
+    }
+    if bytes_match(raw, offset, CRC_MAGIC) {
+        fail ArchiveError.UnsupportedCrcMagic
+    }
+    if !bytes_match(raw, offset, NEWC_MAGIC) {
+        fail ArchiveError.UnsupportedMagic
+    }
+    let ino = parse_hex8(raw, offset + 6u64)?
+    let mode = parse_hex8(raw, offset + 14u64)?
+    let uid = parse_hex8(raw, offset + 22u64)?
+    let gid = parse_hex8(raw, offset + 30u64)?
+    let nlink = parse_hex8(raw, offset + 38u64)?
+    let mtime = parse_hex8(raw, offset + 46u64)?
+    let file_size = parse_hex8(raw, offset + 54u64)?
+    let dev_major = parse_hex8(raw, offset + 62u64)?
+    let dev_minor = parse_hex8(raw, offset + 70u64)?
+    let rdev_major = parse_hex8(raw, offset + 78u64)?
+    let rdev_minor = parse_hex8(raw, offset + 86u64)?
+    let name_size = parse_hex8(raw, offset + 94u64)?
+    let checksum = parse_hex8(raw, offset + 102u64)?
+    let header = Header {
+        ino,
+        mode,
+        uid,
+        gid,
+        nlink,
+        mtime,
+        file_size,
+        dev_major,
+        dev_minor,
+        rdev_major,
+        rdev_minor,
+        name_size,
+        checksum,
+    }
+    if header.checksum != 0u64 {
+        fail ArchiveError.NonZeroChecksum
+    }
+    header
+}
+
+priv fn validate_component(raw: [u8], start: u64, len: u64) -> () fails { ArchiveError } {
+    if len == 1u64 && raw[start] == 46u8 {
+        fail ArchiveError.InvalidPath
+    }
+    if len == 2u64 && raw[start] == 46u8 && raw[start + 1u64] == 46u8 {
+        fail ArchiveError.PathTraversal
+    }
+}
+
+/// Enforce the confined canonical relative-path policy in place over `raw`.
+priv fn validate_path(
+    raw: [u8],
+    start: u64,
+    len: u64,
+    max_path: u64,
+    max_name: u64,
+) -> () fails { ArchiveError } {
+    if len == 0u64 {
+        fail ArchiveError.EmptyPath
+    }
+    if len > max_path {
+        fail ArchiveError.PathTooLong
+    }
+    if raw[start] == 47u8 {
+        fail ArchiveError.AbsolutePath
+    }
+    let comp_start = 0u64
+    let comp_len = 0u64
+    for i in 0..len {
+        let b = raw[start + i]
+        if b == 47u8 {
+            if comp_len == 0u64 {
+                fail ArchiveError.InvalidPath
+            }
+            validate_component(raw, start + comp_start, comp_len)?
+            comp_start = i + 1u64
+            comp_len = 0u64
+        } else {
+            if b < 32u8 || b > 126u8 || b == 92u8 {
+                fail ArchiveError.InvalidPath
+            }
+            comp_len += 1u64
+            if comp_len > max_name {
+                fail ArchiveError.NameTooLong
+            }
+        }
+    }
+    if comp_len == 0u64 {
+        fail ArchiveError.InvalidPath
+    }
+    validate_component(raw, start + comp_start, comp_len)?
+}
+
+/// Length of the path prefix before the last `/`, or `None` for a root child.
+priv fn parent_prefix_len(raw: [u8], start: u64, len: u64) -> Option<u64> {
+    let found = Option<u64>.None
+    for i in 0..len {
+        if raw[start + i] == 47u8 {
+            found = Option.Some(i)
+        }
+    }
+    found
+}
+
+priv fn stored_path_eq(entry: ArchiveEntry, raw: [u8], start: u64, len: u64) -> bool {
+    if entry.path_len != len {
+        return false
+    }
+    for i in 0..len {
+        if entry.path[i] != raw[start + i] {
+            return false
+        }
+    }
+    true
+}
+
+priv fn find_prior_exact(index: ArchiveIndex, raw: [u8], start: u64, len: u64) -> bool {
+    for i in 0..index.count {
+        if stored_path_eq(index.entries[i], raw, start, len) {
+            return true
+        }
+    }
+    false
+}
+
+/// Returns the kind of the matching prior parent entry, if any.
+priv fn find_prior_parent(
+    index: ArchiveIndex,
+    raw: [u8],
+    start: u64,
+    parent_len: u64,
+) -> Option<EntryKind> {
+    for i in 0..index.count {
+        if stored_path_eq(index.entries[i], raw, start, parent_len) {
+            return Option.Some(index.entries[i].kind)
+        }
+    }
+    Option.None
+}
+
+/// Validate and parse a complete uncompressed newc archive into a bounded,
+/// read-only index. The input bytes are borrowed and never modified.
+pub fn parse(archive: [u8], policy: ArchivePolicy) -> ArchiveIndex fails { ArchiveError } {
+    if !ArchivePolicy.is_valid(policy) {
+        fail ArchiveError.InvalidPolicy
+    }
+    if archive.len == 0u64 {
+        fail ArchiveError.EmptyArchive
+    }
+    if archive.len > policy.max_archive_bytes {
+        fail ArchiveError.ArchiveTooLarge
+    }
+    if archive.len < HEADER_BYTES {
+        fail ArchiveError.TruncatedHeader
+    }
+
+    let index = ArchiveIndex {
+        entries: [empty_entry(); 32],
+        count: 0u64,
+        trailer_offset: 0u64,
+        end_offset: 0u64,
+    }
+    let offset = 0u64
+    while offset < archive.len {
+        if offset % ENTRY_ALIGNMENT != 0u64 {
+            fail ArchiveError.MisalignedHeader
+        }
+        let header = parse_header(archive, offset)?
+        if header.name_size == 0u64 {
+            fail ArchiveError.NameSizeZero
+        }
+        if header.name_size > NAME_FIELD_MAX_BYTES {
+            fail ArchiveError.NameFieldTooLong
+        }
+        let name_offset = add_checked(offset, HEADER_BYTES)?
+        let name_end = add_checked(name_offset, header.name_size)?
+        if name_end > archive.len {
+            fail ArchiveError.TruncatedName
+        }
+        let data_offset = align4_checked(name_end)?
+        if data_offset % ENTRY_ALIGNMENT != 0u64 {
+            fail ArchiveError.MisalignedHeader
+        }
+        if data_offset > archive.len {
+            fail ArchiveError.TruncatedPadding
+        }
+        if archive[name_end - 1u64] != 0u8 {
+            fail ArchiveError.MissingNameNul
+        }
+
+        let path_len = 0u64
+        let seen_nul = false
+        for i in 0..header.name_size {
+            let b = archive[name_offset + i]
+            if !seen_nul {
+                if b == 0u8 {
+                    path_len = i
+                    seen_nul = true
+                }
+            } else if b != 0u8 {
+                fail ArchiveError.NameTrailingNonZero
+            }
+        }
+        if !seen_nul {
+            fail ArchiveError.MissingNameNul
+        }
+        if path_len == 0u64 {
+            fail ArchiveError.EmptyPath
+        }
+        for i in name_end..data_offset {
+            if archive[i] != 0u8 {
+                fail ArchiveError.NonZeroNamePadding
+            }
+        }
+
+        if matches_trailer(archive, name_offset, path_len) {
+            if header.file_size != 0u64 {
+                fail ArchiveError.TrailerHasData
+            }
+            for i in data_offset..archive.len {
+                if archive[i] != 0u8 {
+                    fail ArchiveError.TrailingBytes
+                }
+            }
+            index.trailer_offset = offset
+            index.end_offset = data_offset
+            return index
+        }
+
+        if index.count >= policy.max_entries {
+            fail ArchiveError.EntryLimit
+        }
+        if (header.mode & 0xffffffffffff0000u64) != 0u64 {
+            fail ArchiveError.InvalidMode
+        }
+        let file_type = header.mode & MODE_TYPE_MASK
+        let kind = if file_type == MODE_DIRECTORY {
+            EntryKind.Directory
+        } else if file_type == MODE_REGULAR {
+            EntryKind.File
+        } else if file_type == MODE_SYMLINK {
+            if !policy.allow_symlinks {
+                fail ArchiveError.SymlinksDisabled
+            }
+            EntryKind.Symlink
+        } else {
+            fail ArchiveError.UnsupportedType
+        }
+
+        if header.nlink == 0u64 {
+            fail ArchiveError.InvalidNlink
+        }
+        if !(kind is EntryKind.Directory) && header.nlink != 1u64 {
+            fail ArchiveError.HardLinkUnsupported
+        }
+        if kind is EntryKind.Directory && header.file_size != 0u64 {
+            fail ArchiveError.DirectoryHasData
+        }
+        if kind is EntryKind.Symlink {
+            if header.file_size == 0u64 {
+                fail ArchiveError.InvalidSymlink
+            }
+            if header.file_size > policy.max_path_bytes {
+                fail ArchiveError.PathTooLong
+            }
+        }
+        if kind is EntryKind.File && header.file_size > policy.max_file_bytes {
+            fail ArchiveError.FileTooLarge
+        }
+
+        let data_end = add_checked(data_offset, header.file_size)?
+        if data_end > archive.len {
+            fail ArchiveError.TruncatedData
+        }
+        let padded_end = align4_checked(data_end)?
+        if padded_end % ENTRY_ALIGNMENT != 0u64 {
+            fail ArchiveError.MisalignedHeader
+        }
+        if padded_end > archive.len {
+            fail ArchiveError.TruncatedPadding
+        }
+        for i in data_end..padded_end {
+            if archive[i] != 0u8 {
+                fail ArchiveError.NonZeroDataPadding
+            }
+        }
+
+        validate_path(
+            archive,
+            name_offset,
+            path_len,
+            policy.max_path_bytes,
+            policy.max_name_bytes,
+        )?
+        if kind is EntryKind.Symlink {
+            validate_path(
+                archive,
+                data_offset,
+                header.file_size,
+                policy.max_path_bytes,
+                policy.max_name_bytes,
+            )?
+        }
+
+        if find_prior_exact(index, archive, name_offset, path_len) {
+            fail ArchiveError.DuplicatePath
+        }
+        match parent_prefix_len(archive, name_offset, path_len) {
+            .Some(parent_len) => match find_prior_parent(
+                index,
+                archive,
+                name_offset,
+                parent_len,
+            ) {
+                .Some(parent_kind) => {
+                    if !(parent_kind is EntryKind.Directory) {
+                        fail ArchiveError.ParentNotDirectory
+                    }
+                }
+                .None => fail ArchiveError.MissingParentDirectory,
+            },
+            .None => {},
+        }
+
+        let entry = ArchiveEntry {
+            ino: header.ino,
+            mode: header.mode,
+            kind,
+            uid: header.uid,
+            gid: header.gid,
+            nlink: header.nlink,
+            mtime: header.mtime,
+            dev_major: header.dev_major,
+            dev_minor: header.dev_minor,
+            rdev_major: header.rdev_major,
+            rdev_minor: header.rdev_minor,
+            header_offset: offset,
+            name_offset,
+            name_field_len: header.name_size,
+            path_len,
+            data_offset,
+            data_len: header.file_size,
+            path: [0u8; 128],
+        }
+        for i in 0..path_len {
+            entry.path[i] = archive[name_offset + i]
+        }
+        index.entries[index.count] = entry
+        index.count += 1u64
+        offset = padded_end
+    }
+    fail ArchiveError.MissingTrailer
+}

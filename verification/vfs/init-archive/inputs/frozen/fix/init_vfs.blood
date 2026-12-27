@@ -1,0 +1,446 @@
+/// Pure Blood bounded staging adapter from validated newc records into an
+/// isolated, in-memory published VFS namespace.
+///
+/// Input validation belongs to the corrected `init_archive` parser: malformed
+/// headers, duplicate paths, parent-ordering violations, unsupported entry
+/// types, hard links, and confined path/symlink violations fail there before
+/// this adapter creates a VFS. The adapter then constructs a fresh VFS value
+/// with the published `vfs` API, preflights the complete node/handle budget,
+/// stages every record in archive order, releases transient entry handles,
+/// and checks counts plus `Vfs.audit()` before returning the staged value.
+///
+/// Atomic visibility invariant: the caller's existing destination VFS is never
+/// passed in or mutated. A failure returns no `StagedVfs`, discards the local
+/// staging VFS, and leaves the destination byte-for-byte unchanged; retrying
+/// starts from a fresh isolated `Vfs.new`. There is no heap, `std`, FFI, host
+/// I/O, extraction, device access, concurrency, or persistent storage. This is
+/// a host-model staging mechanism, not a booted kernel/initramfs loader.
+namespace init_vfs;
+
+/// Plan and refusal surface for the bounded adapter.
+@derive(Eq, Show, Copy)
+pub struct ImportPlan {
+    pub entries: u64,
+    pub directories: u64,
+    pub files: u64,
+    pub symlinks: u64,
+    pub required_nodes: u64,
+    pub required_handles: u64,
+    pub nodes_fit: bool,
+    pub handles_fit: bool,
+}
+
+/// Typed adapter outcomes. `Archive` preserves the parser's exact earliest
+/// refusal; `Vfs` preserves the published VFS's exact refusal; `InvalidRecord`
+/// means records/archive bounds or parent lookup disagreed; `AuditFailed`
+/// means the post-stage structural/count check rejected the isolated state.
+@derive(Eq, Show, Copy)
+pub enum StageError {
+    Archive(init_archive.ArchiveError),
+    Vfs(vfs.VfsError),
+    InvalidRecord,
+    AuditFailed,
+}
+
+/// Complete, isolated staged namespace. Only this value is exposed on success;
+/// its `root` handle is the sole live handle after transient entry handles are
+/// released. Callers publish it only after a successful return.
+pub struct StagedVfs {
+    pub vfs: vfs.Vfs,
+    pub root: vfs.HandleId,
+    pub entries: u64,
+    pub owner: u64,
+}
+
+/// Bounded budget for importing `index` into a VFS with `config`. The adapter
+/// uses one node per entry plus the root node and one transient handle per
+/// entry plus the root handle; transient entry handles are released before
+/// the staged value is returned.
+pub fn plan(index: init_archive.ArchiveIndex, config: vfs.VfsConfig) -> ImportPlan {
+    let directories = 0u64
+    let files = 0u64
+    let symlinks = 0u64
+    let entries = index.count()
+    for i in 0..entries {
+        match (try index.entry(i)) {
+            .Ok(entry) => match entry.kind {
+                .Directory => directories += 1u64,
+                .File => files += 1u64,
+                .Symlink => symlinks += 1u64,
+            },
+            .Err(_) => {},
+        }
+    }
+    let required = 1u64 + entries
+    ImportPlan {
+        entries,
+        directories,
+        files,
+        symlinks,
+        required_nodes: required,
+        required_handles: required,
+        nodes_fit: required <= config.max_nodes,
+        handles_fit: required <= config.max_handles,
+    }
+}
+
+/// Validate one path component inside a bounded archive slice against the
+/// parser's canonical confinement policy. Catches aliased archive buffers whose
+/// bytes no longer pass the parser before they can reach `vfs.Path`.
+priv fn confined_component(
+    archive: [u8],
+    start: u64,
+    len: u64,
+) -> bool {
+    if len == 0u64 || len > init_archive.MAX_NAME_BYTES {
+        return false
+    }
+    if len == 1u64 && archive[start] == 46u8 {
+        return false
+    }
+    if len == 2u64
+        && archive[start] == 46u8
+        && archive[start + 1u64] == 46u8
+    {
+        return false
+    }
+    true
+}
+
+/// Re-check relative canonical path confinement over `archive[start..start+len]`
+/// with the same relative/component rules as the pinned parser (no absolute
+/// paths, no empty/`.`/`..`/backslash/control components, bounded path and
+/// component lengths).
+priv fn confined_path_bytes(archive: [u8], start: u64, len: u64) -> bool {
+    if len == 0u64 || len > init_archive.MAX_PATH_BYTES {
+        return false
+    }
+    if start > archive.len || len > archive.len - start {
+        return false
+    }
+    if archive[start] == 47u8 {
+        return false
+    }
+    let comp_start = 0u64
+    let comp_len = 0u64
+    for i in 0..len {
+        let b = archive[start + i]
+        if b == 47u8 {
+            if comp_len == 0u64 {
+                return false
+            }
+            if !confined_component(archive, start + comp_start, comp_len) {
+                return false
+            }
+            comp_start = i + 1u64
+            comp_len = 0u64
+        } else {
+            if b < 32u8 || b > 126u8 || b == 92u8 {
+                return false
+            }
+            comp_len += 1u64
+            if comp_len > init_archive.MAX_NAME_BYTES {
+                return false
+            }
+        }
+    }
+    if comp_len == 0u64 {
+        return false
+    }
+    confined_component(archive, start + comp_start, comp_len)
+}
+
+/// Verify that the index offsets/path copies still fit the supplied archive
+/// slice and that directory/symlink data rules match the validated contract.
+/// The supplied slice must also retain the parser's archive bound, complete
+/// trailer extent, and zero trailing bytes; symlink targets are re-validated
+/// against the confined path policy on the supplied archive bytes, so an
+/// aliased/mutated archive slice with a valid index cannot inject an
+/// unvalidated target into the VFS or smuggle oversized/truncated slices.
+priv fn records_match_archive(
+    archive: [u8],
+    index: init_archive.ArchiveIndex,
+) -> bool {
+    let count = index.count()
+    if count > init_archive.MAX_INDEX_ENTRIES {
+        return false
+    }
+    if archive.len > init_archive.MAX_ARCHIVE_BYTES {
+        return false
+    }
+    let trailer_offset = index.trailer_offset()
+    let end_offset = index.end_offset()
+    if trailer_offset >= end_offset
+        || trailer_offset + init_archive.HEADER_BYTES > end_offset
+        || end_offset > archive.len
+    {
+        return false
+    }
+    for i in end_offset..archive.len {
+        if archive[i] != 0u8 {
+            return false
+        }
+    }
+    for i in 0..count {
+        let entry = match (try index.entry(i)) {
+            .Ok(e) => e,
+            .Err(_) => return false,
+        }
+        if entry.path_len == 0u64 || entry.path_len > init_archive.MAX_PATH_BYTES {
+            return false
+        }
+        if entry.name_offset > archive.len {
+            return false
+        }
+        if entry.path_len > archive.len - entry.name_offset {
+            return false
+        }
+        if entry.data_offset > archive.len {
+            return false
+        }
+        if entry.data_len > archive.len - entry.data_offset {
+            return false
+        }
+        let path_bytes = archive[entry.name_offset .. entry.name_offset + entry.path_len]
+        if !entry.path_matches(path_bytes) {
+            return false
+        }
+        if !confined_path_bytes(archive, entry.name_offset, entry.path_len) {
+            return false
+        }
+        if entry.kind == init_archive.EntryKind.Directory && entry.data_len != 0u64 {
+            return false
+        }
+        if entry.kind == init_archive.EntryKind.File
+            && entry.data_len > init_archive.MAX_FILE_BYTES
+        {
+            return false
+        }
+        if entry.kind == init_archive.EntryKind.Symlink {
+            if entry.data_len == 0u64 || entry.data_len > init_archive.MAX_PATH_BYTES {
+                return false
+            }
+            if !confined_path_bytes(archive, entry.data_offset, entry.data_len) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn last_slash(entry: init_archive.ArchiveEntry) -> Option<u64> {
+    let found = Option<u64>.None
+    for i in 0..entry.path_len() {
+        match entry.path_byte(i) {
+            .Some(byte) => {
+                if byte == 47u8 {
+                    found = Option.Some(i)
+                }
+            },
+            .None => {},
+        }
+    }
+    found
+}
+
+priv fn prefix_matches(
+    prior: init_archive.ArchiveEntry,
+    current: init_archive.ArchiveEntry,
+    len: u64,
+) -> bool {
+    if prior.path_len() != len {
+        return false
+    }
+    for i in 0..len {
+        let prior_byte = match prior.path_byte(i) {
+            .Some(byte) => byte,
+            .None => return false,
+        }
+        let current_byte = match current.path_byte(i) {
+            .Some(byte) => byte,
+            .None => return false,
+        }
+        if prior_byte != current_byte {
+            return false
+        }
+    }
+    true
+}
+
+/// Find an earlier entry whose path is the exact parent prefix. Parser-ordered
+/// records always make the parent directory available before its children.
+priv fn find_parent_slot(
+    index: init_archive.ArchiveIndex,
+    current_slot: u64,
+    current: init_archive.ArchiveEntry,
+    parent_len: u64,
+) -> Option<u64> {
+    for i in 0..current_slot {
+        match (try index.entry(i)) {
+            .Ok(prior) => {
+                if prefix_matches(prior, current, parent_len) {
+                    return Option.Some(i)
+                }
+            },
+            .Err(_) => {},
+        }
+    }
+    Option.None
+}
+
+/// Stage already-validated records using the borrowed archive slice. Order is
+/// fixed: record/archive consistency, VFS owner/config creation, node preflight,
+/// handle preflight, ordered creation, transient handle release, count/audit
+/// verification. Any refusal discards the local VFS and returns no destination.
+pub fn stage_records(
+    archive: [u8],
+    index: init_archive.ArchiveIndex,
+    owner: u64,
+    config: vfs.VfsConfig,
+) -> StagedVfs fails { StageError } {
+    if !records_match_archive(archive, index) {
+        fail StageError.InvalidRecord
+    }
+    let created = match (try vfs.Vfs.new(owner, config)) {
+        .Ok(value) => value,
+        .Err(err) => fail StageError.Vfs(err),
+    }
+    let count = index.count()
+    let required = 1u64 + count
+    if required > config.max_nodes {
+        fail StageError.Vfs(vfs.VfsError.NodeLimit)
+    }
+    if required > config.max_handles {
+        fail StageError.Vfs(vfs.VfsError.HandleLimit)
+    }
+
+    let v = created.vfs
+    let root = created.root
+    // Slots are populated in archive order before any parent lookup reads them;
+    // seeding with the real root handle avoids probe constructors entirely.
+    let handles = [root; 32]
+    for i in 0..count {
+        let entry = match (try index.entry(i)) {
+            .Ok(value) => value,
+            .Err(_) => fail StageError.InvalidRecord,
+        }
+        let parent_handle = match last_slash(entry) {
+            .Some(parent_len) => {
+                let slot = match find_parent_slot(index, i, entry, parent_len) {
+                    .Some(value) => value,
+                    .None => fail StageError.InvalidRecord,
+                }
+                let parent_entry = match (try index.entry(slot)) {
+                    .Ok(value) => value,
+                    .Err(_) => fail StageError.InvalidRecord,
+                }
+                if !(parent_entry.kind == init_archive.EntryKind.Directory) {
+                    fail StageError.InvalidRecord
+                }
+                handles[slot]
+            },
+            .None => root,
+        }
+        let name_start = match last_slash(entry) {
+            .Some(slash) => slash + 1u64,
+            .None => 0u64,
+        }
+        let name_len = entry.path_len() - name_start
+        if name_len == 0u64 || name_len > init_archive.MAX_NAME_BYTES {
+            fail StageError.InvalidRecord
+        }
+        let name = [0u8; 16]
+        for j in 0..name_len {
+            match entry.path_byte(name_start + j) {
+                .Some(byte) => name[j] = byte,
+                .None => fail StageError.InvalidRecord,
+            }
+        }
+        match entry.kind {
+            .Directory => {
+                let handle = match (try v.create_dir(
+                    owner,
+                    parent_handle,
+                    name[0u64..name_len],
+                )) {
+                    .Ok(value) => value,
+                    .Err(err) => fail StageError.Vfs(err),
+                }
+                handles[i] = handle
+            },
+            .File => {
+                let handle = match (try v.create_file(
+                    owner,
+                    parent_handle,
+                    name[0u64..name_len],
+                )) {
+                    .Ok(value) => value,
+                    .Err(err) => fail StageError.Vfs(err),
+                }
+                handles[i] = handle
+            },
+            .Symlink => {
+                if entry.data_len == 0u64
+                    || entry.data_len > init_archive.MAX_PATH_BYTES
+                {
+                    fail StageError.InvalidRecord
+                }
+                let target = [0u8; 128]
+                for j in 0..entry.data_len {
+                    target[j] = archive[entry.data_offset + j]
+                }
+                // Validate the exact local bytes snapshot passed to the VFS so
+                // a validated borrowed slice is never re-read after validation.
+                if !confined_path_bytes(target, 0u64, entry.data_len) {
+                    fail StageError.InvalidRecord
+                }
+                let handle = match (try v.create_symlink(
+                    owner,
+                    parent_handle,
+                    name[0u64..name_len],
+                    target[0u64..entry.data_len],
+                )) {
+                    .Ok(value) => value,
+                    .Err(err) => fail StageError.Vfs(err),
+                }
+                handles[i] = handle
+            },
+        }
+    }
+
+    for i in 0..count {
+        match (try v.close_handle(owner, handles[i])) {
+            .Ok(_) => {},
+            .Err(err) => fail StageError.Vfs(err),
+        }
+    }
+    let counts = v.counts()
+    if counts.nodes != required || counts.handles != 1u64 || counts.mounts != 1u64 {
+        fail StageError.AuditFailed
+    }
+    if v.audit().count != 0u64 {
+        fail StageError.AuditFailed
+    }
+    StagedVfs {
+        vfs: v,
+        root,
+        entries: count,
+        owner,
+    }
+}
+
+/// Parse a complete confined newc archive and stage it into a fresh isolated
+/// VFS. Parsing runs first so every parser refusal is preserved exactly and
+/// precedes VFS owner/config/capacity refusals (earliest-failure ordering).
+pub fn stage_archive(
+    archive: [u8],
+    archive_policy: init_archive.ArchivePolicy,
+    owner: u64,
+    config: vfs.VfsConfig,
+) -> StagedVfs fails { StageError } {
+    let index = match (try init_archive.parse(archive, archive_policy)) {
+        .Ok(value) => value,
+        .Err(err) => fail StageError.Archive(err),
+    }
+    stage_records(archive, index, owner, config)?
+}

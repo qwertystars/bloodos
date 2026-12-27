@@ -1,0 +1,642 @@
+{
+  "classification_summary": {
+    "harness_issues": [
+      "finding-3-gated-handoff-grep-false-positive"
+    ],
+    "integrated_corrections": [
+      "reference.confined_path parser error precedence",
+      "long_invalid_component inert fixture and native InvalidPath regression",
+      "Blood/model trailer content revalidation (trailer_matches/parse_hex8_checked)",
+      "native trailer mutation regressions",
+      "run_gated.sh split stage/package host-path privacy guards"
+    ],
+    "source_or_model_issues": [
+      "finding-1-parser-error-ordering",
+      "finding-2-trailer-content-revalidation"
+    ]
+  },
+  "embedded_review_authorship": "UNKNOWN: preserved REVIEW.md bytes and hashes are established; authorship and independence are not established and not claimed",
+  "findings": [
+    {
+      "actual_parser_precedence": {
+        "derived_order": [
+          "EmptyPath(len==0)",
+          "PathTooLong(len>max_path)",
+          "AbsolutePath(raw[start]=='/')",
+          "InvalidPath(empty component before '/')",
+          "InvalidPath(single '.' component)",
+          "PathTraversal('..' component)",
+          "InvalidPath(byte<32 or byte>126 or byte=='\\\\')",
+          "NameTooLong(component len>max_name)",
+          "InvalidPath(empty trailing component)"
+        ],
+        "derived_order_ok": true,
+        "dot_component_is_InvalidPath": true,
+        "dotdot_component_is_PathTraversal": true,
+        "invalid_byte_checked_before_component_increment_and_NameTooLong": true,
+        "overlong_component_with_invalid_byte_is_InvalidPath": true,
+        "source_lines": {
+          "validate_component": [
+            361,
+            368
+          ],
+          "validate_path": [
+            371,
+            412
+          ]
+        },
+        "validate_component_failures_in_source_order": [
+          {
+            "code": "InvalidPath",
+            "context": "if len == 1u64 && raw[start] == 46u8 { fail ArchiveError.InvalidPath",
+            "line": 363
+          },
+          {
+            "code": "PathTraversal",
+            "context": "fail ArchiveError.InvalidPath } if len == 2u64 && raw[start] == 46u8 && raw[start + 1u64] == 46u8 { fail ArchiveError.PathTraversal",
+            "line": 366
+          }
+        ],
+        "validate_path_failures_in_source_order": [
+          {
+            "code": "EmptyPath",
+            "context": "if len == 0u64 { fail ArchiveError.EmptyPath",
+            "line": 379
+          },
+          {
+            "code": "PathTooLong",
+            "context": "if len == 0u64 { fail ArchiveError.EmptyPath } if len > max_path { fail ArchiveError.PathTooLong",
+            "line": 382
+          },
+          {
+            "code": "AbsolutePath",
+            "context": "EmptyPath } if len > max_path { fail ArchiveError.PathTooLong } if raw[start] == 47u8 { fail ArchiveError.AbsolutePath",
+            "line": 385
+          },
+          {
+            "code": "InvalidPath",
+            "context": "r i in 0..len { let b = raw[start + i] if b == 47u8 { if comp_len == 0u64 { fail ArchiveError.InvalidPath",
+            "line": 393
+          },
+          {
+            "code": "InvalidPath",
+            "context": "+ 1u64 comp_len = 0u64 } else { if b < 32u8 || b > 126u8 || b == 92u8 { fail ArchiveError.InvalidPath",
+            "line": 400
+          },
+          {
+            "code": "NameTooLong",
+            "context": "rchiveError.InvalidPath } comp_len += 1u64 if comp_len > max_name { fail ArchiveError.NameTooLong",
+            "line": 404
+          },
+          {
+            "code": "InvalidPath",
+            "context": "ax_name { fail ArchiveError.NameTooLong } } } if comp_len == 0u64 { fail ArchiveError.InvalidPath",
+            "line": 409
+          }
+        ]
+      },
+      "baseline_failure": "fix-lane reference.parse_newc reports NameTooLong for a 17-byte component containing an invalid byte; pinned parser checks byte validity before incrementing component length and reports InvalidPath",
+      "cases": [
+        {
+          "baseline_failure_reproduced": true,
+          "baseline_fix_model": {
+            "code": "NameTooLong",
+            "ok": false
+          },
+          "corrected_ready_model": {
+            "code": "InvalidPath",
+            "ok": false
+          },
+          "derived_from_actual_parser_code": "InvalidPath",
+          "independent_oracle": {
+            "code": "InvalidPath",
+            "ok": false
+          },
+          "label": "fixture:long_invalid_component",
+          "sha256": "60faf58114de157bc0220e847722f6b6437d076feeb5518634ff95417ea14bbc",
+          "size": 252
+        },
+        {
+          "baseline_failure_reproduced": true,
+          "baseline_fix_model": {
+            "code": "NameTooLong",
+            "ok": false
+          },
+          "corrected_ready_model": {
+            "code": "InvalidPath",
+            "ok": false
+          },
+          "derived_from_actual_parser_code": "InvalidPath",
+          "independent_oracle": {
+            "code": "InvalidPath",
+            "ok": false
+          },
+          "label": "generated:a*16+backslash",
+          "sha256": "60faf58114de157bc0220e847722f6b6437d076feeb5518634ff95417ea14bbc",
+          "size": 252
+        },
+        {
+          "baseline_failure_reproduced": true,
+          "baseline_fix_model": {
+            "code": "NameTooLong",
+            "ok": false
+          },
+          "corrected_ready_model": {
+            "code": "InvalidPath",
+            "ok": false
+          },
+          "derived_from_actual_parser_code": "InvalidPath",
+          "independent_oracle": {
+            "code": "InvalidPath",
+            "ok": false
+          },
+          "label": "generated:a*16+0x01",
+          "sha256": "3c5a21a53a854d9757f9052d2c339122be550e831e5607a27f22684ee90a9302",
+          "size": 252
+        },
+        {
+          "baseline_failure_reproduced": true,
+          "baseline_fix_model": {
+            "code": "NameTooLong",
+            "ok": false
+          },
+          "corrected_ready_model": {
+            "code": "NameTooLong",
+            "ok": false
+          },
+          "derived_from_actual_parser_code": "NameTooLong",
+          "independent_oracle": {
+            "code": "NameTooLong",
+            "ok": false
+          },
+          "label": "generated:a*17",
+          "sha256": "aa2d0661850510c3fd337d1ecdb8b6bea43c8ade4fa5738d0979fce1c10749bb",
+          "size": 252
+        }
+      ],
+      "classification": "source-or-model-defect",
+      "correction": "ready reference.confined_path mirrors pinned validate_path order; generated fixture long_invalid_component and native regression assert parser-earliest InvalidPath before invalid VFS settings",
+      "id": "finding-1-parser-error-ordering",
+      "malformed_path_bytes_repr": "b'aaaaaaaaaaaaaaaa\\\\'",
+      "owner": "scripts/reference.py confined_path error precedence",
+      "reproduced": true
+    },
+    {
+      "baseline_failure": "fix-lane records_match_archive checks extent and trailing zeros but not trailer header/name/padding/checksum/file-size content; mutated trailer slices with a valid index are accepted by fix stage_records while pinned parser rejects them",
+      "baseline_fix_source_has_trailer_matches": false,
+      "classification": "source-or-model-defect",
+      "corrected_ready_source_has_trailer_matches": true,
+      "correction": "ready Blood source and reference model revalidate trailer bytes via trailer_matches/parse_hex8_checked before VFS work as InvalidRecord; native regressions cover magic/name/file-size/checksum/padding",
+      "id": "finding-2-trailer-content-revalidation",
+      "implemented_trailer_rules": {
+        "all_derived_rules_ok": true,
+        "checksum_must_be_zero": true,
+        "header_alignment": 4,
+        "header_bytes": 110,
+        "header_field_count": 13,
+        "header_field_offsets": {
+          "checksum": 102,
+          "dev_major": 62,
+          "dev_minor": 70,
+          "file_size": 54,
+          "gid": 30,
+          "ino": 6,
+          "mode": 14,
+          "mtime": 46,
+          "name_size": 94,
+          "nlink": 38,
+          "rdev_major": 78,
+          "rdev_minor": 86,
+          "uid": 22
+        },
+        "header_hex_fields_in_order": [
+          "ino",
+          "mode",
+          "uid",
+          "gid",
+          "nlink",
+          "mtime",
+          "file_size",
+          "dev_major",
+          "dev_minor",
+          "rdev_major",
+          "rdev_minor",
+          "name_size",
+          "checksum"
+        ],
+        "index_records_trailer_offset_and_end_offset": true,
+        "magic": "070701",
+        "magic_byte_length": 6,
+        "matches_trailer_branch_precedes_entry_validation": true,
+        "source_lines": {
+          "matches_trailer": [
+            300,
+            310
+          ],
+          "parse": [
+            463,
+            673
+          ],
+          "parse_header": [
+            313,
+            359
+          ]
+        },
+        "trailer_file_size_must_be_zero": true,
+        "trailer_matches_requires_len_10_and_TRAILER_NAME": true,
+        "trailer_name": "TRAILER!!!",
+        "trailer_name_byte_length": 10,
+        "trailer_name_has_nul_and_path_len_is_10": true,
+        "trailer_name_padding_must_be_zero": true,
+        "trailer_name_size_bounds": true,
+        "trailer_trailing_bytes_must_be_zero": true
+      },
+      "mutation_matrix": {
+        "baseline_fix_accepted_count": 368,
+        "baseline_fix_accepted_parser_rejected_count": 368,
+        "corrected_ready_rejected_invalid_record_count": 368,
+        "end_offset": 488,
+        "first_examples": [
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 364,
+            "val": 0
+          },
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 364,
+            "val": 88
+          },
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 364,
+            "val": 46
+          },
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 365,
+            "val": 0
+          },
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 365,
+            "val": 88
+          },
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 365,
+            "val": 46
+          },
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 366,
+            "val": 0
+          },
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 366,
+            "val": 88
+          },
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 366,
+            "val": 46
+          },
+          {
+            "baseline_fix_stage": {
+              "entries": 3,
+              "handle_count": 1,
+              "node_count": 4,
+              "ok": true
+            },
+            "corrected_ready_stage": {
+              "cause": "Adapter",
+              "code": "InvalidRecord",
+              "ok": false
+            },
+            "parser_after_mutation": {
+              "code": "UnsupportedMagic",
+              "ok": false
+            },
+            "pos": 367,
+            "val": 0
+          }
+        ],
+        "fixture": "valid_symlink",
+        "trailer_offset": 364,
+        "values": [
+          0,
+          88,
+          46
+        ]
+      },
+      "owner": "init_vfs.records_match_archive / reference.records_match_archive trailer revalidation",
+      "reproduced": true,
+      "targeted_mutations": [
+        {
+          "baseline_failure_reproduced": true,
+          "baseline_fix_stage": {
+            "entries": 3,
+            "handle_count": 1,
+            "node_count": 4,
+            "ok": true
+          },
+          "corrected_ready_stage": {
+            "cause": "Adapter",
+            "code": "InvalidRecord",
+            "ok": false
+          },
+          "label": "trailer-magic",
+          "parser_reparse": {
+            "code": "UnsupportedMagic",
+            "ok": false
+          },
+          "pos": 364,
+          "val": 0
+        },
+        {
+          "baseline_failure_reproduced": true,
+          "baseline_fix_stage": {
+            "entries": 3,
+            "handle_count": 1,
+            "node_count": 4,
+            "ok": true
+          },
+          "corrected_ready_stage": {
+            "cause": "Adapter",
+            "code": "InvalidRecord",
+            "ok": false
+          },
+          "label": "trailer-name",
+          "parser_reparse": {
+            "code": "UnsupportedType",
+            "ok": false
+          },
+          "pos": 474,
+          "val": 88
+        },
+        {
+          "baseline_failure_reproduced": true,
+          "baseline_fix_stage": {
+            "entries": 3,
+            "handle_count": 1,
+            "node_count": 4,
+            "ok": true
+          },
+          "corrected_ready_stage": {
+            "cause": "Adapter",
+            "code": "InvalidRecord",
+            "ok": false
+          },
+          "label": "trailer-size",
+          "parser_reparse": {
+            "code": "TrailerHasData",
+            "ok": false
+          },
+          "pos": 418,
+          "val": 49
+        },
+        {
+          "baseline_failure_reproduced": true,
+          "baseline_fix_stage": {
+            "entries": 3,
+            "handle_count": 1,
+            "node_count": 4,
+            "ok": true
+          },
+          "corrected_ready_stage": {
+            "cause": "Adapter",
+            "code": "InvalidRecord",
+            "ok": false
+          },
+          "label": "trailer-checksum",
+          "parser_reparse": {
+            "code": "NonZeroChecksum",
+            "ok": false
+          },
+          "pos": 466,
+          "val": 49
+        },
+        {
+          "baseline_failure_reproduced": true,
+          "baseline_fix_stage": {
+            "entries": 3,
+            "handle_count": 1,
+            "node_count": 4,
+            "ok": true
+          },
+          "corrected_ready_stage": {
+            "cause": "Adapter",
+            "code": "InvalidRecord",
+            "ok": false
+          },
+          "label": "trailer-padding",
+          "parser_reparse": {
+            "code": "NonZeroNamePadding",
+            "ok": false
+          },
+          "pos": 485,
+          "val": 88
+        }
+      ]
+    },
+    {
+      "baseline_failure": "fix-lane run_gated.sh matches '.bloodos/' anywhere under stage/, including the legitimate checkout-relative pin source recorded in stage/stage.json, so gated handoff exits 2 before running Blood",
+      "baseline_first_match_relative": "stage/stage.json:6:      \"source\": \".bloodos/work/team-init-archive-fix/isolated/.bloodos/work/team-init-archive/source/init_archive.blood\",",
+      "baseline_fix_grep_line": "if grep -R -n -E '/home/|/<user>|\\.bloodos/' \"$LANE/stage\" >/dev/null 2>&1; then",
+      "baseline_fix_pattern": "/home/|/<user>|\\.bloodos/",
+      "baseline_gate_would_exit": 2,
+      "baseline_grep_exact_stderr": "",
+      "baseline_grep_exact_stdout": "stage/stage.json:6:      \"source\": \".bloodos/work/team-init-archive-fix/isolated/.bloodos/work/team-init-archive/source/init_archive.blood\",\n",
+      "baseline_grep_returncode": 0,
+      "baseline_grep_stdout_sanitized_relative": true,
+      "baseline_match_count": 1,
+      "classification": "harness-or-gate-script-defect",
+      "corrected_accepts_legitimate_fix_stage": true,
+      "corrected_grep_on_fix_package_returncode": 1,
+      "corrected_grep_on_fix_package_stdout": "",
+      "corrected_grep_on_fix_stage_returncode": 1,
+      "corrected_grep_on_fix_stage_stdout": "",
+      "corrected_package_guard_pattern": "\\.bloodos/",
+      "corrected_stage_guard_pattern": "/home/|<checkout-root>",
+      "correction": "ready run_gated.sh rejects host paths across stage/ and rejects '.bloodos/' only inside stage/package/; package leak guard retained and strengthened by scripts/privacy_scan.py negative controls",
+      "id": "finding-3-gated-handoff-grep-false-positive",
+      "legitimate_stage_json_pin_source": ".bloodos/work/team-init-archive-fix/isolated/.bloodos/work/team-init-archive/source/init_archive.blood",
+      "owner": "scripts/run_gated.sh portable stage host-path guard",
+      "reproduced": true,
+      "source_vs_harness_distinction": "no staged source or model safety rule was changed by this finding; the false positive was entirely in the gated handoff grep scope"
+    }
+  ],
+  "preserved_failure_evidence": [
+    {
+      "byte_identical": true,
+      "frozen_sha256": "59d4de5f132fc479bd684f49222a2519325a0929c6a2a8dea37f7c733310811c",
+      "frozen_source": "frozen team-init-vfs/REVIEW.md",
+      "preserved_file": "evidence/preserved/team-init-vfs-REVIEW.md",
+      "preserved_sha256": "59d4de5f132fc479bd684f49222a2519325a0929c6a2a8dea37f7c733310811c"
+    },
+    {
+      "byte_identical": true,
+      "frozen_sha256": "fba12008a34bae8afe2b1dfa6b29eb3d942250a99fc554295045fef8281d592d",
+      "frozen_source": "frozen team-init-vfs-fix/REVIEW.md",
+      "preserved_file": "evidence/preserved/team-init-vfs-fix-REVIEW.md",
+      "preserved_sha256": "fba12008a34bae8afe2b1dfa6b29eb3d942250a99fc554295045fef8281d592d"
+    },
+    {
+      "byte_identical": true,
+      "frozen_sha256": "d9da9d4edcf324d0f1244a8a4af66afc6f353faeed01ed432dcb8be3b8385410",
+      "frozen_source": "frozen team-init-vfs-fix/evidence/reproduction.json",
+      "preserved_file": "evidence/preserved/fix-reproduction.json",
+      "preserved_sha256": "d9da9d4edcf324d0f1244a8a4af66afc6f353faeed01ed432dcb8be3b8385410"
+    },
+    {
+      "byte_identical": true,
+      "frozen_sha256": "a14d33da1a8868e1a9cf85780eb69fd0c7f60d5ddc66dd91479579557b7230bd",
+      "frozen_source": "frozen team-init-vfs-fix/evidence/reproduction.txt",
+      "preserved_file": "evidence/preserved/fix-reproduction.txt",
+      "preserved_sha256": "a14d33da1a8868e1a9cf85780eb69fd0c7f60d5ddc66dd91479579557b7230bd"
+    },
+    {
+      "byte_identical": true,
+      "frozen_sha256": "b8c8df502df5aaa08c55cfab30c436b8b976176ea10692514dcc33fcbe147fa4",
+      "frozen_source": "frozen team-init-vfs-final-review/evidence/differential.json",
+      "preserved_file": "evidence/preserved/final-review-differential.json",
+      "preserved_sha256": "b8c8df502df5aaa08c55cfab30c436b8b976176ea10692514dcc33fcbe147fa4"
+    },
+    {
+      "byte_identical": true,
+      "frozen_sha256": "2a24fc098061822d6317c794f22f67c260772d626041250e84305cdd3c252318",
+      "frozen_source": "frozen team-init-vfs-final-review/evidence/differential-run.txt",
+      "preserved_file": "evidence/preserved/final-review-differential-run.txt",
+      "preserved_sha256": "2a24fc098061822d6317c794f22f67c260772d626041250e84305cdd3c252318"
+    }
+  ],
+  "result": "PASS",
+  "scope": "host-process/static reproduction only; no compiler/build/QEMU"
+}

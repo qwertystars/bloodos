@@ -1,0 +1,22 @@
+Parser error precedence derived from pinned init_archive.blood
+parser: inputs/init_archive.blood
+parser sha256: 1ce749c83f07d08fb09621b2d3fb10209b1d3ca7904bfafeab091ec65eae7764
+validate_path failures in source order: EmptyPath@L379, PathTooLong@L382, AbsolutePath@L385, InvalidPath@L393, InvalidPath@L400, NameTooLong@L404, InvalidPath@L409
+validate_component failures in source order: InvalidPath@L363, PathTraversal@L366
+derived precedence: EmptyPath(len==0) -> PathTooLong(len>max_path) -> AbsolutePath(raw[start]=='/') -> InvalidPath(empty component before '/') -> InvalidPath(single '.' component) -> PathTraversal('..' component) -> InvalidPath(byte<32 or byte>126 or byte=='\\') -> NameTooLong(component len>max_name) -> InvalidPath(empty trailing component)
+invalid byte before comp increment/NameTooLong: True
+invalid byte in overlong component => InvalidPath: True
+Trailer content rules derived from parse_header/matches_trailer/parse:
+  magic=070701 (6 bytes), header_bytes=110, alignment=4
+  13 hex fields in order: ino, mode, uid, gid, nlink, mtime, file_size, dev_major, dev_minor, rdev_major, rdev_minor, name_size, checksum
+  checksum offset=102 must be zero; file_size offset=54 must be zero
+  name_size offset=94 bounds 1..132; name='TRAILER!!!' length=10 + NUL; zero padding
+  trailer branch precedes entry validation; trailing bytes after aligned name end must be zero; index stores trailer_offset/end_offset
+  derived trailer rules ok: True
+Model/source mirror:
+  ordering cases: [{'path': 'aaaaaaaaaaaaaaaa\\', 'model_code': 'InvalidPath', 'derived_expected': 'InvalidPath'}, {'path': 'aaaaaaaaaaaaaaaa\x01', 'model_code': 'InvalidPath', 'derived_expected': 'InvalidPath'}, {'path': 'aaaaaaaaaaaaaaaaa', 'model_code': 'NameTooLong', 'derived_expected': 'NameTooLong'}]
+  ordering model ok: True
+  trailer mutations: 740 parser_rejected=660 model_rejected=660 unsound_accepts=0
+  trailer model ok: True
+  source mirror ok: True markers={'newc_magic_constant': True, 'trailer_name_constant': True, 'parse_hex8_checked': True, 'trailer_matches': True, 'trailer_matches_called_before_trailing_and_records': True, 'trailer_field_offsets': True, 'trailer_name_and_zero_padding': True, 'path_byte_validity_before_length': True}
+RESULT: PASS

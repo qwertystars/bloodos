@@ -1,0 +1,142 @@
+{
+  "checks": {
+    "both_accept_valid_trailing_zeros": true,
+    "fixed_blocks_reported_alias": true,
+    "fixed_model_uses_slice_target": true,
+    "fixed_rejects_oversized_alias": true,
+    "fixed_rejects_trailing_nonzero_alias": true,
+    "fixed_rejects_truncated_alias": true,
+    "fixed_retry_uses_original_target": true,
+    "fixed_source_has_extent_and_snapshot_guards": true,
+    "frozen_accepts_oversized_alias": true,
+    "frozen_accepts_trailing_nonzero_alias": true,
+    "frozen_accepts_truncated_alias": true,
+    "frozen_blocks_reported_alias": true,
+    "frozen_model_uses_stale_target": true,
+    "frozen_source_lacks_extent_guards": true,
+    "reported_alias_diff_only_at_target": true,
+    "reported_alias_fixture_same_length": true,
+    "reported_canonical_policy_rejects_target": true,
+    "reported_legacy_match_accepted": true,
+    "reported_parser_earliest_path_traversal": true,
+    "reported_target_traversal": true,
+    "reported_vfs_path_accepts_traversal": true
+  },
+  "extent_alias_defects": {
+    "cases": {
+      "oversized_over_MAX_ARCHIVE_BYTES": {
+        "fixed_records_match": false,
+        "fixed_stage": {
+          "cause": "Adapter",
+          "code": "InvalidRecord",
+          "ok": false
+        },
+        "frozen_records_match": true,
+        "frozen_stage": {
+          "handles": 1,
+          "nodes": 4,
+          "ok": true
+        },
+        "length": 4097
+      },
+      "trailing_nonzero_byte": {
+        "fixed_records_match": false,
+        "fixed_stage": {
+          "cause": "Adapter",
+          "code": "InvalidRecord",
+          "ok": false
+        },
+        "frozen_records_match": true,
+        "frozen_stage": {
+          "handles": 1,
+          "nodes": 4,
+          "ok": true
+        },
+        "length": 489
+      },
+      "truncated_before_trailer": {
+        "fixed_records_match": false,
+        "fixed_stage": {
+          "cause": "Adapter",
+          "code": "InvalidRecord",
+          "ok": false
+        },
+        "frozen_records_match": true,
+        "frozen_stage": {
+          "handles": 1,
+          "nodes": 4,
+          "ok": true
+        },
+        "length": 487
+      },
+      "valid_trailing_zeros": {
+        "fixed_records_match": true,
+        "fixed_stage": {
+          "handles": 1,
+          "nodes": 4,
+          "ok": true
+        },
+        "frozen_records_match": true,
+        "frozen_stage": {
+          "handles": 1,
+          "nodes": 4,
+          "ok": true
+        },
+        "length": 496
+      }
+    },
+    "classification": "records_match_archive ignored parser archive-size bound and indexed trailer extent/trailing-zero invariant, so aliased slices could be oversized, truncated, or carry nonzero trailing bytes while reusing a valid parser index"
+  },
+  "reported_alias": {
+    "classification": "borrowed-slice revalidation omitted canonical symlink-target confinement; parser index stores target offsets, not target bytes; VFS.Path enforces only length/NUL, so parser traversal invariant was lost unless rechecked",
+    "diff_offsets": [
+      360,
+      361,
+      362,
+      363
+    ],
+    "fixed_stage": {
+      "cause": "Adapter",
+      "code": "InvalidRecord",
+      "ok": false
+    },
+    "fixture": "alias_symlink_traversal.newc",
+    "frozen_current_stage": {
+      "cause": "Adapter",
+      "code": "InvalidRecord",
+      "ok": false
+    },
+    "legacy_predicate_accepts": true,
+    "parser_canonical_rejects": true,
+    "same_length": true,
+    "target_bytes": "../x",
+    "target_offset": 360,
+    "valid_fixture": "valid_symlink.newc",
+    "vfs_path_accepts": true
+  },
+  "result": "PASS",
+  "scope": "in-memory inert fixtures and read-only Python model/source comparison only",
+  "source_review": {
+    "fixed_has_end_offset_check": true,
+    "fixed_has_max_archive_bound": true,
+    "fixed_has_target_confinement": true,
+    "fixed_has_trailing_zero_check": true,
+    "fixed_revalidates_local_target_snapshot": true,
+    "fixed_sha256": "891449945ba3ed85d72440eaaa2810571ff18844f151a2593b1cae009ce60569",
+    "frozen_has_end_offset_check": false,
+    "frozen_has_max_archive_bound": false,
+    "frozen_has_target_confinement": true,
+    "frozen_has_trailing_zero_check": false,
+    "frozen_sha256": "fd6a20de44e8258af006d6660fb8db6a8391b97f7701fe576c313f015c677b50"
+  },
+  "stable_input_ownership": {
+    "cases": {
+      "fixed_original_target": "tool",
+      "fixed_records_match": true,
+      "fixed_staged_target": "evil",
+      "frozen_records_match": true,
+      "frozen_staged_target": "tool"
+    },
+    "classification": "frozen Python model staged parse-time entry data instead of current slice bytes; Blood adapter read the borrowed slice twice. Fixed model reads slice bytes and Blood re-validates the exact copied target snapshot passed to VFS"
+  }
+}

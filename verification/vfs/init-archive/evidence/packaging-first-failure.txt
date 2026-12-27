@@ -1,0 +1,13 @@
+== deterministic inert fixtures ==
+gen-check: PASS (12 inert fixtures deterministic)
+== clean deterministic regeneration ==
+Clean regeneration: FAIL (26 generated files byte-identical)
+changed_paths=[]
+rc=0 /usr/bin/python3 -B scripts/gen_fixtures.py: generated 12 inert fixtures, manifests, and source/init_vfs_fixtures.blood
+rc=2 /usr/bin/python3 -B scripts/stage.py --replace: stage: invalid pinned inputs: <checkout>/<public-attempt>/.bloodos/work/team-init-archive-fix/isolated/.bloodos/work/team-init-archive/source/init_archive.blood
+rc=0 /usr/bin/python3 -B scripts/gen_fixtures.py --check: gen-check: PASS (12 inert fixtures deterministic)
+rc=1 /usr/bin/python3 -B scripts/stage.py --check: stage-check: FAIL: dependency input init_archive: [Errno 2] No such file or directory: '<checkout>/<public-attempt>/.bloodos/work/team-init-archive-fix/isolated/.bloodos/work/team-init-archive/source/init_archive.blood'
+stage-check: FAIL: dependency input vfs: [Errno 2] No such file or directory: '<checkout>/<public-attempt>/components/vfs/vfs.blood'
+stage-check: FAIL: cannot compute stage.json: <checkout>/<public-attempt>/.bloodos/work/team-init-archive-fix/isolated/.bloodos/work/team-init-archive/source/init_archive.blood
+pycache=[] pyc=[]
+rc=1
