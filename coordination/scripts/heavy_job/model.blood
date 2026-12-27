@@ -1,0 +1,343 @@
+/// Shared constants, typed refusals, and input/result records for the pure
+/// heavy-job admission policy model.
+///
+/// Historical source: `coordination/scripts/heavy_job.py` at `fc74318^`.
+/// Requested resource and safety thresholds are intentionally kept equal to
+/// the retired gate's policy constants; this file adds no runtime enforcement.
+namespace heavy_job;
+
+/// One GiB in bytes.
+pub const GIB: u64 = 1024u64 * 1024u64 * 1024u64;
+
+/// Minimum reserve remaining after the owned-scope budget.
+pub const MIN_RESERVE_GIB: u64 = 5u64;
+pub const MIN_RESERVE_BYTES: u64 = MIN_RESERVE_GIB * GIB;
+
+/// Owned transient-scope limits requested by the retired gate.
+pub const SCOPE_MEMORY_HIGH_BYTES: u64 = 3u64 * GIB;
+pub const SCOPE_MEMORY_MAX_BYTES: u64 = 4u64 * GIB;
+pub const SCOPE_TASKS_MAX: u64 = 256u64;
+
+/// Admission requirement at the default 5 GiB reserve: 4 GiB budget + reserve.
+pub const ADMISSION_REQUIRED_BYTES: u64 = MIN_RESERVE_BYTES + SCOPE_MEMORY_MAX_BYTES;
+
+/// Required cgroup controls on every non-root ancestor.
+pub const REQUIRED_NONROOT_CGROUP_CONTROLS: u64 = 5u64;
+
+/// Maximum canonical cgroup path length accepted by the historical helper.
+pub const MAX_CANONICAL_CGROUP_PATH_BYTES: u64 = 1024u64;
+
+/// Conservative initial PSI admission limits (percent; equality is unsafe).
+pub const PSI_AVG10_LIMIT_PERCENT: f64 = 10.0;
+pub const PSI_AVG60_LIMIT_PERCENT: f64 = 10.0;
+pub const PSI_AVG300_LIMIT_PERCENT: f64 = 5.0;
+pub const PSI_FULL_AVG10_LIMIT_PERCENT: f64 = 5.0;
+pub const PSI_FULL_AVG60_LIMIT_PERCENT: f64 = 5.0;
+pub const PSI_FULL_AVG300_LIMIT_PERCENT: f64 = 5.0;
+pub const PSI_CALLER_CHAIN_SUM_AVG10_PERCENT: f64 = 10.0;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// Parsing and observability refusals for admission inputs.
+@derive(Eq, Show, Copy)
+pub enum ParseError {
+    UnparseableCgroupLimit,
+    NegativeCgroupLimit,
+    CgroupLimitOverflow,
+    UnparseableMemoryCurrent,
+    NegativeMemoryCurrent,
+    MemoryCurrentOverflow,
+    MissingMemAvailable,
+    MissingSwapTotal,
+    MissingSwapFree,
+    MeminfoOverflow,
+    MissingCgroupV2Entry,
+    InvalidCgroupV2Path,
+    InvalidPressureSection,
+    DuplicatePressureSection,
+    MalformedPressureToken,
+    PressureFieldsMismatch,
+    InvalidPressureAverage,
+    InvalidPressureTotal,
+    NegativePressureTotal,
+    PressureTotalOverflow,
+    MissingPressureSection,
+}
+
+/// Canonical cgroup-path refusals.
+@derive(Eq, Show, Copy)
+pub enum PathError {
+    EmptyOrTooLong,
+    ControlOrWhitespace,
+    NotCanonical,
+}
+
+/// A parsed cgroup limit: `Unbounded` is historical `"max"`.
+@derive(Eq, Show, Copy)
+pub enum CgroupLimit {
+    Unbounded,
+    Finite(u64),
+}
+
+/// Observed control state, including absence for non-root fail-closed checks.
+@derive(Eq, Show, Copy)
+pub enum ControlObservation {
+    Missing,
+    Unlimited,
+    Finite(u64),
+}
+
+/// Observed `memory.current` state.
+@derive(Eq, Show, Copy)
+pub enum CurrentObservation {
+    Missing,
+    Present(u64),
+}
+
+/// Cgroup roles used by the historical monitor/admission labels.
+@derive(Eq, Show, Copy)
+pub enum CgroupRole {
+    JobScope,
+    CallerScope,
+    UserService,
+    UserSlice,
+    Slice,
+    Service,
+    AncestorScope,
+    Ancestor,
+}
+
+/// Real systemd caller-layout refusals from `_caller_uid_slice_record`.
+@derive(Eq, Show, Copy)
+pub enum LayoutError {
+    NotUserSliceLayout,
+    InvalidUserSliceName,
+    UidMismatch,
+    ServiceMismatch,
+    NotScope,
+    MissingUidSliceRecord,
+    DuplicateUidSliceRecord,
+    UidSliceRoleInvalid,
+}
+
+/// Fields checked by `verify_child_limits`.
+@derive(Eq, Show, Copy)
+pub enum ChildLimitField {
+    MemoryMax,
+    MemoryHigh,
+    MemorySwapMax,
+    PidsMax,
+}
+
+/// Child-scope verification refusals.
+@derive(Eq, Show, Copy)
+pub enum ChildLimitError {
+    MalformedCgroupPath { reason: PathError },
+    WrongScope,
+    MissingLimit { field: ChildLimitField },
+    LimitMismatch {
+        field: ChildLimitField,
+        expected: u64,
+        observed: ControlObservation,
+    },
+}
+
+/// Scope-unit naming refusal.
+@derive(Eq, Show, Copy)
+pub enum ScopeNameError {
+    InvalidUnitPrefix,
+}
+
+/// Non-root ancestor controls checked by `preflight_memory`.
+@derive(Eq, Show, Copy)
+pub enum ControlField {
+    MemoryMax,
+    MemoryCurrent,
+    MemoryHigh,
+    MemorySwapMax,
+    PidsMax,
+}
+
+/// Finite-limit headroom fields checked by `preflight_memory`.
+@derive(Eq, Show, Copy)
+pub enum HeadroomField {
+    MemoryMax,
+    MemoryHigh,
+}
+
+/// Memory-admission refusals.
+@derive(Eq, Show, Copy)
+pub enum MemoryAdmissionError {
+    ReserveBelowMinimum {
+        reserve_bytes: u64,
+        minimum_bytes: u64,
+    },
+    AdmissionArithmeticOverflow,
+    HostMemAvailableInsufficient {
+        available_bytes: u64,
+        required_bytes: u64,
+    },
+    MissingRequiredControl {
+        ancestor_index: u64,
+        field: ControlField,
+    },
+    MissingCurrentForFiniteLimit {
+        ancestor_index: u64,
+        field: HeadroomField,
+    },
+    AncestorCurrentExceedsLimit {
+        ancestor_index: u64,
+        field: HeadroomField,
+        limit_bytes: u64,
+        current_bytes: u64,
+    },
+    InsufficientAncestorHeadroom {
+        ancestor_index: u64,
+        field: HeadroomField,
+        headroom_bytes: u64,
+        required_bytes: u64,
+    },
+}
+
+/// Source label for initial-pressure reasons.
+@derive(Eq, Show, Copy)
+pub enum PressureSource {
+    Host,
+    CallerCgroup { index: u64 },
+    CallerChain,
+    JobScope,
+}
+
+/// PSI metric that crossed a conservative admission limit.
+@derive(Eq, Show, Copy)
+pub enum PressureMetric {
+    SomeAvg10,
+    SomeAvg60,
+    SomeAvg300,
+    FullAvg10,
+    FullAvg60,
+    FullAvg300,
+    CallerChainSumSomeAvg10,
+}
+
+/// One typed initial-pressure refusal reason.
+@derive(Eq, Show, Copy)
+pub struct PressureReason {
+    pub source: PressureSource,
+    pub metric: PressureMetric,
+}
+
+/// Missing-observability refusals for initial pressure admission.
+@derive(Eq, Show, Copy)
+pub enum PressureError {
+    MissingHostPressure,
+    MissingCallerCgroups,
+    MissingCgroupPressure { index: u64 },
+    MissingJobPressure,
+}
+
+/// Parsed `/proc/pressure/memory` values. Averages are percentages as `f64`.
+@derive(Copy)
+pub struct PsiValues {
+    pub some_avg10: f64,
+    pub some_avg60: f64,
+    pub some_avg300: f64,
+    pub some_total: u64,
+    pub full_avg10: f64,
+    pub full_avg60: f64,
+    pub full_avg300: f64,
+    pub full_total: u64,
+}
+
+/// Required host meminfo fields used for monitoring baselines.
+@derive(Eq, Show, Copy)
+pub struct HostMeminfo {
+    pub mem_available_bytes: u64,
+    pub swap_total_bytes: u64,
+    pub swap_free_bytes: u64,
+}
+
+/// One parsed ancestor snapshot passed to memory admission.
+@derive(Eq, Show, Copy)
+pub struct AncestorObservation {
+    pub is_root: bool,
+    pub memory_max: ControlObservation,
+    pub memory_high: ControlObservation,
+    pub memory_swap_max: ControlObservation,
+    pub pids_max: ControlObservation,
+    pub memory_current: CurrentObservation,
+}
+
+/// Successful memory admission summary.
+@derive(Eq, Show, Copy)
+pub struct MemoryAdmission {
+    pub reserve_bytes: u64,
+    pub scope_budget_bytes: u64,
+    pub admission_required_bytes: u64,
+    pub mem_available_bytes: u64,
+    pub ancestor_count: u64,
+    pub finite_headroom_checks: u64,
+}
+
+/// Pressure observability state for a host or cgroup source.
+@derive(Copy)
+pub enum PressureValue {
+    Missing,
+    Present(PsiValues),
+}
+
+/// Job-scope pressure state: absent (not attached) is distinct from missing.
+@derive(Copy)
+pub enum JobPressureInput {
+    Absent,
+    Missing,
+    Present(PsiValues),
+}
+
+/// One caller-chain cgroup pressure record.
+@derive(Copy)
+pub struct CgroupPressureRecord {
+    pub role: CgroupRole,
+    pub is_slice: bool,
+    pub memory_pressure: PressureValue,
+}
+
+/// Initial-pressure assessment. `safe` is true only with all reasons empty.
+pub struct PressureAssessment {
+    pub safe: bool,
+    pub unsafe_count: u64,
+    pub caller_chain_some_avg10_sum: f64,
+    pub reasons: Vec<PressureReason>,
+}
+
+/// One caller-chain cgroup record used for layout validation.
+pub struct CgroupLayoutRecord {
+    pub path: str,
+    pub role: CgroupRole,
+    pub is_slice: bool,
+}
+
+/// Validated real systemd user-slice layout paths.
+pub struct CallerLayout {
+    pub caller_rel: str,
+    pub uid_slice_path: str,
+    pub user_service_path: str,
+    pub scope_name: str,
+}
+
+/// Observed child-scope limits passed to `verify_child_scope_limits`.
+@derive(Eq, Show, Copy)
+pub struct ChildScopeObservation {
+    pub memory_max: ControlObservation,
+    pub memory_high: ControlObservation,
+    pub memory_swap_max: ControlObservation,
+    pub pids_max: ControlObservation,
+    pub memory_current: CurrentObservation,
+}
+
+/// Verified child scope identity and limits.
+pub struct ChildLimitsVerified {
+    pub cgroup: str,
+    pub scope: str,
+    pub memory_current: CurrentObservation,
+}

@@ -1,0 +1,782 @@
+/// Boundary regressions for the pure Blood heavy-job admission policy model.
+///
+/// These tests are compiler-unrun in the authoring pass. They cover exact
+/// admission constants, threshold equality, missing/malformed observability,
+/// layout/scope identity, canonical paths, and child-scope limits. They are
+/// deterministic policy tests only: no host files, scopes, locks, or processes
+/// are touched, and no booted-OS or enforcement claim is made.
+namespace heavy_job.tests;
+
+priv fn psi(
+    some_avg10: f64,
+    some_avg60: f64,
+    some_avg300: f64,
+    full_avg10: f64,
+    full_avg60: f64,
+    full_avg300: f64,
+) -> heavy_job.PsiValues {
+    heavy_job.PsiValues {
+        some_avg10: some_avg10,
+        some_avg60: some_avg60,
+        some_avg300: some_avg300,
+        some_total: 0u64,
+        full_avg10: full_avg10,
+        full_avg60: full_avg60,
+        full_avg300: full_avg300,
+        full_total: 0u64,
+    }
+}
+
+priv fn safe_psi() -> heavy_job.PsiValues {
+    psi(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+}
+
+priv fn finite_ancestor(current: u64, max: u64, high: u64) -> heavy_job.AncestorObservation {
+    heavy_job.AncestorObservation {
+        is_root: false,
+        memory_max: heavy_job.ControlObservation.Finite(max),
+        memory_high: heavy_job.ControlObservation.Finite(high),
+        memory_swap_max: heavy_job.ControlObservation.Unlimited,
+        pids_max: heavy_job.ControlObservation.Finite(heavy_job.SCOPE_TASKS_MAX),
+        memory_current: heavy_job.CurrentObservation.Present(current),
+    }
+}
+
+priv fn memory_error_matches(
+    reserve: u64,
+    available: u64,
+    ancestors: Vec<heavy_job.AncestorObservation>,
+    want: heavy_job.MemoryAdmissionError,
+) -> bool {
+    match (try heavy_job.evaluate_memory_admission(reserve, available, ancestors)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn child_error_matches(
+    expected_scope: str,
+    child_rel: str,
+    observation: heavy_job.ChildScopeObservation,
+    want: heavy_job.ChildLimitError,
+) -> bool {
+    match (try heavy_job.verify_child_scope_limits(expected_scope, child_rel, observation)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn child_observation(
+    max: heavy_job.ControlObservation,
+    high: heavy_job.ControlObservation,
+    swap: heavy_job.ControlObservation,
+    pids: heavy_job.ControlObservation,
+) -> heavy_job.ChildScopeObservation {
+    heavy_job.ChildScopeObservation {
+        memory_max: max,
+        memory_high: high,
+        memory_swap_max: swap,
+        pids_max: pids,
+        memory_current: heavy_job.CurrentObservation.Present(4096u64),
+    }
+}
+
+priv fn layout_record(
+    path: str,
+    role: heavy_job.CgroupRole,
+    is_slice: bool,
+) -> heavy_job.CgroupLayoutRecord {
+    heavy_job.CgroupLayoutRecord {
+        path: path.clone(),
+        role: role,
+        is_slice: is_slice,
+    }
+}
+
+test "memory admission enforces 5 GiB reserve and exact 9 GiB host and ancestor boundaries" {
+    assert heavy_job.MIN_RESERVE_GIB == 5u64
+    assert heavy_job.MIN_RESERVE_BYTES == 5u64 * heavy_job.GIB
+    assert heavy_job.SCOPE_MEMORY_HIGH_BYTES == 3u64 * heavy_job.GIB
+    assert heavy_job.SCOPE_MEMORY_MAX_BYTES == 4u64 * heavy_job.GIB
+    assert heavy_job.SCOPE_TASKS_MAX == 256u64
+    assert heavy_job.REQUIRED_NONROOT_CGROUP_CONTROLS == 5u64
+    assert heavy_job.ADMISSION_REQUIRED_BYTES == 9u64 * heavy_job.GIB
+
+    let exact_ancestors: Vec<heavy_job.AncestorObservation> = Vec.new()
+    exact_ancestors.push(finite_ancestor(
+        3u64 * heavy_job.GIB,
+        12u64 * heavy_job.GIB,
+        12u64 * heavy_job.GIB,
+    ))
+    let admitted = heavy_job.evaluate_memory_admission(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        exact_ancestors.clone(),
+    )?
+    assert admitted.reserve_bytes == 5u64 * heavy_job.GIB
+    assert admitted.scope_budget_bytes == 4u64 * heavy_job.GIB
+    assert admitted.admission_required_bytes == 9u64 * heavy_job.GIB
+    assert admitted.mem_available_bytes == 9u64 * heavy_job.GIB
+    assert admitted.ancestor_count == 1u64
+    assert admitted.finite_headroom_checks == 2u64
+
+    // One byte below the 9 GiB host-admission boundary fails.
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB - 1u64,
+        exact_ancestors.clone(),
+        heavy_job.MemoryAdmissionError.HostMemAvailableInsufficient {
+            available_bytes: 9u64 * heavy_job.GIB - 1u64,
+            required_bytes: 9u64 * heavy_job.GIB,
+        },
+    )
+    // A weaker reserve is refused before evaluating memory.
+    assert memory_error_matches(
+        4u64 * heavy_job.GIB,
+        12u64 * heavy_job.GIB,
+        exact_ancestors.clone(),
+        heavy_job.MemoryAdmissionError.ReserveBelowMinimum {
+            reserve_bytes: 4u64 * heavy_job.GIB,
+            minimum_bytes: 5u64 * heavy_job.GIB,
+        },
+    )
+    // Checked arithmetic refuses an overflowing reserve.
+    assert memory_error_matches(
+        0xffffffffffffffffu64,
+        0xffffffffffffffffu64,
+        exact_ancestors.clone(),
+        heavy_job.MemoryAdmissionError.AdmissionArithmeticOverflow,
+    )
+
+    // One byte less finite memory.max headroom fails; exact 9 GiB passed above.
+    let short_max: Vec<heavy_job.AncestorObservation> = Vec.new()
+    short_max.push(finite_ancestor(
+        3u64 * heavy_job.GIB,
+        12u64 * heavy_job.GIB - 1u64,
+        12u64 * heavy_job.GIB,
+    ))
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        short_max,
+        heavy_job.MemoryAdmissionError.InsufficientAncestorHeadroom {
+            ancestor_index: 0u64,
+            field: heavy_job.HeadroomField.MemoryMax,
+            headroom_bytes: 9u64 * heavy_job.GIB - 1u64,
+            required_bytes: 9u64 * heavy_job.GIB,
+        },
+    )
+
+    // The memory.high limit is checked independently with the same 9 GiB boundary.
+    let short_high: Vec<heavy_job.AncestorObservation> = Vec.new()
+    short_high.push(finite_ancestor(
+        3u64 * heavy_job.GIB,
+        12u64 * heavy_job.GIB,
+        11u64 * heavy_job.GIB,
+    ))
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        short_high,
+        heavy_job.MemoryAdmissionError.InsufficientAncestorHeadroom {
+            ancestor_index: 0u64,
+            field: heavy_job.HeadroomField.MemoryHigh,
+            headroom_bytes: 8u64 * heavy_job.GIB,
+            required_bytes: 9u64 * heavy_job.GIB,
+        },
+    )
+
+    // current > limit is a typed refusal, never a u64 underflow.
+    let over_limit: Vec<heavy_job.AncestorObservation> = Vec.new()
+    over_limit.push(finite_ancestor(
+        4u64 * heavy_job.GIB,
+        3u64 * heavy_job.GIB,
+        12u64 * heavy_job.GIB,
+    ))
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        over_limit,
+        heavy_job.MemoryAdmissionError.AncestorCurrentExceedsLimit {
+            ancestor_index: 0u64,
+            field: heavy_job.HeadroomField.MemoryMax,
+            limit_bytes: 3u64 * heavy_job.GIB,
+            current_bytes: 4u64 * heavy_job.GIB,
+        },
+    )
+}
+
+test "root omission exception and non-root required controls fail closed" {
+    // The root cgroup may omit all controls (documented namespace exception).
+    let root_only: Vec<heavy_job.AncestorObservation> = Vec.new()
+    root_only.push(heavy_job.AncestorObservation {
+        is_root: true,
+        memory_max: heavy_job.ControlObservation.Missing,
+        memory_high: heavy_job.ControlObservation.Missing,
+        memory_swap_max: heavy_job.ControlObservation.Missing,
+        pids_max: heavy_job.ControlObservation.Missing,
+        memory_current: heavy_job.CurrentObservation.Missing,
+    })
+    let admitted = heavy_job.evaluate_memory_admission(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        root_only,
+    )?
+    assert admitted.ancestor_count == 1u64
+    assert admitted.finite_headroom_checks == 0u64
+
+    // A root finite limit still requires memory.current for headroom.
+    let root_finite: Vec<heavy_job.AncestorObservation> = Vec.new()
+    root_finite.push(heavy_job.AncestorObservation {
+        is_root: true,
+        memory_max: heavy_job.ControlObservation.Finite(12u64 * heavy_job.GIB),
+        memory_high: heavy_job.ControlObservation.Unlimited,
+        memory_swap_max: heavy_job.ControlObservation.Missing,
+        pids_max: heavy_job.ControlObservation.Missing,
+        memory_current: heavy_job.CurrentObservation.Missing,
+    })
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        root_finite,
+        heavy_job.MemoryAdmissionError.MissingCurrentForFiniteLimit {
+            ancestor_index: 0u64,
+            field: heavy_job.HeadroomField.MemoryMax,
+        },
+    )
+
+    // Every one of the five controls is required on a non-root ancestor.
+    let good = finite_ancestor(
+        1u64 * heavy_job.GIB,
+        20u64 * heavy_job.GIB,
+        20u64 * heavy_job.GIB,
+    )
+    let missing_max: Vec<heavy_job.AncestorObservation> = Vec.new()
+    missing_max.push(heavy_job.AncestorObservation {
+        memory_max: heavy_job.ControlObservation.Missing,
+        ..good
+    })
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        missing_max,
+        heavy_job.MemoryAdmissionError.MissingRequiredControl {
+            ancestor_index: 0u64,
+            field: heavy_job.ControlField.MemoryMax,
+        },
+    )
+
+    let missing_current: Vec<heavy_job.AncestorObservation> = Vec.new()
+    missing_current.push(heavy_job.AncestorObservation {
+        memory_current: heavy_job.CurrentObservation.Missing,
+        ..good
+    })
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        missing_current,
+        heavy_job.MemoryAdmissionError.MissingRequiredControl {
+            ancestor_index: 0u64,
+            field: heavy_job.ControlField.MemoryCurrent,
+        },
+    )
+
+    let missing_high: Vec<heavy_job.AncestorObservation> = Vec.new()
+    missing_high.push(heavy_job.AncestorObservation {
+        memory_high: heavy_job.ControlObservation.Missing,
+        ..good
+    })
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        missing_high,
+        heavy_job.MemoryAdmissionError.MissingRequiredControl {
+            ancestor_index: 0u64,
+            field: heavy_job.ControlField.MemoryHigh,
+        },
+    )
+
+    let missing_swap: Vec<heavy_job.AncestorObservation> = Vec.new()
+    missing_swap.push(heavy_job.AncestorObservation {
+        memory_swap_max: heavy_job.ControlObservation.Missing,
+        ..good
+    })
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        missing_swap,
+        heavy_job.MemoryAdmissionError.MissingRequiredControl {
+            ancestor_index: 0u64,
+            field: heavy_job.ControlField.MemorySwapMax,
+        },
+    )
+
+    let missing_pids: Vec<heavy_job.AncestorObservation> = Vec.new()
+    missing_pids.push(heavy_job.AncestorObservation {
+        pids_max: heavy_job.ControlObservation.Missing,
+        ..good
+    })
+    assert memory_error_matches(
+        heavy_job.MIN_RESERVE_BYTES,
+        9u64 * heavy_job.GIB,
+        missing_pids,
+        heavy_job.MemoryAdmissionError.MissingRequiredControl {
+            ancestor_index: 0u64,
+            field: heavy_job.ControlField.PidsMax,
+        },
+    )
+}
+
+test "cgroup, meminfo and cgroup-v2 parsers reject malformed and overflowing input" {
+    assert heavy_job.parse_mem_available_bytes(
+        "MemTotal: 16384000 kB\nMemAvailable: 9437184 kB\n",
+    )? == 9u64 * heavy_job.GIB
+    assert heavy_job.parse_mem_available_bytes(
+        "MemAvailable: 9437183 kB\n",
+    )? == 9u64 * heavy_job.GIB - 1024u64
+    assert (try heavy_job.parse_mem_available_bytes(
+        "MemTotal: 16384000 kB\n",
+    )) is .Err(heavy_job.ParseError.MissingMemAvailable)
+    assert (try heavy_job.parse_mem_available_bytes(
+        "MemAvailable: 999999999999999999999 kB\n",
+    )) is .Err(heavy_job.ParseError.MeminfoOverflow)
+
+    let host = heavy_job.parse_host_meminfo(
+        "MemAvailable: 20971520 kB\nSwapTotal: 2097152 kB\nSwapFree: 1048576 kB\n",
+    )?
+    assert host.mem_available_bytes == 20u64 * heavy_job.GIB
+    assert host.swap_total_bytes == 2u64 * heavy_job.GIB
+    assert host.swap_free_bytes == 1u64 * heavy_job.GIB
+    assert (try heavy_job.parse_host_meminfo(
+        "MemAvailable: 20971520 kB\nSwapFree: 1048576 kB\n",
+    )) is .Err(heavy_job.ParseError.MissingSwapTotal)
+    assert (try heavy_job.parse_host_meminfo(
+        "MemAvailable: 20971520 kB\nSwapTotal: 2097152 kB\n",
+    )) is .Err(heavy_job.ParseError.MissingSwapFree)
+
+    assert heavy_job.parse_self_cgroup_v2("0::/mid.slice/test.scope\n")? == "/mid.slice/test.scope"
+    assert heavy_job.parse_self_cgroup_v2(
+        "1:foo:/a\n0:: /mid.slice/test.scope \n",
+    )? == "/mid.slice/test.scope"
+    assert (try heavy_job.parse_self_cgroup_v2("1:foo:/a\n")) is .Err(heavy_job.ParseError.MissingCgroupV2Entry)
+    assert (try heavy_job.parse_self_cgroup_v2("0::relative\n")) is .Err(heavy_job.ParseError.InvalidCgroupV2Path)
+
+    assert heavy_job.parse_cgroup_limit("max")? is heavy_job.CgroupLimit.Unbounded
+    match heavy_job.parse_cgroup_limit(" 4294967296 \n")? {
+        .Finite(value) => assert value == 4u64 * heavy_job.GIB,
+        .Unbounded => assert false,
+    }
+    assert (try heavy_job.parse_cgroup_limit("-1\n")) is .Err(heavy_job.ParseError.NegativeCgroupLimit)
+    assert (try heavy_job.parse_cgroup_limit("not-a-number\n")) is .Err(heavy_job.ParseError.UnparseableCgroupLimit)
+    assert (try heavy_job.parse_cgroup_limit("18446744073709551616\n")) is .Err(heavy_job.ParseError.CgroupLimitOverflow)
+
+    assert heavy_job.parse_cgroup_current("0\n")? == 0u64
+    assert heavy_job.parse_cgroup_current("4096\n")? == 4096u64
+    assert (try heavy_job.parse_cgroup_current("-1\n")) is .Err(heavy_job.ParseError.NegativeMemoryCurrent)
+    assert (try heavy_job.parse_cgroup_current("not-a-number\n")) is .Err(heavy_job.ParseError.UnparseableMemoryCurrent)
+    assert (try heavy_job.parse_cgroup_current("18446744073709551616\n")) is .Err(heavy_job.ParseError.MemoryCurrentOverflow)
+}
+
+test "PSI parsing rejects malformed observability and initial pressure treats equality as unsafe" {
+    let parsed = heavy_job.parse_memory_pressure(
+        "some avg10=10.00 avg60=10.00 avg300=5.00 total=123\n"
+            "full avg10=5.00 avg60=5.00 avg300=5.00 total=7\n",
+    )?
+    assert parsed.some_total == 123u64 && parsed.full_total == 7u64
+
+    assert (try heavy_job.parse_memory_pressure(
+        "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    )) is .Err(heavy_job.ParseError.MissingPressureSection)
+    assert (try heavy_job.parse_memory_pressure(
+        "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+            "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    )) is .Err(heavy_job.ParseError.DuplicatePressureSection)
+    assert (try heavy_job.parse_memory_pressure(
+        "bogus avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    )) is .Err(heavy_job.ParseError.InvalidPressureSection)
+    assert (try heavy_job.parse_memory_pressure(
+        "some avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+            "full avg10=nan avg60=0.00 avg300=0.00 total=0\n",
+    )) is .Err(heavy_job.ParseError.InvalidPressureAverage)
+    assert (try heavy_job.parse_memory_pressure(
+        "some avg10=-0.01 avg60=0.00 avg300=0.00 total=0\n"
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    )) is .Err(heavy_job.ParseError.InvalidPressureAverage)
+    assert (try heavy_job.parse_memory_pressure(
+        "some avg10=0.00 avg60=0.00 avg300=0.00 total=-1\n"
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    )) is .Err(heavy_job.ParseError.NegativePressureTotal)
+    assert (try heavy_job.parse_memory_pressure(
+        "some avg10=0.00 avg60=0.00 total=0\n"
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    )) is .Err(heavy_job.ParseError.PressureFieldsMismatch)
+    assert (try heavy_job.parse_memory_pressure(
+        "some avg10=0.00 avg60=0.00 avg300=0.00 total=0 extra=1\n"
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    )) is .Err(heavy_job.ParseError.PressureFieldsMismatch)
+    assert (try heavy_job.parse_memory_pressure(
+        "some avg10 0.00 avg60=0.00 avg300=0.00 total=0\n"
+            "full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n",
+    )) is .Err(heavy_job.ParseError.MalformedPressureToken)
+
+    let at_limit = psi(10.0, 10.0, 5.0, 5.0, 5.0, 5.0)
+    assert heavy_job.evaluate_psi_absolute(heavy_job.PressureSource.Host, at_limit).len() == 6u64
+    let below_limit = psi(9.99, 9.99, 4.99, 4.99, 4.99, 4.99)
+    assert heavy_job.evaluate_psi_absolute(heavy_job.PressureSource.Host, below_limit).len() == 0u64
+    let nan_value: f64 = 0.0 / 0.0
+    let inf_value: f64 = 1.0 / 0.0
+    assert heavy_job.evaluate_psi_absolute(
+        heavy_job.PressureSource.Host,
+        psi(nan_value, inf_value, -0.01, 0.0, 0.0, 0.0),
+    ).len() == 3u64
+
+    let no_cgroups: Vec<heavy_job.CgroupPressureRecord> = Vec.new()
+    assert (try heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Missing,
+        no_cgroups.clone(),
+        heavy_job.JobPressureInput.Absent,
+    )) is .Err(heavy_job.PressureError.MissingHostPressure)
+    assert (try heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Present(safe_psi()),
+        no_cgroups.clone(),
+        heavy_job.JobPressureInput.Absent,
+    )) is .Err(heavy_job.PressureError.MissingCallerCgroups)
+
+    let missing_cgroup: Vec<heavy_job.CgroupPressureRecord> = Vec.new()
+    missing_cgroup.push(heavy_job.CgroupPressureRecord {
+        role: heavy_job.CgroupRole.CallerScope,
+        is_slice: false,
+        memory_pressure: heavy_job.PressureValue.Missing,
+    })
+    match (try heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Present(safe_psi()),
+        missing_cgroup,
+        heavy_job.JobPressureInput.Absent,
+    )) {
+        .Ok(_) => assert false,
+        .Err(err) => match err {
+            .MissingCgroupPressure { index } => assert index == 0u64,
+            _ => assert false,
+        },
+    }
+
+    let safe_cgroups: Vec<heavy_job.CgroupPressureRecord> = Vec.new()
+    safe_cgroups.push(heavy_job.CgroupPressureRecord {
+        role: heavy_job.CgroupRole.CallerScope,
+        is_slice: false,
+        memory_pressure: heavy_job.PressureValue.Present(safe_psi()),
+    })
+    let safe = heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Present(safe_psi()),
+        safe_cgroups.clone(),
+        heavy_job.JobPressureInput.Absent,
+    )?
+    assert safe.safe && safe.unsafe_count == 0u64
+
+    let host_unsafe = heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Present(psi(10.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+        safe_cgroups.clone(),
+        heavy_job.JobPressureInput.Absent,
+    )?
+    assert !host_unsafe.safe && host_unsafe.unsafe_count == 1u64
+    assert host_unsafe.reasons[0u64].source == heavy_job.PressureSource.Host
+    assert host_unsafe.reasons[0u64].metric == heavy_job.PressureMetric.SomeAvg10
+
+    let cgroup_abs: Vec<heavy_job.CgroupPressureRecord> = Vec.new()
+    cgroup_abs.push(heavy_job.CgroupPressureRecord {
+        role: heavy_job.CgroupRole.CallerScope,
+        is_slice: false,
+        memory_pressure: heavy_job.PressureValue.Present(psi(10.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+    })
+    let cgroup_unsafe = heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Present(safe_psi()),
+        cgroup_abs,
+        heavy_job.JobPressureInput.Absent,
+    )?
+    assert !cgroup_unsafe.safe && cgroup_unsafe.unsafe_count == 1u64
+    assert cgroup_unsafe.reasons[0u64].source == heavy_job.PressureSource.CallerCgroup { index: 0u64 }
+    assert cgroup_unsafe.reasons[0u64].metric == heavy_job.PressureMetric.SomeAvg10
+
+    // Individual cgroups at 5% sum to the 10% caller-chain limit.
+    let chain_at_limit: Vec<heavy_job.CgroupPressureRecord> = Vec.new()
+    chain_at_limit.push(heavy_job.CgroupPressureRecord {
+        role: heavy_job.CgroupRole.CallerScope,
+        is_slice: false,
+        memory_pressure: heavy_job.PressureValue.Present(psi(5.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+    })
+    chain_at_limit.push(heavy_job.CgroupPressureRecord {
+        role: heavy_job.CgroupRole.UserSlice,
+        is_slice: true,
+        memory_pressure: heavy_job.PressureValue.Present(psi(5.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+    })
+    let chain_unsafe = heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Present(safe_psi()),
+        chain_at_limit,
+        heavy_job.JobPressureInput.Absent,
+    )?
+    assert !chain_unsafe.safe
+    assert chain_unsafe.caller_chain_some_avg10_sum == 10.0
+    assert chain_unsafe.reasons[0u64].source == heavy_job.PressureSource.CallerChain
+    assert chain_unsafe.reasons[0u64].metric == heavy_job.PressureMetric.CallerChainSumSomeAvg10
+
+    let chain_below: Vec<heavy_job.CgroupPressureRecord> = Vec.new()
+    chain_below.push(heavy_job.CgroupPressureRecord {
+        role: heavy_job.CgroupRole.CallerScope,
+        is_slice: false,
+        memory_pressure: heavy_job.PressureValue.Present(psi(4.99, 0.0, 0.0, 0.0, 0.0, 0.0)),
+    })
+    chain_below.push(heavy_job.CgroupPressureRecord {
+        role: heavy_job.CgroupRole.UserSlice,
+        is_slice: true,
+        memory_pressure: heavy_job.PressureValue.Present(psi(5.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+    })
+    let chain_safe = heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Present(safe_psi()),
+        chain_below,
+        heavy_job.JobPressureInput.Absent,
+    )?
+    assert chain_safe.safe
+
+    assert (try heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Present(safe_psi()),
+        safe_cgroups.clone(),
+        heavy_job.JobPressureInput.Missing,
+    )) is .Err(heavy_job.PressureError.MissingJobPressure)
+    let job_unsafe = heavy_job.evaluate_initial_pressure(
+        heavy_job.PressureValue.Present(safe_psi()),
+        safe_cgroups,
+        heavy_job.JobPressureInput.Present(psi(25.0, 0.0, 0.0, 0.0, 0.0, 0.0)),
+    )?
+    assert !job_unsafe.safe
+    assert job_unsafe.reasons[0u64].source == heavy_job.PressureSource.JobScope
+    assert job_unsafe.reasons[0u64].metric == heavy_job.PressureMetric.SomeAvg10
+}
+
+test "caller layout validation requires systemd user slice UID matching and scope" {
+    let layout = heavy_job.parse_caller_layout(
+        "user.slice/user-1000.slice/user@1000.service/session-2.scope",
+        1000u64,
+    )?
+    assert layout.caller_rel == "user.slice/user-1000.slice/user@1000.service/session-2.scope"
+    assert layout.uid_slice_path == "user.slice/user-1000.slice"
+    assert layout.user_service_path == "user.slice/user-1000.slice/user@1000.service"
+    assert layout.scope_name == "session-2.scope"
+
+    let trimmed = heavy_job.parse_caller_layout(
+        "/user.slice/user-1000.slice/user@1000.service/session-2.scope/",
+        1000u64,
+    )?
+    assert trimmed.uid_slice_path == "user.slice/user-1000.slice"
+
+    assert (try heavy_job.parse_caller_layout("system.slice/session-2.scope", 1000u64)) is .Err(heavy_job.LayoutError.NotUserSliceLayout)
+    assert (try heavy_job.parse_caller_layout(
+        "user.slice/user-1000.slice/session-2.scope",
+        1000u64,
+    )) is .Err(heavy_job.LayoutError.NotUserSliceLayout)
+    assert (try heavy_job.parse_caller_layout(
+        "user.slice/user-bad.slice/user@1000.service/session-2.scope",
+        1000u64,
+    )) is .Err(heavy_job.LayoutError.InvalidUserSliceName)
+    assert (try heavy_job.parse_caller_layout(
+        "user.slice/user-01000.slice/user@1000.service/session-2.scope",
+        1000u64,
+    )) is .Err(heavy_job.LayoutError.InvalidUserSliceName)
+    assert (try heavy_job.parse_caller_layout(
+        "user.slice/user-1001.slice/user@1001.service/session-2.scope",
+        1000u64,
+    )) is .Err(heavy_job.LayoutError.UidMismatch)
+    assert (try heavy_job.parse_caller_layout(
+        "user.slice/user-1000.slice/user@1001.service/session-2.scope",
+        1000u64,
+    )) is .Err(heavy_job.LayoutError.ServiceMismatch)
+    assert (try heavy_job.parse_caller_layout(
+        "user.slice/user-1000.slice/user@1000.service/session-2",
+        1000u64,
+    )) is .Err(heavy_job.LayoutError.NotScope)
+
+    let ok_records: Vec<heavy_job.CgroupLayoutRecord> = Vec.new()
+    ok_records.push(layout_record(
+        "user.slice",
+        heavy_job.CgroupRole.UserSlice,
+        true,
+    ))
+    ok_records.push(layout_record(
+        "user.slice/user-1000.slice",
+        heavy_job.CgroupRole.UserSlice,
+        true,
+    ))
+    let validated = heavy_job.validate_caller_uid_slice_record(
+        ok_records,
+        "user.slice/user-1000.slice/user@1000.service/session-2.scope",
+        1000u64,
+    )?
+    assert validated.uid_slice_path == "user.slice/user-1000.slice"
+
+    let no_slice: Vec<heavy_job.CgroupLayoutRecord> = Vec.new()
+    no_slice.push(layout_record("user.slice", heavy_job.CgroupRole.UserSlice, true))
+    assert (try heavy_job.validate_caller_uid_slice_record(
+        no_slice,
+        "user.slice/user-1000.slice/user@1000.service/session-2.scope",
+        1000u64,
+    )) is .Err(heavy_job.LayoutError.MissingUidSliceRecord)
+
+    let duplicate: Vec<heavy_job.CgroupLayoutRecord> = Vec.new()
+    duplicate.push(layout_record(
+        "user.slice/user-1000.slice",
+        heavy_job.CgroupRole.UserSlice,
+        true,
+    ))
+    duplicate.push(layout_record(
+        "user.slice/user-1000.slice",
+        heavy_job.CgroupRole.UserSlice,
+        true,
+    ))
+    assert (try heavy_job.validate_caller_uid_slice_record(
+        duplicate,
+        "user.slice/user-1000.slice/user@1000.service/session-2.scope",
+        1000u64,
+    )) is .Err(heavy_job.LayoutError.DuplicateUidSliceRecord)
+
+    let bad_role: Vec<heavy_job.CgroupLayoutRecord> = Vec.new()
+    bad_role.push(layout_record(
+        "user.slice/user-1000.slice",
+        heavy_job.CgroupRole.Slice,
+        true,
+    ))
+    assert (try heavy_job.validate_caller_uid_slice_record(
+        bad_role,
+        "user.slice/user-1000.slice/user@1000.service/session-2.scope",
+        1000u64,
+    )) is .Err(heavy_job.LayoutError.UidSliceRoleInvalid)
+}
+
+test "canonical cgroup paths and scope unit names enforce lexical boundaries" {
+    assert heavy_job.canonical_cgroup_rel("/user.slice/a.scope")? == "user.slice/a.scope"
+    assert heavy_job.canonical_cgroup_rel("user.slice/a.scope")? == "user.slice/a.scope"
+    assert (try heavy_job.canonical_cgroup_rel("")) is .Err(heavy_job.PathError.EmptyOrTooLong)
+    assert (try heavy_job.canonical_cgroup_rel("/")) is .Err(heavy_job.PathError.NotCanonical)
+    assert (try heavy_job.canonical_cgroup_rel("a b")) is .Err(heavy_job.PathError.ControlOrWhitespace)
+    assert (try heavy_job.canonical_cgroup_rel("a\tb")) is .Err(heavy_job.PathError.ControlOrWhitespace)
+    assert (try heavy_job.canonical_cgroup_rel("a//b")) is .Err(heavy_job.PathError.NotCanonical)
+    assert (try heavy_job.canonical_cgroup_rel("a/")) is .Err(heavy_job.PathError.NotCanonical)
+    assert (try heavy_job.canonical_cgroup_rel("/a/b")) is .Err(heavy_job.PathError.NotCanonical)
+    assert (try heavy_job.canonical_cgroup_rel("a/./b")) is .Err(heavy_job.PathError.NotCanonical)
+    assert (try heavy_job.canonical_cgroup_rel("a/../b")) is .Err(heavy_job.PathError.NotCanonical)
+    let too_long: str = std.text.repeat("a", heavy_job.MAX_CANONICAL_CGROUP_PATH_BYTES + 1u64)
+    assert (try heavy_job.canonical_cgroup_rel(too_long)) is .Err(heavy_job.PathError.EmptyOrTooLong)
+
+    assert heavy_job.scope_unit_name("bloodos-heavy", 1000u64)? == "bloodos-heavy-1000"
+    assert heavy_job.scope_unit_name("heavy_1.v2-test", 42u64)? == "heavy_1.v2-test-42"
+    assert (try heavy_job.scope_unit_name("", 1000u64)) is .Err(heavy_job.ScopeNameError.InvalidUnitPrefix)
+    assert (try heavy_job.scope_unit_name("-bad", 1000u64)) is .Err(heavy_job.ScopeNameError.InvalidUnitPrefix)
+    assert (try heavy_job.scope_unit_name("bad/prefix", 1000u64)) is .Err(heavy_job.ScopeNameError.InvalidUnitPrefix)
+    assert (try heavy_job.scope_unit_name("bad prefix", 1000u64)) is .Err(heavy_job.ScopeNameError.InvalidUnitPrefix)
+}
+
+test "child scope limit verification requires canonical expected scope and exact limits" {
+    let exact = child_observation(
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_MEMORY_MAX_BYTES),
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_MEMORY_HIGH_BYTES),
+        heavy_job.ControlObservation.Finite(0u64),
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_TASKS_MAX),
+    )
+    let verified = heavy_job.verify_child_scope_limits(
+        "bloodos-heavy-1000.scope",
+        "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
+        exact,
+    )?
+    assert verified.cgroup == "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope"
+    assert verified.scope == "bloodos-heavy-1000.scope"
+    assert verified.memory_current == heavy_job.CurrentObservation.Present(4096u64)
+
+    // A missing .scope suffix is normalized, matching historical verify_child_limits.
+    let normalized = heavy_job.verify_child_scope_limits(
+        "bloodos-heavy-1000",
+        "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
+        exact,
+    )?
+    assert normalized.scope == "bloodos-heavy-1000.scope"
+
+    assert child_error_matches(
+        "bloodos-heavy-other.scope",
+        "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
+        exact,
+        heavy_job.ChildLimitError.WrongScope,
+    )
+    assert child_error_matches(
+        "bloodos-heavy-1000.scope",
+        "user.slice/user-1000.slice//bloodos-heavy-1000.scope",
+        exact,
+        heavy_job.ChildLimitError.MalformedCgroupPath {
+            reason: heavy_job.PathError.NotCanonical,
+        },
+    )
+
+    let bad_max = child_observation(
+        heavy_job.ControlObservation.Finite(8u64 * heavy_job.GIB),
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_MEMORY_HIGH_BYTES),
+        heavy_job.ControlObservation.Finite(0u64),
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_TASKS_MAX),
+    )
+    assert child_error_matches(
+        "bloodos-heavy-1000.scope",
+        "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
+        bad_max,
+        heavy_job.ChildLimitError.LimitMismatch {
+            field: heavy_job.ChildLimitField.MemoryMax,
+            expected: heavy_job.SCOPE_MEMORY_MAX_BYTES,
+            observed: heavy_job.ControlObservation.Finite(8u64 * heavy_job.GIB),
+        },
+    )
+
+    let missing_high = child_observation(
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_MEMORY_MAX_BYTES),
+        heavy_job.ControlObservation.Missing,
+        heavy_job.ControlObservation.Finite(0u64),
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_TASKS_MAX),
+    )
+    assert child_error_matches(
+        "bloodos-heavy-1000.scope",
+        "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
+        missing_high,
+        heavy_job.ChildLimitError.MissingLimit {
+            field: heavy_job.ChildLimitField.MemoryHigh,
+        },
+    )
+
+    let unlimited_pids = child_observation(
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_MEMORY_MAX_BYTES),
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_MEMORY_HIGH_BYTES),
+        heavy_job.ControlObservation.Finite(0u64),
+        heavy_job.ControlObservation.Unlimited,
+    )
+    assert child_error_matches(
+        "bloodos-heavy-1000.scope",
+        "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
+        unlimited_pids,
+        heavy_job.ChildLimitError.LimitMismatch {
+            field: heavy_job.ChildLimitField.PidsMax,
+            expected: heavy_job.SCOPE_TASKS_MAX,
+            observed: heavy_job.ControlObservation.Unlimited,
+        },
+    )
+
+    let bad_swap = child_observation(
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_MEMORY_MAX_BYTES),
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_MEMORY_HIGH_BYTES),
+        heavy_job.ControlObservation.Finite(1u64),
+        heavy_job.ControlObservation.Finite(heavy_job.SCOPE_TASKS_MAX),
+    )
+    assert child_error_matches(
+        "bloodos-heavy-1000.scope",
+        "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
+        bad_swap,
+        heavy_job.ChildLimitError.LimitMismatch {
+            field: heavy_job.ChildLimitField.MemorySwapMax,
+            expected: 0u64,
+            observed: heavy_job.ControlObservation.Finite(1u64),
+        },
+    )
+}
