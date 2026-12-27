@@ -1194,6 +1194,159 @@ class RepositoryCoordinationTests(unittest.TestCase):
         self.assertNotIn("Public promotion into tracked verification paths", stack_status)
         self.assertIn("commit 96a4191", stack_status)
 
+    def test_fdtable_public_candidate_indexed_with_scope_labels(self) -> None:
+        status = v.load_json(ROOT, "coordination/status.json")
+        models = status["component_models"]
+        impl = {item["id"]: item for item in status["implementation"]}
+        self.assertIn("fdtable", models)
+        model = models["fdtable"]
+        self.assertEqual(model["workstream_node"], "fdtable-component-prototype")
+        self.assertEqual(model["source_path"], "components/fdtable")
+        self.assertIn("RC-COMP-FDTABLE-01", model["root_causes"])
+        self.assertIn("RC-COMP-VFS-01", model["root_causes"])
+        model_scope = " ".join(model["implemented_scope"]).lower()
+        model_verify = " ".join(model["verification_scope"]).lower()
+        model_gaps = " ".join(model["remaining_verification_gaps"]).lower()
+        self.assertIn("descriptor", model_scope)
+        self.assertIn("open-file-description", model_scope)
+        self.assertIn("independent reproduction", model_verify)
+        self.assertIn("independent review", model_verify)
+        self.assertIn("missing pipe integration", model_gaps)
+        self.assertIn("missing kernel enforcement", model_gaps)
+        self.assertIn("missing syscalls", model_gaps)
+        model_evidence = {
+            (ref.get("path"), ref.get("heading"), ref.get("json_pointer"), ref.get("json_contains"), ref.get("contains"))
+            for ref in model["evidence"]
+        }
+        self.assertTrue(any(
+            ref[0] == "components/fdtable/README.md"
+            and ref[1] == "Carried warm-only host evidence and independent reproduction"
+            for ref in model_evidence
+        ))
+        self.assertIn(
+            ("components/fdtable/evidence/ready.json", None, None, None, "PASS pins_check rc=0"),
+            model_evidence,
+        )
+        self.assertIn(
+            ("components/fdtable/evidence/repro_check.log", None, None, None, "repro-check: PASS errors=0"),
+            model_evidence,
+        )
+        self.assertTrue(any(t.get("path", "").startswith("components/fdtable/") and t.get("state") == "present" for t in model["tests"]))
+        self.assertTrue(any(t.get("path") == "verification/security/tests/test_fdtable_enforcement.py" and t.get("state") == "required" for t in model["tests"]))
+
+        fdtable_impl = impl["components-fdtable"]
+        self.assertEqual(fdtable_impl["status"], "prototype")
+        self.assertEqual(fdtable_impl["workstream_node"], "fdtable-component-prototype")
+        self.assertIn("RC-COMP-FDTABLE-01", fdtable_impl["known_root_causes"])
+        impl_summary = fdtable_impl["summary"].lower()
+        self.assertIn("independent review pending", impl_summary)
+        self.assertIn("missing pipe integration", impl_summary)
+        self.assertIn("kernel enforcement", impl_summary)
+        self.assertIn("syscall abi", impl_summary)
+        self.assertIn("warm-only host", impl_summary)
+
+        register = v.load_json(ROOT, "coordination/root-causes.json")
+        by_id = {entry["id"]: entry for entry in register["entries"]}
+        rc = by_id["RC-COMP-FDTABLE-01"]
+        self.assertEqual(rc["status"], "open")
+        self.assertEqual(rc["category"], "component_model_scope_gap")
+        self.assertEqual(rc["severity"], "high")
+        rc_summary = rc["summary"].lower()
+        for needle in (
+            "independent review remains pending",
+            "missing pipe integration",
+            "missing kernel enforcement",
+            "missing syscall abi",
+            "outside configured preserve paths",
+            "orchestration profiles do not include it",
+            "warm-only host",
+            "no cold/qemu/guest",
+        ):
+            self.assertIn(needle, rc_summary)
+        rc_paths = {ref.get("path") for ref in rc["evidence"]}
+        for path in (
+            "components/fdtable/evidence/warm-only/README.md",
+            "components/fdtable/evidence/independent-repro/README.md",
+            "components/fdtable/evidence/runtime_reconciliation.json",
+            "components/fdtable/evidence/earliest_failures.txt",
+            "components/fdtable/provenance/failed-tested/heavy_result.json",
+        ):
+            self.assertIn(path, rc_paths)
+        self.assertTrue(any(
+            ref.get("path") == "components/fdtable/evidence/runtime_reconciliation.json"
+            and ref.get("json_pointer") == "/preserved_runtime/verdict"
+            and ref.get("json_contains") == "FAIL at first heavy compiler check; no retry performed"
+            for ref in rc["evidence"]
+        ))
+        self.assertTrue(any(
+            ref.get("path") == "components/fdtable/provenance/failed-tested/heavy_result.json"
+            and ref.get("json_pointer") == "/status"
+            and ref.get("json_contains") == "FAIL"
+            for ref in rc["evidence"]
+        ))
+        self.assertTrue(any(t.get("state") == "present" for t in rc["tests"]))
+        self.assertTrue(any(t.get("state") == "required" for t in rc["tests"]))
+        for related in ("RC-COMP-VFS-01", "RC-COMP-PIPE-01"):
+            self.assertIn(related, rc["related"])
+
+        graph = v.load_json(ROOT, "coordination/dependency-graph.json")
+        nodes = {node["id"]: node for node in graph["nodes"]}
+        edges = {(edge["from"], edge["to"], edge["relation"]) for edge in graph["edges"]}
+        node = nodes["fdtable-component-prototype"]
+        self.assertEqual(node["state"], "actual")
+        self.assertIn("RC-COMP-FDTABLE-01", node["root_causes"])
+        self.assertIn("RC-COMP-VFS-01", node["root_causes"])
+        self.assertIn(("fdtable-component-prototype", "vfs-component-prototype", "requires"), edges)
+        self.assertIn(("fdtable-component-prototype", "os-kernel-core", "validates"), edges)
+
+        registry = v.load_json(ROOT, "coordination/repositories.json")
+        entries = {entry["id"]: entry for entry in registry["entries"]}
+        repo = entries["components-fdtable-model"]
+        self.assertEqual(repo["path"], "components/fdtable")
+        self.assertEqual(repo["kind"], "actual_local")
+        repo_scope = repo["scope"].lower()
+        for needle in ("pipe integration", "kernel enforcement", "syscall abi", "outside configured preserve paths"):
+            self.assertIn(needle, repo_scope)
+
+        manifest = v.load_json(ROOT, "coordination/manifest.json")
+        manifest_ids = {a["id"]: a for a in manifest["artifacts"]}
+        self.assertIn("fdtable_component_model_guide", manifest_ids)
+        self.assertEqual(manifest_ids["fdtable_component_model_guide"]["path"], "components/fdtable/README.md")
+        root_paths = {entry["path"] for entry in manifest["authoritative_evidence_roots"]}
+        self.assertIn("components/fdtable/README.md", root_paths)
+
+        criteria = v.load_json(ROOT, "coordination/release-criteria.json")
+        gate = next(g for g in criteria["gates"] if g["id"] == "G-EVIDENCE")
+        self.assertIn("RC-COMP-FDTABLE-01", gate["blocked_by_root_causes"])
+        self.assertTrue(any("components/fdtable" in req for req in gate["requirements"]))
+        self.assertTrue(any("components/fdtable" in val for val in gate["validation"]))
+
+        config = v.load_json(ROOT, "coordination/orchestration.json")
+        preserve_paths = sorted({
+            path.rstrip("/") for suite in config["suites"] for path in suite.get("preserve_paths", [])
+        })
+        target = "components/fdtable"
+        self.assertFalse(any(
+            target == path or target.startswith(path + "/") for path in preserve_paths
+        ))
+        profiles = v.load_json(ROOT, "coordination/evidence/orchestration/input-profiles.json")
+        for name in ("public_checkout", "hydrated_inputs"):
+            self.assertEqual(sorted(profiles["profiles"][name]["inputs"]), preserve_paths)
+            self.assertFalse(any(
+                rel == target or rel.startswith(target + "/")
+                for rel in profiles["profiles"][name]["inputs"]
+            ))
+
+        coord_readme = (ROOT / "coordination" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("components/fdtable/", coord_readme)
+        self.assertIn("RC-COMP-FDTABLE-01", coord_readme)
+        self.assertIn("outside configured preserve paths", coord_readme)
+        orch_readme = (
+            ROOT / "coordination" / "evidence" / "orchestration" / "README.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("components/fdtable/", orch_readme)
+        self.assertIn("adds no orchestration suite", orch_readme)
+
     def test_serial_model_frozen_evaluation_shim_and_final_profiles_indexed(self) -> None:
         status = v.load_json(ROOT, "coordination/status.json")
         models = status["component_models"]

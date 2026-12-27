@@ -5498,6 +5498,170 @@
       ]
     },
     {
+      "id": "RC-COMP-FDTABLE-01",
+      "title": "Bounded process descriptor/OFD table model is warm-host VFS-backed evidence with independent review pending and missing pipe integration, kernel enforcement, and syscall ABI",
+      "category": "component_model_scope_gap",
+      "layers": [
+        "L3",
+        "L5",
+        "L6",
+        "L7"
+      ],
+      "status": "open",
+      "severity": "high",
+      "summary": "components/fdtable implements a pure Blood no-heap bounded process descriptor/open-file-description table model over published components/vfs handles: fixed fd/OFD slots with generation-qualified tokens; shared OFD refcounts/offsets and per-descriptor FD_CLOEXEC; dup/dup2/dup3/F_DUPFD/F_DUPFD_CLOEXEC, fcntl FD flags, close/exec teardown ordering, backing-handle preflight/revocation audit, typed failure atomicity, and structural audit. Carried warm-only host evidence records the original corrected lane and a separate independent reproduction of exact package/stage/test.sh sources with pinned warm toolchain and matching standalone ELF/rebuild hash; historical runtime failing-call-propagation and failed-tested standalone type-glue failures are preserved under provenance and were not retried. Independent review remains pending and the clean read-only public verifier passes. Model/warm host scope only with distinct open gaps: missing pipe integration (OFD backing is vfs.HandleId only; no object-qualified pipe capability/registry or read/write/drain-EOF/broken-pipe descriptor dispatch), missing kernel enforcement (descriptor-table/process/fork/SCM_RIGHTS/close_range/VFS/filesystem/device integration, locks/concurrency, guest OS), and missing syscall ABI (open/close/dup/dup2/dup3/fcntl/execve argument/return/error mapping and signal delivery). components/fdtable adds no orchestration suite and is outside configured preserve paths, so orchestration profiles do not include it and require no refresh. No cold/QEMU/guest, booted-OS, security, performance, hardware, compatibility, or release claim.",
+      "source_ids": [],
+      "evidence": [
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Scope, dependency order, and \u00a70 contract reconciliation"
+        },
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Carried warm-only host evidence and independent reproduction"
+        },
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Non-claims"
+        },
+        {
+          "path": "components/fdtable/HANDOFF.md",
+          "heading": "Evidence labels and limits"
+        },
+        {
+          "path": "components/fdtable/STATUS.md",
+          "heading": "Carried evidence and failed history"
+        },
+        {
+          "path": "components/fdtable/PROVENANCE.md",
+          "heading": "Public-safety boundary"
+        },
+        {
+          "path": "components/fdtable/evidence/ready.json",
+          "contains": "PASS pins_check rc=0"
+        },
+        {
+          "path": "components/fdtable/evidence/warm-only/README.md"
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/README.md"
+        },
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "What changed across the preserved failure history"
+        },
+        {
+          "path": "components/fdtable/FAILURES.md",
+          "heading": "resume-fd-propagation preserved heavy failure and correction (F17)"
+        },
+        {
+          "path": "components/fdtable/FAILURES.md",
+          "heading": "resume-fd-standalone preserved F19 failure and corrected heavy slot result"
+        },
+        {
+          "path": "components/fdtable/evidence/evidence_check.log",
+          "contains": "evidence-check: PASS errors=0"
+        },
+        {
+          "path": "components/fdtable/evidence/repro_check.log",
+          "contains": "repro-check: PASS errors=0"
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/repro_result.json",
+          "json_pointer": "/ok",
+          "json_contains": true
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/log_comparison.json",
+          "json_pointer": "/ok",
+          "json_contains": true
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/vm_identities.json",
+          "json_pointer": "/ok",
+          "json_contains": true
+        },
+        {
+          "path": "components/fdtable/evidence/runtime_reconciliation.json",
+          "json_pointer": "/preserved_runtime/verdict",
+          "json_contains": "FAIL at first heavy compiler check; no retry performed"
+        },
+        {
+          "path": "components/fdtable/provenance/failed-tested/heavy_result.json",
+          "json_pointer": "/status",
+          "json_contains": "FAIL"
+        },
+        {
+          "path": "components/fdtable/provenance/failed-tested/heavy_result.json",
+          "json_pointer": "/failure/retry_performed",
+          "json_contains": false
+        },
+        {
+          "path": "components/fdtable/evidence/earliest_failures.txt"
+        },
+        {
+          "path": "components/fdtable/evidence/source-correction.diff"
+        },
+        {
+          "path": "components/fdtable/fdtable.blood"
+        },
+        {
+          "path": "components/fdtable/fdtable_tests.blood"
+        },
+        {
+          "path": "components/fdtable/package.blood"
+        },
+        {
+          "path": "components/fdtable/test.sh"
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/fdtable/fdtable_tests.blood",
+          "contains": "dup shares offset and refs while close-on-exec stays per descriptor",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/test.sh",
+          "contains": "fdtable/test: all checks passed",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_heavy_run_completed_and_preserved_failed_identity",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_public_evidence_privacy_and_tamper_contracts",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_failing_call_propagation_and_runtime_reconciliation",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_fdtable_enforcement.py",
+          "symbol": "test_fdtable_kernel_syscall_and_pipe_integration_conformance",
+          "state": "required",
+          "purpose": "Kernel descriptor-table enforcement, syscall ABI (open/close/dup/dup2/dup3/fcntl/execve), object-qualified pipe integration with read/write/drain-EOF/broken-pipe dispatch, fork/SCM_RIGHTS/close_range/locking/concurrency, and independent review remain required beyond the host VFS-backed model."
+        }
+      ],
+      "closure_criteria": [
+        "Published fdtable bytes/stage/evidence receive separate independent review and any authorized fresh heavy rerun uses the mandatory warm-only gate without weakening tests or provenance.",
+        "Pipe integration is implemented in a reviewed owner change: object-qualified pipe capability/registry backing is integrated with fdtable OFDs, descriptor read/write/drain-EOF/broken-pipe dispatch and revoked-backing/audit policy are covered, and fd/OFD generation/ownership invariants are preserved.",
+        "Kernel enforcement implements bounded descriptor/OFD tables with process/fork/SCM_RIGHTS/close_range, filesystem/device backing, locking/preemption, and fail-closed revocation on booted targets.",
+        "Syscall/ABI surface implements open/close/dup/dup2/dup3/fcntl/execve argument, return, and error mapping with signal delivery and compatibility verification on booted targets.",
+        "Security, performance, hardware, compatibility, and release claims are backed by booted target evidence rather than warm host/model results alone."
+      ],
+      "related": [
+        "RC-COMP-VFS-01",
+        "RC-COMP-PIPE-01",
+        "RC-CROSS-VERIFY-01"
+      ]
+    },
+    {
       "id": "RC-COMP-IPC-02",
       "title": "Timed waitset adapter publication candidate has imported warm-only evidence without independent reproduction, separate review, or kernel scheduler enforcement",
       "category": "component_model_verification_gap",

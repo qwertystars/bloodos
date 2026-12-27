@@ -1732,6 +1732,64 @@
       ]
     },
     {
+      "id": "fdtable-component-prototype",
+      "title": "Actual bounded no-heap Blood process descriptor/OFD table model (warm host evidence; independent review pending)",
+      "kind": "artifact",
+      "state": "actual",
+      "summary": "Actual pure Blood no-heap bounded process descriptor/open-file-description table model over published components/vfs handles. Warm-only host evidence records the original corrected lane plus a separate independent reproduction of exact sources/stage/runner and pinned toolchain with matching standalone ELF/rebuild hash; historical runtime-propagation and failed-tested standalone failures are preserved without retry; independent review pending. Missing pipe integration (VFS-handle backing only), kernel enforcement, and syscall ABI are distinct open gaps; no booted-OS, concurrency, security, performance, hardware, compatibility, or release claim (RC-COMP-FDTABLE-01). Adds no orchestration suite and remains outside configured preserve paths (no profile refresh).",
+      "evidence": [
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Scope, dependency order, and \u00a70 contract reconciliation"
+        },
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Carried warm-only host evidence and independent reproduction"
+        },
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Non-claims"
+        },
+        {
+          "path": "components/fdtable/HANDOFF.md",
+          "heading": "Evidence labels and limits"
+        },
+        {
+          "path": "components/fdtable/evidence/ready.json",
+          "contains": "PASS pins_check rc=0"
+        },
+        {
+          "path": "components/fdtable/evidence/warm-only/README.md"
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/README.md"
+        },
+        {
+          "path": "components/fdtable/fdtable.blood"
+        },
+        {
+          "path": "components/fdtable/fdtable_tests.blood"
+        },
+        {
+          "path": "components/fdtable/evidence/evidence_check.log",
+          "contains": "evidence-check: PASS errors=0"
+        },
+        {
+          "path": "components/fdtable/evidence/repro_check.log",
+          "contains": "repro-check: PASS errors=0"
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/repro_result.json",
+          "json_pointer": "/ok",
+          "json_contains": true
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-FDTABLE-01",
+        "RC-COMP-VFS-01"
+      ]
+    },
+    {
       "id": "waitset-timed-verification",
       "title": "Timed waitset adapter portable verification candidate (imported warm-only; review pending)",
       "kind": "artifact",
@@ -2466,6 +2524,18 @@
       "to": "boot-milestone",
       "relation": "validates",
       "reason": "Host-static/offline analysis of pinned public boot/kernel/guest payloads preserves exact static UNKNOWN expectations and separates runtime canaries from static stack bounds; no booted-OS, enforcement, stack-safety, or release claim, and no compiler/QEMU/heavy rerun."
+    },
+    {
+      "from": "fdtable-component-prototype",
+      "to": "vfs-component-prototype",
+      "relation": "requires",
+      "reason": "OFD backing handles, revocation/stale/audit semantics, and staged dependency use published components/vfs public handle API; no kernel VFS/filesystem/devices or pipe integration follows from the host model."
+    },
+    {
+      "from": "fdtable-component-prototype",
+      "to": "os-kernel-core",
+      "relation": "validates",
+      "reason": "Bounded descriptor/OFD table model validates generation-qualified fd/OFD ownership, dup/dup2/dup3/fcntl/close/exec and VFS handle release preconditions; pipe integration, kernel descriptor-table enforcement, syscall ABI, fork/SCM_RIGHTS/close_range, locking/concurrency, and guest enforcement remain required."
     }
   ]
 }

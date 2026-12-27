@@ -236,15 +236,26 @@ TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover \
   lineage/tombstone semantics; carried warm-only original plus separate
   independent reproduction evidence with check/lint/16 VM tests/standalone
   static ELF hash match and preserved historical failed provenance; independent
-  review pending; no cold/kernel/blocking/concurrency/QEMU/booted-OS claim).
-  The IPC, journal, VM, scheduler, VFS, serial, and pipe components and their
-  evidence or explicit gaps are indexed with implementation scope, lane
-  evidence, dependencies, and open integration/enforcement gaps in
+  review pending; no cold/kernel/blocking/concurrency/QEMU/booted-OS claim),
+  and [`components/fdtable/`](../components/fdtable/README.md) is a pure Blood
+  no-heap bounded process descriptor/open-file-description table model over
+  published VFS handles (generation-qualified fd/OFD tokens, shared
+  OFD refcounts/offsets, per-descriptor `FD_CLOEXEC`, dup/dup2/dup3/F_DUPFD,
+  fcntl flags, close/exec teardown ordering, backing preflight/revocation
+  audit; carried warm-only original plus separate independent reproduction
+  evidence with matching standalone ELF/rebuild hash, preserved historical
+  runtime/failed-tested provenance, and a clean read-only public verifier;
+  independent review pending; missing pipe integration, kernel enforcement,
+  and syscall ABI are distinct gaps and no cold/QEMU/guest or booted-OS claim
+  is made; outside configured preserve paths with no orchestration suite).
+  The IPC, journal, VM, scheduler, VFS, serial, pipe, and fdtable components
+  and their evidence or explicit gaps are indexed with implementation scope,
+  lane evidence, dependencies, and open integration/enforcement gaps in
   [`status.json`](status.json) `component_models`,
   [`repositories.json`](repositories.json), [`dependency-graph.json`](dependency-graph.json),
   and `RC-COMP-IPC-01` / `RC-COMP-JOURNAL-01` / `RC-COMP-VM-01` /
   `RC-COMP-SCHED-01` / `RC-COMP-VFS-01` / `RC-COMP-SERIAL-01` /
-  `RC-COMP-PIPE-01`.
+  `RC-COMP-PIPE-01` / `RC-COMP-FDTABLE-01`.
   Their implemented scope, test evidence, and remaining verification/integration
   gaps are indexed in [`status.json`](status.json) `component_models`,
   `repositories.json`, `dependency-graph.json`, and `RC-COMP-SESS-01` /
@@ -312,7 +323,8 @@ TMPDIR="$PWD/.bloodos/tmp" python3 -B -m unittest discover \
 - [`components/`](../components/sessions/sessions.blood) contains pure Blood
   prototype component models (sessions, recovery, memory, ELF static
   validation/placement, introspection, IPC, journal, scheduler, VFS, serial
-  PC16550D driver logic, VM mapping plan, and bounded byte pipe); independent verification in these
+  PC16550D driver logic, VM mapping plan, bounded byte pipe, and process
+  descriptor/OFD table); independent verification in these
   lanes is host-model evidence only and does not make them booted/integrated OS
   enforcement, durability, mapping, serial/hardware support, or release
   acceptance. Published independent model verification at `8ab3163`
@@ -673,15 +685,16 @@ through the mandatory gate (none were run for this update).
    and evidence, opt-in bounded-storage session package with static/model,
    mocked-command, and attempt-3 warm host-process PASS versioned evidence
    (immutable attempt-1/attempt-2 FAIL archives; live `evidence/gated/` absent),
-   published `components/pipe`, `verification/ipc/waitset-timed/`, and
+   published `components/pipe`, `components/fdtable`,
+   `verification/ipc/waitset-timed/`, and
    `verification/vfs/init-archive/` packages with their documented
    pending-review/carried-evidence boundaries, frozen evaluation
    results/V2+V3 handoffs/schema, and manifests). Do not stage `.bloodos/`,
    unrelated concurrent untracked overlays (including concurrent guest
    overlays and generated `__pycache__/`), ongoing cold-provisioning work, or
    superseded failed evaluation attempt directories; published
-   `verification/serial` and `verification/boot/stack-analysis/` remain outside
-   the orchestration preserve/profile set.
+   `verification/serial`, `verification/boot/stack-analysis/`, and
+   `components/fdtable/` remain outside the orchestration preserve/profile set.
 3. Preserve historical frozen `evaluation/results/` and version archives
    byte-for-byte; do not rewrite files to force new provenance. If the Git owner
    requires `published_git_head` to equal the publication commit, regenerate

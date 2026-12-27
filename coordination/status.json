@@ -2236,6 +2236,114 @@
       ]
     },
     {
+      "id": "components-fdtable",
+      "workstream_node": "fdtable-component-prototype",
+      "status": "prototype",
+      "maturity": "actual_bounded_no_heap_fd_ofd_table_model_warm_host_reproduced_independent_review_pending",
+      "summary": "Actual pure Blood no-heap bounded process descriptor/open-file-description table model over published components/vfs handles. Warm-only host evidence records the original corrected lane plus a separate independent reproduction of exact sources/stage/runner and pinned toolchain with matching standalone ELF/rebuild hash; historical runtime-propagation and failed-tested standalone failures are preserved without retry; independent review pending. Missing pipe integration (VFS-handle backing only), kernel enforcement, and syscall ABI are distinct open gaps; no booted-OS, concurrency, security, performance, hardware, compatibility, or release claim (RC-COMP-FDTABLE-01).",
+      "evidence": [
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Scope, dependency order, and \u00a70 contract reconciliation"
+        },
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Carried warm-only host evidence and independent reproduction"
+        },
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Non-claims"
+        },
+        {
+          "path": "components/fdtable/HANDOFF.md",
+          "heading": "Evidence labels and limits"
+        },
+        {
+          "path": "components/fdtable/STATUS.md",
+          "heading": "Carried evidence and failed history"
+        },
+        {
+          "path": "components/fdtable/PROVENANCE.md",
+          "heading": "Public-safety boundary"
+        },
+        {
+          "path": "components/fdtable/evidence/ready.json",
+          "contains": "PASS pins_check rc=0"
+        },
+        {
+          "path": "components/fdtable/evidence/warm-only/README.md"
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/README.md"
+        },
+        {
+          "path": "components/fdtable/fdtable.blood"
+        },
+        {
+          "path": "components/fdtable/fdtable_tests.blood"
+        },
+        {
+          "path": "components/fdtable/test.sh"
+        },
+        {
+          "path": "components/fdtable/evidence/evidence_check.log",
+          "contains": "evidence-check: PASS errors=0"
+        },
+        {
+          "path": "components/fdtable/evidence/repro_check.log",
+          "contains": "repro-check: PASS errors=0"
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/repro_result.json",
+          "json_pointer": "/ok",
+          "json_contains": true
+        }
+      ],
+      "known_root_causes": [
+        "RC-COMP-FDTABLE-01",
+        "RC-COMP-VFS-01",
+        "RC-COMP-PIPE-01"
+      ],
+      "tests": [
+        {
+          "path": "components/fdtable/test.sh",
+          "contains": "fdtable/test: all checks passed",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/fdtable_tests.blood",
+          "contains": "dup shares offset and refs while close-on-exec stays per descriptor",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_heavy_run_completed_and_preserved_failed_identity",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_public_evidence_privacy_and_tamper_contracts",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_standalone_reachable_glue_scan_and_reference",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_failing_call_propagation_and_runtime_reconciliation",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_fdtable_enforcement.py",
+          "symbol": "test_fdtable_kernel_syscall_and_pipe_integration_conformance",
+          "state": "required",
+          "purpose": "Kernel descriptor-table enforcement, syscall ABI (open/close/dup/dup2/dup3/fcntl/execve), object-qualified pipe integration with read/write/drain-EOF/broken-pipe dispatch, fork/SCM_RIGHTS/close_range/locking/concurrency, and independent review remain required beyond the host VFS-backed model."
+        }
+      ]
+    },
+    {
       "id": "components-scheduler",
       "workstream_node": "scheduler-component-prototype",
       "status": "prototype",
@@ -4483,6 +4591,127 @@
       "root_causes": [
         "RC-COMP-PIPE-01",
         "RC-COMP-IPC-01"
+      ]
+    },
+    "fdtable": {
+      "status": "actual_model_prototype",
+      "maturity": "actual_bounded_no_heap_fd_ofd_table_model_warm_host_reproduced_independent_review_pending",
+      "workstream_node": "fdtable-component-prototype",
+      "source_path": "components/fdtable",
+      "implemented_scope": [
+        "Pure Blood no-heap bounded process descriptor/open-file-description table model over published components/vfs handle API: fixed fd/OFD slots with generation-qualified tokens, shared OFD refcounts/offsets, per-descriptor FD_CLOEXEC, dup/dup2/dup3/F_DUPFD/F_DUPFD_CLOEXEC, fcntl FD flags, close/exec teardown ordering, backing-handle preflight/revocation audit, typed failure atomicity, and structural audit.",
+        "Public-API-only native tests, standalone direct-x64 demo, preserved original and ownership fixtures, deterministic oracle, reachable-path glue/convention/tamper/privacy guards, clean read-only public verifier, and historical failure provenance."
+      ],
+      "verification_scope": [
+        "Carried warm-only host evidence records the completed corrected lane's authorized heavy run and a separate independent reproduction of exact package/stage/test.sh sources with the pinned warm Blood toolchain: check accepted, lint clean, exact sorted qualified test-list identities, VM tests all passed, standalone selected static direct-x64 ELF64 build/run exit 0 and deterministic rebuild hash matching carried ELF; runner/hash/identity binding and tamper controls reject mixed or unbound evidence.",
+        "Lightweight host-static/model checks cover pins, preserved public snapshot manifests, stage, static audit, reference metadata, glue/convention/unused/demo/native-assertion guards, runtime failure reconciliation, carried original/independent reproduction checks, fixtures/oracle determinism, earliest-failure preservation, legacy regression, negative/tamper controls, shell syntax, unit tests, privacy/path scans, portable relocation, and read-only unchanged-candidate verification; independent review remains pending.",
+        "Not cold build/provisioning or QEMU/guest, booted-OS, kernel enforcement, syscall ABI, pipe integration, file data/filesystem/devices, fork/multi-process/SCM_RIGHTS, close_range, signal/lock, concurrency/SMP, security, performance, hardware, Ubuntu compatibility, or release evidence."
+      ],
+      "remaining_verification_gaps": [
+        "Independent review of the published fdtable package/evidence and any authorized fresh heavy rerun remain open; warm-only carried/reproduced evidence is not a cold build or kernel claim (RC-COMP-FDTABLE-01).",
+        "Missing pipe integration: OFD backing is published vfs.HandleId only; object-qualified pipe capability/registry integration and descriptor read/write/drain-EOF/broken-pipe dispatch are not implemented in the published model (RC-COMP-FDTABLE-01/RC-COMP-PIPE-01).",
+        "Missing kernel enforcement: no kernel descriptor-table/process/VFS/filesystem/device integration, fork/SCM_RIGHTS/close_range, locking/preemption/concurrency, or booted-OS/guest enforcement (RC-COMP-FDTABLE-01/RC-COMP-VFS-01).",
+        "Missing syscalls: no open/close/dup/dup2/dup3/fcntl/execve syscall ABI, argument/return/error mapping, signal delivery, or user-mode compatibility evidence (RC-COMP-FDTABLE-01)."
+      ],
+      "evidence": [
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Scope, dependency order, and \u00a70 contract reconciliation"
+        },
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Carried warm-only host evidence and independent reproduction"
+        },
+        {
+          "path": "components/fdtable/README.md",
+          "heading": "Non-claims"
+        },
+        {
+          "path": "components/fdtable/HANDOFF.md",
+          "heading": "Evidence labels and limits"
+        },
+        {
+          "path": "components/fdtable/STATUS.md",
+          "heading": "Carried evidence and failed history"
+        },
+        {
+          "path": "components/fdtable/PROVENANCE.md",
+          "heading": "Public-safety boundary"
+        },
+        {
+          "path": "components/fdtable/evidence/ready.json",
+          "contains": "PASS pins_check rc=0"
+        },
+        {
+          "path": "components/fdtable/evidence/warm-only/README.md"
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/README.md"
+        },
+        {
+          "path": "components/fdtable/fdtable.blood"
+        },
+        {
+          "path": "components/fdtable/fdtable_tests.blood"
+        },
+        {
+          "path": "components/fdtable/test.sh"
+        },
+        {
+          "path": "components/fdtable/evidence/evidence_check.log",
+          "contains": "evidence-check: PASS errors=0"
+        },
+        {
+          "path": "components/fdtable/evidence/repro_check.log",
+          "contains": "repro-check: PASS errors=0"
+        },
+        {
+          "path": "components/fdtable/evidence/independent-repro/repro_result.json",
+          "json_pointer": "/ok",
+          "json_contains": true
+        }
+      ],
+      "tests": [
+        {
+          "path": "components/fdtable/test.sh",
+          "contains": "fdtable/test: all checks passed",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/fdtable_tests.blood",
+          "contains": "dup shares offset and refs while close-on-exec stays per descriptor",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_heavy_run_completed_and_preserved_failed_identity",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_public_evidence_privacy_and_tamper_contracts",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_standalone_reachable_glue_scan_and_reference",
+          "state": "present"
+        },
+        {
+          "path": "components/fdtable/tests/test_fdtable.py",
+          "symbol": "test_failing_call_propagation_and_runtime_reconciliation",
+          "state": "present"
+        },
+        {
+          "path": "verification/security/tests/test_fdtable_enforcement.py",
+          "symbol": "test_fdtable_kernel_syscall_and_pipe_integration_conformance",
+          "state": "required",
+          "purpose": "Kernel descriptor-table enforcement, syscall ABI (open/close/dup/dup2/dup3/fcntl/execve), object-qualified pipe integration with read/write/drain-EOF/broken-pipe dispatch, fork/SCM_RIGHTS/close_range/locking/concurrency, and independent review remain required beyond the host VFS-backed model."
+        }
+      ],
+      "root_causes": [
+        "RC-COMP-FDTABLE-01",
+        "RC-COMP-VFS-01"
       ]
     }
   }

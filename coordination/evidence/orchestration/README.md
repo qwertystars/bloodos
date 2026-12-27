@@ -79,10 +79,13 @@ canonical `components/pipe` prototype plus its minimal relocation closure
 (`PROJECT.md` and `components/ipc/ipc.blood`) with warm-only
 original/independent-reproduced evidence labels, while published
 `verification/serial` model evidence at `8ab3163` is outside orchestration
-preserve profiles and cold-provisioning work is excluded. Overlapping preserve
-paths across suites (for example broad `components/ipc` plus pipe's nested
-`components/ipc/ipc.blood`, and repeated `PROJECT.md`) are accepted and hashed
-deterministically. The
+preserve profiles and cold-provisioning work is excluded. Published
+`components/fdtable/` adds no orchestration suite and remains outside
+configured preserve paths, so orchestration profiles do not include it and
+require no refresh; do not add a broad `components` preserve path to cover it.
+Overlapping preserve paths across suites (for example broad `components/ipc`
+plus pipe's nested `components/ipc/ipc.blood`, and repeated `PROJECT.md`) are
+accepted and hashed deterministically. The
 standalone `boot/serial-guest-v1/` overlay adds no orchestration suite; its
 independent static recheck at `verification/boot/serial-guest-v1/` adds no suite
 and remains outside profiles; the
@@ -196,7 +199,9 @@ or silently skipped.
   head/identity metadata is recorded in `input-profiles.json`. Later published
   verification/boot/stack-analysis/ adds no orchestration suite and is outside
   all preserve paths, so it is absent from both profiles and requires no
-  profile refresh. Staged/committed
+  profile refresh. Published components/fdtable/ is likewise outside all
+  preserve paths, adds no suite, and is absent from both profiles with no
+  profile refresh required. Staged/committed
   clean-export parity
   is intentionally left for the Git owner after staging; do not edit historical
   orchestration outputs to force parity. Sanitization changed only historical
@@ -487,6 +492,8 @@ after any later serial/VM integration):
    `boot/journal-guest-v1/evidence/logs/`. Tracked
    `verification/boot/stack-analysis/` is outside preserve paths and is not an
    orchestration input; do not add broad `verification/boot` copying to cover
+   it. Tracked `components/fdtable/` is likewise outside preserve paths and is
+   not an orchestration input; do not add broad `components` copying to cover
    it.
 2. Generate `coordination/evidence/orchestration/input-profiles.json` from
    that isolated hydrated root using the published generator (`--root
