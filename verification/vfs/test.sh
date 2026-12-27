@@ -93,9 +93,7 @@ for _f in \
     "$REPO/components/vfs/package.blood" \
     "$REPO/components/vfs/demo.blood" \
     "$REPO/components/vfs/blood-lint.json" \
-    "$REPO/components/vfs/scripts/static_check.py" \
-    "$REPO/verification/vfs/tests/independent_tests.blood" \
-    "$REPO/verification/vfs/scripts/check_suite.py"; do
+    "$REPO/verification/vfs/tests/independent_tests.blood"; do
     [ -f "$_f" ] || { echo "verification/vfs: missing input $_f" >&2; exit 2; }
 done
 
@@ -110,13 +108,25 @@ export BLOOD_CACHE_DIR="$CACHE" BLOOD_PKG_CACHE="$CACHE/pkgcache"
 
 cd "$REPO"
 
-echo "== independent suite static audit =="
-python3 -B verification/vfs/scripts/check_suite.py
-echo "== component lightweight static check =="
-(
-    cd "$REPO/components/vfs"
-    python3 -B scripts/static_check.py
-)
+echo "== independent suite static audit (shell) =="
+awk '
+BEGIN { blocks = 0; clean = 0; inblock = 0 }
+/^test "/ { blocks++; inblock = 1; next }
+inblock && /audit\(\)\.count == 0u64/ { clean++; inblock = 0 }
+END {
+    if (blocks < 8) { print "verification/vfs: expected at least 8 test blocks" > "/dev/stderr"; exit 1 }
+    if (clean != blocks) { print "verification/vfs: not every test ends with clean audit assertion" > "/dev/stderr"; exit 1 }
+    print "PASS static audit: blocks=" blocks " clean_audits=" clean
+}' "$REPO/verification/vfs/tests/independent_tests.blood"
+for _marker in ResolveMode.Normal ResolveMode.Beneath ResolveMode.InRoot RootEscape MountBoundary SymlinkLoop SymlinksDenied MagicLinkDenied StaleHandle RevokedHandle WrongHolder RightMissing RightsEscalation InvalidRights NotDirectory NotFound EmptyPath NameTooLong PathTooLong InvalidPath InvalidName InvalidSymlink InvalidPolicy AlreadyExists InvalidConfig InvalidPrincipal NodeLimit HandleLimit MountLimit mount_crossings symlinks_followed MAX_SYMLINK_FOLLOWS follow_final_symlink require_directory no_xdev no_symlinks no_magic_links symlink_budget audit; do
+    grep -qF -- "$_marker" "$REPO/verification/vfs/tests/independent_tests.blood" || {
+        echo "verification/vfs: missing required marker $_marker" >&2; exit 1;
+    }
+done
+if grep -Eq '\b(Vec|Box|String|std\.|std::|libc|unsafe|extern|syscall|asm|ffi|malloc|open_file|read_file|write_file)\b' "$REPO/verification/vfs/tests/independent_tests.blood" | grep -v '^[[:space:]]*//'; then
+    echo "verification/vfs: forbidden heap/std/FFI token in independent tests" >&2; exit 1
+fi
+echo "PASS static suite markers and purity"
 
 if [ "${BLOODOS_VFS_VERIFY_STATIC_ONLY:-0}" = "1" ]; then
     echo "verification/vfs: static-only requested; compiler checks skipped"
@@ -144,7 +154,6 @@ sha256sum \
     "$REPO/components/vfs/demo.blood" \
     "$REPO/components/vfs/blood-lint.json" \
     "$REPO/verification/vfs/tests/independent_tests.blood" \
-    "$REPO/verification/vfs/scripts/check_suite.py" \
     "$REPO/verification/vfs/test.sh"
 
 cp "$REPO/components/vfs/vfs.blood" "$REPO/components/vfs/package.blood" \

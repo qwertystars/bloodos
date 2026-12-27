@@ -1,12 +1,18 @@
 # Provenance and unknown embedded review authorship
 
-> **Python retirement note (2026-12-27).** All active lane Python scripts and
-> tests (20 files) were removed and preserved under
-> `.bloodos/work/python-retired/vfs-lanes/`; active verification is reduced to
-> shell-only `scripts/check.sh`, and no active command invokes Python. Frozen
-> snapshots under `inputs/frozen/` (including pinned `fix/reference.py` and
-> historical `run_gated.sh` copies) and preserved evidence remain byte-unchanged
-> for provenance only.
+> **Python retirement note (2026-12-27, complete).** All active lane Python
+> scripts and tests (20 files) were removed and preserved under
+> `.bloodos/work/python-retired/vfs-lanes/`. The final frozen pinned Python
+> snapshot `inputs/frozen/fix/reference.py` was removed on 2026-12-27 and
+> preserved byte-exact under
+> `.bloodos/work/python-retired/frozen/verification/vfs/init-archive/inputs/frozen/fix/reference.py`
+> plus Git history; no `.py` remains in the lane. Active verification is
+> reduced to shell-only `scripts/check.sh`, which verifies remaining frozen
+> files and rejects any `.py`, and no active command invokes Python. Remaining
+> frozen snapshots under `inputs/frozen/` (historical `run_gated.sh` copies,
+> `fix/init_vfs.blood`, `fix-stage/`) and preserved evidence remain
+> byte-unchanged; historical `pins.json`/manifests/evidence retain the
+> pre-retirement `fix/reference.py` hash unchanged and were not rewritten.
 
 ## Established facts
 

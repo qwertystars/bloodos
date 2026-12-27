@@ -1,11 +1,17 @@
 # init_vfs public candidate review record
 
-> **Python retirement note (2026-12-27).** References below to `scripts/*.py`
-> and `tests/*.py` are historical pre-retirement records; those 20 files were
-> removed and preserved under `.bloodos/work/python-retired/vfs-lanes/`.
-> Frozen evidence and the pinned frozen `inputs/frozen/fix/reference.py` remain
-> unchanged. Active verification is the reduced shell-only `scripts/check.sh`;
-> no active command invokes Python.
+> **Python retirement note (2026-12-27, complete).** References below to
+> `scripts/*.py` and `tests/*.py` are historical pre-retirement records; those
+> 20 files were removed and preserved under
+> `.bloodos/work/python-retired/vfs-lanes/`. The last frozen pinned Python
+> snapshot `inputs/frozen/fix/reference.py` was removed on 2026-12-27 and
+> preserved under
+> `.bloodos/work/python-retired/frozen/verification/vfs/init-archive/inputs/frozen/fix/reference.py`
+> plus Git history; historical pins/manifests/evidence retain its pre-retirement
+> hash unchanged, and frozen evidence bytes remain unchanged. No `.py` remains
+> in the lane. Active verification is the reduced shell-only `scripts/check.sh`
+> (verifies remaining frozen files and rejects any `.py`); no active command
+> invokes Python.
 
 ## Scope and non-independence of embedded reviews
 

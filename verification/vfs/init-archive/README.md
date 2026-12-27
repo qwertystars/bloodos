@@ -1,12 +1,18 @@
 # init_vfs — isolated portable publication candidate
 
-> **Python retirement note (2026-12-27).** All active tracked lane Python
-> tooling (`scripts/*.py` — 16 files — and `tests/*.py` — 4 files) was removed
-> under the no-Python-files rule and preserved byte-exact under
-> `.bloodos/work/python-retired/vfs-lanes/`. The pinned frozen snapshot
-> `inputs/frozen/fix/reference.py` and frozen historical `inputs/frozen/*/run_gated.sh`
-> copies remain byte-unchanged for provenance only and are not active commands.
-> `scripts/check.sh` is now a reduced shell-only hash/manifest/parity check;
+> **Python retirement note (2026-12-27, complete).** All active tracked lane
+> Python tooling (`scripts/*.py` — 16 files — and `tests/*.py` — 4 files) was
+> removed under the no-Python-files rule and preserved byte-exact under
+> `.bloodos/work/python-retired/vfs-lanes/`. The last frozen pinned snapshot
+> `inputs/frozen/fix/reference.py` was also removed under that rule on
+> 2026-12-27 and preserved byte-exact under
+> `.bloodos/work/python-retired/frozen/verification/vfs/init-archive/inputs/frozen/fix/reference.py`
+> plus Git history; no `.py` remains in the lane. Frozen historical
+> `inputs/frozen/*/run_gated.sh` copies and preserved evidence remain
+> byte-unchanged, and historical pins/manifests/evidence retain the
+> pre-retirement `reference.py` hash unchanged (not rewritten).
+> `scripts/check.sh` is a reduced shell-only hash/manifest/parity check that
+> verifies the remaining frozen files and rejects any `.py` in the lane;
 > `scripts/run_gated.sh` is a fail-closed retirement stub. Blood sources, stage,
 > fixtures, and frozen evidence are unchanged. Historical `.py`/script/test
 > references below describe pre-retirement work and archived tools.
@@ -93,10 +99,11 @@ evidence untouched):
 bash scripts/check.sh
 ```
 
-`check.sh` verifies required files, key pinned/frozen snapshot hashes
-(including the retained frozen `inputs/frozen/fix/reference.py` and preserved
-review hashes), frozen stage/fixture manifests, source/input/stage byte
-parity, and absence of active Python outside frozen `inputs/frozen/`. Reduced
+`check.sh` verifies required files, key remaining pinned/frozen snapshot hashes
+(including preserved review hashes and remaining frozen `inputs/frozen/`
+sources; retired `fix/reference.py` is noted in history, not required),
+frozen stage/fixture manifests, source/input/stage byte parity, and absence of
+any Python file in the lane. Reduced
 coverage: the retired checks for pins semantics, deterministic fixture
 regeneration, parser-rule derivation, differential/findings reproduction,
 native Blood test discovery, privacy scanning, semantic evidence binding,

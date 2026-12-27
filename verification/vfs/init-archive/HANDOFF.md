@@ -1,13 +1,19 @@
 # init_vfs public candidate gated handoff
 
-> **Python retirement note (2026-12-27).** All active tracked lane Python
-> tooling (`scripts/*.py` — 16 files — and `tests/*.py` — 4 files) was removed
-> and preserved byte-exact under `.bloodos/work/python-retired/vfs-lanes/`.
-> The pinned frozen snapshot `inputs/frozen/fix/reference.py` and frozen
-> historical `inputs/frozen/*/run_gated.sh` copies remain byte-unchanged for
-> provenance only and are not active commands. `scripts/check.sh` is now a
-> reduced shell-only hash/manifest/parity check; `scripts/run_gated.sh` is a
-> fail-closed retirement stub. Blood sources, stage, fixtures, and frozen
+> **Python retirement note (2026-12-27, complete).** All active tracked lane
+> Python tooling (`scripts/*.py` — 16 files — and `tests/*.py` — 4 files) was
+> removed and preserved byte-exact under
+> `.bloodos/work/python-retired/vfs-lanes/`. The final frozen pinned Python
+> snapshot `inputs/frozen/fix/reference.py` was removed on 2026-12-27 and
+> preserved byte-exact under
+> `.bloodos/work/python-retired/frozen/verification/vfs/init-archive/inputs/frozen/fix/reference.py`
+> plus Git history; no `.py` remains in the lane. Frozen historical
+> `inputs/frozen/*/run_gated.sh` copies, remaining frozen inputs, and preserved
+> evidence remain byte-unchanged; historical pins/manifests retain the
+> pre-retirement `reference.py` hash unchanged (not rewritten).
+> `scripts/check.sh` is a reduced shell-only hash/manifest/parity check that
+> verifies remaining frozen files and rejects any `.py`; `scripts/run_gated.sh`
+> is a fail-closed retirement stub. Blood sources, stage, fixtures, and frozen
 > evidence are unchanged. Historical `.py`/script/test references below
 > describe pre-retirement work and archived tools.
 
@@ -37,11 +43,11 @@ From the package root (or a relocated public path under a checkout with
 bash scripts/check.sh
 ```
 
-`check.sh` is a reduced shell-only check: required files, key pinned/frozen
-snapshot hashes (including the retained frozen `inputs/frozen/fix/reference.py`
-and preserved review hashes), frozen stage/fixture manifests, source/input/
-stage byte parity, and absence of active Python outside frozen
-`inputs/frozen/`. It writes only to stdout and leaves frozen evidence
+`check.sh` is a reduced shell-only check: required files, key remaining
+pinned/frozen snapshot hashes (including preserved review hashes and remaining
+frozen inputs; retired `fix/reference.py` is not required), frozen
+stage/fixture manifests, source/input/stage byte parity, and absence of any
+Python file in the lane. It writes only to stdout and leaves frozen evidence
 untouched. Historically, before Python retirement, `check.sh` also ran pins,
 deterministic fixture generation check, clean regeneration, parser-rule
 derivation from the bundled corrected parser, differential verification,

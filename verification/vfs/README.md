@@ -63,20 +63,15 @@ integration and booted-guest enforcement are not yet implemented or verified her
      magic-link denial, final no-follow link-object returns, and permitted
      `Beneath` relative symlink resolution; every test ends with
      `audit().count == 0u64`.
-- [`scripts/check_suite.py`](scripts/check_suite.py) — read-only lightweight
-  static audit of the independent suite and harness (balanced delimiters,
-  required semantic/typed markers, every test ending with a clean audit
-  assertion, no heap/std/FFI/syscall or host-probe tokens, `.bloodos` scratch
-  containment markers, and no-pass-claim documentation). It does not compile or
-  run Blood.
 - [`test.sh`](test.sh) — gated harness. It validates checkout-contained
-  `.bloodos/{tmp,cache}` scratch/compiler overrides, runs both static checks,
-  hashes the component and independent inputs, stages only the component core,
-  package/demo/lint metadata, and independent tests in a private scratch
-  workspace with a scratch-only `.git` marker, then runs pinned Blood `check`,
-  `test --list`, and `test --engine vm`. Scratch and private cache are removed
-  on exit; real Git metadata, component files, evidence, and shared toolchain
-  cache are untouched.
+  `.bloodos/{tmp,cache}` scratch/compiler overrides, runs shell static suite
+  marker/audit checks (the former Python `scripts/check_suite.py` was removed
+  under Python retirement), hashes the component and independent inputs, stages
+  only the component core, package/demo/lint metadata, and independent tests in
+  a private scratch workspace with a scratch-only `.git` marker, then runs
+  pinned Blood `check`, `test --list`, and `test --engine vm`. Scratch and
+  private cache are removed on exit; real Git metadata, component files,
+  evidence, and shared toolchain cache are untouched.
 - [`evidence/README.md`](evidence/README.md) — evidence policy and recorded-run
   command; runtime evidence is captured in `evidence/test-run.log`.
 
@@ -141,10 +136,7 @@ The recorded run executed the heavy-gate preflight and then
 `python3 -B coordination/scripts/heavy_job.py run -- ./verification/vfs/test.sh`,
 producing [`evidence/test-run.log`](evidence/test-run.log) with host scratch
 paths sanitized to `<checkout>`/`<private-work>`/`<private-cache>`. No
-component or harness files were changed to make the suite pass. Lightweight
-static checks (also embedded in the log):
-
-```sh
-python3 -B verification/vfs/scripts/check_suite.py
-python3 -B components/vfs/scripts/static_check.py
-```
+component or harness files were changed to make the suite pass. The former
+Python lightweight static checks were removed under Python retirement; the
+active harness now performs shell static marker/audit checks before the pinned
+Blood check and VM tests.

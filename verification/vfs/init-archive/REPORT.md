@@ -1,8 +1,12 @@
 # init_vfs public candidate report
 
-> **Python retirement note (2026-12-27).** All active lane Python scripts and
-> tests (20 files) were removed and preserved under
-> `.bloodos/work/python-retired/vfs-lanes/`; active verification is reduced to
+> **Python retirement note (2026-12-27, complete).** All active lane Python
+> scripts and tests (20 files) were removed and preserved under
+> `.bloodos/work/python-retired/vfs-lanes/`; the frozen pinned Python snapshot
+> `inputs/frozen/fix/reference.py` was removed on 2026-12-27 and preserved under
+> `.bloodos/work/python-retired/frozen/verification/vfs/init-archive/inputs/frozen/fix/reference.py`
+> plus Git history, with historical pins/manifests retaining its pre-retirement
+> hash unchanged. No `.py` remains in the lane; active verification is reduced to
 > shell-only `scripts/check.sh`, and no active command invokes Python. Historical
 > Python-based verification results below are pre-retirement records.
 
