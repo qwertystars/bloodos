@@ -30,6 +30,53 @@ SCRIPTS = lib.SCRIPTS
 FIXTURES = lib.FIXTURES
 EVIDENCE = lib.EVIDENCE
 
+RESERVATION_BINDINGS = {
+    "published_host": [
+        "let _c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?",
+    ],
+    "ready": [
+        "let _h = r.create_session(sessions.SessionKind.Human)?",
+        "let _gh = g.create_session(sessions.SessionKind.Human)?",
+        "let _c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?",
+        "let _gc = g.create_session(sessions.SessionKind.HeadlessAgent)?",
+    ],
+    "quota_release": [
+        "let _h = r.create_session(sessions.SessionKind.Human)?",
+        "let _gh = g.create_session(sessions.SessionKind.Human)?",
+        "let _c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?",
+        "let _gc = g.create_session(sessions.SessionKind.HeadlessAgent)?",
+    ],
+}
+ID_ALLOCATION_ASSERTIONS = {
+    "published_host": ["sessions.SessionId.raw(h2) == 5u64"],
+    "ready": [
+        "sessions.SessionId.raw(s9) == 9u64",
+        "sessions.SessionId.raw(s10) == 10u64",
+        "sessions.SessionId.raw(h2) == 5u64",
+    ],
+    "quota_release": [
+        "sessions.SessionId.raw(s9) == 9u64",
+        "sessions.SessionId.raw(s10) == 10u64",
+        "sessions.SessionId.raw(h2) == 5u64",
+    ],
+}
+
+
+def unused_non_underscore_locals(text: str) -> list[str]:
+    """Return test:binding entries for non-underscore locals never read later."""
+    unused: list[str] = []
+    for test_name, body in lib.extract_tests(text).items():
+        for match in re.finditer(r"(?m)^\s*let\s+([A-Za-z]\w*)\s*=", body):
+            name = match.group(1)
+            line_start = body.rfind("\n", 0, match.start()) + 1
+            line_end = body.find("\n", match.end())
+            if line_end == -1:
+                line_end = len(body)
+            rest = body[:line_start] + body[line_end + 1:]
+            if not re.search(r"\b" + re.escape(name) + r"\b", rest):
+                unused.append(f"{test_name}:{name}")
+    return unused
+
 
 def oracle_output_hashes(root: Path) -> dict[str, str]:
     out: dict[str, str] = {}
@@ -180,6 +227,8 @@ def main() -> int:
         WORK / "scripts" / "make_snapshot.py",
         WORK / "scripts" / "verify_snapshot.py",
         WORK / "scripts" / "snapshot_lib.py",
+        WORK / "scripts" / "sync_frozen_fixtures.py",
+        WORK / "scripts" / "archive_first_failure.py",
         WORK / "scripts" / "internal" / "lifetime_oracle.py",
         WORK / "scripts" / "internal" / "quota_model_oracle.py",
         WORK / "scripts" / "internal" / "state_explore.py",
@@ -200,6 +249,7 @@ def main() -> int:
         WORK / "tests" / "test_portability_regressions.py",
         WORK / "tests" / "test_complete_binding_regressions.py",
         WORK / "tests" / "test_private_cache_regressions.py",
+        WORK / "tests" / "test_fixture_owner_regressions.py",
     ]
     for path in required:
         require(path.is_file() and not path.is_symlink(), f"required:{path.relative_to(WORK)}")
@@ -246,6 +296,8 @@ def main() -> int:
                 private_refs.append(f"sibling-lane:{rel_name}")
             if lib.contains_host_identity(text):
                 private_refs.append(f"host-path:{rel_name}")
+            if lib.split_literal_host_identity(text):
+                private_refs.append(f"split-host-path:{rel_name}")
     require(
         not private_refs,
         "self_contained_no_private_scratch_refs",
@@ -324,6 +376,31 @@ def main() -> int:
     (EVIDENCE / "snapshot-verification.txt").write_text(
         "\n".join(snapshot_lines) + "\n", encoding="utf-8"
     )
+
+    for label, script, token in (
+        (
+            "frozen_fixture_mirrors_owner_check",
+            "sync_frozen_fixtures.py",
+            "PASS frozen mirrors match owner fixtures files=6",
+        ),
+        (
+            "historical_first_failure_archive_owner_check",
+            "archive_first_failure.py",
+            "PASS immutable archive intact",
+        ),
+    ):
+        owner_check = subprocess.run(
+            [sys.executable, "-B", str(SCRIPTS / script), "--check"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        require(
+            owner_check.returncode == 0 and token in owner_check.stdout,
+            label,
+            (owner_check.stdout + owner_check.stderr).strip()[:400],
+        )
 
     # ---- manifests/classification ---------------------------------------
     try:
@@ -698,6 +775,18 @@ def main() -> int:
             require(token in quota_text, f"quota_source_has_quota_symbol:{token}")
 
     # ---- reconciled frozen state-oracle interleaving fixtures ------------
+    unused_delta_issues: list[str] = []
+    for path in sorted((WORK / "inputs" / "deltas").rglob("*.blood")):
+        rel = path.relative_to(WORK / "inputs" / "deltas").as_posix()
+        unused_delta_issues.extend(
+            f"{rel}:{item}"
+            for item in unused_non_underscore_locals(path.read_text(encoding="utf-8"))
+        )
+    require(
+        not unused_delta_issues,
+        "delta_fixture_no_unused_non_underscore_locals",
+        "; ".join(unused_delta_issues[:5]),
+    )
     interleaving_lines = [
         "packaged frozen state-model interleaving fixtures",
         "scope: static staged source/symbol/token/policy isolation only; no compiler or runtime execution",
@@ -803,6 +892,14 @@ def main() -> int:
             require(token in text, f"interleaving_required_token:{name}:{token}")
         for token in ev.get("forbidden_tokens", []):
             require(token not in text, f"interleaving_forbidden_token:{name}:{token}")
+        for line in RESERVATION_BINDINGS[name]:
+            require(
+                text.count(line) == 1,
+                f"interleaving_id_reservation_binding:{name}:{line}",
+                f"count={text.count(line)}",
+            )
+        for token in ID_ALLOCATION_ASSERTIONS[name]:
+            require(token in text, f"interleaving_id_allocation_assertion:{name}:{token}")
         api_issues = check_fixture_api(text, lib.staged_root(lib.STAGE, name))
         require(
             not api_issues,

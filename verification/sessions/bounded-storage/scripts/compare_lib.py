@@ -267,6 +267,20 @@ def extract_tests(text: str) -> dict[str, str]:
     return result
 
 
+def split_literal_host_identity(text: str) -> bool:
+    """Detect host identity reconstructed by adjacent/concatenated string literals."""
+    if not isinstance(text, str) or not text:
+        return False
+    literal = r"""(?:"[^"\n]*"|'[^'\n]*')"""
+    joined = re.compile(rf"""{literal}(?:\s*\+\s*{literal})+""")
+    piece = re.compile(r"""(?:"([^"\n]*)"|'([^'\n]*)')""")
+    for match in joined.finditer(text):
+        pieces = [a or b for a, b in piece.findall(match.group(0))]
+        if contains_host_identity("".join(pieces)):
+            return True
+    return False
+
+
 def expected_test_identities(comp: dict) -> tuple[list[tuple[str, str, str]], list[str]]:
     """Return the complete pinned (variant, file, test-name) identity set."""
     failures: list[str] = []

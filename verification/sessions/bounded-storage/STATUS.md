@@ -1,8 +1,12 @@
 # verification/sessions/bounded-storage STATUS
 
-State: integrated self-contained opt-in comparison; **runtime status UNRUN**.
-Static/model and refusal verification only. No Blood compile/check/lint,
+State: integrated self-contained opt-in comparison; **current corrected package
+runtime status UNRUN** after the archived first gated attempt **FAIL**.
+Static/model, owner-regression, and archive verification only; no
 VM/native test, build, QEMU/guest boot, heavy scope, or release claim exists.
+The archived first attempt records `published_host-check` PASS and
+`published_host-lint` FAIL (strict lint before VM/native); live
+`evidence/gated/` is absent for the clean next attempt.
 
 ## Completed
 
@@ -74,9 +78,46 @@ VM/native test, build, QEMU/guest boot, heavy scope, or release claim exists.
   reran lightweight/mocked suites (lightweight ALL CHECKS PASSED; mocked 199;
   portability 19; complete 20; private 15). Runtime remains **UNRUN**;
   `evidence/gated/` is absent.
+- Preserved the first gated attempt's exact FAIL and tested input identity in
+  immutable `evidence/historical/gated-attempt-1-lint-fail/` via
+  `scripts/archive_first_failure.py` (refuses overwrite; MANIFEST binds
+  compiler, pins/comparison/outcomes/transcript/state/snapshot/stage contract
+  hashes and canonical 48-input digest
+  `241d7446ee8e5618b8a54e6da9c8e1d503463adc311223d4b2dfb727419f0bc9`):
+  `published_host-check` exited 0, then strict `published_host-lint` exited 1
+  on `interleaving_published_host_fixtures.blood:322:5 lint[unused_local]`
+  (`c0` never read) before VM/native. Statically reproduced lint cause (all
+  nine bare unused bindings across staged variants: published `c0`; ready/quota
+  `h`, `gh`, `c0`, `gc`). Actual compiler-lint evidence is limited to the
+  preserved archived `gated/published_host-lint.log` (exactly one warning,
+  exit 1); the nine-binding cross-variant list is static scanner output and no
+  post-fix compiler/lint run is claimed for the current corrected package.
+  Confirmed `create_session` increments `next_session`
+  and reserves IDs, so calls must remain; renamed only those intentional
+  discard bindings to `_`-prefixed names in authoritative `inputs/deltas/`
+  fixture owners, regenerated frozen mirrors via
+  `scripts/sync_frozen_fixtures.py` (no hand-edited frozen files), and kept
+  strict lint allowances unchanged (`unused_local` not allowed). Added
+  `tests/test_fixture_owner_regressions.py` (17 checks) plus lightweight
+  static unused-local/ID-reservation/mirror/archive guards; archive checks
+  enforce canonical MANIFEST bytes, exactly one preserved warning, and
+  canonical dynamic host-identity privacy including split-literal detection; regenerated
+  snapshot (79 files, sha256
+  `a75ed1e8a097888ad89621bb204bf6122bd5fd4886fa25cc2e8ef60e1af23060`),
+  pins (sha256
+  `ffa009ef3712f2b7f8c649303b76b20573b36d65e075c21c8d46664a0df1e9af`),
+  stage (sha256
+  `59801fd851626db0c0c158728d6b54f4500bb6151ad66386b8780335cbdb7a9e`),
+  and lightweight evidence (ALL CHECKS PASSED; mocked 199; portability 19;
+  complete 20; private 15; fixture 17). Removed live `evidence/gated/` and
+  `evidence/gated-results.txt` only after archive verification for a clean
+  next attempt; corrected package runtime remains **UNRUN**/not reattempted.
 
 ## Evidence
 
+- `evidence/historical/gated-attempt-1-lint-fail/` — immutable archived exact
+  first gated attempt FAIL (`gated/results.json`, check/lint logs,
+  `gated-results.txt`, `MANIFEST.json`) with tested input identity and cause.
 - `evidence/lightweight-verify.txt` — all lightweight checks.
 - `evidence/{snapshot-verification,staging,fixture-discovery,test-audit,classification,ic-verification,oracle-check,transcript-comparison,state-transcript-comparison,result-refusal,log-bounds}.txt|json`.
 - `snapshot/MANIFEST.sha256`, `pins.json`, `stage/MANIFEST.sha256`.
@@ -90,6 +131,9 @@ VM/native test, build, QEMU/guest boot, heavy scope, or release claim exists.
 - `tests/test_private_cache_regressions.py` (permanent isolated private
   XDG/cache, fallback, per-command and post-command guard, and base/helper
   controls only; no gated runtime evidence).
+- `tests/test_fixture_owner_regressions.py` (static ID-reservation/strict-lint,
+  frozen-mirror owner, and immutable first-FAIL archive controls only; no
+  compiler execution or runtime evidence).
 
 ## Deferred (exact gated handoff)
 
@@ -99,5 +143,6 @@ python3 -B coordination/scripts/heavy_job.py run -- \
   python3 -B verification/sessions/bounded-storage/scripts/run_gated.py
 ```
 
-Runtime/compile/VM/native results under `evidence/gated/` are absent and
-remain **UNRUN** until an authorized serial heavy slot executes this command.
+Runtime VM/native results under `evidence/gated/` are absent after archiving
+the first FAIL and remain **UNRUN** for the corrected package until the next
+authorized serial heavy slot executes this command.

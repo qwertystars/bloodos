@@ -23,6 +23,8 @@ PASS required:scripts/make_state_transcript_expectations.py
 PASS required:scripts/make_snapshot.py
 PASS required:scripts/verify_snapshot.py
 PASS required:scripts/snapshot_lib.py
+PASS required:scripts/sync_frozen_fixtures.py
+PASS required:scripts/archive_first_failure.py
 PASS required:scripts/internal/lifetime_oracle.py
 PASS required:scripts/internal/quota_model_oracle.py
 PASS required:scripts/internal/state_explore.py
@@ -43,8 +45,10 @@ PASS required:tests/test_mocked_gated.py
 PASS required:tests/test_portability_regressions.py
 PASS required:tests/test_complete_binding_regressions.py
 PASS required:tests/test_private_cache_regressions.py
+PASS required:tests/test_fixture_owner_regressions.py
 PASS executable_mode:make_snapshot.py
 PASS executable_mode:verify_snapshot.py
+PASS python_syntax:archive_first_failure.py
 PASS python_syntax:compare_lib.py
 PASS python_syntax:compare_state_transcripts.py
 PASS python_syntax:compare_transcripts.py
@@ -56,10 +60,12 @@ PASS python_syntax:oracle.py
 PASS python_syntax:run_gated.py
 PASS python_syntax:snapshot_lib.py
 PASS python_syntax:stage.py
+PASS python_syntax:sync_frozen_fixtures.py
 PASS python_syntax:validate_results.py
 PASS python_syntax:verify_lightweight.py
 PASS python_syntax:verify_snapshot.py
 PASS python_syntax:tests/test_complete_binding_regressions.py
+PASS python_syntax:tests/test_fixture_owner_regressions.py
 PASS python_syntax:tests/test_mocked_gated.py
 PASS python_syntax:tests/test_portability_regressions.py
 PASS python_syntax:tests/test_private_cache_regressions.py
@@ -71,6 +77,8 @@ PASS snapshot_clean_copy_accepted
 PASS snapshot_tamper_delta_rejected
 PASS snapshot_cross_variant_delta_tamper_rejected
 PASS snapshot_manifest_tamper_rejected
+PASS frozen_fixture_mirrors_owner_check
+PASS historical_first_failure_archive_owner_check
 PASS comparison_schema
 PASS expected_outcomes_schema
 PASS three_isolated_variants
@@ -333,6 +341,7 @@ PASS quota_source_has_quota_symbol:p_reclaim_sessions
 PASS quota_source_has_quota_symbol:p_reclaim_caps
 PASS quota_source_has_quota_symbol:p_revocation_tombstone
 PASS quota_source_has_quota_symbol:GUEST_MAX_REVOCATION_HISTORY
+PASS delta_fixture_no_unused_non_underscore_locals
 PASS state_extension_variant_order
 PASS state_extension_trace_classes_dt1_dt6
 PASS reconciled_fixture_matches_frozen:published_host
@@ -361,6 +370,8 @@ PASS interleaving_forbidden_token:published_host:RevocationTombstone
 PASS interleaving_forbidden_token:published_host:GUEST_MAX_REVOCATION_HISTORY
 PASS interleaving_forbidden_token:published_host:p_reclaim_sessions
 PASS interleaving_forbidden_token:published_host:p_reclaim_caps
+PASS interleaving_id_reservation_binding:published_host:let _c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+PASS interleaving_id_allocation_assertion:published_host:sessions.SessionId.raw(h2) == 5u64
 PASS interleaving_fixture_api_symbols:published_host
 PASS interleaving_fixture_nonvacuous:published_host:DT-1
 PASS interleaving_trace_token:published_host:DT-1:Failure.AlreadyRevoked
@@ -416,6 +427,13 @@ PASS interleaving_forbidden_token:ready:RevocationTombstone
 PASS interleaving_forbidden_token:ready:GUEST_MAX_REVOCATION_HISTORY
 PASS interleaving_forbidden_token:ready:p_reclaim_sessions
 PASS interleaving_forbidden_token:ready:p_reclaim_caps
+PASS interleaving_id_reservation_binding:ready:let _h = r.create_session(sessions.SessionKind.Human)?
+PASS interleaving_id_reservation_binding:ready:let _gh = g.create_session(sessions.SessionKind.Human)?
+PASS interleaving_id_reservation_binding:ready:let _c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+PASS interleaving_id_reservation_binding:ready:let _gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
+PASS interleaving_id_allocation_assertion:ready:sessions.SessionId.raw(s9) == 9u64
+PASS interleaving_id_allocation_assertion:ready:sessions.SessionId.raw(s10) == 10u64
+PASS interleaving_id_allocation_assertion:ready:sessions.SessionId.raw(h2) == 5u64
 PASS interleaving_fixture_api_symbols:ready
 PASS interleaving_fixture_nonvacuous:ready:DT-1
 PASS interleaving_trace_token:ready:DT-1:g.capability(gcap2) is .None
@@ -470,6 +488,13 @@ PASS interleaving_forbidden_token:quota_release:RevocationTombstone
 PASS interleaving_forbidden_token:quota_release:GUEST_MAX_REVOCATION_HISTORY
 PASS interleaving_forbidden_token:quota_release:p_reclaim_sessions
 PASS interleaving_forbidden_token:quota_release:p_reclaim_caps
+PASS interleaving_id_reservation_binding:quota_release:let _h = r.create_session(sessions.SessionKind.Human)?
+PASS interleaving_id_reservation_binding:quota_release:let _gh = g.create_session(sessions.SessionKind.Human)?
+PASS interleaving_id_reservation_binding:quota_release:let _c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+PASS interleaving_id_reservation_binding:quota_release:let _gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
+PASS interleaving_id_allocation_assertion:quota_release:sessions.SessionId.raw(s9) == 9u64
+PASS interleaving_id_allocation_assertion:quota_release:sessions.SessionId.raw(s10) == 10u64
+PASS interleaving_id_allocation_assertion:quota_release:sessions.SessionId.raw(h2) == 5u64
 PASS interleaving_fixture_api_symbols:quota_release
 PASS interleaving_fixture_nonvacuous:quota_release:DT-1
 PASS interleaving_trace_token:quota_release:DT-1:Failure.CapabilityLimit

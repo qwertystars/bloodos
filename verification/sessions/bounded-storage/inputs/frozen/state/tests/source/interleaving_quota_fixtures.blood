@@ -375,8 +375,8 @@ test "interleaving quota failed sessions pinned through compaction" {
     let c = cfg(8u64, 2u64, 12u64, 3u64, 10u64, 8u64)
     let r = sessions.Realm.new(c)?
     let g = guest(c)?
-    let h = r.create_session(sessions.SessionKind.Human)?
-    let gh = g.create_session(sessions.SessionKind.Human)?
+    let _h = r.create_session(sessions.SessionKind.Human)?
+    let _gh = g.create_session(sessions.SessionKind.Human)?
     let a = r.create_session(sessions.SessionKind.HeadlessAgent)?
     let ga = g.create_session(sessions.SessionKind.HeadlessAgent)?
     r.fail_next_display_start(a)
@@ -481,8 +481,8 @@ test "interleaving quota human main fault retry stale generation" {
     let ga = g.create_session(sessions.SessionKind.HeadlessAgent)?
     let b = r.create_session(sessions.SessionKind.HeadlessAgent)?
     let gb = g.create_session(sessions.SessionKind.HeadlessAgent)?
-    let c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
-    let gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _c0 = r.create_session(sessions.SessionKind.HeadlessAgent)?
+    let _gc = g.create_session(sessions.SessionKind.HeadlessAgent)?
     let main = main_of(r, h)
     let gmain = gmain_of(g, gh)
     let cap1 = r.grant(h, a, main, sessions.Rights.view_only(), 8u64)?
