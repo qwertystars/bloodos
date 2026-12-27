@@ -1,0 +1,321 @@
+{
+  "native_template_coverage": {
+    "atomic_small_write_and_backpressure": "atomic small writes fail without mutation under backpressure",
+    "authority_grant_attenuation_and_stale_handles": "pipe creation grants explicit endpoint authority and attenuates handles",
+    "close_preserves_lineage_and_ancestor_revocation": "close preserves transitive lineage for live Manage ancestor revocation",
+    "close_read_broken_pipe": "closing the last read handle makes writes fail with broken pipe",
+    "close_write_drains_then_eof": "closing the last write handle drains buffered bytes then reports EOF",
+    "closed_tombstone_exhaustion_and_reclaim": "closed lineage tombstones exhaust and reclaim slots without stale reuse",
+    "deep_and_branching_tombstone_reclaim": "deep and branching closed tombstones reclaim deterministically",
+    "failure_ordering_earliest_failure_wins": "pipe operations preserve deterministic earliest failure ordering",
+    "feasible_generation_boundaries": "feasible generation boundaries stay monotonic and fail stale",
+    "fifo_byte_stream_and_partial_reads": "pipe preserves FIFO byte stream across partial reads and zero-length operations",
+    "multiple_ends_close_semantics": "multiple read and write handles keep ends open until the last closes",
+    "nested_closed_ancestors_preserve_lineage": "nested closed ancestors preserve lineage and revocation authority",
+    "pipe_init_reuse_and_open_convenience": "pipe init reuse invalidates old handles and open returns separate ends",
+    "revocation_cascade_and_generation_reuse": "revocation cascades and handle slot reuse advances generation",
+    "send_only_close_lineage_revocation": "send-only close lineage survives and ancestor revokes it",
+    "zero_length_broken_pipe_semantics": "zero-length broken-pipe write follows authority and ordering rules"
+  },
+  "schema": 1,
+  "scope": "host-model source-linked traces; not Blood/native/QEMU evidence",
+  "source": "pipe.blood",
+  "source_links": {
+    "Pipe.audit": {
+      "line": 782,
+      "text": "pub fn Pipe.audit(p: Pipe) -> AuditReport {"
+    },
+    "Pipe.close": {
+      "line": 673,
+      "text": "pub fn Pipe.close("
+    },
+    "Pipe.grant": {
+      "line": 577,
+      "text": "pub fn Pipe.grant("
+    },
+    "Pipe.init": {
+      "line": 469,
+      "text": "pub fn Pipe.init("
+    },
+    "Pipe.new": {
+      "line": 449,
+      "text": "pub fn Pipe.new(owner: ipc.TaskId, capacity: u64) -> CreatedPipe fails { PipeError } {"
+    },
+    "Pipe.open": {
+      "line": 457,
+      "text": "pub fn Pipe.open(owner: ipc.TaskId, capacity: u64) -> OpenedPipe fails { PipeError } {"
+    },
+    "Pipe.read": {
+      "line": 749,
+      "text": "pub fn Pipe.read("
+    },
+    "Pipe.revoke": {
+      "line": 624,
+      "text": "pub fn Pipe.revoke("
+    },
+    "Pipe.write": {
+      "line": 701,
+      "text": "pub fn Pipe.write("
+    },
+    "drop_buffer_if_closed": {
+      "line": 345,
+      "text": "priv fn drop_buffer_if_closed(mut p: Pipe) {"
+    },
+    "find_lineage_handle": {
+      "line": 252,
+      "text": "priv fn find_lineage_handle(p: Pipe, handle: ipc.HandleId) -> Option<u64> {"
+    },
+    "handle_referenced_by_live": {
+      "line": 194,
+      "text": "priv fn handle_referenced_by_live(p: Pipe, slot: u64) -> bool {"
+    },
+    "require_handle": {
+      "line": 354,
+      "text": "priv fn require_handle("
+    }
+  },
+  "trace_count": 16,
+  "traces": [
+    {
+      "covers": [
+        "explicit-endpoint-authority",
+        "attenuation",
+        "stale-handles"
+      ],
+      "name": "authority_grant_attenuation_and_stale_handles",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "pipe creation grants explicit endpoint authority and attenuates handles"
+      },
+      "step_count": 17,
+      "trace": "evidence/traces/authority_grant_attenuation_and_stale_handles.json",
+      "trace_sha256": "63e700236f2889b1c3c87f200156b8cc1231105a718dd768acd90da155cfc6c9"
+    },
+    {
+      "covers": [
+        "fifo-byte-stream",
+        "partial-read",
+        "zero-length"
+      ],
+      "name": "fifo_byte_stream_and_partial_reads",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "pipe preserves FIFO byte stream across partial reads and zero-length operations"
+      },
+      "step_count": 12,
+      "trace": "evidence/traces/fifo_byte_stream_and_partial_reads.json",
+      "trace_sha256": "52f1f8664582f7a23ab60b1d3edcabf3ce0ad429fbf04ac2a7b07c44a5949a43"
+    },
+    {
+      "covers": [
+        "atomic-small-write",
+        "backpressure",
+        "partial-large-write"
+      ],
+      "name": "atomic_small_write_and_backpressure",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "atomic small writes fail without mutation under backpressure"
+      },
+      "step_count": 9,
+      "trace": "evidence/traces/atomic_small_write_and_backpressure.json",
+      "trace_sha256": "1eccb2d47376964dfbaaf7a8731a798a5931091de5b6bff5ba7d63c37812956a"
+    },
+    {
+      "covers": [
+        "close-write",
+        "drain-before-eof",
+        "eof"
+      ],
+      "name": "close_write_drains_then_eof",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "closing the last write handle drains buffered bytes then reports EOF"
+      },
+      "step_count": 8,
+      "trace": "evidence/traces/close_write_drains_then_eof.json",
+      "trace_sha256": "5e87d4ad7b187da3bd1cce4a5a499aac6c1ce964a9cfd870e75436f67f092861"
+    },
+    {
+      "covers": [
+        "close-read",
+        "broken-pipe",
+        "no-mutation"
+      ],
+      "name": "close_read_broken_pipe",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "closing the last read handle makes writes fail with broken pipe"
+      },
+      "step_count": 6,
+      "trace": "evidence/traces/close_read_broken_pipe.json",
+      "trace_sha256": "56b5c74b242fdcde704619f7dff8af0ee17db661e802946ec98606ed118de127"
+    },
+    {
+      "covers": [
+        "multiple-read-handles",
+        "multiple-write-handles",
+        "last-close"
+      ],
+      "name": "multiple_ends_close_semantics",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "multiple read and write handles keep ends open until the last closes"
+      },
+      "step_count": 11,
+      "trace": "evidence/traces/multiple_ends_close_semantics.json",
+      "trace_sha256": "673ba41fe6cf2c4b704dcf3cdb52da759f074b3da3983a0d5a6431e87ee5d975"
+    },
+    {
+      "covers": [
+        "failure-ordering",
+        "earliest-failure",
+        "authority"
+      ],
+      "name": "failure_ordering_earliest_failure_wins",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "pipe operations preserve deterministic earliest failure ordering"
+      },
+      "step_count": 19,
+      "trace": "evidence/traces/failure_ordering_earliest_failure_wins.json",
+      "trace_sha256": "80b2df7c1441a99bcec716051e6cd2a7d568a0a0d6adbe2abf19b3faa54a5666"
+    },
+    {
+      "covers": [
+        "revocation-cascade",
+        "generation-reuse",
+        "handle-limit"
+      ],
+      "name": "revocation_cascade_and_generation_reuse",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "revocation cascades and handle slot reuse advances generation"
+      },
+      "step_count": 17,
+      "trace": "evidence/traces/revocation_cascade_and_generation_reuse.json",
+      "trace_sha256": "3311bb59923d3627d23261e15dca87cd919c40e105a8fe40ad50230c5f825c3b"
+    },
+    {
+      "covers": [
+        "open-convenience",
+        "init-reuse",
+        "stale-generation"
+      ],
+      "name": "pipe_init_reuse_and_open_convenience",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "pipe init reuse invalidates old handles and open returns separate ends"
+      },
+      "step_count": 13,
+      "trace": "evidence/traces/pipe_init_reuse_and_open_convenience.json",
+      "trace_sha256": "cafb48b51e7dc1da6f172dc508f94f9916c3d0fe20884c78ad84a81c250a17f8"
+    },
+    {
+      "covers": [
+        "close-lineage",
+        "transitive-revocation",
+        "attenuation"
+      ],
+      "name": "close_preserves_lineage_and_ancestor_revocation",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "close preserves transitive lineage for live Manage ancestor revocation"
+      },
+      "step_count": 12,
+      "trace": "evidence/traces/close_preserves_lineage_and_ancestor_revocation.json",
+      "trace_sha256": "899e4f2287a4872f88ffbe688eeb7210ed1d626149c061f56711f6576a5d972c"
+    },
+    {
+      "covers": [
+        "tombstone-exhaustion",
+        "slot-reclaim",
+        "generation-reuse"
+      ],
+      "name": "closed_tombstone_exhaustion_and_reclaim",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "closed lineage tombstones exhaust and reclaim slots without stale reuse"
+      },
+      "step_count": 9,
+      "trace": "evidence/traces/closed_tombstone_exhaustion_and_reclaim.json",
+      "trace_sha256": "feace10339dfd08dd24bc1f6aa4a3d5edb039a2df780ea77ead1d55e54cfea18"
+    },
+    {
+      "covers": [
+        "deep-reclaim",
+        "branch-reclaim",
+        "slot-order",
+        "generation-reuse"
+      ],
+      "name": "deep_and_branching_tombstone_reclaim",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "deep and branching closed tombstones reclaim deterministically"
+      },
+      "step_count": 22,
+      "trace": "evidence/traces/deep_and_branching_tombstone_reclaim.json",
+      "trace_sha256": "db1b4d00f43aec620fda70351de44f58142c4521af2daf2dc0c0beb6e0f13282"
+    },
+    {
+      "covers": [
+        "nested-tombstone",
+        "closed-holder",
+        "revocation"
+      ],
+      "name": "nested_closed_ancestors_preserve_lineage",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "nested closed ancestors preserve lineage and revocation authority"
+      },
+      "step_count": 9,
+      "trace": "evidence/traces/nested_closed_ancestors_preserve_lineage.json",
+      "trace_sha256": "345b8146773372754ebb7d63d4fd96c4ea72c2b1bd6913384f6159678b6c68a4"
+    },
+    {
+      "covers": [
+        "send-only",
+        "close-lineage",
+        "revocation"
+      ],
+      "name": "send_only_close_lineage_revocation",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "send-only close lineage survives and ancestor revokes it"
+      },
+      "step_count": 7,
+      "trace": "evidence/traces/send_only_close_lineage_revocation.json",
+      "trace_sha256": "db793256ca754b55aae795a21a33b056bea76e3998a2b0c8f8348a19efe42e57"
+    },
+    {
+      "covers": [
+        "zero-length",
+        "broken-pipe",
+        "authority-order"
+      ],
+      "name": "zero_length_broken_pipe_semantics",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "zero-length broken-pipe write follows authority and ordering rules"
+      },
+      "step_count": 14,
+      "trace": "evidence/traces/zero_length_broken_pipe_semantics.json",
+      "trace_sha256": "d8a0b3ae47a5adfe28f33aeac0bbe8f644fccff821b0897e6f479c72119a67ce"
+    },
+    {
+      "covers": [
+        "generation-monotonic",
+        "init-generation",
+        "handle-id-boundary"
+      ],
+      "name": "feasible_generation_boundaries",
+      "native_test_binding": {
+        "declared": true,
+        "test_name": "feasible generation boundaries stay monotonic and fail stale"
+      },
+      "step_count": 57,
+      "trace": "evidence/traces/feasible_generation_boundaries.json",
+      "trace_sha256": "0f228eacd8847defccb693d965891ec07230ca49c977a03f2a9dbc38d0ebb0d9"
+    }
+  ]
+}

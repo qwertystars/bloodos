@@ -1,0 +1,10 @@
+--- demo.blood
++++ next-fix/files/demo.blood
+@@ -20,6 +20,7 @@
+     let p = created.pipe
+     let read_b = p.grant(alice, root, bob, ipc.Rights.receive_only())?
+     let write_c = p.grant(alice, root, carol, ipc.Rights.send_only())?
++    p.close(alice, root)?
+ 
+     let hello: [u8; 5] = b"hello"
+     need(p.write(carol, write_c, hello)? == 5u64)?

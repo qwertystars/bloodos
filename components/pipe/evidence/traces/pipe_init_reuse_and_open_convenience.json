@@ -1,0 +1,310 @@
+{
+  "native_test_binding": {
+    "declared": true,
+    "test_name": "pipe init reuse invalidates old handles and open returns separate ends"
+  },
+  "schema": 1,
+  "scope": "host-model trace over local pipe model; not Blood/native/QEMU evidence",
+  "source": "pipe.blood",
+  "source_links": {
+    "Pipe.close": {
+      "line": 673,
+      "text": "pub fn Pipe.close("
+    },
+    "Pipe.grant": {
+      "line": 577,
+      "text": "pub fn Pipe.grant("
+    },
+    "Pipe.read": {
+      "line": 749,
+      "text": "pub fn Pipe.read("
+    },
+    "Pipe.write": {
+      "line": 701,
+      "text": "pub fn Pipe.write("
+    }
+  },
+  "trace": {
+    "covers": [
+      "open-convenience",
+      "init-reuse",
+      "stale-generation"
+    ],
+    "final_state": {
+      "audit_count": 0,
+      "buffered": 0,
+      "capacity": 8,
+      "closed": true,
+      "endpoint": [
+        1,
+        2
+      ],
+      "live_handles": 0,
+      "live_read_handles": 0,
+      "live_write_handles": 0,
+      "read_closed": true,
+      "write_closed": true
+    },
+    "name": "pipe_init_reuse_and_open_convenience",
+    "step_count": 13,
+    "steps": [
+      {
+        "action": "open",
+        "result": [
+          [
+            2,
+            1
+          ],
+          [
+            3,
+            1
+          ]
+        ],
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 16,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 2,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "write_4",
+        "result": 4,
+        "state": {
+          "audit_count": 0,
+          "buffered": 4,
+          "capacity": 16,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 2,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "read_4",
+        "result": "open",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 16,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 2,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "empty_would_block",
+        "error": "WouldBlock",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 16,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 2,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "close_write_eof",
+        "result": "",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 16,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 0,
+          "read_closed": false,
+          "write_closed": true
+        }
+      },
+      {
+        "action": "close_read",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 16,
+          "closed": true,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 0,
+          "live_read_handles": 0,
+          "live_write_handles": 0,
+          "read_closed": true,
+          "write_closed": true
+        }
+      },
+      {
+        "action": "init_reuse",
+        "result": [
+          1,
+          2
+        ],
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            2
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "old_read_stale",
+        "error": "StaleHandle",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            2
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "old_write_stale",
+        "error": "StaleHandle",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            2
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "new_root_write",
+        "result": 4,
+        "state": {
+          "audit_count": 0,
+          "buffered": 4,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            2
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "new_root_read",
+        "result": "open",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            2
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "init_busy",
+        "error": "Busy",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            2
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "close_reinit",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 8,
+          "closed": true,
+          "endpoint": [
+            1,
+            2
+          ],
+          "live_handles": 0,
+          "live_read_handles": 0,
+          "live_write_handles": 0,
+          "read_closed": true,
+          "write_closed": true
+        }
+      }
+    ]
+  }
+}

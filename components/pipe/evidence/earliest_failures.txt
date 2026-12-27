@@ -1,0 +1,19 @@
+model: baseline
+FAIL atomic_small_write_and_backpressure: small_write_backpressure: unexpected success 3
+FAIL close_write_drains_then_eof: buffered retained after write close
+FAIL close_read_broken_pipe: write_broken_pipe: unexpected success 1
+FAIL close_preserves_lineage_and_ancestor_revocation: child parent link preserved
+
+model: review-patch
+PASS atomic_small_write_and_backpressure
+FAIL close_write_drains_then_eof: buffered retained after write close
+FAIL close_read_broken_pipe: write_broken_pipe: unexpected success 1
+FAIL close_preserves_lineage_and_ancestor_revocation: child parent link preserved
+
+model: corrected
+PASS atomic_small_write_and_backpressure
+PASS close_write_drains_then_eof
+PASS close_read_broken_pipe
+PASS close_preserves_lineage_and_ancestor_revocation
+
+result: PASS preserved_failures=7

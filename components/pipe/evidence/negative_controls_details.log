@@ -1,0 +1,444 @@
+== missing_native_test rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe_tests.blood
+  - pins lane hash mismatch: pipe_tests.blood
+  - test discovery mismatch: ['pipe creation grants explicit endpoint authority and attenuates handles', 'atomic small writes fail without mutation under backpressure', 'closing the last write handle drains buffered bytes then reports EOF', 'closing the last read handle makes writes fail with broken pipe', 'multiple read and write handles keep ends open until the last closes', 'pipe operations preserve deterministic earliest failure ordering', 'revocation cascades and handle slot reuse advances generation', 'pipe init reuse invalidates old handles and open returns separate ends', 'close preserves transitive lineage for live Manage ancestor revocation', 'closed lineage tombstones exhaust and reclaim slots without stale reuse', 'deep and branching closed tombstones reclaim deterministically', 'nested closed ancestors preserve lineage and revocation authority', 'send-only close lineage survives and ancestor revokes it', 'zero-length broken-pipe write follows authority and ordering rules', 'feasible generation boundaries stay monotonic and fail stale']
+  - compile-conventions: pipe_tests.blood: unexpected read call count 24
+  - compile-conventions: total read call count 31 != 38
+  - stage lane source mismatch: pipe_tests.blood
+
+== stale_pin rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe.blood
+  - pins lane hash mismatch: pipe.blood
+
+== stage_drift rc=1 ==
+static-audit: FAIL
+  - stage lane source mismatch: pipe.blood
+
+== forbidden_std rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe.blood
+  - pipe.blood: forbidden std service reference
+  - pins lane hash mismatch: pipe.blood
+  - unused binding review failed: locals=[] private=[('pipe.blood', 'forbidden_std_probe')]
+  - stage lane source mismatch: pipe.blood
+
+== missing_broken_pipe rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe.blood
+  - pins lane hash mismatch: pipe.blood
+  - pipe.blood missing required API/token: BrokenPipe
+  - Pipe.write missing required token 'BrokenPipe'
+  - stage lane source mismatch: pipe.blood
+
+== ambient_authority rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe.blood
+  - pins lane hash mismatch: pipe.blood
+  - Pipe.write missing required token 'require_handle('
+  - stage lane source mismatch: pipe.blood
+
+== package_caps rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: package.blood
+  - pins lane hash mismatch: package.blood
+  - package.blood missing caps: []
+  - stage lane source mismatch: package.blood
+
+== lint_allowance rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: blood-lint.json
+  - pins lane hash mismatch: blood-lint.json
+  - blood-lint.json allow set mismatch: []
+  - stage lane source mismatch: blood-lint.json
+
+== close_lineage_guard rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe.blood
+  - pins lane hash mismatch: pipe.blood
+  - Pipe.close missing required token 'closed = true'
+  - stage lane source mismatch: pipe.blood
+
+== tombstone_reclaim_guard rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe.blood
+  - pins lane hash mismatch: pipe.blood
+  - find_reusable_handle missing required token 'handle_referenced_by_live('
+  - unused binding review failed: locals=[] private=[('pipe.blood', 'handle_referenced_by_live')]
+  - stage lane source mismatch: pipe.blood
+
+== test_private_backdoor rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe_tests.blood
+  - pins lane hash mismatch: pipe_tests.blood
+  - test private-state backdoor forbidden: .handles[
+  - stage lane source mismatch: pipe_tests.blood
+
+== package_source_drift rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: package.blood
+  - pins lane hash mismatch: package.blood
+  - stage lane source mismatch: package.blood
+
+== provenance_manifest_drift rc=1 ==
+static-audit: FAIL
+  - provenance manifest hash mismatch: provenance/manifests/RUNTIME.sha256
+
+== fixture_drift rc=1 ==
+static-audit: FAIL
+  - fixture hash mismatch: fixture/expected-intended.json
+
+== missing_read_mut rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: demo.blood
+  - pins lane hash mismatch: demo.blood
+  - compile-conventions: demo.blood:28: missing call-site mut: p.read(bob, read_b, out5)
+  - compile-conventions: found .read call without call-site mut
+  - demo-contract: demo.blood must keep 7 call-site mut Pipe.read output args
+  - stage lane source mismatch: demo.blood
+
+== bare_option_none rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe.blood
+  - pins lane hash mismatch: pipe.blood
+  - compile-conventions: missing Option<ipc.HandleId> expected-type annotation in handle_referenced_by_live
+  - compile-conventions: Option annotation/helper shape mismatch
+  - stage lane source mismatch: pipe.blood
+
+== unused_private_helper rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: pipe.blood
+  - pins lane hash mismatch: pipe.blood
+  - unused binding review failed: locals=[] private=[('pipe.blood', 'dead_compile_fix_probe')]
+  - stage lane source mismatch: pipe.blood
+
+== missing_demo_root_close rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: demo.blood
+  - pins lane hash mismatch: demo.blood
+  - demo-contract: demo.blood must contain exactly one `p.close(alice, root)?` line (found 0)
+  - demo-contract: demo.blood root close must be after both grants and before first I/O
+  - demo-contract: demo.blood uses root after close at lines []
+  - demo-contract: demo.blood child handles must remain operable after root close
+  - stage lane source mismatch: demo.blood
+
+== root_used_after_close rc=1 ==
+static-audit: FAIL
+  - pins lane hash mismatch: demo.blood
+  - pins lane hash mismatch: demo.blood
+  - demo-contract: demo.blood uses root after close at lines [24]
+  - stage lane source mismatch: demo.blood
+
+== privacy_host_path rc=1 ==
+privacy check: FAIL
+FAIL host-path:README.md
+files_scanned=119 historical_internal_token_files=9
+historical-internal-token-allowed:fixture/README.md
+historical-internal-token-allowed:fixture/input.json
+historical-internal-token-allowed:provenance/failed-evidence/compile-fix-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/failed-candidate-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-HANDOFF.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-fix.patch
+historical-internal-token-allowed:provenance/manifests/COMPILE-FIX.sha256
+historical-internal-token-allowed:provenance/manifests/FAILED-CANDIDATE.sha256
+historical-internal-token-allowed:provenance/manifests/REVIEWED-INPUTS.sha256
+
+== privacy_internal_scratch_token rc=1 ==
+privacy check: FAIL
+FAIL internal-scratch-token:README.md
+files_scanned=119 historical_internal_token_files=9
+historical-internal-token-allowed:fixture/README.md
+historical-internal-token-allowed:fixture/input.json
+historical-internal-token-allowed:provenance/failed-evidence/compile-fix-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/failed-candidate-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-HANDOFF.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-fix.patch
+historical-internal-token-allowed:provenance/manifests/COMPILE-FIX.sha256
+historical-internal-token-allowed:provenance/manifests/FAILED-CANDIDATE.sha256
+historical-internal-token-allowed:provenance/manifests/REVIEWED-INPUTS.sha256
+
+== privacy_symlink rc=1 ==
+privacy check: FAIL
+FAIL symlink:probe-link
+files_scanned=120 historical_internal_token_files=9
+historical-internal-token-allowed:fixture/README.md
+historical-internal-token-allowed:fixture/input.json
+historical-internal-token-allowed:provenance/failed-evidence/compile-fix-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/failed-candidate-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-HANDOFF.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-fix.patch
+historical-internal-token-allowed:provenance/manifests/COMPILE-FIX.sha256
+historical-internal-token-allowed:provenance/manifests/FAILED-CANDIDATE.sha256
+historical-internal-token-allowed:provenance/manifests/REVIEWED-INPUTS.sha256
+
+== uid_scope_leak_generated_evidence rc=1 ==
+privacy check: FAIL
+FAIL uid-scope-leak:evidence/traces/fifo_byte_stream_and_partial_reads.json
+files_scanned=119 historical_internal_token_files=9
+historical-internal-token-allowed:fixture/README.md
+historical-internal-token-allowed:fixture/input.json
+historical-internal-token-allowed:provenance/failed-evidence/compile-fix-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/failed-candidate-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-HANDOFF.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-fix.patch
+historical-internal-token-allowed:provenance/manifests/COMPILE-FIX.sha256
+historical-internal-token-allowed:provenance/manifests/FAILED-CANDIDATE.sha256
+historical-internal-token-allowed:provenance/manifests/REVIEWED-INPUTS.sha256
+
+== uid_scope_leak_provenance_doc rc=1 ==
+privacy check: FAIL
+FAIL uid-scope-leak:provenance/failed-evidence/README.md
+files_scanned=119 historical_internal_token_files=9
+historical-internal-token-allowed:fixture/README.md
+historical-internal-token-allowed:fixture/input.json
+historical-internal-token-allowed:provenance/failed-evidence/compile-fix-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/failed-candidate-STATUS.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-HANDOFF.md
+historical-internal-token-allowed:provenance/failed-evidence/runtime-fix.patch
+historical-internal-token-allowed:provenance/manifests/COMPILE-FIX.sha256
+historical-internal-token-allowed:provenance/manifests/FAILED-CANDIDATE.sha256
+historical-internal-token-allowed:provenance/manifests/REVIEWED-INPUTS.sha256
+
+== mixed_run_original_log_in_repro_slot rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL repro heavy log hash mismatch: evidence/independent-repro/heavy_run.txt
+FAIL repro log runner marker missing: repro-ready: PASS tests=16 package=5 stage=8 toolchain=6 errors=0
+FAIL repro log runner marker missing: == Exact package/stage/tests/toolchain precheck (no compiler) ==
+FAIL repro log runner marker missing: == Blood test identities (--list) ==
+FAIL repro log runner marker missing: repro/test: all checks passed
+FAIL runner difference mixed: repro log contains == Lightweight static source checks (no compiler) ==
+FAIL runner difference mixed: repro log contains static-audit:
+FAIL runner difference mixed: repro log contains pipe/test: all checks passed
+FAIL summary mismatch: repro list summary
+FAIL vm identities mismatch: repro log qualified lines
+FAIL summary mismatch: repro list summary count
+
+== mixed_run_repro_log_in_original_slot rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL original heavy log hash mismatch: evidence/warm-only/heavy_run.txt
+FAIL original log runner marker missing: == Lightweight static source checks (no compiler) ==
+FAIL original log runner marker missing: static-audit: PASS tests=16 deps=1 reviewed_pins=9 stage_entries=8
+FAIL original log runner marker missing: pipe/test: all checks passed
+FAIL runner difference mixed: original log contains repro-ready:
+FAIL runner difference mixed: original log contains == Blood test identities (--list) ==
+FAIL runner difference mixed: original log contains repro/test: all checks passed
+FAIL summary mismatch: original parsed summary set
+FAIL summary mismatch: original unexpected list summary
+FAIL vm identities mismatch: original log unexpectedly lists identities
+
+== mixed_run_vm_identities rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL vm identities hash mismatch: evidence/independent-repro/vm_identities.json
+FAIL vm identities mismatch: runtime qualified sorted lines
+
+== mixed_run_log_comparison rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL log comparison hash mismatch: evidence/independent-repro/log_comparison.json
+FAIL log comparison mismatch: repro log source hash
+
+== mixed_runner_marker_in_log rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL repro heavy log hash mismatch: evidence/independent-repro/heavy_run.txt
+FAIL runner difference mixed: repro log contains pipe/test: all checks passed
+
+== binary_tamper_repro_elf_hash rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL repro heavy log hash mismatch: evidence/independent-repro/heavy_run.txt
+FAIL binary identity mismatch: repro ELF hash
+
+== binary_tamper_original_elf_hash rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL original heavy log hash mismatch: evidence/warm-only/heavy_run.txt
+FAIL binary identity mismatch: original ELF hash
+
+== binary_tamper_repro_ldd rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL repro heavy log hash mismatch: evidence/independent-repro/heavy_run.txt
+FAIL binary identity mismatch: repro missing 'ldd_exit=1'
+
+== summary_tamper_vm_passed rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL repro heavy log hash mismatch: evidence/independent-repro/heavy_run.txt
+FAIL summary mismatch: repro VM summary
+FAIL summary mismatch: repro parsed summary set
+
+== summary_tamper_list_count rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL repro heavy log hash mismatch: evidence/independent-repro/heavy_run.txt
+FAIL summary mismatch: repro parsed summary set
+FAIL summary mismatch: repro list summary
+FAIL summary mismatch: repro list summary count
+
+== summary_tamper_lint rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL repro heavy log hash mismatch: evidence/independent-repro/heavy_run.txt
+FAIL summary mismatch: repro lint findings
+
+== tested_source_tamper rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL tested source mismatch: pipe.blood
+
+== contradictory_provenance_claim rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL contradictory provenance claim in provenance/failed-evidence/README.md
+
+== uid_scope_leak_repro_result rc=1 ==
+repro-check: FAIL
+PASS contradictory_provenance_claims_absent
+PASS evidence_file_hashes_pinned
+PASS candidate_exact_tested_sources
+PASS stage_hash_and_scope_metadata_parity
+PASS precheck_exact_sources_toolchain_elf_pin
+PASS vm_identities_exact_16_order_and_summaries
+PASS repro_log_markers_summaries_binary_and_identities
+PASS original_log_markers_summaries_binary_no_mix
+PASS normalized_comparison_hashes_and_runner_separation
+PASS repro_result_cleanup_and_post_run_checks
+PASS repro_result_uid_scope_sanitized
+FAIL repro result hash mismatch: evidence/independent-repro/repro_result.json
+FAIL uid scope leak: repro_result.json cleanup.scope not sanitized
+FAIL uid scope leak: numeric scope UID in repro_result.json

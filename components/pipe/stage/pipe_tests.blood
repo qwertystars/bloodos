@@ -1,0 +1,638 @@
+/// Deterministic native Blood regressions for the bounded byte pipe over
+/// published IPC concepts. Model tests only; not kernel enforcement, syscall
+/// ABI, signal delivery, blocking, or booted-OS evidence.
+namespace pipe.tests;
+
+test "pipe creation grants explicit endpoint authority and attenuates handles" {
+    let alice = ipc.TaskId.from_raw(11u64)
+    let bob = ipc.TaskId.from_raw(22u64)
+    let carol = ipc.TaskId.from_raw(33u64)
+    let dave = ipc.TaskId.from_raw(44u64)
+    let created = pipe.Pipe.new(alice, 16u64)?
+    let root = created.handle
+    let p = created.pipe
+    assert p.audit().count == 0u64 && p.audit().is_clean()
+    assert p.handle_count() == 1u64
+    assert p.live_read_handles() == 1u64 && p.live_write_handles() == 1u64
+    let st = p.status()
+    assert st.capacity == 16u64 && st.buffered == 0u64
+    assert st.live_handles == 1u64 && st.live_read_handles == 1u64 && st.live_write_handles == 1u64
+    assert !st.read_closed && !st.write_closed && !st.closed
+
+    let read_b = p.grant(alice, root, bob, ipc.Rights.receive_only())?
+    let write_c = p.grant(alice, root, carol, ipc.Rights.send_only())?
+    let manage_d = p.grant(alice, root, dave, ipc.Rights { manage: true })?
+    assert p.handle_count() == 4u64
+    assert p.live_read_handles() == 2u64 && p.live_write_handles() == 2u64
+
+    let one: [u8; 1] = b"x"
+    assert (try p.write(bob, write_c, one)) is .Err(pipe.PipeError.WrongHolder)
+    assert (try p.write(bob, read_b, one)) is .Err(pipe.PipeError.RightMissing)
+    let out: [u8; 1] = [0u8; 1]
+    assert (try p.read(carol, write_c, mut out)) is .Err(pipe.PipeError.RightMissing)
+
+    let forged = ipc.HandleId.from_parts(99u64, 1u64)
+    assert (try p.write(ipc.TaskId.from_raw(0u64), forged, one)) is .Err(pipe.PipeError.InvalidActor)
+    assert (try p.write(alice, forged, one)) is .Err(pipe.PipeError.StaleHandle)
+    assert (try p.write(alice, ipc.HandleId.from_parts(1u64, 99u64), one)) is .Err(pipe.PipeError.StaleHandle)
+
+    assert (try p.grant(alice, root, bob, ipc.Rights.none())) is .Err(pipe.PipeError.InvalidRights)
+    assert (try p.grant(dave, manage_d, dave, ipc.Rights.send_only())) is .Err(pipe.PipeError.RightsEscalation)
+    assert (try p.grant(bob, read_b, bob, ipc.Rights.send_only())) is .Err(pipe.PipeError.RightMissing)
+
+    let parent = p.grant(alice, root, bob, ipc.Rights { send: true, manage: true })?
+    let child = p.grant(bob, parent, carol, ipc.Rights.send_only())?
+    assert p.revoke(bob, parent)? == 2u64
+    assert (try p.write(bob, parent, one)) is .Err(pipe.PipeError.RevokedHandle)
+    assert (try p.write(carol, child, one)) is .Err(pipe.PipeError.RevokedHandle)
+
+    let parent2 = p.grant(alice, root, bob, ipc.Rights { send: true, manage: true })?
+    let child2 = p.grant(bob, parent2, carol, ipc.Rights.send_only())?
+    p.close(bob, parent2)?
+    assert (try p.write(bob, parent2, one)) is .Err(pipe.PipeError.RevokedHandle)
+    assert p.write(carol, child2, one)? == 1u64
+
+    p.close(carol, child2)?
+    p.close(carol, write_c)?
+    p.close(bob, read_b)?
+    p.close(dave, manage_d)?
+    p.close(alice, root)?
+    assert p.closed() && p.handle_count() == 0u64
+    assert p.audit().count == 0u64
+}
+
+test "pipe preserves FIFO byte stream across partial reads and zero-length operations" {
+    let alice = ipc.TaskId.from_raw(1u64)
+    let created = pipe.Pipe.new(alice, 32u64)?
+    let root = created.handle
+    let p = created.pipe
+    let msg: [u8; 11] = b"hello world"
+    assert p.write(alice, root, msg)? == 11u64
+    let out5: [u8; 5] = [0u8; 5]
+    assert p.read(alice, root, mut out5)? == 5u64
+    assert out5[0] == 104u8 && out5[4] == 111u8
+    let out100: [u8; 100] = [0u8; 100]
+    assert p.read(alice, root, mut out100)? == 6u64
+    assert out100[0] == 32u8 && out100[5] == 100u8
+    let out1: [u8; 1] = [0u8; 1]
+    assert (try p.read(alice, root, mut out1)) is .Err(pipe.PipeError.WouldBlock)
+    let empty: [u8; 0] = []
+    assert p.write(alice, root, empty)? == 0u64
+    let empty_out: [u8; 0] = []
+    assert p.read(alice, root, mut empty_out)? == 0u64
+    let abc: [u8; 3] = b"abc"
+    assert p.write(alice, root, abc)? == 3u64
+    let out2: [u8; 2] = [0u8; 2]
+    assert p.read(alice, root, mut out2)? == 2u64
+    assert out2[0] == 97u8 && out2[1] == 98u8
+    let out2b: [u8; 2] = [0u8; 2]
+    assert p.read(alice, root, mut out2b)? == 1u64
+    assert out2b[0] == 99u8
+    assert (try p.read(alice, root, mut out1)) is .Err(pipe.PipeError.WouldBlock)
+    p.close(alice, root)?
+    assert p.closed() && p.audit().count == 0u64
+}
+
+test "atomic small writes fail without mutation under backpressure" {
+    let alice = ipc.TaskId.from_raw(1u64)
+    let created = pipe.Pipe.new(alice, 8u64)?
+    let root = created.handle
+    let p = created.pipe
+    let first: [u8; 5] = b"12345"
+    assert p.write(alice, root, first)? == 5u64
+    let too_big: [u8; 4] = b"6789"
+    assert (try p.write(alice, root, too_big)) is .Err(pipe.PipeError.Backpressure)
+    assert p.buffered() == 5u64
+    let fits: [u8; 3] = b"678"
+    assert p.write(alice, root, fits)? == 3u64
+    assert p.buffered() == 8u64
+    let one: [u8; 1] = b"x"
+    assert (try p.write(alice, root, one)) is .Err(pipe.PipeError.Backpressure)
+    assert p.buffered() == 8u64
+    let out3: [u8; 3] = [0u8; 3]
+    assert p.read(alice, root, mut out3)? == 3u64
+    assert out3[0] == 49u8 && out3[2] == 51u8
+    let big: [u8; 600] = [90u8; 600]
+    assert p.write(alice, root, big)? == 3u64
+    assert p.buffered() == 8u64
+    let out8: [u8; 8] = [0u8; 8]
+    assert p.read(alice, root, mut out8)? == 8u64
+    assert out8[0] == 52u8 && out8[4] == 56u8 && out8[5] == 90u8 && out8[7] == 90u8
+    p.close(alice, root)?
+    assert p.audit().count == 0u64
+}
+
+test "closing the last write handle drains buffered bytes then reports EOF" {
+    let alice = ipc.TaskId.from_raw(1u64)
+    let opened = pipe.Pipe.open(alice, 16u64)?
+    let read_h = opened.read_handle
+    let write_h = opened.write_handle
+    let p = opened.pipe
+    let msg: [u8; 8] = b"drain me"
+    assert p.write(alice, write_h, msg)? == 8u64
+    p.close(alice, write_h)?
+    assert p.write_closed() && !p.read_closed() && !p.closed()
+    assert p.buffered() == 8u64
+    let out4: [u8; 4] = [0u8; 4]
+    assert p.read(alice, read_h, mut out4)? == 4u64
+    assert out4[0] == 100u8 && out4[3] == 105u8
+    let out100: [u8; 100] = [0u8; 100]
+    assert p.read(alice, read_h, mut out100)? == 4u64
+    assert out100[0] == 110u8 && out100[3] == 101u8
+    let out1: [u8; 1] = [0u8; 1]
+    assert p.read(alice, read_h, mut out1)? == 0u64
+    let one: [u8; 1] = b"x"
+    assert (try p.write(alice, write_h, one)) is .Err(pipe.PipeError.RevokedHandle)
+    p.close(alice, read_h)?
+    assert p.closed() && p.buffered() == 0u64 && p.audit().count == 0u64
+}
+
+test "closing the last read handle makes writes fail with broken pipe" {
+    let alice = ipc.TaskId.from_raw(1u64)
+    let opened = pipe.Pipe.open(alice, 16u64)?
+    let read_h = opened.read_handle
+    let write_h = opened.write_handle
+    let p = opened.pipe
+    let msg: [u8; 3] = b"abc"
+    assert p.write(alice, write_h, msg)? == 3u64
+    p.close(alice, read_h)?
+    assert p.read_closed() && !p.write_closed() && !p.closed()
+    assert p.buffered() == 3u64
+    let one: [u8; 1] = b"x"
+    assert (try p.write(alice, write_h, one)) is .Err(pipe.PipeError.BrokenPipe)
+    assert p.buffered() == 3u64
+    let out: [u8; 1] = [0u8; 1]
+    assert (try p.read(alice, read_h, mut out)) is .Err(pipe.PipeError.RevokedHandle)
+    p.close(alice, write_h)?
+    assert p.closed() && p.buffered() == 0u64 && p.audit().count == 0u64
+}
+
+test "multiple read and write handles keep ends open until the last closes" {
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let carol = ipc.TaskId.from_raw(3u64)
+    let dave = ipc.TaskId.from_raw(4u64)
+    let erin = ipc.TaskId.from_raw(5u64)
+    let created = pipe.Pipe.new(alice, 16u64)?
+    let root = created.handle
+    let p = created.pipe
+    let read_b = p.grant(alice, root, bob, ipc.Rights.receive_only())?
+    let read_c = p.grant(alice, root, carol, ipc.Rights.receive_only())?
+    let write_d = p.grant(alice, root, dave, ipc.Rights.send_only())?
+    let write_e = p.grant(alice, root, erin, ipc.Rights.send_only())?
+    p.close(alice, root)?
+    assert p.live_read_handles() == 2u64 && p.live_write_handles() == 2u64
+    let hello: [u8; 5] = b"hello"
+    assert p.write(dave, write_d, hello)? == 5u64
+    p.close(bob, read_b)?
+    assert !p.read_closed() && p.live_read_handles() == 1u64
+    let bang: [u8; 1] = b"!"
+    assert p.write(dave, write_d, bang)? == 1u64
+    p.close(dave, write_d)?
+    assert !p.write_closed() && p.live_write_handles() == 1u64
+    let out3: [u8; 3] = [0u8; 3]
+    assert p.read(carol, read_c, mut out3)? == 3u64
+    assert out3[0] == 104u8 && out3[2] == 108u8
+    p.close(erin, write_e)?
+    assert p.write_closed() && !p.read_closed()
+    let out100: [u8; 100] = [0u8; 100]
+    assert p.read(carol, read_c, mut out100)? == 3u64
+    assert out100[0] == 108u8 && out100[2] == 33u8
+    let out1: [u8; 1] = [0u8; 1]
+    assert p.read(carol, read_c, mut out1)? == 0u64
+    p.close(carol, read_c)?
+    assert p.closed() && p.buffered() == 0u64 && p.audit().count == 0u64
+}
+
+test "pipe operations preserve deterministic earliest failure ordering" {
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let carol = ipc.TaskId.from_raw(3u64)
+    let dave = ipc.TaskId.from_raw(4u64)
+    let created = pipe.Pipe.new(alice, 4u64)?
+    let root = created.handle
+    let p = created.pipe
+    let read_b = p.grant(alice, root, bob, ipc.Rights.receive_only())?
+    let write_c = p.grant(alice, root, carol, ipc.Rights.send_only())?
+    let manage_d = p.grant(alice, root, dave, ipc.Rights { manage: true })?
+    let one: [u8; 1] = b"x"
+    let forged = ipc.HandleId.from_parts(99u64, 1u64)
+
+    assert (try p.write(ipc.TaskId.from_raw(0u64), forged, one)) is .Err(pipe.PipeError.InvalidActor)
+    assert (try p.write(bob, forged, one)) is .Err(pipe.PipeError.StaleHandle)
+    assert (try p.write(bob, write_c, one)) is .Err(pipe.PipeError.WrongHolder)
+
+    let fill: [u8; 4] = b"abcd"
+    assert p.write(carol, write_c, fill)? == 4u64
+    p.close(bob, read_b)?
+    p.close(alice, root)?
+    assert p.read_closed() && !p.write_closed()
+    assert (try p.write(dave, manage_d, one)) is .Err(pipe.PipeError.RightMissing)
+    assert p.buffered() == 4u64
+    assert (try p.write(carol, write_c, one)) is .Err(pipe.PipeError.BrokenPipe)
+
+    assert (try p.close(bob, write_c)) is .Err(pipe.PipeError.WrongHolder)
+    assert (try p.close(ipc.TaskId.from_raw(0u64), write_c)) is .Err(pipe.PipeError.InvalidActor)
+    assert (try p.revoke(bob, write_c)) is .Err(pipe.PipeError.NotAuthorized)
+
+    assert (try p.grant(ipc.TaskId.from_raw(0u64), forged, bob, ipc.Rights.send_only())) is .Err(pipe.PipeError.InvalidActor)
+    assert (try p.grant(alice, forged, bob, ipc.Rights.send_only())) is .Err(pipe.PipeError.StaleHandle)
+    assert (try p.grant(dave, manage_d, dave, ipc.Rights.receive_only())) is .Err(pipe.PipeError.RightsEscalation)
+    let manage_child = p.grant(dave, manage_d, dave, ipc.Rights { manage: true })?
+
+    let opened = pipe.Pipe.open(alice, 4u64)?
+    let read_h = opened.read_handle
+    let write_h = opened.write_handle
+    let p2 = opened.pipe
+    let out: [u8; 1] = [0u8; 1]
+    assert (try p2.read(alice, read_h, mut out)) is .Err(pipe.PipeError.WouldBlock)
+    p2.close(alice, write_h)?
+    assert p2.read(alice, read_h, mut out)? == 0u64
+    p2.close(alice, read_h)?
+    assert p2.audit().count == 0u64
+
+    p.close(dave, manage_child)?
+    p.close(dave, manage_d)?
+    p.close(carol, write_c)?
+    assert p.closed() && p.audit().count == 0u64
+}
+
+test "revocation cascades and handle slot reuse advances generation" {
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let carol = ipc.TaskId.from_raw(3u64)
+    let dave = ipc.TaskId.from_raw(4u64)
+    let created = pipe.Pipe.new(alice, 16u64)?
+    let root = created.handle
+    let p = created.pipe
+    let parent = p.grant(alice, root, bob, ipc.Rights { send: true, manage: true })?
+    let child = p.grant(bob, parent, carol, ipc.Rights { send: true, manage: true })?
+    let grand = p.grant(carol, child, dave, ipc.Rights.send_only())?
+    assert p.revoke(bob, parent)? == 3u64
+    let one: [u8; 1] = b"x"
+    assert (try p.write(bob, parent, one)) is .Err(pipe.PipeError.RevokedHandle)
+    assert (try p.write(carol, child, one)) is .Err(pipe.PipeError.RevokedHandle)
+    assert (try p.write(dave, grand, one)) is .Err(pipe.PipeError.RevokedHandle)
+    let reused = p.grant(alice, root, bob, ipc.Rights.send_only())?
+    assert reused.id() == parent.id()
+    assert reused.generation() == parent.generation() + 1u64
+    assert (try p.write(bob, parent, one)) is .Err(pipe.PipeError.StaleHandle)
+    assert p.write(bob, reused, one)? == 1u64
+    let parent3 = p.grant(alice, root, bob, ipc.Rights { send: true, manage: true })?
+    let child3 = p.grant(bob, parent3, carol, ipc.Rights.send_only())?
+    assert p.revoke(alice, child3)? == 1u64
+    assert (try p.write(carol, child3, one)) is .Err(pipe.PipeError.RevokedHandle)
+    assert p.revoke(bob, parent3)? == 1u64
+    p.close(bob, reused)?
+    p.close(alice, root)?
+    assert p.closed() && p.audit().count == 0u64
+
+    let created2 = pipe.Pipe.new(alice, 8u64)?
+    let root2 = created2.handle
+    let p2 = created2.pipe
+    let first = p2.grant(alice, root2, bob, ipc.Rights.send_only())?
+    let i = 2u64
+    while i < pipe.MAX_HANDLES {
+        let _ = p2.grant(alice, root2, bob, ipc.Rights.send_only())?
+        i = i + 1u64
+    }
+    assert p2.handle_count() == pipe.MAX_HANDLES
+    assert (try p2.grant(alice, root2, bob, ipc.Rights.send_only())) is .Err(pipe.PipeError.HandleLimit)
+    p2.close(bob, first)?
+    let reused2 = p2.grant(alice, root2, bob, ipc.Rights.send_only())?
+    assert reused2.id() == first.id()
+    assert reused2.generation() == first.generation() + 1u64
+    assert p2.revoke(alice, root2)? == pipe.MAX_HANDLES
+    assert p2.closed() && p2.handle_count() == 0u64 && p2.audit().count == 0u64
+}
+
+test "pipe init reuse invalidates old handles and open returns separate ends" {
+    let alice = ipc.TaskId.from_raw(1u64)
+    let opened = pipe.Pipe.open(alice, 16u64)?
+    let read_h = opened.read_handle
+    let write_h = opened.write_handle
+    let p = opened.pipe
+    assert p.handle_count() == 2u64
+    assert p.live_read_handles() == 1u64 && p.live_write_handles() == 1u64
+    assert p.audit().count == 0u64
+    let msg: [u8; 4] = b"open"
+    assert p.write(alice, write_h, msg)? == 4u64
+    let out4: [u8; 4] = [0u8; 4]
+    assert p.read(alice, read_h, mut out4)? == 4u64
+    assert out4[0] == 111u8 && out4[3] == 110u8
+    let out1: [u8; 1] = [0u8; 1]
+    assert (try p.read(alice, read_h, mut out1)) is .Err(pipe.PipeError.WouldBlock)
+    p.close(alice, write_h)?
+    assert p.read(alice, read_h, mut out1)? == 0u64
+    p.close(alice, read_h)?
+    assert p.closed() && p.handle_count() == 0u64 && p.audit().count == 0u64
+    let old_ep = p.endpoint()
+    let root2 = p.init(alice, 8u64)?
+    assert p.endpoint().generation() == old_ep.generation() + 1u64
+    assert p.capacity() == 8u64 && p.buffered() == 0u64
+    assert p.handle_count() == 1u64 && p.audit().count == 0u64
+    assert (try p.write(alice, read_h, msg)) is .Err(pipe.PipeError.StaleHandle)
+    assert (try p.write(alice, write_h, msg)) is .Err(pipe.PipeError.StaleHandle)
+    assert p.write(alice, root2, msg)? == 4u64
+    let out4b: [u8; 4] = [0u8; 4]
+    assert p.read(alice, root2, mut out4b)? == 4u64
+    assert out4b[0] == 111u8 && out4b[3] == 110u8
+    assert (try p.init(alice, 8u64)) is .Err(pipe.PipeError.Busy)
+    p.close(alice, root2)?
+    assert p.closed() && p.audit().count == 0u64
+}
+
+test "close preserves transitive lineage for live Manage ancestor revocation" {
+    let root_task = ipc.TaskId.from_raw(1u64)
+    let alice = ipc.TaskId.from_raw(2u64)
+    let bob = ipc.TaskId.from_raw(3u64)
+    let carol = ipc.TaskId.from_raw(4u64)
+    let created = pipe.Pipe.new(root_task, 16u64)?
+    let root = created.handle
+    let p = created.pipe
+
+    // Rights-corrected pipe-close-lineage fixture: parent Manage+Receive so
+    // child Receive-only is an attenuated subset; fixture-only Manage cannot
+    // grant Receive under the actual IPC attenuation contract.
+    let a = p.grant(root_task, root, alice, ipc.Rights { receive: true, manage: true })?
+    let b = p.grant(alice, a, bob, ipc.Rights.receive_only())?
+    p.close(alice, a)?
+    assert p.handle_count() == 2u64
+    assert p.audit().count == 0u64
+    assert p.revoke(root_task, b)? == 1u64
+    let out: [u8; 1] = [0u8; 1]
+    assert (try p.read(bob, b, mut out)) is .Err(pipe.PipeError.RevokedHandle)
+
+    let d = p.grant(root_task, root, alice, ipc.Rights { receive: true, manage: true })?
+    let e = p.grant(alice, d, bob, ipc.Rights { receive: true, manage: true })?
+    let f = p.grant(bob, e, carol, ipc.Rights.receive_only())?
+    p.close(alice, d)?
+    assert p.audit().count == 0u64
+    let one: [u8; 1] = b"z"
+    assert p.write(root_task, root, one)? == 1u64
+    let out1: [u8; 1] = [0u8; 1]
+    assert p.read(carol, f, mut out1)? == 1u64
+    assert out1[0] == 122u8
+    assert p.revoke(root_task, e)? == 2u64
+    assert (try p.read(bob, e, mut out)) is .Err(pipe.PipeError.RevokedHandle)
+    assert (try p.read(carol, f, mut out)) is .Err(pipe.PipeError.RevokedHandle)
+    p.close(root_task, root)?
+    assert p.closed() && p.handle_count() == 0u64 && p.audit().count == 0u64
+}
+
+test "closed lineage tombstones exhaust and reclaim slots without stale reuse" {
+    let root_task = ipc.TaskId.from_raw(1u64)
+    let alice = ipc.TaskId.from_raw(2u64)
+    let bob = ipc.TaskId.from_raw(3u64)
+    let created = pipe.Pipe.new(root_task, 16u64)?
+    let root = created.handle
+    let p = created.pipe
+    let parent = p.grant(root_task, root, alice, ipc.Rights { receive: true, manage: true })?
+    let child = p.grant(alice, parent, bob, ipc.Rights.receive_only())?
+    p.close(alice, parent)?
+    assert p.handle_count() == 2u64 && p.audit().count == 0u64
+    let i = 2u64
+    while i < pipe.MAX_HANDLES - 1u64 {
+        let _ = p.grant(root_task, root, alice, ipc.Rights.send_only())?
+        i = i + 1u64
+    }
+    assert p.handle_count() == pipe.MAX_HANDLES - 1u64
+    assert (try p.grant(root_task, root, alice, ipc.Rights.send_only())) is .Err(pipe.PipeError.HandleLimit)
+    p.close(bob, child)?
+    assert p.handle_count() == pipe.MAX_HANDLES - 2u64
+    let reused = p.grant(root_task, root, alice, ipc.Rights.send_only())?
+    assert reused.id() == parent.id()
+    assert reused.generation() == parent.generation() + 1u64
+    assert (try p.write(alice, parent, b"x")) is .Err(pipe.PipeError.StaleHandle)
+    let one: [u8; 1] = b"x"
+    assert p.write(alice, reused, one)? == 1u64
+    assert (try p.read(bob, child, mut one)) is .Err(pipe.PipeError.RevokedHandle)
+    assert p.revoke(root_task, root)? == pipe.MAX_HANDLES - 1u64
+    assert p.closed() && p.handle_count() == 0u64 && p.audit().count == 0u64
+}
+
+test "deep and branching closed tombstones reclaim deterministically" {
+    let root_task = ipc.TaskId.from_raw(1u64)
+    let alice = ipc.TaskId.from_raw(2u64)
+    let bob = ipc.TaskId.from_raw(3u64)
+    let carol = ipc.TaskId.from_raw(4u64)
+    let dave = ipc.TaskId.from_raw(5u64)
+    let erin = ipc.TaskId.from_raw(6u64)
+    let created = pipe.Pipe.new(root_task, 16u64)?
+    let root = created.handle
+    let p = created.pipe
+    let chain: [ipc.HandleId; 15] = [root; 15]
+    let parent = root
+    let parent_holder = root_task
+    let next_holder = 2u64
+    let depth = 0u64
+    while depth < 15u64 {
+        let holder = ipc.TaskId.from_raw(next_holder)
+        let h = p.grant(parent_holder, parent, holder, ipc.Rights.all())?
+        chain[depth] = h
+        parent = h
+        parent_holder = holder
+        next_holder = next_holder + 1u64
+        depth = depth + 1u64
+    }
+    assert p.handle_count() == 16u64 && p.audit().count == 0u64
+    let close_i = 0u64
+    while close_i < 14u64 {
+        let holder = ipc.TaskId.from_raw(close_i + 2u64)
+        p.close(holder, chain[close_i])?
+        close_i = close_i + 1u64
+    }
+    assert p.handle_count() == 2u64 && p.audit().count == 0u64
+    assert (try p.grant(root_task, root, alice, ipc.Rights.send_only())) is .Err(pipe.PipeError.HandleLimit)
+    p.close(ipc.TaskId.from_raw(16u64), chain[14])?
+    assert p.handle_count() == 1u64 && p.audit().count == 0u64
+    let r1 = p.grant(root_task, root, alice, ipc.Rights.send_only())?
+    let r2 = p.grant(root_task, root, alice, ipc.Rights.send_only())?
+    assert r1.id() == chain[0].id() && r1.generation() == chain[0].generation() + 1u64
+    assert r2.id() == chain[1].id() && r2.generation() == chain[1].generation() + 1u64
+    let one: [u8; 1] = b"x"
+    assert (try p.write(alice, chain[0], one)) is .Err(pipe.PipeError.StaleHandle)
+    assert p.write(alice, r1, one)? == 1u64
+    assert p.revoke(root_task, root)? == 3u64
+    assert p.closed() && p.handle_count() == 0u64 && p.audit().count == 0u64
+
+    let created2 = pipe.Pipe.new(root_task, 16u64)?
+    let root2 = created2.handle
+    let p2 = created2.pipe
+    let a = p2.grant(root_task, root2, alice, ipc.Rights { send: true, receive: true, manage: true })?
+    let b = p2.grant(alice, a, bob, ipc.Rights { send: true, receive: true, manage: true })?
+    let c = p2.grant(alice, a, carol, ipc.Rights.send_only())?
+    let d = p2.grant(bob, b, dave, ipc.Rights.send_only())?
+    p2.close(alice, a)?
+    p2.close(bob, b)?
+    assert p2.handle_count() == 3u64 && p2.audit().count == 0u64
+    let fill_i = 0u64
+    while fill_i < 11u64 {
+        let _ = p2.grant(root_task, root2, erin, ipc.Rights.send_only())?
+        fill_i = fill_i + 1u64
+    }
+    assert (try p2.grant(root_task, root2, erin, ipc.Rights.send_only())) is .Err(pipe.PipeError.HandleLimit)
+    assert (try p2.revoke(root_task, b)) is .Err(pipe.PipeError.RevokedHandle)
+    p2.close(dave, d)?
+    let rb = p2.grant(root_task, root2, erin, ipc.Rights.send_only())?
+    assert rb.id() == b.id() && rb.generation() == b.generation() + 1u64
+    let rd = p2.grant(root_task, root2, erin, ipc.Rights.send_only())?
+    assert rd.id() == d.id() && rd.generation() == d.generation() + 1u64
+    assert (try p2.grant(root_task, root2, erin, ipc.Rights.send_only())) is .Err(pipe.PipeError.HandleLimit)
+    p2.close(carol, c)?
+    let ra = p2.grant(root_task, root2, erin, ipc.Rights.send_only())?
+    assert ra.id() == a.id() && ra.generation() == a.generation() + 1u64
+    assert (try p2.write(alice, a, one)) is .Err(pipe.PipeError.StaleHandle)
+    assert (try p2.write(bob, b, one)) is .Err(pipe.PipeError.StaleHandle)
+    assert p2.revoke(root_task, root2)? == 15u64
+    assert p2.closed() && p2.handle_count() == 0u64 && p2.audit().count == 0u64
+}
+
+test "nested closed ancestors preserve lineage and revocation authority" {
+    let root_task = ipc.TaskId.from_raw(1u64)
+    let alice = ipc.TaskId.from_raw(2u64)
+    let bob = ipc.TaskId.from_raw(3u64)
+    let carol = ipc.TaskId.from_raw(4u64)
+    let created = pipe.Pipe.new(root_task, 16u64)?
+    let root = created.handle
+    let p = created.pipe
+    let a = p.grant(root_task, root, alice, ipc.Rights { receive: true, manage: true })?
+    let b = p.grant(alice, a, bob, ipc.Rights { receive: true, manage: true })?
+    let c = p.grant(bob, b, carol, ipc.Rights.receive_only())?
+    p.close(alice, a)?
+    p.close(bob, b)?
+    assert p.handle_count() == 2u64 && p.audit().count == 0u64
+    assert (try p.revoke(alice, c)) is .Err(pipe.PipeError.NotAuthorized)
+    assert (try p.revoke(root_task, b)) is .Err(pipe.PipeError.RevokedHandle)
+    let one: [u8; 1] = b"q"
+    assert p.write(root_task, root, one)? == 1u64
+    let out: [u8; 1] = [0u8; 1]
+    assert p.read(carol, c, mut out)? == 1u64 && out[0] == 113u8
+    assert p.revoke(root_task, c)? == 1u64
+    assert (try p.read(carol, c, mut out)) is .Err(pipe.PipeError.RevokedHandle)
+    p.close(root_task, root)?
+    assert p.closed() && p.handle_count() == 0u64 && p.audit().count == 0u64
+}
+
+test "send-only close lineage survives and ancestor revokes it" {
+    let root_task = ipc.TaskId.from_raw(1u64)
+    let alice = ipc.TaskId.from_raw(2u64)
+    let bob = ipc.TaskId.from_raw(3u64)
+    let created = pipe.Pipe.new(root_task, 16u64)?
+    let root = created.handle
+    let p = created.pipe
+    let a = p.grant(root_task, root, alice, ipc.Rights { send: true, manage: true })?
+    let b = p.grant(alice, a, bob, ipc.Rights.send_only())?
+    p.close(alice, a)?
+    assert p.handle_count() == 2u64 && p.audit().count == 0u64
+    let one: [u8; 1] = b"x"
+    assert p.write(bob, b, one)? == 1u64
+    assert p.revoke(root_task, b)? == 1u64
+    assert (try p.write(bob, b, one)) is .Err(pipe.PipeError.RevokedHandle)
+    let out: [u8; 1] = [0u8; 1]
+    assert p.read(root_task, root, mut out)? == 1u64 && out[0] == 120u8
+    p.close(root_task, root)?
+    assert p.closed() && p.handle_count() == 0u64 && p.audit().count == 0u64
+}
+
+test "zero-length broken-pipe write follows authority and ordering rules" {
+    let root_task = ipc.TaskId.from_raw(1u64)
+    let alice = ipc.TaskId.from_raw(2u64)
+    let bob = ipc.TaskId.from_raw(3u64)
+    let carol = ipc.TaskId.from_raw(4u64)
+    let opened = pipe.Pipe.open(root_task, 16u64)?
+    let rh = opened.read_handle
+    let wh = opened.write_handle
+    let p = opened.pipe
+    let abc: [u8; 3] = b"abc"
+    assert p.write(root_task, wh, abc)? == 3u64
+    p.close(root_task, rh)?
+    assert p.read_closed() && !p.write_closed() && p.buffered() == 3u64
+    let empty: [u8; 0] = []
+    assert p.write(root_task, wh, empty)? == 0u64
+    assert p.buffered() == 3u64
+    assert (try p.write(ipc.TaskId.from_raw(0u64), wh, empty)) is .Err(pipe.PipeError.InvalidActor)
+    assert (try p.write(alice, wh, empty)) is .Err(pipe.PipeError.WrongHolder)
+    assert (try p.write(root_task, rh, empty)) is .Err(pipe.PipeError.RevokedHandle)
+    let one: [u8; 1] = b"x"
+    assert (try p.write(root_task, wh, one)) is .Err(pipe.PipeError.BrokenPipe)
+    assert p.buffered() == 3u64
+    p.close(root_task, wh)?
+    assert p.closed() && p.buffered() == 0u64 && p.audit().count == 0u64
+
+    let created2 = pipe.Pipe.new(root_task, 16u64)?
+    let root2 = created2.handle
+    let p2 = created2.pipe
+    let r2 = p2.grant(root_task, root2, alice, ipc.Rights.receive_only())?
+    let w2 = p2.grant(root_task, root2, bob, ipc.Rights.send_only())?
+    let m2 = p2.grant(root_task, root2, carol, ipc.Rights { manage: true })?
+    p2.close(root_task, root2)?
+    p2.close(alice, r2)?
+    p2.close(bob, w2)?
+    assert p2.closed() && p2.handle_count() == 1u64 && p2.audit().count == 0u64
+    assert (try p2.write(carol, m2, empty)) is .Err(pipe.PipeError.Closed)
+    assert (try p2.write(carol, m2, one)) is .Err(pipe.PipeError.Closed)
+    assert (try p2.write(ipc.TaskId.from_raw(0u64), m2, empty)) is .Err(pipe.PipeError.InvalidActor)
+    p2.close(carol, m2)?
+    assert p2.handle_count() == 0u64 && p2.audit().count == 0u64
+}
+
+test "feasible generation boundaries stay monotonic and fail stale" {
+    let root_task = ipc.TaskId.from_raw(1u64)
+    let alice = ipc.TaskId.from_raw(2u64)
+    let created = pipe.Pipe.new(root_task, 64u64)?
+    let root = created.handle
+    let p = created.pipe
+    assert p.endpoint().generation() == 1u64
+    assert root.id() == 1u64 && root.generation() == 1u64
+    let prev = root
+    let one: [u8; 1] = b"g"
+    let i = 0u64
+    while i < 32u64 {
+        let child = p.grant(root_task, root, alice, ipc.Rights.send_only())?
+        assert child.id() == 2u64
+        assert child.generation() == i + 1u64
+        if i > 0u64 {
+            assert (try p.write(alice, prev, one)) is .Err(pipe.PipeError.StaleHandle)
+        }
+        assert p.write(alice, child, one)? == 1u64
+        p.close(alice, child)?
+        prev = child
+        i = i + 1u64
+    }
+    assert p.handle_count() == 1u64 && p.audit().count == 0u64
+    let prev_root = root
+    p.close(root_task, root)?
+    assert p.closed() && p.handle_count() == 0u64
+    let j = 0u64
+    while j < 16u64 {
+        let next_root = p.init(root_task, 16u64)?
+        assert p.endpoint().generation() == j + 2u64
+        assert next_root.id() == 1u64 && next_root.generation() == j + 2u64
+        assert (try p.write(root_task, prev_root, one)) is .Err(pipe.PipeError.StaleHandle)
+        prev_root = next_root
+        p.close(root_task, next_root)?
+        j = j + 1u64
+    }
+    assert p.handle_count() == 0u64 && p.audit().count == 0u64
+
+    let created2 = pipe.Pipe.new(root_task, 16u64)?
+    let root2 = created2.handle
+    let p2 = created2.pipe
+    let n = 1u64
+    while n < pipe.MAX_HANDLES {
+        let h = p2.grant(root_task, root2, alice, ipc.Rights.send_only())?
+        assert h.id() == n + 1u64 && h.generation() == 1u64
+        n = n + 1u64
+    }
+    assert p2.handle_count() == pipe.MAX_HANDLES
+    assert (try p2.grant(root_task, root2, alice, ipc.Rights.send_only())) is .Err(pipe.PipeError.HandleLimit)
+    let over = ipc.HandleId.from_parts(pipe.MAX_HANDLES + 1u64, 1u64)
+    assert (try p2.write(alice, over, one)) is .Err(pipe.PipeError.StaleHandle)
+    let zero_gen = ipc.HandleId.from_parts(1u64, 0u64)
+    assert (try p2.write(root_task, zero_gen, one)) is .Err(pipe.PipeError.StaleHandle)
+    let wrong_gen = ipc.HandleId.from_parts(1u64, 2u64)
+    assert (try p2.write(root_task, wrong_gen, one)) is .Err(pipe.PipeError.StaleHandle)
+    assert p2.revoke(root_task, root2)? == pipe.MAX_HANDLES
+    assert p2.closed() && p2.handle_count() == 0u64 && p2.audit().count == 0u64
+}

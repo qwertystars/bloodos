@@ -1,0 +1,99 @@
+/// Standalone no-std smoke path for the bounded byte pipe. Exit 0 means the
+/// deterministic authority, FIFO, backpressure, close/EOF, broken-pipe, and
+/// audit checks held; detailed regressions live in `pipe_tests.blood`.
+namespace pipe.demo;
+
+priv fn need(ok: bool) -> () fails { pipe.PipeError } {
+    if !ok {
+        fail pipe.PipeError.InvalidConfig
+    }
+    ()
+}
+
+priv fn run() -> () fails { pipe.PipeError } {
+    let alice = ipc.TaskId.from_raw(1u64)
+    let bob = ipc.TaskId.from_raw(2u64)
+    let carol = ipc.TaskId.from_raw(3u64)
+
+    let created = pipe.Pipe.new(alice, 8u64)?
+    let root = created.handle
+    let p = created.pipe
+    let read_b = p.grant(alice, root, bob, ipc.Rights.receive_only())?
+    let write_c = p.grant(alice, root, carol, ipc.Rights.send_only())?
+    p.close(alice, root)?
+
+    let hello: [u8; 5] = b"hello"
+    need(p.write(carol, write_c, hello)? == 5u64)?
+    let out5: [u8; 5] = [0u8; 5]
+    need(p.read(bob, read_b, mut out5)? == 5u64)?
+    need(out5[0] == 104u8 && out5[4] == 111u8)?
+
+    let full: [u8; 8] = b"12345678"
+    need(p.write(carol, write_c, full)? == 8u64)?
+    let one: [u8; 1] = b"x"
+    match (try p.write(carol, write_c, one)) {
+        .Ok(_) => need(false)?,
+        .Err(err) => need(err is pipe.PipeError.Backpressure)?,
+    }
+    let out3: [u8; 3] = [0u8; 3]
+    need(p.read(bob, read_b, mut out3)? == 3u64)?
+    need(out3[0] == 49u8 && out3[2] == 51u8)?
+    let abc: [u8; 3] = b"abc"
+    need(p.write(carol, write_c, abc)? == 3u64)?
+    let out8: [u8; 8] = [0u8; 8]
+    need(p.read(bob, read_b, mut out8)? == 8u64)?
+    need(out8[0] == 52u8 && out8[7] == 99u8)?
+
+    p.close(carol, write_c)?
+    need(p.write_closed() && !p.read_closed())?
+    let eof: [u8; 1] = [0u8; 1]
+    need(p.read(bob, read_b, mut eof)? == 0u64)?
+    p.close(bob, read_b)?
+    need(p.closed() && p.buffered() == 0u64)?
+    need(p.audit().count == 0u64)?
+
+    let opened = pipe.Pipe.open(alice, 4u64)?
+    let read_h = opened.read_handle
+    let write_h = opened.write_handle
+    let p2 = opened.pipe
+    let xy: [u8; 2] = b"xy"
+    need(p2.write(alice, write_h, xy)? == 2u64)?
+    let out2: [u8; 2] = [0u8; 2]
+    need(p2.read(alice, read_h, mut out2)? == 2u64)?
+    need(out2[0] == 120u8 && out2[1] == 121u8)?
+    p2.close(alice, write_h)?
+    need(p2.read(alice, read_h, mut out2)? == 0u64)?
+    p2.close(alice, read_h)?
+    need(p2.audit().count == 0u64)?
+
+    let opened2 = pipe.Pipe.open(alice, 4u64)?
+    let read_h2 = opened2.read_handle
+    let write_h2 = opened2.write_handle
+    let p3 = opened2.pipe
+    p3.close(alice, read_h2)?
+    match (try p3.write(alice, write_h2, xy)) {
+        .Ok(_) => need(false)?,
+        .Err(err) => need(err is pipe.PipeError.BrokenPipe)?,
+    }
+    p3.close(alice, write_h2)?
+    need(p3.audit().count == 0u64)?
+
+    let created4 = pipe.Pipe.new(alice, 8u64)?
+    let root4 = created4.handle
+    let p4 = created4.pipe
+    let parent4 = p4.grant(alice, root4, bob, ipc.Rights { receive: true, manage: true })?
+    let child4 = p4.grant(bob, parent4, carol, ipc.Rights.receive_only())?
+    p4.close(bob, parent4)?
+    need(p4.revoke(alice, child4)? == 1u64)?
+    need((try p4.read(carol, child4, mut eof)) is .Err(pipe.PipeError.RevokedHandle))?
+    p4.close(alice, root4)?
+    need(p4.audit().count == 0u64)?
+    ()
+}
+
+pub fn main() -> u8 {
+    match (try run()) {
+        .Ok(_) => 0u8,
+        .Err(_) => 1u8,
+    }
+}

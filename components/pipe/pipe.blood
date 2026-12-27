@@ -1,0 +1,857 @@
+/// Pure bounded no-heap byte pipe over published IPC concepts.
+///
+/// The pipe is a unidirectional byte stream with a fixed ring buffer. Authority
+/// is explicit and capability-mediated using the published `components/ipc`
+/// vocabulary: an authenticated `ipc.TaskId` actor, generation-qualified
+/// `ipc.HandleId` handles, an `ipc.EndpointRef` endpoint locator, and
+/// `ipc.Rights` where `Send` is the write end, `Receive` is the read end, and
+/// `Manage` authorizes grant/revoke. There is no ambient owner or root bypass.
+///
+/// POSIX-derived semantics (see REFERENCES.md):
+/// - Writes of at most `PIPE_BUF` bytes are atomic: either all bytes are
+///   appended contiguously or the operation fails `Backpressure` with no
+///   mutation. Larger writes may be partial and return the bytes written.
+/// - A full pipe fails nonblocking writes with `Backpressure`; an empty pipe
+///   with an open write end fails nonblocking reads with `WouldBlock`.
+/// - Closing/revoking the last write handle leaves buffered bytes readable and
+///   then reports EOF (zero bytes). Closing/revoking the last read handle makes
+///   subsequent writes fail `BrokenPipe`. Closing both ends drops buffered
+///   bytes and closes the pipe.
+/// - Every failure is pre-mutation and deterministic; the earliest failing
+///   check in the documented order wins.
+///
+/// This is a bounded in-memory mechanism model, not a kernel, syscall ABI,
+/// scheduler, blocking primitive, signal implementation, or booted-OS result.
+namespace pipe;
+
+/// Fixed ring-buffer capacity bound.
+pub const MAX_PIPE_BYTES: u64 = 512u64;
+
+/// Atomic small-write bound. POSIX requires PIPE_BUF >= 512; this bounded model
+/// uses the minimum value and a matching maximum capacity.
+pub const PIPE_BUF: u64 = 512u64;
+
+/// Fixed handle-table bound.
+pub const MAX_HANDLES: u64 = 16u64;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// Typed pipe failures. Names mirror published `ipc.Failure` where the concept
+/// is shared; `BrokenPipe`, `Closed`, and `Busy` are pipe-specific.
+@derive(Eq, Show, Copy)
+pub enum PipeError {
+    InvalidConfig,
+    InvalidActor,
+    InvalidCapacity,
+    Busy,
+    HandleLimit,
+    StaleHandle,
+    RevokedHandle,
+    WrongHolder,
+    RightMissing,
+    InvalidRights,
+    RightsEscalation,
+    Backpressure,
+    WouldBlock,
+    BrokenPipe,
+    Closed,
+    GenerationExhausted,
+    NotAuthorized,
+}
+
+/// Structural audit findings. `AuditReport.count == 0` is the only healthy
+/// result.
+@derive(Eq, Show, Copy)
+pub enum PipeViolation {
+    CapacityInvalid,
+    EndpointShape,
+    BufferShape,
+    HandleLimitExceeded,
+    HandleCountMismatch,
+    HandleShape,
+    HandleLineage,
+    HandleRightsEscalation,
+    ClosedBufferNotEmpty,
+}
+
+@derive(Eq, Show, Copy)
+pub struct AuditReport {
+    pub count: u64,
+    pub first: Option<PipeViolation>,
+}
+
+pub fn AuditReport.is_clean(report: AuditReport) -> bool {
+    report.count == 0u64
+}
+
+/// Read-only pipe state snapshot.
+@derive(Eq, Show, Copy)
+pub struct PipeStatus {
+    pub capacity: u64,
+    pub buffered: u64,
+    pub read_closed: bool,
+    pub write_closed: bool,
+    pub closed: bool,
+    pub live_handles: u64,
+    pub live_read_handles: u64,
+    pub live_write_handles: u64,
+}
+
+@derive(Eq, Show, Copy)
+priv enum HandleState {
+    Free,
+    Live,
+    Revoked,
+}
+
+@derive(Eq, Show, Copy)
+priv struct HandleRecord {
+    generation: u64,
+    state: HandleState,
+    closed: bool,
+    holder: ipc.TaskId,
+    endpoint: ipc.EndpointRef,
+    rights: ipc.Rights,
+    parent: Option<ipc.HandleId>,
+}
+
+/// Fixed-storage byte pipe. Not thread-safe: the caller/kernel must serialize
+/// every operation and supply authenticated actor identities.
+pub struct Pipe {
+    priv endpoint: ipc.EndpointRef,
+    priv capacity: u64,
+    priv buffer: [u8; 512],
+    priv read_pos: u64,
+    priv write_pos: u64,
+    priv length: u64,
+    priv handles: [HandleRecord; 16],
+    priv handle_count: u64,
+}
+
+/// Result of `Pipe.new`: the pipe and the creator's root all-rights handle.
+pub struct CreatedPipe {
+    pub pipe: Pipe,
+    pub handle: ipc.HandleId,
+}
+
+/// Result of `Pipe.open`: the pipe and separate read-only/write-only handles
+/// (the POSIX `pipe()` two-end shape). No Manage handle is returned; use
+/// `Pipe.new` when delegation/revocation authority is required.
+pub struct OpenedPipe {
+    pub pipe: Pipe,
+    pub read_handle: ipc.HandleId,
+    pub write_handle: ipc.HandleId,
+}
+
+priv fn empty_handle() -> HandleRecord {
+    HandleRecord {
+        generation: 0u64,
+        state: HandleState.Free,
+        closed: false,
+        holder: ipc.TaskId.from_raw(0u64),
+        endpoint: ipc.EndpointRef.from_parts(0u64, 0u64),
+        rights: ipc.Rights.none(),
+        parent: Option.None,
+    }
+}
+
+priv fn empty_pipe() -> Pipe {
+    Pipe {
+        endpoint: ipc.EndpointRef.from_parts(1u64, 0u64),
+        capacity: 0u64,
+        buffer: [0u8; 512],
+        read_pos: 0u64,
+        write_pos: 0u64,
+        length: 0u64,
+        handles: [empty_handle(); 16],
+        handle_count: 0u64,
+    }
+}
+
+priv fn same_task(a: ipc.TaskId, b: ipc.TaskId) -> bool {
+    a.raw() == b.raw()
+}
+
+priv fn same_endpoint(a: ipc.EndpointRef, b: ipc.EndpointRef) -> bool {
+    a.id() == b.id() && a.generation() == b.generation()
+}
+
+priv fn same_handle(a: ipc.HandleId, b: ipc.HandleId) -> bool {
+    a.id() == b.id() && a.generation() == b.generation()
+}
+
+priv fn valid_capacity(capacity: u64) -> bool {
+    capacity >= 1u64 && capacity <= MAX_PIPE_BYTES
+}
+
+priv fn next_generation(current: u64) -> u64 fails { PipeError } {
+    if current == U64_MAX {
+        fail PipeError.GenerationExhausted
+    }
+    current + 1u64
+}
+
+priv fn handle_referenced_by_live(p: Pipe, slot: u64) -> bool {
+    let target = ipc.HandleId.from_parts(slot + 1u64, p.handles[slot].generation)
+    let i = 0u64
+    while i < MAX_HANDLES {
+        if p.handles[i].state is HandleState.Live {
+            let cur = ipc.HandleId.from_parts(i + 1u64, p.handles[i].generation)
+            let depth = 0u64
+            while depth <= MAX_HANDLES {
+                if same_handle(cur, target) {
+                    return true
+                }
+                let next: Option<ipc.HandleId> = match find_any_handle(p, cur) {
+                    .Some(k) => p.handles[k].parent,
+                    .None => Option.None,
+                }
+                match next {
+                    .Some(parent) => {
+                        cur = parent
+                        depth += 1u64
+                    }
+                    .None => depth = MAX_HANDLES + 1u64,
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn find_reusable_handle(p: Pipe) -> Option<u64> {
+    let i = 0u64
+    while i < MAX_HANDLES {
+        let state = p.handles[i].state
+        if state is HandleState.Free {
+            return Option.Some(i)
+        }
+        if state is HandleState.Revoked {
+            if !p.handles[i].closed || !handle_referenced_by_live(p, i) {
+                return Option.Some(i)
+            }
+        }
+        i = i + 1u64
+    }
+    Option.None
+}
+
+priv fn find_any_handle(p: Pipe, handle: ipc.HandleId) -> Option<u64> {
+    if handle.id() == 0u64 || handle.id() > MAX_HANDLES {
+        return Option.None
+    }
+    let idx = handle.id() - 1u64
+    let rec = p.handles[idx]
+    if rec.generation != handle.generation() || rec.state is HandleState.Free {
+        return Option.None
+    }
+    Option.Some(idx)
+}
+
+priv fn find_lineage_handle(p: Pipe, handle: ipc.HandleId) -> Option<u64> {
+    match find_any_handle(p, handle) {
+        .Some(idx) => {
+            let rec = p.handles[idx]
+            match rec.state {
+                .Live => Option.Some(idx),
+                .Revoked => {
+                    if rec.closed {
+                        Option.Some(idx)
+                    } else {
+                        Option.None
+                    }
+                }
+                .Free => Option.None,
+            }
+        }
+        .None => Option.None,
+    }
+}
+
+priv fn handle_index(p: Pipe, handle: ipc.HandleId) -> u64 fails { PipeError } {
+    if handle.id() == 0u64 || handle.id() > MAX_HANDLES {
+        fail PipeError.StaleHandle
+    }
+    let idx = handle.id() - 1u64
+    let rec = p.handles[idx]
+    if rec.generation != handle.generation() {
+        fail PipeError.StaleHandle
+    }
+    match rec.state {
+        .Free => fail PipeError.StaleHandle,
+        .Revoked => fail PipeError.RevokedHandle,
+        .Live => idx,
+    }
+}
+
+priv fn lineage_live(p: Pipe, handle: ipc.HandleId) -> bool {
+    let cur = handle
+    let depth = 0u64
+    while depth <= MAX_HANDLES {
+        let idx = match find_lineage_handle(p, cur) {
+            .Some(i) => i,
+            .None => return false,
+        }
+        match p.handles[idx].parent {
+            .Some(parent) => {
+                cur = parent
+                depth += 1u64
+            }
+            .None => return true,
+        }
+    }
+    false
+}
+
+priv fn count_live_read_handles(p: Pipe) -> u64 {
+    let n = 0u64
+    let i = 0u64
+    while i < MAX_HANDLES {
+        let rec = p.handles[i]
+        if rec.state is HandleState.Live && rec.rights.receive {
+            n += 1u64
+        }
+        i = i + 1u64
+    }
+    n
+}
+
+priv fn count_live_write_handles(p: Pipe) -> u64 {
+    let n = 0u64
+    let i = 0u64
+    while i < MAX_HANDLES {
+        let rec = p.handles[i]
+        if rec.state is HandleState.Live && rec.rights.send {
+            n += 1u64
+        }
+        i = i + 1u64
+    }
+    n
+}
+
+priv fn read_closed(p: Pipe) -> bool {
+    count_live_read_handles(p) == 0u64
+}
+
+priv fn write_closed(p: Pipe) -> bool {
+    count_live_write_handles(p) == 0u64
+}
+
+priv fn pipe_closed(p: Pipe) -> bool {
+    read_closed(p) && write_closed(p)
+}
+
+priv fn drop_buffer_if_closed(mut p: Pipe) {
+    if pipe_closed(p) {
+        p.length = 0u64
+        p.read_pos = 0u64
+        p.write_pos = 0u64
+    }
+    ()
+}
+
+priv fn require_handle(
+    p: Pipe,
+    actor: ipc.TaskId,
+    handle: ipc.HandleId,
+    right: ipc.Right,
+) -> u64 fails { PipeError } {
+    if actor.raw() == 0u64 {
+        fail PipeError.InvalidActor
+    }
+    let idx = handle_index(p, handle)?
+    let rec = p.handles[idx]
+    if !same_task(rec.holder, actor) {
+        fail PipeError.WrongHolder
+    }
+    if !same_endpoint(rec.endpoint, p.endpoint) {
+        fail PipeError.StaleHandle
+    }
+    if pipe_closed(p) {
+        fail PipeError.Closed
+    }
+    if !ipc.Rights.has(rec.rights, right) {
+        fail PipeError.RightMissing
+    }
+    if !lineage_live(p, handle) {
+        fail PipeError.RevokedHandle
+    }
+    idx
+}
+
+priv fn actor_has_manage_ancestor(
+    p: Pipe,
+    actor: ipc.TaskId,
+    target: ipc.HandleId,
+    endpoint: ipc.EndpointRef,
+) -> bool {
+    let ti = match find_any_handle(p, target) {
+        .Some(i) => i,
+        .None => return false,
+    }
+    let cur = p.handles[ti]
+    let depth = 0u64
+    while depth <= MAX_HANDLES {
+        match cur.parent {
+            .Some(parent) => {
+                let pi = match find_lineage_handle(p, parent) {
+                    .Some(i) => i,
+                    .None => return false,
+                }
+                let p_rec = p.handles[pi]
+                if p_rec.state is HandleState.Live
+                    && same_task(p_rec.holder, actor)
+                    && ipc.Rights.has(p_rec.rights, ipc.Right.Manage)
+                    && same_endpoint(p_rec.endpoint, endpoint) {
+                    return true
+                }
+                cur = p_rec
+                depth += 1u64
+            }
+            .None => return false,
+        }
+    }
+    false
+}
+
+priv fn is_target_or_descendant(p: Pipe, candidate_slot: u64, target: ipc.HandleId) -> bool {
+    let cur = ipc.HandleId.from_parts(candidate_slot + 1u64, p.handles[candidate_slot].generation)
+    let depth = 0u64
+    while depth <= MAX_HANDLES {
+        if same_handle(cur, target) {
+            return true
+        }
+        let idx = match find_any_handle(p, cur) {
+            .Some(i) => i,
+            .None => return false,
+        }
+        match p.handles[idx].parent {
+            .Some(parent) => {
+                cur = parent
+                depth += 1u64
+            }
+            .None => return false,
+        }
+    }
+    false
+}
+
+priv fn note_audit(mut report: AuditReport, violation: PipeViolation) {
+    if report.count == 0u64 {
+        report.first = Option.Some(violation)
+    }
+    report.count += 1u64
+    ()
+}
+
+/// Construct a fresh pipe and return the creator's root all-rights handle.
+pub fn Pipe.new(owner: ipc.TaskId, capacity: u64) -> CreatedPipe fails { PipeError } {
+    let p = empty_pipe()
+    let handle = p.init(owner, capacity)?
+    CreatedPipe { pipe: p, handle }
+}
+
+/// Construct a fresh POSIX-shaped pipe with separate read-only and write-only
+/// handles held by `owner`. The temporary root handle is closed before return.
+pub fn Pipe.open(owner: ipc.TaskId, capacity: u64) -> OpenedPipe fails { PipeError } {
+    let p = empty_pipe()
+    let root = p.init(owner, capacity)?
+    let read_handle = p.grant(owner, root, owner, ipc.Rights.receive_only())?
+    let write_handle = p.grant(owner, root, owner, ipc.Rights.send_only())?
+    p.close(owner, root)?
+    OpenedPipe { pipe: p, read_handle, write_handle }
+}
+
+/// In-place initialization/reuse for fixed storage. Refuses while any handle is
+/// live (`Busy`), increments the endpoint generation, resets the buffer, and
+/// returns a fresh root all-rights handle. Old handles fail closed.
+pub fn Pipe.init(
+    mut p: Pipe,
+    owner: ipc.TaskId,
+    capacity: u64,
+) -> ipc.HandleId fails { PipeError } {
+    if p.handle_count != 0u64 {
+        fail PipeError.Busy
+    }
+    if owner.raw() == 0u64 {
+        fail PipeError.InvalidActor
+    }
+    if !valid_capacity(capacity) {
+        fail PipeError.InvalidCapacity
+    }
+    let next_ep_gen = next_generation(p.endpoint.generation())?
+    let next_h_gen = next_generation(p.handles[0].generation)?
+    p.endpoint = ipc.EndpointRef.from_parts(1u64, next_ep_gen)
+    p.capacity = capacity
+    p.read_pos = 0u64
+    p.write_pos = 0u64
+    p.length = 0u64
+    p.handle_count = 0u64
+    let i = 0u64
+    while i < MAX_HANDLES {
+        let gen = p.handles[i].generation
+        p.handles[i] = HandleRecord {
+            generation: gen,
+            state: HandleState.Free,
+            closed: false,
+            holder: ipc.TaskId.from_raw(0u64),
+            endpoint: ipc.EndpointRef.from_parts(0u64, 0u64),
+            rights: ipc.Rights.none(),
+            parent: Option.None,
+        }
+        i = i + 1u64
+    }
+    let j = 0u64
+    while j < MAX_PIPE_BYTES {
+        p.buffer[j] = 0u8
+        j = j + 1u64
+    }
+    let handle = ipc.HandleId.from_parts(1u64, next_h_gen)
+    p.handles[0].generation = next_h_gen
+    p.handles[0].state = HandleState.Live
+    p.handles[0].closed = false
+    p.handles[0].holder = owner
+    p.handles[0].endpoint = p.endpoint
+    p.handles[0].rights = ipc.Rights.all()
+    p.handles[0].parent = Option.None
+    p.handle_count = 1u64
+    handle
+}
+
+pub fn Pipe.endpoint(p: Pipe) -> ipc.EndpointRef {
+    p.endpoint
+}
+
+pub fn Pipe.capacity(p: Pipe) -> u64 {
+    p.capacity
+}
+
+pub fn Pipe.buffered(p: Pipe) -> u64 {
+    p.length
+}
+
+pub fn Pipe.read_closed(p: Pipe) -> bool {
+    read_closed(p)
+}
+
+pub fn Pipe.write_closed(p: Pipe) -> bool {
+    write_closed(p)
+}
+
+pub fn Pipe.closed(p: Pipe) -> bool {
+    pipe_closed(p)
+}
+
+pub fn Pipe.handle_count(p: Pipe) -> u64 {
+    p.handle_count
+}
+
+pub fn Pipe.live_read_handles(p: Pipe) -> u64 {
+    count_live_read_handles(p)
+}
+
+pub fn Pipe.live_write_handles(p: Pipe) -> u64 {
+    count_live_write_handles(p)
+}
+
+pub fn Pipe.status(p: Pipe) -> PipeStatus {
+    let rc = read_closed(p)
+    let wc = write_closed(p)
+    PipeStatus {
+        capacity: p.capacity,
+        buffered: p.length,
+        read_closed: rc,
+        write_closed: wc,
+        closed: rc && wc,
+        live_handles: p.handle_count,
+        live_read_handles: count_live_read_handles(p),
+        live_write_handles: count_live_write_handles(p),
+    }
+}
+
+/// Attenuate a held live Manage handle into a new handle for `holder`. Rights
+/// must be non-empty and a subset of the parent's rights. Granting a read right
+/// after the read end closed, or a write right after the write end closed,
+/// fails `Closed` before mutation.
+pub fn Pipe.grant(
+    mut p: Pipe,
+    actor: ipc.TaskId,
+    parent: ipc.HandleId,
+    holder: ipc.TaskId,
+    rights: ipc.Rights,
+) -> ipc.HandleId fails { PipeError } {
+    if actor.raw() == 0u64 || holder.raw() == 0u64 {
+        fail PipeError.InvalidActor
+    }
+    let p_idx = require_handle(p, actor, parent, ipc.Right.Manage)?
+    let p_rec = p.handles[p_idx]
+    if ipc.Rights.is_empty(rights) {
+        fail PipeError.InvalidRights
+    }
+    if !ipc.Rights.is_subset_of(rights, p_rec.rights) {
+        fail PipeError.RightsEscalation
+    }
+    if rights.receive && read_closed(p) {
+        fail PipeError.Closed
+    }
+    if rights.send && write_closed(p) {
+        fail PipeError.Closed
+    }
+    if p.handle_count >= MAX_HANDLES {
+        fail PipeError.HandleLimit
+    }
+    let h_idx = match find_reusable_handle(p) {
+        .Some(i) => i,
+        .None => fail PipeError.HandleLimit,
+    }
+    let h_gen = next_generation(p.handles[h_idx].generation)?
+    let id = ipc.HandleId.from_parts(h_idx + 1u64, h_gen)
+    p.handles[h_idx].generation = h_gen
+    p.handles[h_idx].state = HandleState.Live
+    p.handles[h_idx].closed = false
+    p.handles[h_idx].holder = holder
+    p.handles[h_idx].endpoint = p.endpoint
+    p.handles[h_idx].rights = rights
+    p.handles[h_idx].parent = Option.Some(parent)
+    p.handle_count += 1u64
+    id
+}
+
+/// Revoke `handle` and every live descendant. The holder may always drop its
+/// own handle; otherwise the actor must hold a live Manage ancestor on the same
+/// endpoint. Returns the number of live handles newly marked revoked.
+pub fn Pipe.revoke(
+    mut p: Pipe,
+    actor: ipc.TaskId,
+    handle: ipc.HandleId,
+) -> u64 fails { PipeError } {
+    if actor.raw() == 0u64 {
+        fail PipeError.InvalidActor
+    }
+    let ti = handle_index(p, handle)?
+    let target = p.handles[ti]
+    if !same_endpoint(target.endpoint, p.endpoint) {
+        fail PipeError.StaleHandle
+    }
+    if !same_task(target.holder, actor)
+        && !actor_has_manage_ancestor(p, actor, handle, p.endpoint) {
+        fail PipeError.NotAuthorized
+    }
+    let mark = [false; 16]
+    let i = 0u64
+    while i < MAX_HANDLES {
+        let rec = p.handles[i]
+        if rec.state is HandleState.Live && is_target_or_descendant(p, i, handle) {
+            mark[i] = true
+        }
+        i = i + 1u64
+    }
+    let revoked = 0u64
+    let j = 0u64
+    while j < MAX_HANDLES {
+        if mark[j] {
+            p.handles[j].state = HandleState.Revoked
+            p.handles[j].closed = false
+            revoked += 1u64
+        }
+        j = j + 1u64
+    }
+    p.handle_count -= revoked
+    drop_buffer_if_closed(mut p)
+    revoked
+}
+
+/// Close the caller's own handle. Only the holder may close it; a Manage
+/// ancestor must use `revoke`. Live descendants remain valid and keep their
+/// generation-qualified parent lineage through this closed tombstone, so a
+/// higher live Manage ancestor can still revoke them. The tombstone occupies
+/// its slot only while a live lineage references it and is reusable with an
+/// advanced generation once no live descendant depends on it. Closing the last
+/// write handle leaves buffered bytes readable until drained; closing the last
+/// read handle makes writes fail `BrokenPipe`.
+pub fn Pipe.close(
+    mut p: Pipe,
+    actor: ipc.TaskId,
+    handle: ipc.HandleId,
+) -> () fails { PipeError } {
+    if actor.raw() == 0u64 {
+        fail PipeError.InvalidActor
+    }
+    let ti = handle_index(p, handle)?
+    let target = p.handles[ti]
+    if !same_endpoint(target.endpoint, p.endpoint) {
+        fail PipeError.StaleHandle
+    }
+    if !same_task(target.holder, actor) {
+        fail PipeError.WrongHolder
+    }
+    p.handles[ti].state = HandleState.Revoked
+    p.handles[ti].closed = true
+    p.handle_count -= 1u64
+    drop_buffer_if_closed(mut p)
+    ()
+}
+
+/// Nonblocking write. Writes of at most `PIPE_BUF` bytes are atomic: all bytes
+/// are appended or `Backpressure` is returned with no mutation. Larger writes
+/// append up to the free capacity and return the partial count; a full pipe
+/// fails `Backpressure`. A zero-length write returns zero after authority
+/// checks. Writing after the read end closed fails `BrokenPipe`.
+pub fn Pipe.write(
+    mut p: Pipe,
+    actor: ipc.TaskId,
+    handle: ipc.HandleId,
+    data: [u8],
+) -> u64 fails { PipeError } {
+    let _ = require_handle(p, actor, handle, ipc.Right.Send)?
+    if data.len == 0u64 {
+        return 0u64
+    }
+    if read_closed(p) {
+        fail PipeError.BrokenPipe
+    }
+    let free = p.capacity - p.length
+    if data.len <= PIPE_BUF {
+        if free < data.len {
+            fail PipeError.Backpressure
+        }
+        let i = 0u64
+        while i < data.len {
+            p.buffer[p.write_pos] = data[i]
+            p.write_pos = (p.write_pos + 1u64) % p.capacity
+            i = i + 1u64
+        }
+        p.length += data.len
+        return data.len
+    }
+    if free == 0u64 {
+        fail PipeError.Backpressure
+    }
+    let count = free
+    if data.len < free {
+        count = data.len
+    }
+    let j = 0u64
+    while j < count {
+        p.buffer[p.write_pos] = data[j]
+        p.write_pos = (p.write_pos + 1u64) % p.capacity
+        j = j + 1u64
+    }
+    p.length += count
+    count
+}
+
+/// Nonblocking read. Returns up to `out.len` buffered bytes in FIFO order. If
+/// the buffer is empty and the write end is closed, returns zero (EOF). If the
+/// buffer is empty and a write handle is still live, fails `WouldBlock`. A
+/// zero-length read returns zero after authority checks without consuming data.
+pub fn Pipe.read(
+    mut p: Pipe,
+    actor: ipc.TaskId,
+    handle: ipc.HandleId,
+    mut out: [u8],
+) -> u64 fails { PipeError } {
+    let _ = require_handle(p, actor, handle, ipc.Right.Receive)?
+    if out.len == 0u64 {
+        return 0u64
+    }
+    if p.length > 0u64 {
+        let count = p.length
+        if out.len < p.length {
+            count = out.len
+        }
+        let i = 0u64
+        while i < count {
+            out[i] = p.buffer[p.read_pos]
+            p.read_pos = (p.read_pos + 1u64) % p.capacity
+            i = i + 1u64
+        }
+        p.length -= count
+        return count
+    }
+    if write_closed(p) {
+        return 0u64
+    }
+    fail PipeError.WouldBlock
+}
+
+/// Structural invariant audit. Performs no mutation. Any non-zero count is an
+/// explicit model failure; callers should not treat an unaudited pipe as
+/// healthy.
+pub fn Pipe.audit(p: Pipe) -> AuditReport {
+    let report = AuditReport { count: 0u64, first: Option.None }
+    if !valid_capacity(p.capacity) {
+        note_audit(mut report, PipeViolation.CapacityInvalid)
+    }
+    if p.endpoint.id() != 1u64 || p.endpoint.generation() == 0u64 {
+        note_audit(mut report, PipeViolation.EndpointShape)
+    }
+    if p.length > p.capacity || p.read_pos >= p.capacity || p.write_pos >= p.capacity {
+        note_audit(mut report, PipeViolation.BufferShape)
+    } else {
+        let expected_write = (p.read_pos + p.length) % p.capacity
+        if p.write_pos != expected_write {
+            note_audit(mut report, PipeViolation.BufferShape)
+        }
+    }
+    if p.handle_count > MAX_HANDLES {
+        note_audit(mut report, PipeViolation.HandleLimitExceeded)
+    }
+    let live_handles = 0u64
+    let live_reads = 0u64
+    let live_writes = 0u64
+    let i = 0u64
+    while i < MAX_HANDLES {
+        let rec = p.handles[i]
+        if rec.state is HandleState.Live {
+            live_handles += 1u64
+            if rec.rights.receive {
+                live_reads += 1u64
+            }
+            if rec.rights.send {
+                live_writes += 1u64
+            }
+            if rec.generation == 0u64 || rec.holder.raw() == 0u64
+                || rec.closed
+                || ipc.Rights.is_empty(rec.rights)
+                || !same_endpoint(rec.endpoint, p.endpoint) {
+                note_audit(mut report, PipeViolation.HandleShape)
+            }
+            match rec.parent {
+                .Some(parent) => {
+                    match find_any_handle(p, parent) {
+                        .Some(pi) => {
+                            let p_rec = p.handles[pi]
+                            if p_rec.state is HandleState.Live
+                                || (p_rec.state is HandleState.Revoked && p_rec.closed) {
+                                if !same_endpoint(p_rec.endpoint, rec.endpoint) {
+                                    note_audit(mut report, PipeViolation.HandleLineage)
+                                }
+                                if !ipc.Rights.is_subset_of(rec.rights, p_rec.rights) {
+                                    note_audit(mut report, PipeViolation.HandleRightsEscalation)
+                                }
+                            } else {
+                                note_audit(mut report, PipeViolation.HandleLineage)
+                            }
+                        }
+                        .None => note_audit(mut report, PipeViolation.HandleLineage),
+                    }
+                    let self_id = ipc.HandleId.from_parts(i + 1u64, rec.generation)
+                    if !lineage_live(p, self_id) {
+                        note_audit(mut report, PipeViolation.HandleLineage)
+                    }
+                }
+                .None => {}
+            }
+        }
+        i = i + 1u64
+    }
+    if live_handles != p.handle_count {
+        note_audit(mut report, PipeViolation.HandleCountMismatch)
+    }
+    if live_reads == 0u64 && live_writes == 0u64 && p.length != 0u64 {
+        note_audit(mut report, PipeViolation.ClosedBufferNotEmpty)
+    }
+    report
+}

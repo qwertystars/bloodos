@@ -1,0 +1,226 @@
+{
+  "native_test_binding": {
+    "declared": true,
+    "test_name": "atomic small writes fail without mutation under backpressure"
+  },
+  "schema": 1,
+  "scope": "host-model trace over local pipe model; not Blood/native/QEMU evidence",
+  "source": "pipe.blood",
+  "source_links": {
+    "Pipe.close": {
+      "line": 673,
+      "text": "pub fn Pipe.close("
+    },
+    "Pipe.grant": {
+      "line": 577,
+      "text": "pub fn Pipe.grant("
+    },
+    "Pipe.read": {
+      "line": 749,
+      "text": "pub fn Pipe.read("
+    },
+    "Pipe.write": {
+      "line": 701,
+      "text": "pub fn Pipe.write("
+    }
+  },
+  "trace": {
+    "covers": [
+      "atomic-small-write",
+      "backpressure",
+      "partial-large-write"
+    ],
+    "final_state": {
+      "audit_count": 0,
+      "buffered": 0,
+      "capacity": 8,
+      "closed": true,
+      "endpoint": [
+        1,
+        1
+      ],
+      "live_handles": 0,
+      "live_read_handles": 0,
+      "live_write_handles": 0,
+      "read_closed": true,
+      "write_closed": true
+    },
+    "name": "atomic_small_write_and_backpressure",
+    "step_count": 9,
+    "steps": [
+      {
+        "action": "new",
+        "result": [
+          1,
+          1
+        ],
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "write_5",
+        "result": 5,
+        "state": {
+          "audit_count": 0,
+          "buffered": 5,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "small_write_backpressure",
+        "error": "Backpressure",
+        "state": {
+          "audit_count": 0,
+          "buffered": 5,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "write_3_fits",
+        "result": 3,
+        "state": {
+          "audit_count": 0,
+          "buffered": 8,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "full_small_write",
+        "error": "Backpressure",
+        "state": {
+          "audit_count": 0,
+          "buffered": 8,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "read_3",
+        "result": "123",
+        "state": {
+          "audit_count": 0,
+          "buffered": 5,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "large_write_partial",
+        "result": 3,
+        "state": {
+          "audit_count": 0,
+          "buffered": 8,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "read_8",
+        "result": "45678ZZZ",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 8,
+          "closed": false,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 1,
+          "live_read_handles": 1,
+          "live_write_handles": 1,
+          "read_closed": false,
+          "write_closed": false
+        }
+      },
+      {
+        "action": "close",
+        "state": {
+          "audit_count": 0,
+          "buffered": 0,
+          "capacity": 8,
+          "closed": true,
+          "endpoint": [
+            1,
+            1
+          ],
+          "live_handles": 0,
+          "live_read_handles": 0,
+          "live_write_handles": 0,
+          "read_closed": true,
+          "write_closed": true
+        }
+      }
+    ]
+  }
+}

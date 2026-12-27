@@ -1,0 +1,4000 @@
+{
+  "checks": [
+    {
+      "detail": {
+        "input_rights": [
+          {
+            "holder": "root",
+            "id": "root",
+            "parent": null,
+            "rights": [
+              "Manage"
+            ],
+            "state": "Live"
+          },
+          {
+            "holder": "alice",
+            "id": "A",
+            "parent": "root",
+            "rights": [
+              "Manage"
+            ],
+            "state": "Live"
+          },
+          {
+            "holder": "bob",
+            "id": "B",
+            "parent": "A",
+            "rights": [
+              "Read"
+            ],
+            "state": "Live"
+          }
+        ],
+        "outcome": [
+          "err",
+          "RightsEscalation"
+        ],
+        "reconciliation": "executable construction grants A Manage+Receive; B Receive-only is subset"
+      },
+      "name": "fixture_rights_copy_is_not_attenuable",
+      "ok": true
+    },
+    {
+      "detail": {
+        "A": [
+          2,
+          1
+        ],
+        "B": [
+          3,
+          1
+        ],
+        "after_close_A": {
+          "A": {
+            "parent": "root",
+            "state": "Revoked"
+          },
+          "B": {
+            "parent": null,
+            "state": "Live"
+          }
+        },
+        "after_revoke_B": {
+          "B": {
+            "state": "Live"
+          },
+          "audit_count": 0,
+          "revoke_result": "NotAuthorized",
+          "revoke_revoked_count": 0
+        },
+        "root": [
+          1,
+          1
+        ]
+      },
+      "name": "expected_current_after_close_A",
+      "ok": true
+    },
+    {
+      "detail": {
+        "A": [
+          2,
+          1
+        ],
+        "B": [
+          3,
+          1
+        ],
+        "after_close_A": {
+          "A": {
+            "parent": "root",
+            "state": "Revoked"
+          },
+          "B": {
+            "parent": null,
+            "state": "Live"
+          }
+        },
+        "after_revoke_B": {
+          "B": {
+            "state": "Live"
+          },
+          "audit_count": 0,
+          "revoke_result": "NotAuthorized",
+          "revoke_revoked_count": 0
+        },
+        "root": [
+          1,
+          1
+        ]
+      },
+      "name": "expected_current_after_close_B",
+      "ok": true
+    },
+    {
+      "detail": {
+        "B": {
+          "state": "Live"
+        },
+        "audit_count": 0,
+        "revoke_result": "NotAuthorized",
+        "revoke_revoked_count": 0
+      },
+      "name": "expected_current_root_revoke_detached_fails",
+      "ok": true
+    },
+    {
+      "detail": {
+        "B": {
+          "state": "Live"
+        },
+        "audit_count": 0,
+        "revoke_result": "NotAuthorized",
+        "revoke_revoked_count": 0
+      },
+      "name": "expected_current_audit_clean",
+      "ok": true
+    },
+    {
+      "detail": {
+        "A": [
+          2,
+          1
+        ],
+        "B": [
+          3,
+          1
+        ],
+        "after_close_A": {
+          "A": {
+            "parent": "root",
+            "state": "Revoked"
+          },
+          "B": {
+            "parent": "A",
+            "state": "Live"
+          }
+        },
+        "after_revoke_B": {
+          "B": {
+            "state": "Revoked"
+          },
+          "audit_count": 0,
+          "revoke_result": "Ok",
+          "revoke_revoked_count": 1
+        },
+        "root": [
+          1,
+          1
+        ]
+      },
+      "name": "expected_intended_after_close_A",
+      "ok": true
+    },
+    {
+      "detail": {
+        "A": [
+          2,
+          1
+        ],
+        "B": [
+          3,
+          1
+        ],
+        "after_close_A": {
+          "A": {
+            "parent": "root",
+            "state": "Revoked"
+          },
+          "B": {
+            "parent": "A",
+            "state": "Live"
+          }
+        },
+        "after_revoke_B": {
+          "B": {
+            "state": "Revoked"
+          },
+          "audit_count": 0,
+          "revoke_result": "Ok",
+          "revoke_revoked_count": 1
+        },
+        "root": [
+          1,
+          1
+        ]
+      },
+      "name": "expected_intended_after_close_B",
+      "ok": true
+    },
+    {
+      "detail": {
+        "B": {
+          "state": "Revoked"
+        },
+        "audit_count": 0,
+        "revoke_result": "Ok",
+        "revoke_revoked_count": 1
+      },
+      "name": "expected_intended_root_revoke_child",
+      "ok": true
+    },
+    {
+      "detail": {
+        "B": {
+          "state": "Revoked"
+        },
+        "audit_count": 0,
+        "revoke_result": "Ok",
+        "revoke_revoked_count": 1
+      },
+      "name": "expected_intended_audit_clean",
+      "ok": true
+    },
+    {
+      "detail": {
+        "after_close_A": {
+          "A": {
+            "parent": "root",
+            "state": "Revoked"
+          },
+          "B": {
+            "parent": "A",
+            "state": "Live"
+          }
+        },
+        "after_revoke_B": {
+          "B": {
+            "state": "Revoked"
+          },
+          "revoke_result": "Ok",
+          "revoke_revoked_count": 1
+        },
+        "audit": {
+          "count": 0,
+          "first": null
+        }
+      },
+      "name": "independent_oracle_matches_intended_fixture",
+      "ok": true
+    },
+    {
+      "detail": {
+        "A": [
+          2,
+          1
+        ],
+        "B": [
+          3,
+          1
+        ],
+        "after_close_A": {
+          "A": {
+            "parent": "root",
+            "state": "Revoked"
+          },
+          "B": {
+            "parent": null,
+            "state": "Live"
+          }
+        },
+        "after_revoke_B": {
+          "B": {
+            "state": "Live"
+          },
+          "audit_count": 0,
+          "revoke_result": "NotAuthorized",
+          "revoke_revoked_count": 0
+        },
+        "root": [
+          1,
+          1
+        ]
+      },
+      "name": "frozen_actual_model_matches_expected_current",
+      "ok": true
+    },
+    {
+      "detail": {
+        "fixture": [
+          "README.md",
+          "expected-current.json",
+          "expected-intended.json",
+          "input.json"
+        ],
+        "frozen_actual": {
+          "checked": true,
+          "model": "provenance/frozen/pipe_model.py",
+          "result": {
+            "B": {
+              "state": "Live"
+            },
+            "audit_count": 0,
+            "revoke_result": "NotAuthorized",
+            "revoke_revoked_count": 0
+          }
+        }
+      },
+      "name": "fixture_loaded",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            2,
+            1
+          ]
+        ],
+        "ops": [],
+        "oracle": [
+          "ok",
+          [
+            2,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            3,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            3,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          null
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          null
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": {
+          "audit": {
+            "count": 0,
+            "first": null
+          },
+          "handle_count": 2,
+          "handles": {
+            "1:1": {
+              "closed": false,
+              "parent": null,
+              "rights": [
+                true,
+                true,
+                true
+              ],
+              "state": "Live"
+            },
+            "2:1": {
+              "closed": true,
+              "parent": [
+                1,
+                1
+              ],
+              "rights": [
+                false,
+                true,
+                true
+              ],
+              "state": "Revoked"
+            },
+            "3:1": {
+              "closed": false,
+              "parent": [
+                2,
+                1
+              ],
+              "rights": [
+                false,
+                true,
+                false
+              ],
+              "state": "Live"
+            }
+          }
+        }
+      },
+      "name": "tombstone_model_matches_oracle",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            4,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            4,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            5,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            5,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            6,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            6,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            7,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            7,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            8,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            8,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            9,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            9,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            10,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            10,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            11,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            11,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            12,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            12,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            13,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            13,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            14,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            14,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            15,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            15,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            16,
+            1
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            16,
+            1
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "err",
+          "HandleLimit"
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                16,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                16,
+                1
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "err",
+          "HandleLimit"
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": [
+        "err",
+        "HandleLimit"
+      ],
+      "name": "closed_tombstone_exhaustion_handle_limit",
+      "ok": true
+    },
+    {
+      "detail": {},
+      "name": "exhaustion_failure_is_pre_mutation",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          null
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                16,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                16,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "err",
+              "HandleLimit"
+            ],
+            "oracle": [
+              "err",
+              "HandleLimit"
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          null
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          [
+            2,
+            2
+          ]
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                16,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                16,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "err",
+              "HandleLimit"
+            ],
+            "oracle": [
+              "err",
+              "HandleLimit"
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          [
+            2,
+            2
+          ]
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": [
+        "ok",
+        [
+          2,
+          2
+        ]
+      ],
+      "name": "closed_tombstone_slot_reclaimed_with_new_generation",
+      "ok": true
+    },
+    {
+      "detail": {},
+      "name": "old_closed_handle_stale_after_reuse",
+      "ok": true
+    },
+    {
+      "detail": {},
+      "name": "old_child_handle_revoked",
+      "ok": true
+    },
+    {
+      "detail": {},
+      "name": "reused_handle_operable",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "ok",
+          15
+        ],
+        "ops": [
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                3,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                4,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                5,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                6,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                7,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                8,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                9,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                10,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                11,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                12,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                13,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                14,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                15,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                16,
+                1
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                16,
+                1
+              ]
+            ]
+          },
+          {
+            "model": [
+              "err",
+              "HandleLimit"
+            ],
+            "oracle": [
+              "err",
+              "HandleLimit"
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              null
+            ],
+            "oracle": [
+              "ok",
+              null
+            ]
+          },
+          {
+            "model": [
+              "ok",
+              [
+                2,
+                2
+              ]
+            ],
+            "oracle": [
+              "ok",
+              [
+                2,
+                2
+              ]
+            ]
+          }
+        ],
+        "oracle": [
+          "ok",
+          15
+        ]
+      },
+      "name": "exhaustion_step_outcome",
+      "ok": true
+    },
+    {
+      "detail": [
+        "ok",
+        15
+      ],
+      "name": "root_revoke_cascades_after_reclaim",
+      "ok": true
+    },
+    {
+      "detail": {
+        "audit": {
+          "count": 0,
+          "first": null
+        },
+        "handle_count": 0,
+        "handles": {
+          "10:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "11:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "12:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "13:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "14:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "15:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "16:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "1:1": {
+            "closed": false,
+            "parent": null,
+            "rights": [
+              true,
+              true,
+              true
+            ],
+            "state": "Revoked"
+          },
+          "2:2": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "3:1": {
+            "closed": true,
+            "parent": [
+              2,
+              1
+            ],
+            "rights": [
+              false,
+              true,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "4:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "5:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "6:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "7:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "8:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          },
+          "9:1": {
+            "closed": false,
+            "parent": [
+              1,
+              1
+            ],
+            "rights": [
+              true,
+              false,
+              false
+            ],
+            "state": "Revoked"
+          }
+        }
+      },
+      "name": "exhaustion_reuse_final_state_matches_oracle",
+      "ok": true
+    },
+    {
+      "detail": {
+        "model": [
+          "err",
+          "GenerationExhausted"
+        ],
+        "oracle": [
+          "err",
+          "GenerationExhausted"
+        ]
+      },
+      "name": "generation_exhaustion_fails_closed",
+      "ok": true
+    },
+    {
+      "detail": {},
+      "name": "generation_exhaustion_is_pre_mutation",
+      "ok": true
+    },
+    {
+      "detail": {},
+      "name": "generation_exhaustion_audit_clean",
+      "ok": true
+    },
+    {
+      "detail": {
+        "operations": 720,
+        "outcome_state_audit_checks_per_operation": 3,
+        "steps_per_trial": 60,
+        "trials": 12
+      },
+      "name": "fuzz_oracle_differential_summary",
+      "ok": true
+    }
+  ],
+  "failure": null,
+  "ok": true,
+  "schema": 1,
+  "scope": "host-model/static oracle/differential semantics checks; not independent runtime reproduction, Blood/native/QEMU evidence"
+}

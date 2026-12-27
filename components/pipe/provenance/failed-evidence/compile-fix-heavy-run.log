@@ -1,0 +1,41 @@
+== Lightweight static source checks (no compiler) ==
+static-audit: PASS tests=16 deps=1 reviewed_pins=9 stage_entries=8
+PASS static checks
+== Blood check and lint (pinned blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)) ==
+ok: check
+ok: 0 lint findings
+PASS blood check/lint
+== Blood tests (VM engine, pure package caps: []) ==
+ok listed=0 picked=16 executed=16 passed=16 failed=0 skipped=0 refused=0
+PASS blood tests
+== Standalone direct-x64 build without Clang on PATH ==
+ok: built pipe.demo.main -> <checkout>/.bloodos/tmp/bloodos-pipe-lane-1437706/pipe-demo-x64
+PASS standalone build
+== Standalone binary properties and run ==
+pipe-demo-x64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+
+There is no dynamic section in this file.
+
+Elf file type is EXEC (Executable file)
+Entry point 0x402000
+There are 3 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset             VirtAddr           PhysAddr
+                 FileSiz            MemSiz              Flags  Align
+  LOAD           0x0000000000000000 0x0000000000400000 0x0000000000400000
+                 0x0000000000001240 0x0000000000001240  R      0x1000
+  LOAD           0x0000000000002000 0x0000000000402000 0x0000000000402000
+                 0x00000000000131b9 0x00000000000131b9  R E    0x1000
+  GNU_STACK      0x0000000000000000 0x0000000000000000 0x0000000000000000
+                 0x0000000000000000 0x0000000000000000  RW     0x10
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .rodata .got 
+   01     .text 
+   02     
+	not a dynamic executable
+ldd_exit=1
+standalone_run_exit=1
+heavy_run_rc=1

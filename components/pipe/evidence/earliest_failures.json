@@ -1,0 +1,88 @@
+{
+  "baseline": [
+    {
+      "reason": "small_write_backpressure: unexpected success 3",
+      "scenario": "atomic_small_write_and_backpressure",
+      "status": "FAIL"
+    },
+    {
+      "reason": "buffered retained after write close",
+      "scenario": "close_write_drains_then_eof",
+      "status": "FAIL"
+    },
+    {
+      "reason": "write_broken_pipe: unexpected success 1",
+      "scenario": "close_read_broken_pipe",
+      "status": "FAIL"
+    },
+    {
+      "reason": "child parent link preserved",
+      "scenario": "close_preserves_lineage_and_ancestor_revocation",
+      "status": "FAIL"
+    }
+  ],
+  "classifications": {
+    "baseline": {
+      "atomic_small_write_and_backpressure": "small write partially wrote free bytes instead of failing Backpressure atomically",
+      "close_preserves_lineage_and_ancestor_revocation": "close cleared live child parent links, preserving the pre-fix close-detach defect",
+      "close_read_broken_pipe": "write after the last read handle closed succeeded instead of BrokenPipe",
+      "close_write_drains_then_eof": "closing the last write handle dropped buffered bytes instead of draining then EOF"
+    },
+    "corrected": {
+      "failure_classes": "all preserved baseline/review failure classes corrected: atomic small writes, drain-before-EOF, BrokenPipe after read close, and close-detach lineage"
+    },
+    "review-patch": {
+      "close_preserves_lineage_and_ancestor_revocation": "atomic small writes fixed, but close still cleared live child parent links",
+      "close_read_broken_pipe": "atomic small writes fixed, but write after read close still succeeded",
+      "close_write_drains_then_eof": "atomic small writes fixed, but write close still dropped buffered bytes"
+    }
+  },
+  "corrected": [
+    {
+      "scenario": "atomic_small_write_and_backpressure",
+      "status": "PASS",
+      "steps": 9
+    },
+    {
+      "scenario": "close_write_drains_then_eof",
+      "status": "PASS",
+      "steps": 8
+    },
+    {
+      "scenario": "close_read_broken_pipe",
+      "status": "PASS",
+      "steps": 6
+    },
+    {
+      "scenario": "close_preserves_lineage_and_ancestor_revocation",
+      "status": "PASS",
+      "steps": 12
+    }
+  ],
+  "ok": true,
+  "preserved_failures": 7,
+  "review_patch": [
+    {
+      "scenario": "atomic_small_write_and_backpressure",
+      "status": "PASS",
+      "steps": 9
+    },
+    {
+      "reason": "buffered retained after write close",
+      "scenario": "close_write_drains_then_eof",
+      "status": "FAIL"
+    },
+    {
+      "reason": "write_broken_pipe: unexpected success 1",
+      "scenario": "close_read_broken_pipe",
+      "status": "FAIL"
+    },
+    {
+      "reason": "child parent link preserved",
+      "scenario": "close_preserves_lineage_and_ancestor_revocation",
+      "status": "FAIL"
+    }
+  ],
+  "schema": 1,
+  "scope": "host-model differential over local pipe model; not Blood/native/QEMU evidence"
+}

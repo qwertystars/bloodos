@@ -1,0 +1,89 @@
+{
+  "fixed_model": {
+    "error": null,
+    "matches_expected_intended": true,
+    "observed": {
+      "after_close_A": {
+        "A": {
+          "parent": "root",
+          "state": "Revoked"
+        },
+        "B": {
+          "parent": "A",
+          "state": "Live"
+        }
+      },
+      "after_revoke_B": {
+        "B": {
+          "state": "Revoked"
+        },
+        "revoke_result": "Ok",
+        "revoke_revoked_count": 1
+      },
+      "audit_count": 0
+    },
+    "status": "PASS"
+  },
+  "fixture_reconciliation": {
+    "input_rights_conflict": "fixture A Manage-only cannot grant B Read under attenuation; executable case grants A Manage+Receive",
+    "source_fixture": "fixture/ (pinned frozen lineage fixture copy)"
+  },
+  "frozen_actual": {
+    "checked": true,
+    "fails_intended": true,
+    "matches_expected_current": true,
+    "observed": {
+      "after_close_A": {
+        "A": {
+          "parent": "root",
+          "state": "Revoked"
+        },
+        "B": {
+          "parent": null,
+          "state": "Live"
+        }
+      },
+      "after_revoke_B": {
+        "B": {
+          "state": "Live"
+        },
+        "revoke_result": "NotAuthorized",
+        "revoke_revoked_count": 0
+      },
+      "audit_count": 0
+    },
+    "sha256": "e29406ae4c375ce028bf5b8ceda0dcd55340332d8ac4e743a79dcadd1e53e6a1",
+    "source": "provenance/frozen/pipe_model.py"
+  },
+  "legacy_close_detach": {
+    "error": "NotAuthorized",
+    "fails_intended": true,
+    "matches_expected_current": true,
+    "observed": {
+      "after_close_A": {
+        "A": {
+          "parent": "root",
+          "state": "Revoked"
+        },
+        "B": {
+          "parent": null,
+          "state": "Live"
+        }
+      },
+      "after_revoke_B": {
+        "B": {
+          "state": "Live"
+        },
+        "revoke_result": "NotAuthorized",
+        "revoke_revoked_count": 0
+      },
+      "audit_count": 0
+    },
+    "origin": "pre-fix close-detach fault fixture; actual defect shape",
+    "status": "FAIL (intended semantics retained)"
+  },
+  "ok": true,
+  "retained_pre_fix_evidence": null,
+  "schema": 1,
+  "scope": "host-model/static defect reproduction over local frozen model/fixture; not independent runtime reproduction, Blood/native/QEMU evidence"
+}

@@ -1,0 +1,74 @@
+== Lightweight static source checks (no compiler) ==
+static-audit: PASS tests=16 deps=1 reviewed_pins=9 stage_entries=8
+PASS static checks
+== Blood check and lint (pinned blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)) ==
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.demo.run) at demo.blood:27:30 (expr 66)
+  --> demo.blood:27:30
+   |
+27 |     need(p.read(bob, read_b, out5)? == 5u64)?
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected type_argument: this target takes 1 type argument, but 0 were written — name the type arguments, or annotate the value's type; the call's type arguments are missing or ambiguous: write them at the call (`f<u64>(x)`), or annotate the value's type (pipe.handle_referenced_by_live) at pipe.blood:207:30 (expr 61)
+   --> pipe.blood:207:30
+    |
+207 |                     .None => Option.None,
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.pipe creation grants explicit endpoint authority and attenuates handles) at pipe_tests.blood:32:40 (expr 162)
+  --> pipe_tests.blood:32:40
+   |
+32 |     assert (try p.read(carol, write_c, out)) is .Err(pipe.PipeError.RightMissing)
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.pipe preserves FIFO byte stream across partial reads and zero-length operations) at pipe_tests.blood:72:32 (expr 48)
+  --> pipe_tests.blood:72:32
+   |
+72 |     assert p.read(alice, root, out5)? == 5u64
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.atomic small writes fail without mutation under backpressure) at pipe_tests.blood:113:32 (expr 99)
+   --> pipe_tests.blood:113:32
+    |
+113 |     assert p.read(alice, root, out3)? == 3u64
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.closing the last write handle drains buffered bytes then reports EOF) at pipe_tests.blood:137:34 (expr 69)
+   --> pipe_tests.blood:137:34
+    |
+137 |     assert p.read(alice, read_h, out4)? == 4u64
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.closing the last read handle makes writes fail with broken pipe) at pipe_tests.blood:165:39 (expr 81)
+   --> pipe_tests.blood:165:39
+    |
+165 |     assert (try p.read(alice, read_h, out)) is .Err(pipe.PipeError.RevokedHandle)
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.multiple read and write handles keep ends open until the last closes) at pipe_tests.blood:194:34 (expr 143)
+   --> pipe_tests.blood:194:34
+    |
+194 |     assert p.read(carol, read_c, out3)? == 3u64
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.pipe operations preserve deterministic earliest failure ordering) at pipe_tests.blood:248:40 (expr 219)
+   --> pipe_tests.blood:248:40
+    |
+248 |     assert (try p2.read(alice, read_h, out)) is .Err(pipe.PipeError.WouldBlock)
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.pipe init reuse invalidates old handles and open returns separate ends) at pipe_tests.blood:321:34 (expr 66)
+   --> pipe_tests.blood:321:34
+    |
+321 |     assert p.read(alice, read_h, out4)? == 4u64
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.close preserves transitive lineage for live Manage ancestor revocation) at pipe_tests.blood:364:32 (expr 77)
+   --> pipe_tests.blood:364:32
+    |
+364 |     assert (try p.read(bob, b, out)) is .Err(pipe.PipeError.RevokedHandle)
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.closed lineage tombstones exhaust and reclaim slots without stale reuse) at pipe_tests.blood:409:36 (expr 162)
+   --> pipe_tests.blood:409:36
+    |
+409 |     assert (try p.read(bob, child, one)) is .Err(pipe.PipeError.RevokedHandle)
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.nested closed ancestors preserve lineage and revocation authority) at pipe_tests.blood:510:29 (expr 112)
+   --> pipe_tests.blood:510:29
+    |
+510 |     assert p.read(carol, c, out)? == 1u64 && out[0] == 113u8
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+[check] rejected convention_mismatch: takes argument 4 by `mut`, but this argument is `view`; the callee writes it: write `mut` at the call (pipe.tests.send-only close lineage survives and ancestor revokes it) at pipe_tests.blood:533:36 (expr 96)
+   --> pipe_tests.blood:533:36
+    |
+533 |     assert p.read(root_task, root, out)? == 1u64 && out[0] == 120u8
+  hint: write `mut <arg>` at the call site (never `<arg>: mut`); if `<arg>` is a parameter of this function, mark it `mut p: T` in the signature too
+error: 14 definition(s) refused
