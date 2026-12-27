@@ -584,6 +584,27 @@ def run_env_probe(vfs_test_path: Path, replace_env: bool | None) -> dict[str, ob
                 os.environ[key] = value
 
 
+def vfs_env_errors(
+    replace_seen: dict[str, object],
+    inherit_seen: dict[str, object],
+) -> list[str]:
+    errors: list[str] = []
+    if (
+        replace_seen.get("BLOODOS_HEAVY_SERIAL") is not None
+        or replace_seen.get("BLOODOS_BUILD_JOBS") is not None
+        or replace_seen.get("BLOODOS_ENV_PROBE") is not None
+        or replace_seen.get("EXPLICIT") != "explicit"
+    ):
+        errors.append(f"replace_env leaked ambient env: {replace_seen}")
+    if (
+        inherit_seen.get("BLOODOS_HEAVY_SERIAL") != "1"
+        or inherit_seen.get("BLOODOS_BUILD_JOBS") != "1"
+        or inherit_seen.get("BLOODOS_ENV_PROBE") != "ambient"
+    ):
+        errors.append(f"default inheritance changed: {inherit_seen}")
+    return errors
+
+
 def session_filtered_env_errors(run_gated_path: Path) -> list[str]:
     mod = load_module(
         run_gated_path,
@@ -643,20 +664,7 @@ def check_vfs(root: Path, reporter: Reporter) -> None:
     try:
         replace_seen = run_env_probe(paths["env_test"], True)
         inherit_seen = run_env_probe(paths["env_test"], False)
-        errors: list[str] = []
-        if (
-            replace_seen.get("BLOODOS_HEAVY_SERIAL") is not None
-            or replace_seen.get("BLOODOS_BUILD_JOBS") is not None
-            or replace_seen.get("BLOODOS_ENV_PROBE") is not None
-            or replace_seen.get("EXPLICIT") != "explicit"
-        ):
-            errors.append(f"replace_env leaked ambient env: {replace_seen}")
-        if (
-            inherit_seen.get("BLOODOS_HEAVY_SERIAL") != "1"
-            or inherit_seen.get("BLOODOS_BUILD_JOBS") != "1"
-            or inherit_seen.get("BLOODOS_ENV_PROBE") != "ambient"
-        ):
-            errors.append(f"default inheritance changed: {inherit_seen}")
+        errors = vfs_env_errors(replace_seen, inherit_seen)
         reporter.add("vfs_inherited_env", not errors, "; ".join(errors[:3]))
     except Exception as exc:  # noqa: BLE001
         reporter.add("vfs_inherited_env", False, f"{type(exc).__name__}: {exc}")
@@ -843,19 +851,35 @@ def _write_mock_receipt_manifest(
     return manifest_path
 
 
+def _self_test_component_state(root: Path, name: str, reporter: Reporter) -> str:
+    """Classify a canonical component as absent, incomplete, or ready."""
+    base = root / str(COMPONENTS[name]["root"])
+    validate_under_root(root, base)
+    if not base.exists():
+        return "absent"
+    missing = missing_component_inputs(root, name)
+    if missing:
+        reporter.add(f"{name}_inputs_present", False, "; ".join(missing[:3]))
+        return "incomplete"
+    return "ready"
+
+
 def self_test(root: Path, fixture_root: Path, reporter: Reporter) -> None:
     fixtures = fixture_root
     broken = fixture_root / "broken"
     scratch = prepare_scratch_root(root)
     with tempfile.TemporaryDirectory(prefix="early-preflight-self-test-", dir=str(scratch)) as td:
         tmp = Path(td)
+        vfs_state = _self_test_component_state(root, "vfs", reporter)
+        pipe_state = _self_test_component_state(root, "pipe", reporter)
+        sessions_state = _self_test_component_state(root, "sessions", reporter)
 
         # VFS literal array lengths: broken fixture, actual fixed stage, false positive.
         vfs_validator = root / "boot/vfs-guest-v1/scripts/static_tests.py"
         validate_under_root(root, vfs_validator)
-        if not vfs_validator.is_file():
+        if vfs_state == "absent":
             reporter.skip("vfs_self_test", "VFS component not deployed")
-        else:
+        elif vfs_state == "ready":
             broken_vfs = broken / "vfs/nonliteral_array.blood"
             vfs_staging = root / "boot/vfs-guest-v1/staging"
             validate_under_root(root, vfs_staging)
@@ -863,14 +887,27 @@ def self_test(root: Path, fixture_root: Path, reporter: Reporter) -> None:
             for path in fixed_vfs_files:
                 validate_under_root(root, path)
             fp_vfs = fixtures / "literal_array_false_positive.blood"
+            expected_broken_issues = [
+                "nonliteral_array.blood:3: nonliteral array length "
+                "'VFS_RESERVATION_CAPACITY' in "
+                "[ReservedRange; VFS_RESERVATION_CAPACITY]",
+                "nonliteral_array.blood:7: nonliteral array length "
+                "'VFS_RESERVATION_CAPACITY' in "
+                "[ReservedRange { start: 0u64, end: 0u64 }; "
+                "VFS_RESERVATION_CAPACITY]",
+                "nonliteral_array.blood:11: nonliteral array length "
+                "'vfs.VFS_RESERVATION_CAPACITY' in "
+                "[vfs.ReservedRange { start: 0u64, end: 0u64 }; "
+                "vfs.VFS_RESERVATION_CAPACITY]",
+            ]
             try:
                 if not fixed_vfs_files:
                     raise FileNotFoundError("no staged VFS .blood inputs")
                 broken_issues = literal_array_issues(vfs_validator, [broken_vfs])
                 reporter.add(
                     "literal_array_broken_detected",
-                    len(broken_issues) >= 3,
-                    f"issues={len(broken_issues)}",
+                    broken_issues == expected_broken_issues,
+                    f"got={broken_issues} want={expected_broken_issues}",
                 )
                 fixed_issues = literal_array_issues(vfs_validator, fixed_vfs_files)
                 reporter.add(
@@ -900,9 +937,25 @@ def self_test(root: Path, fixture_root: Path, reporter: Reporter) -> None:
             pipe_lane / "pipe_tests.blood",
         ):
             validate_under_root(root, path)
-        if not pipe_validator.is_file() or not (pipe_lane / "pipe.blood").is_file():
+        if pipe_state == "absent":
             reporter.skip("pipe_self_test", "pipe component not deployed")
-        else:
+        elif pipe_state == "ready":
+
+            def pipe_case(name: str, filename: str, old: str, new: str) -> list[str]:
+                lane = tmp / name / "components/pipe"
+                for lane_file in ("pipe.blood", "demo.blood", "pipe_tests.blood"):
+                    copy_file(pipe_lane / lane_file, lane / lane_file)
+                copy_file(pipe_validator, lane / "scripts/compile_conventions.py")
+                copy_file(pipe_public_paths, lane / "scripts/public_paths.py")
+                target = lane / filename
+                text = target.read_text(encoding="utf-8")
+                if old not in text:
+                    raise ValueError(f"self-test mutation anchor missing: {filename}")
+                target.write_text(text.replace(old, new, 1), encoding="utf-8")
+                return pipe_mut_errors(
+                    lane / "scripts/compile_conventions.py", lane
+                )
+
             try:
                 fixed_pipe_errors = pipe_mut_errors(pipe_validator, pipe_lane)
                 reporter.add(
@@ -910,36 +963,37 @@ def self_test(root: Path, fixture_root: Path, reporter: Reporter) -> None:
                     not fixed_pipe_errors,
                     "; ".join(fixed_pipe_errors[:2]),
                 )
-                broken_pipe = tmp / "pipe-broken/components/pipe"
-                for filename in ("pipe.blood", "demo.blood", "pipe_tests.blood"):
-                    copy_file(pipe_lane / filename, broken_pipe / filename)
-                copy_file(pipe_validator, broken_pipe / "scripts/compile_conventions.py")
-                copy_file(pipe_public_paths, broken_pipe / "scripts/public_paths.py")
-                demo = broken_pipe / "demo.blood"
-                demo.write_text(
-                    demo.read_text(encoding="utf-8").replace(
-                        "p.read(bob, read_b, mut out5)",
-                        "p.read(bob, read_b, out5)",
-                        1,
-                    ),
-                    encoding="utf-8",
+                demo_errors = pipe_case(
+                    "pipe-broken-mut",
+                    "demo.blood",
+                    "p.read(bob, read_b, mut out5)",
+                    "p.read(bob, read_b, out5)",
                 )
-                pipe_blood = broken_pipe / "pipe.blood"
-                pipe_blood.write_text(
-                    pipe_blood.read_text(encoding="utf-8").replace(
-                        "let next: Option<ipc.HandleId> = match find_any_handle(p, cur) {",
-                        "let next = match find_any_handle(p, cur) {",
-                        1,
-                    ),
-                    encoding="utf-8",
-                )
-                broken_pipe_errors = pipe_mut_errors(
-                    broken_pipe / "scripts/compile_conventions.py", broken_pipe
-                )
+                expected_demo_errors = [
+                    "demo.blood:28: missing call-site mut: "
+                    "p.read(bob, read_b, out5)",
+                    "found .read call without call-site mut",
+                ]
                 reporter.add(
                     "pipe_mut_broken_detected",
-                    len(broken_pipe_errors) > 0,
-                    f"errors={len(broken_pipe_errors)}",
+                    demo_errors == expected_demo_errors,
+                    f"got={demo_errors} want={expected_demo_errors}",
+                )
+                annotation_errors = pipe_case(
+                    "pipe-broken-annotation",
+                    "pipe.blood",
+                    "let next: Option<ipc.HandleId> = match find_any_handle(p, cur) {",
+                    "let next = match find_any_handle(p, cur) {",
+                )
+                expected_annotation_errors = [
+                    "missing Option<ipc.HandleId> expected-type annotation "
+                    "in handle_referenced_by_live",
+                    "Option annotation/helper shape mismatch",
+                ]
+                reporter.add(
+                    "pipe_annotation_broken_detected",
+                    annotation_errors == expected_annotation_errors,
+                    f"got={annotation_errors} want={expected_annotation_errors}",
                 )
             except Exception as exc:  # noqa: BLE001
                 reporter.add("pipe_mut_self_test", False, f"{type(exc).__name__}: {exc}")
@@ -950,14 +1004,19 @@ def self_test(root: Path, fixture_root: Path, reporter: Reporter) -> None:
         session_deltas = session_root / "inputs/deltas"
         for path in (session_root, session_test, session_deltas):
             validate_under_root(root, path)
-        if not session_test.is_file():
+        if sessions_state == "absent":
             reporter.skip("session_self_test", "sessions component not deployed")
-        else:
+        elif sessions_state == "ready":
             fixed_session_files = sorted(session_deltas.rglob("*.blood"))
             for path in fixed_session_files:
                 validate_under_root(root, path)
             broken_session = broken / "session/unused_binding.blood"
             fp_session = fixtures / "session_unused_false_positive.blood"
+            expected_session_issues = [
+                "unused_binding.blood: bare unused create_session binding:c0",
+                "unused_binding.blood: bare unused create_session binding:cap1",
+                "unused_binding.blood: bare unused create_session binding:cap2",
+            ]
             try:
                 if not fixed_session_files:
                     raise FileNotFoundError("no session delta .blood inputs")
@@ -974,8 +1033,8 @@ def self_test(root: Path, fixture_root: Path, reporter: Reporter) -> None:
                 )
                 reporter.add(
                     "session_unused_broken_detected",
-                    any(item.endswith(":c0") for item in broken_session_issues),
-                    str(broken_session_issues[:2]),
+                    broken_session_issues == expected_session_issues,
+                    f"got={broken_session_issues} want={expected_session_issues}",
                 )
                 fp_session_issues = session_unused_issues(session_test, [fp_session])
                 reporter.add(
@@ -1022,9 +1081,9 @@ def self_test(root: Path, fixture_root: Path, reporter: Reporter) -> None:
         fixed_env_overlay = root / "boot/vfs-guest-v1/scripts/overlay_common.py"
         validate_under_root(root, fixed_env)
         validate_under_root(root, fixed_env_overlay)
-        if not fixed_env.is_file() or not fixed_env_overlay.is_file():
+        if vfs_state == "absent":
             reporter.skip("env_self_test", "VFS component not deployed")
-        else:
+        elif vfs_state == "ready":
             try:
                 default_seen = run_env_probe(fixed_env, None)
                 reporter.add(
@@ -1053,20 +1112,89 @@ def self_test(root: Path, fixture_root: Path, reporter: Reporter) -> None:
                     and fixed_inherit.get("EXPLICIT") == "explicit",
                     str(fixed_inherit),
                 )
+                leaked_replace = dict(fixed_replace)
+                leaked_replace["BLOODOS_HEAVY_SERIAL"] = "1"
+                leaked_errors = vfs_env_errors(leaked_replace, fixed_inherit)
+                reporter.add(
+                    "env_replace_leak_rejected",
+                    leaked_errors == [f"replace_env leaked ambient env: {leaked_replace}"],
+                    str(leaked_errors),
+                )
+                dropped_inherit = dict(fixed_inherit)
+                dropped_inherit["BLOODOS_HEAVY_SERIAL"] = None
+                dropped_errors = vfs_env_errors(fixed_replace, dropped_inherit)
+                reporter.add(
+                    "env_inherit_drop_rejected",
+                    dropped_errors == [f"default inheritance changed: {dropped_inherit}"],
+                    str(dropped_errors),
+                )
             except Exception as exc:  # noqa: BLE001
                 reporter.add("env_self_test", False, f"{type(exc).__name__}: {exc}")
 
         session_runner = root / "verification/sessions/bounded-storage/scripts/run_gated.py"
         validate_under_root(root, session_runner)
-        if not session_runner.is_file():
+        if sessions_state == "absent":
             reporter.skip("session_filtered_env_clean", "sessions component not deployed")
-        else:
+        elif sessions_state == "ready":
             try:
                 filtered_errors = session_filtered_env_errors(session_runner)
                 reporter.add(
                     "session_filtered_env_clean",
                     not filtered_errors,
                     "; ".join(filtered_errors[:2]),
+                )
+                leak_runner = tmp / "run-gated-leak.py"
+                leak_runner.write_text(
+                    "def filtered_env(base_env=None):\n"
+                    "    return dict(base_env or {})\n",
+                    encoding="utf-8",
+                )
+                leak_errors = session_filtered_env_errors(leak_runner)
+                expected_leak_errors = [
+                    "inherited override not stripped: BLOODOS_HEAVY_SERIAL",
+                    "inherited override not stripped: BLOOD_CACHE_DIR",
+                    "inherited override not stripped: PYTHONPATH",
+                    "inherited override not stripped: LD_PRELOAD",
+                    "inherited override not stripped: BASH_ENV",
+                ]
+                reporter.add(
+                    "session_filtered_env_leak_rejected",
+                    leak_errors == expected_leak_errors,
+                    f"got={leak_errors} want={expected_leak_errors}",
+                )
+                drop_runner = tmp / "run-gated-drop.py"
+                drop_runner.write_text(
+                    "def filtered_env(base_env=None):\n"
+                    "    return {}\n",
+                    encoding="utf-8",
+                )
+                drop_errors = session_filtered_env_errors(drop_runner)
+                expected_drop_errors = [
+                    "safe env changed: SAFE",
+                    "safe env changed: HOME",
+                ]
+                reporter.add(
+                    "session_filtered_env_drop_rejected",
+                    drop_errors == expected_drop_errors,
+                    f"got={drop_errors} want={expected_drop_errors}",
+                )
+                stale_runner = tmp / "run-gated-stale.py"
+                stale_runner.write_text(
+                    "def unrelated():\n"
+                    "    return {}\n",
+                    encoding="utf-8",
+                )
+                stale_rejected = False
+                try:
+                    session_filtered_env_errors(stale_runner)
+                except AttributeError as exc:
+                    stale_rejected = (
+                        "stale validator: run_gated.py lacks filtered_env"
+                        in str(exc)
+                    )
+                reporter.add(
+                    "session_filtered_env_stale_fails_closed",
+                    stale_rejected,
                 )
             except Exception as exc:  # noqa: BLE001
                 reporter.add("session_filtered_env_clean", False, f"{type(exc).__name__}: {exc}")

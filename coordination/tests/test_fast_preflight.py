@@ -625,6 +625,385 @@ class FastPreflightTests(unittest.TestCase):
             self.assertNotEqual(dep_proc.returncode, 0, dep_out)
             self.assertIn("required file missing", dep_out)
 
+    def test_self_test_partial_component_inputs_fail_closed(self) -> None:
+        cases = (
+            (
+                {"vfs"},
+                "boot/vfs-guest-v1/tests/test_ready_resume_regressions.py",
+                "vfs_inputs_present",
+                ("vfs_self_test", "env_self_test"),
+            ),
+            (
+                {"vfs"},
+                "boot/vfs-guest-v1/scripts/static_tests.py",
+                "vfs_inputs_present",
+                ("vfs_self_test", "env_self_test"),
+            ),
+            (
+                {"sessions"},
+                "verification/sessions/bounded-storage/scripts/run_gated.py",
+                "sessions_inputs_present",
+                ("session_self_test", "session_filtered_env_clean"),
+            ),
+            (
+                {"pipe"},
+                "components/pipe/pipe.blood",
+                "pipe_inputs_present",
+                ("pipe_self_test",),
+            ),
+        )
+        for components, rel, expected_row, forbidden_skips in cases:
+            with self.subTest(rel=rel), temp_dir() as td:
+                root = Path(td) / "isolated"
+                build_isolated_root(root, components)
+                (root / rel).unlink()
+                proc = run_fast(root, ["--self-test"])
+                out = proc.stdout + proc.stderr
+                self.assertNotEqual(proc.returncode, 0, out)
+                self.assertIn(f"FAIL {expected_row}", out)
+                self.assertIn(f"required file missing: {rel}", out)
+                for skip_name in forbidden_skips:
+                    self.assertNotIn(f"SKIP {skip_name}", out)
+
+        with temp_dir() as td:
+            root = Path(td) / "isolated"
+            build_isolated_root(root, {"pipe"})
+            shutil.rmtree(root / "components/pipe")
+            (root / "components/pipe").mkdir()
+            proc = run_fast(root, ["--self-test"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn("FAIL pipe_inputs_present", out)
+            self.assertIn("required file missing", out)
+            self.assertNotIn("SKIP pipe_self_test", out)
+
+    def test_self_test_absent_component_roots_still_skip(self) -> None:
+        cases = (
+            (
+                {"pipe"},
+                (
+                    "SKIP vfs_self_test",
+                    "SKIP env_self_test",
+                    "SKIP session_self_test",
+                    "SKIP session_filtered_env_clean",
+                    "PASS pipe_mut_fixed_clean",
+                    "PASS pipe_mut_broken_detected",
+                    "PASS pipe_annotation_broken_detected",
+                ),
+            ),
+            (
+                {"vfs"},
+                (
+                    "PASS literal_array_broken_detected",
+                    "PASS env_replace_leak_rejected",
+                    "PASS env_inherit_drop_rejected",
+                    "SKIP pipe_self_test",
+                    "SKIP session_self_test",
+                    "SKIP session_filtered_env_clean",
+                ),
+            ),
+        )
+        for components, expected in cases:
+            with self.subTest(components=sorted(components)), temp_dir() as td:
+                root = Path(td) / "isolated"
+                build_isolated_root(root, components)
+                proc = run_fast(root, ["--self-test"])
+                out = proc.stdout + proc.stderr
+                self.assertEqual(proc.returncode, 0, out)
+                self.assertNotIn("FAIL ", out)
+                for token in expected:
+                    self.assertIn(token, out)
+
+    def test_self_test_rejects_wrong_defect_identities(self) -> None:
+        with temp_dir() as td:
+            root = Path(td) / "vfs-isolated"
+            build_isolated_root(root, {"vfs"})
+            (root / "boot/vfs-guest-v1/scripts/static_tests.py").write_text(
+                "def array_length_issues(text):\n"
+                "    if 'ReservedRange' in text:\n"
+                "        return [\n"
+                "            {'line': 1, 'length': 'WRONG', 'text': '[a]'},\n"
+                "            {'line': 2, 'length': 'WRONG', 'text': '[b]'},\n"
+                "            {'line': 3, 'length': 'WRONG', 'text': '[c]'},\n"
+                "        ]\n"
+                "    return []\n",
+                encoding="utf-8",
+            )
+            proc = run_fast(root, ["--self-test"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn("FAIL literal_array_broken_detected", out)
+
+        with temp_dir() as td:
+            root = Path(td) / "pipe-isolated"
+            build_isolated_root(root, {"pipe"})
+            (root / "components/pipe/scripts/compile_conventions.py").write_text(
+                "LANE = None\n"
+                "def check_lane_sources():\n"
+                "    return {}, [], ['unrelated synthetic failure']\n",
+                encoding="utf-8",
+            )
+            proc = run_fast(root, ["--self-test"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn("FAIL pipe_mut_broken_detected", out)
+            self.assertIn("FAIL pipe_annotation_broken_detected", out)
+
+        with temp_dir() as td:
+            root = Path(td) / "sessions-isolated"
+            build_isolated_root(root, {"sessions"})
+            (root / "verification/sessions/bounded-storage/tests/test_fixture_owner_regressions.py").write_text(
+                "def unused_non_underscore_locals(text):\n"
+                "    return ['wrong:c0']\n",
+                encoding="utf-8",
+            )
+            proc = run_fast(root, ["--self-test"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn("FAIL session_unused_broken_detected", out)
+
+    def test_cli_precise_defect_identities_vfs_pipe_sessions(self) -> None:
+        with temp_dir() as td:
+            root = Path(td) / "vfs-bad"
+            build_isolated_root(root, {"vfs"})
+            copy_file(
+                FIXTURES / "broken/vfs/nonliteral_array.blood",
+                root / "boot/vfs-guest-v1/staging/broken.blood",
+            )
+            proc = run_fast(root, ["--check", "--component", "vfs"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn("FAIL vfs_literal_array_lengths", out)
+            for expected in (
+                "broken.blood:3: nonliteral array length "
+                "'VFS_RESERVATION_CAPACITY' in "
+                "[ReservedRange; VFS_RESERVATION_CAPACITY]",
+                "broken.blood:7: nonliteral array length "
+                "'VFS_RESERVATION_CAPACITY' in "
+                "[ReservedRange { start: 0u64, end: 0u64 }; "
+                "VFS_RESERVATION_CAPACITY]",
+                "broken.blood:11: nonliteral array length "
+                "'vfs.VFS_RESERVATION_CAPACITY' in "
+                "[vfs.ReservedRange { start: 0u64, end: 0u64 }; "
+                "vfs.VFS_RESERVATION_CAPACITY]",
+            ):
+                self.assertIn(expected, out)
+            self.assertIn("PASS vfs_inherited_env", out)
+
+        pipe_cases = (
+            (
+                "demo.blood",
+                "p.read(bob, read_b, mut out5)",
+                "p.read(bob, read_b, out5)",
+                "FAIL pipe_mut_calls: demo.blood:28: missing call-site mut: "
+                "p.read(bob, read_b, out5); found .read call without call-site mut",
+                "Option<ipc.HandleId>",
+            ),
+            (
+                "pipe.blood",
+                "let next: Option<ipc.HandleId> = match find_any_handle(p, cur) {",
+                "let next = match find_any_handle(p, cur) {",
+                "FAIL pipe_mut_calls: missing Option<ipc.HandleId> "
+                "expected-type annotation in handle_referenced_by_live; "
+                "Option annotation/helper shape mismatch",
+                "missing call-site mut",
+            ),
+        )
+        for filename, old, new, expected_line, absent in pipe_cases:
+            with self.subTest(filename=filename), temp_dir() as td:
+                root = Path(td) / "pipe-bad"
+                build_isolated_root(root, {"pipe"})
+                target = root / "components/pipe" / filename
+                text = target.read_text(encoding="utf-8")
+                self.assertIn(old, text)
+                target.write_text(text.replace(old, new, 1), encoding="utf-8")
+                proc = run_fast(root, ["--check", "--component", "pipe"])
+                out = proc.stdout + proc.stderr
+                self.assertNotEqual(proc.returncode, 0, out)
+                self.assertIn(expected_line, out)
+                self.assertNotIn(absent, out)
+
+        with temp_dir() as td:
+            root = Path(td) / "sessions-bad"
+            build_isolated_root(root, {"sessions"})
+            copy_file(
+                FIXTURES / "broken/session/unused_binding.blood",
+                root / "verification/sessions/bounded-storage/inputs/deltas/broken.blood",
+            )
+            proc = run_fast(root, ["--check", "--component", "sessions"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn(
+                "FAIL sessions_unused_fixture_bindings: broken.blood: "
+                "bare unused create_session binding:c0; broken.blood: "
+                "bare unused create_session binding:cap1; broken.blood: "
+                "bare unused create_session binding:cap2",
+                out,
+            )
+            self.assertIn("PASS sessions_filtered_env", out)
+
+    def test_environment_negative_controls_fail_closed(self) -> None:
+        env_rel = "boot/vfs-guest-v1/tests/test_ready_resume_regressions.py"
+        env_old = (
+            "def run(argv, cwd=None, env=None, replace_env=False):\n"
+            "    e = {} if replace_env else dict(os.environ)"
+        )
+        for label, replacement, expected in (
+            (
+                "leak",
+                "def run(argv, cwd=None, env=None, replace_env=False):\n"
+                "    e = dict(os.environ)",
+                "FAIL vfs_inherited_env: replace_env leaked ambient env: "
+                "{'BLOODOS_HEAVY_SERIAL': '1', 'BLOODOS_BUILD_JOBS': '1', "
+                "'BLOODOS_ENV_PROBE': 'ambient', 'EXPLICIT': 'explicit'}",
+            ),
+            (
+                "drop",
+                "def run(argv, cwd=None, env=None, replace_env=False):\n"
+                "    e = {}",
+                "FAIL vfs_inherited_env: default inheritance changed: "
+                "{'BLOODOS_HEAVY_SERIAL': None, 'BLOODOS_BUILD_JOBS': None, "
+                "'BLOODOS_ENV_PROBE': None, 'EXPLICIT': 'explicit'}",
+            ),
+        ):
+            with self.subTest(vfs=label), temp_dir() as td:
+                root = Path(td) / "vfs-env-bad"
+                build_isolated_root(root, {"vfs"})
+                target = root / env_rel
+                text = target.read_text(encoding="utf-8")
+                self.assertIn(env_old, text)
+                target.write_text(text.replace(env_old, replacement, 1), encoding="utf-8")
+                proc = run_fast(root, ["--check", "--component", "vfs"])
+                out = proc.stdout + proc.stderr
+                self.assertNotEqual(proc.returncode, 0, out)
+                self.assertIn(expected, out)
+                self.assertIn("PASS vfs_literal_array_lengths", out)
+
+        runner_rel = "verification/sessions/bounded-storage/scripts/run_gated.py"
+        for label, body, expected in (
+            (
+                "leak",
+                "def filtered_env(base_env=None):\n"
+                "    return dict(base_env or {})\n",
+                "FAIL sessions_filtered_env: inherited override not stripped: "
+                "BLOODOS_HEAVY_SERIAL; inherited override not stripped: "
+                "BLOOD_CACHE_DIR; inherited override not stripped: PYTHONPATH",
+            ),
+            (
+                "drop",
+                "def filtered_env(base_env=None):\n"
+                "    return {}\n",
+                "FAIL sessions_filtered_env: safe env changed: SAFE; "
+                "safe env changed: HOME",
+            ),
+        ):
+            with self.subTest(sessions=label), temp_dir() as td:
+                root = Path(td) / "sessions-env-bad"
+                build_isolated_root(root, {"sessions"})
+                (root / runner_rel).write_text(body, encoding="utf-8")
+                proc = run_fast(root, ["--check", "--component", "sessions"])
+                out = proc.stdout + proc.stderr
+                self.assertNotEqual(proc.returncode, 0, out)
+                self.assertIn(expected, out)
+                self.assertIn("PASS sessions_unused_fixture_bindings", out)
+
+    def test_empty_and_stale_checkers_fail_closed(self) -> None:
+        with temp_dir() as td:
+            root = Path(td) / "vfs-empty"
+            build_isolated_root(root, {"vfs"})
+            staging = root / "boot/vfs-guest-v1/staging"
+            for path in sorted(staging.rglob("*.blood")):
+                path.unlink()
+            proc = run_fast(root, ["--check", "--component", "vfs"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn(
+                "FAIL vfs_literal_array_lengths: missing requested inputs: "
+                "no .blood files under boot/vfs-guest-v1/staging",
+                out,
+            )
+            self.assertIn("PASS vfs_inherited_env", out)
+
+        with temp_dir() as td:
+            root = Path(td) / "vfs-stale-validator"
+            build_isolated_root(root, {"vfs"})
+            (root / "boot/vfs-guest-v1/scripts/static_tests.py").write_text(
+                "# stale validator\n", encoding="utf-8"
+            )
+            proc = run_fast(root, ["--check", "--component", "vfs"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn(
+                "FAIL vfs_literal_array_lengths: AttributeError: stale validator: "
+                "static_tests.py lacks array_length_issues",
+                out,
+            )
+            self.assertIn("PASS vfs_inherited_env", out)
+
+        with temp_dir() as td:
+            root = Path(td) / "vfs-stale-env"
+            build_isolated_root(root, {"vfs"})
+            (root / "boot/vfs-guest-v1/tests/test_ready_resume_regressions.py").write_text(
+                "# stale env helper\n", encoding="utf-8"
+            )
+            proc = run_fast(root, ["--check", "--component", "vfs"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn(
+                "FAIL vfs_inherited_env: AttributeError: stale helper: "
+                "test_ready_resume_regressions.py lacks run",
+                out,
+            )
+            self.assertIn("PASS vfs_literal_array_lengths", out)
+
+        with temp_dir() as td:
+            root = Path(td) / "pipe-empty"
+            build_isolated_root(root, {"pipe"})
+            (root / "components/pipe/pipe_tests.blood").write_text(
+                "", encoding="utf-8"
+            )
+            proc = run_fast(root, ["--check", "--component", "pipe"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn(
+                "FAIL pipe_mut_calls: pipe_tests.blood: unexpected read call "
+                "count 0; total read call count 7 != 38",
+                out,
+            )
+
+        with temp_dir() as td:
+            root = Path(td) / "sessions-empty-frozen"
+            build_isolated_root(root, {"sessions"})
+            frozen = root / "verification/sessions/bounded-storage/inputs/frozen"
+            for path in sorted(frozen.rglob("*.blood")):
+                path.unlink()
+            proc = run_fast(root, ["--check", "--component", "sessions"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn(
+                "FAIL sessions_unused_fixture_bindings: missing requested inputs: "
+                "no .blood files under "
+                "['verification/sessions/bounded-storage/inputs/frozen']",
+                out,
+            )
+            self.assertIn("PASS sessions_filtered_env", out)
+
+        with temp_dir() as td:
+            root = Path(td) / "sessions-stale-runner"
+            build_isolated_root(root, {"sessions"})
+            (root / "verification/sessions/bounded-storage/scripts/run_gated.py").write_text(
+                "# stale runner\n", encoding="utf-8"
+            )
+            proc = run_fast(root, ["--check", "--component", "sessions"])
+            out = proc.stdout + proc.stderr
+            self.assertNotEqual(proc.returncode, 0, out)
+            self.assertIn(
+                "FAIL sessions_filtered_env: AttributeError: stale validator: "
+                "run_gated.py lacks filtered_env",
+                out,
+            )
+            self.assertIn("PASS sessions_unused_fixture_bindings", out)
+
     def test_missing_empty_inputs_and_overlay_fail_closed(self) -> None:
         with temp_dir() as td:
             root = Path(td) / "isolated"
