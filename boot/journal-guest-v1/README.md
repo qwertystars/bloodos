@@ -6,8 +6,17 @@ reproducible experiment over the frozen v3 boot candidate and the real
 published tracked inputs (v3 boot artifacts and pins, preserved v2 pins,
 `components/journal/journal.blood`, `components/recovery/recovery.blood`, the
 tracked recovery golden vector, and pinned boot emitter/toolchain inputs) plus
-its own source, oracle, fixtures, tools, tests, and review. It has no private
-sibling-lane or external-scratch dependency.
+its own Blood source, frozen fixtures, shell scripts, docs, and historical
+evidence. It has no private sibling-lane or external-scratch dependency.
+
+**Python retirement (2026-12-27):** all 15 active Python files in this lane
+(oracle, tests, review, generators, stagers, checkers, and helpers) were
+removed under the all-Blood/no-Python mandate and preserved under ignored
+scratch `.bloodos/work/python-retired/boot-journal-map/boot/journal-guest-v1/`.
+No active command in this lane invokes Python. Generated fixtures, pins,
+staging metadata, and evidence remain frozen historical metadata; their Python
+owner generators were retired, so regeneration is blocked pending Blood owner
+generators (see Blockers below).
 
 ## Scope and non-claims
 
@@ -15,16 +24,14 @@ sibling-lane or external-scratch dependency.
   standalone freestanding x64 toolchain missing provider symbol
   `__blood_blame`** for dev `Requires/Ensures` reached from
   `components/recovery` `frame_checksum`. This lightweight integration pass
-  runs static/layout/source checks and host-side oracle/staging/tamper tests
-  only (`guest_runtime_verified=false`): no Blood compile, image emit, W^X
-  run, QEMU, heavy gate, scope, or Git write was performed in the lightweight
-  pass. The gated runner now requires verified pinned toolchain inputs and an
-  existing verified warm freestanding cache under allowed `.bloodos` before
-  staging; it never cold-builds or writes the parent toolchain. The gated
-  runner and runtime evidence checker remain the deferred guest-execution
-  path; this lane is published as a blocked volatile-RAM-only experiment with
-  no QEMU success, no recovery, no runtime, no booted-OS, no hardware, no
-  security, no performance, and no release claim.
+  runs shell-only static/source checks only (`guest_runtime_verified=false`): no
+  Blood compile, image emit, W^X run, QEMU, heavy gate, scope, or Git write was
+  performed in the lightweight pass. The gated runner now fails closed because
+  its Python-based warm-cache/staging/bounds/evidence/QEMU-status checks were
+  retired and have no Blood replacements yet. This lane is published as a
+  blocked volatile-RAM-only experiment with no QEMU success, no recovery, no
+  runtime, no booted-OS, no hardware, no security, no performance, and no
+  release claim.
 - **Exact post-attempt source provenance.** The tracked lane preserves the
   post-attempt source state: `source/guest/main.blood` sha256
   `ff298415509483a9c8ae61543fa37ecf43387640b0150d817c09581ae19e7203`
@@ -52,94 +59,57 @@ sibling-lane or external-scratch dependency.
   published sources. Generated frames are validated against the tracked golden
   vector and never reimplement policy. `pins.json` preserves published v3,
   preserved v2, recovery, journal, toolchain, and frozen historical pins.
-- **Static checks vs guest runtime.** `evidence/bounds.json` and
-  `review/static_review.py` are static/boot-layout checks; the gated runner and
-  `tools/check_evidence.py` are the deferred guest-runtime path. A pass in this
-  lightweight pass is not guest execution or a booted-OS result. Lightweight
-  negative tests exercise path containment, missing `PROJECT.md` root-discovery
-  refusal, stale runner/staging/manifest hash refusal, missing/invalid warm
-  cache and missing-input refusal before staging with no parent writes,
-  sanitized parent checkout/toolchain and provision-stderr failures, and
-  non-zero failed build status propagation with a mocked failing builder; they
-  run no compiler, QEMU, scope, or network operation.
+- **Static checks vs guest runtime.** `evidence/bounds.json` is frozen
+  historical static/boot-layout evidence; the gated runner and runtime evidence
+  checker were retired with the lane's Python files. `tools/self_check.sh` is
+  the active shell-only check (bash syntax, staged byte identity, guest staging
+  manifest entries). A pass in this lightweight pass is not guest execution or
+  a booted-OS result. No compiler, QEMU, scope, or network operation is run.
 
 ## Delivered
 
 | Path | Role |
 |---|---|
-| `pins.json` | Published v3, preserved v2, journal, recovery, toolchain, layout, and frozen historical pre-fix pins |
-| `oracle.py` | Independent host byte oracle for recovery/journal rules (no component model import) |
+| `pins.json` | Frozen published v3, preserved v2, journal, recovery, toolchain, layout, and historical pre-fix pins (includes external Python helper pins outside this lane) |
 | `source/guest/` | Guest package, fixed workload `main.blood`, and generated `frames.blood` |
-| `generated/frames.json` | Owning-generator frame fixtures (10 frames incl. four MAX boundaries) |
-| `fixtures/` | Generated findings reproduction (16 hidden boundaries), hidden-boundary list, fixed controls, sequence exhaustion |
-| `tools/` | `gen_frames.py`, `stage.py`, `analyze_guest.py`, `check_bounds.py`, `record_inputs.py`, `check_evidence.py`, `check_warm_cache.py`, `record_failed_attempt.py`, `run_gated.sh`, `self_check.sh`, `overlay_common.py` |
-| `tests/` | Independent oracle, all 16 boundaries, retained-byte mutations, clean tracked-input staging, tamper rejection, hash keys, public-safe scan, scenario model, post-attempt provenance/blocker/volatile-scope labels, and isolation negatives (workspace containment, missing `PROJECT.md`, stale template/staged/manifest hash, warm-cache/missing-input fail-closed with no parent writes, parent path/provision stderr sanitization, failed build status propagation) |
-| `review/static_review.py` | Lane self static review, call-graph allocation check, bounded layout/source checks, runner isolation and warm-cache precheck checks |
-| `staging/` | Generated clean staging (`guest/*`, `run.sh`, `MANIFEST.sha256`) |
-| `evidence/bounds.json` | Generated static bounded stack/storage/layout evidence |
-| `evidence/failed-attempt.txt` | Sanitized public-safe failed-attempt record with honest provenance, absent later-step logs, and canonical input hashes |
-| `evidence/self-check.txt` | Captured output of `tools/self_check.sh` |
+| `generated/frames.json` | Frozen owning-generator frame fixtures (10 frames incl. four MAX boundaries); generator retired |
+| `fixtures/` | Frozen generated findings reproduction (16 hidden boundaries), hidden-boundary list, fixed controls, sequence exhaustion; generator retired |
+| `tools/run_gated.sh`, `tools/self_check.sh` | Shell scripts; `self_check.sh` is shell-only, `run_gated.sh` fails closed without Python |
+| `staging/` | Generated clean staging (`guest/*`, `run.sh`, `MANIFEST.sha256`); `run.sh` updated to fail closed; manifest `run.sh` entry is stale pending a Blood owner generator |
+| `evidence/bounds.json` | Frozen generated static bounded stack/storage/layout evidence |
+| `evidence/failed-attempt.txt` | Frozen sanitized public-safe failed-attempt record with honest provenance, absent later-step logs, and canonical input hashes |
+| `evidence/self-check.txt` | Frozen captured output of the former Python `tools/self_check.sh`; historical only |
 
-## Reproduce (lightweight, from the checkout root)
+Retired Python files (removed from the tracked tree, preserved under ignored
+`.bloodos/work/python-retired/boot-journal-map/boot/journal-guest-v1/`):
+`oracle.py`, `review/static_review.py`, `tests/{model,test_fix,test_isolation,test_static}.py`,
+`tools/{analyze_guest,check_bounds,check_evidence,check_warm_cache,gen_frames,overlay_common,record_failed_attempt,record_inputs,stage}.py`.
 
-Generated files are produced only by their owning commands, never hand-edited:
-
-```sh
-python3 -B boot/journal-guest-v1/tools/gen_frames.py
-python3 -B boot/journal-guest-v1/tools/stage.py
-python3 -B boot/journal-guest-v1/tools/check_bounds.py
-python3 -B boot/journal-guest-v1/tools/analyze_guest.py
-./boot/journal-guest-v1/tools/self_check.sh \
-  > boot/journal-guest-v1/evidence/self-check.txt 2>&1
-```
-
-`tools/stage.py` verifies all pins (published v3, preserved v2, journal,
-recovery golden vector, emitter/toolchain/helpers), checks the generated fixture
-manifest, and stages from the tracked inputs. `--root` accepts only this
-checkout root or an isolated copy under its `.bloodos` scratch tree, and
-`--stage-dir` stays inside this lane or checkout `.bloodos` task scratch (never
-private/symlink/traversal/external). Tests stage from an isolated clean copy of
-tracked inputs under `.bloodos/tmp` and reject tampered published files, staged
-copies, manifests, runner, extra files, deletions, or out-of-tree staging
-destinations. Test scratch is created under checkout `.bloodos/tmp` and removed.
-
-## Isolated gated command (deferred; not run in this pass)
-
-From the checkout root:
+## Reproduce (shell-only, from the checkout root)
 
 ```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- \
-  ./boot/journal-guest-v1/staging/run.sh
+./boot/journal-guest-v1/tools/self_check.sh
 ```
 
-The runner self-locates the checkout and lane, requires root discovery to stay
-inside an explicit `BLOODOS_WORKSPACE_ROOT` (including `PROJECT.md` in the
-isolated copy closure), resolves `BLOODOS_TOOLCHAIN` only inside the isolated
-root or the parent checkout `.bloodos` (read-only warm toolchain, never
-private/symlink/traversal/external), confines
-`BLOODOS_JOURNAL_GUEST_WORK` to a task scratch subdir under the isolated
-`ROOT/.bloodos/{tmp,work}`, requires the heavy-gate serial environment, and
-keeps build scratch/caches/temp under checkout
-`.bloodos/tmp/journal-guest-v1-<pid>` with cleanup on exit. Before staging it
-runs `tools/check_warm_cache.py` read-only: pinned provision inputs must exist
-with pinned hashes, and an existing warm freestanding cache must match the
-pinned stamp, compiler SHA, and std-store SHA under allowed `.bloodos`; a
-missing/invalid cache or missing input exits 2 before staging, logs, or any
-parent-toolchain write. Provisioning sees only an isolated symlink view of the
-verified cache under runner scratch. The opt-in orchestration suite refuses a
-nested heavy gate before preflight/run. It re-verifies pins/staging/bounds,
-records canonical input hashes, builds the freestanding guest and pinned
-emitter, checks emitted W^X, runs bounded QEMU (`-m 64M` twice and `-m 128M`,
-8 s wrapper, pinned QEMU 10.2.1), and calls `tools/check_evidence.py` with that
-scratch directory. Expected on success: pass status `90` -> QEMU `exit:181` for
-all three runs, emitted W^X static check pass, no decoded `syscall`
-instructions, and checker PASS. Logs go to `evidence/logs/` with
-checkout/lane/scratch/toolchain/parent-checkout paths sanitized
-(`<overlay>`, `<checkout-scratch>`, `<checkout>`, `<toolchain>`,
-`<parent-checkout>`) on failure and success; provision stderr is captured and
-sanitized before printing. Stop at the first failure and report the exact
-blocker; do not weaken checks or hand-edit generated evidence.
+`tools/self_check.sh` checks shell syntax, staged guest byte identity, and the
+guest entries in `staging/MANIFEST.sha256`; it never invokes Python. Generated
+files are frozen because their Python owner generators were retired; do not
+hand-edit generated fixtures, pins, staging metadata, or evidence.
+
+## Isolated gated command (blocked; not run in this pass)
+
+The former Python-based gated command is retired. `tools/run_gated.sh` and
+`staging/run.sh` now perform shell-only containment/override validation and
+fail closed with a blocker before any Python-dependent check, build, or QEMU
+step. The mandatory heavy gate in `coordination/scripts/heavy_job.py` is
+external Python outside this lane and is not invoked by active lane commands;
+a Blood/shell replacement is a coordination-owner blocker.
+
+Expected historical success (not currently runnable): pass status `90` -> QEMU
+`exit:181` for all three runs, emitted W^X static check pass, no decoded
+`syscall` instructions, and checker PASS. Frozen historical logs remain under
+`evidence/` and `evidence/failed-attempt.txt`; no runtime evidence or pass
+status is claimed.
 
 ## Downstream publisher updates (outside this lane; not performed here)
 
@@ -148,17 +118,36 @@ This lane owns only `boot/journal-guest-v1/`. The publisher still needs to:
 - Index this lane in `boot/README.md`/`boot/AGENTS.md` (and any coordination
   repository/inventory index) with the pending guest-execution and volatile-RAM
   labels kept explicit.
-- Regenerate `coordination/evidence/orchestration/input-profiles.json` with
-  `python3 -B coordination/scripts/generate_profiles.py` from an isolated
-  clean tree that includes the pinned hydrated compatibility debs (so the
-  hydrated matrix stays real, with `hydrated_inputs_present=true` and the real
-  hydrated deb hash; `public_checkout` stays deb-free), then refresh any
+- Regenerate `coordination/evidence/orchestration/input-profiles.json` using
+  the coordination owner generator (currently Python outside this lane) from an
+  isolated clean tree that includes the pinned hydrated compatibility debs (so
+  the hydrated matrix stays real, with `hydrated_inputs_present=true` and the
+  real hydrated deb hash; `public_checkout` stays deb-free), then refresh any
   coordination snapshot/profile hashes. Repeat regeneration after serial
   publication of `toolchain/guest-decoder-v1/` or other tracked-tree changes;
   if a decoder overlay is later applied to tracked `toolchain/boot_emit/`
   sources, update this lane's pins/copied emitter source set and regenerate
-  staging/bounds/self-check via owning commands, never hand-editing hashes.
+  staging/bounds/self-check via Blood owner generators, never hand-editing
+  hashes.
 - Decide whether to add an opt-in orchestration suite/profile for the
-  lightweight `tools/self_check.sh` or deferred gated runner; if added, keep it
-  disabled by default, copy inputs isolated, and route the gated path through
-  `coordination/scripts/heavy_job.py` only.
+  lightweight `tools/self_check.sh` or a future Blood gated runner; if added,
+  keep it disabled by default, copy inputs isolated, and route the gated path
+  through the mandatory heavy gate only.
+
+## Blockers
+
+- Python owner generators (`tools/gen_frames.py`, `tools/stage.py`,
+  `tools/analyze_guest.py`, `tools/check_bounds.py`, `tools/record_inputs.py`,
+  `tools/check_evidence.py`, `tools/check_warm_cache.py`, and tests/review)
+  were removed; no Blood replacements exist. Generated fixtures, `pins.json`,
+  `evidence/bounds.json`, `evidence/self-check.txt`, and
+  `staging/MANIFEST.sha256` remain frozen; `staging/MANIFEST.sha256` has a
+  stale `run.sh` entry after the shell retirement update and was not
+  hand-rewritten.
+- Gated guest execution remains blocked by missing `__blood_blame` provider,
+  retired Python preflight/checker/QEMU-status tools, and the external Python
+  heavy gate in `coordination/scripts/heavy_job.py` (outside lane).
+- `pins.json` still pins external Python helpers
+  `boot/tests/hardening/qemu_status.py` and
+  `boot/tests/hardening/check_emitted_wx.py` outside this lane; those files
+  are not owned here and were not removed.
