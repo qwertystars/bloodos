@@ -34,25 +34,35 @@ tracked staging.**
   root discovery in candidate scripts and portable `run_gated.sh` lane
   containment; rerun lightweight checks PASS including clean relocation and
   full-package privacy scan.
-- **Strengthened gate verifier:** `scripts/gate_contract.py` pins demo binary
-  SHA-256/exact basename, rejects `INTERP`/`DYNAMIC`/writable `LOAD`, requires
-  exact native test-list format/query/summary, exact check/test-VM summaries,
-  and exact 8-file `MANIFEST.sha256` check output; `scripts/run_gated.sh` uses
-  it for check/lint/test-list/test-vm/binary/pkg-sha256 and
+- **Strengthened gate verifier:** shell `scripts/gate_contract.sh` (replacing
+  retired `gate_contract.py`) pins demo binary SHA-256/exact basename, rejects
+  `INTERP`/`DYNAMIC`/writable `LOAD`, requires exact native test-list
+  format/query/summary, exact check/test-VM summaries, and exact 8-file
+  `MANIFEST.sha256` check output; `scripts/run_gated.sh` uses it for
+  check/lint/test-list/test-vm/binary/pkg-sha256 and
   `sha256sum -c MANIFEST.sha256`. Historical run2 files are byte-identical
-  except sanitized `run.txt` lane placeholders; `check_publication.py`
-  validates the preserved four-line contract record, sanitized `run.txt`
-  attribution, and run2 logs with the strengthened verifier.
+  except sanitized `run.txt` lane placeholders; the retired Python
+  `check_publication.py` historically validated the preserved four-line
+  contract record, sanitized `run.txt` attribution, and run2 logs with the
+  strengthened verifier.
 - **Audit reconciliation:** duplicate/unexpected demo catch variants rejected;
   exact binary basename check; relocated mixing fixture copies published
   13-test log; full-package privacy enforces scratch/internal-lane patterns
   with nine exact historical exceptions; `CONTROL-MAPPING.md` maps all 73
   original binding controls; dated superseded counts and full evidence
   inventory in `evidence/README.md`.
-- **Controls:** 13 mixed-run/drift publication negative controls rejected
-  (run1 contract mixing, zero-finding lint, 905bbda/13-VM lists, old manifest,
-  pkg hash mixing, source/staged/dependency/manifest/pin/published drift); 49
+- **Controls (historical, outputs retained):** 13 mixed-run/drift publication
+  negative controls rejected (run1 contract mixing, zero-finding lint,
+  905bbda/13-VM lists, old manifest, pkg hash mixing,
+  source/staged/dependency/manifest/pin/published drift); 49
   contract/privacy/stage/gate-verifier controls and 18 unit tests PASS.
+- **Python retirement (2026-12-27):** all active lane Python scripts/tests were
+  removed; frozen `vendor/*.py` copies remain for provenance. Active shell
+  replacements (`scripts/static_preflight.sh`, `scripts/gate_contract.sh`,
+  shell-only `scripts/run_gated.sh`) retain pins/stage/log-contract checks
+  (reduced coverage); retired identity/contract/invariant/trace/publication/
+  negative-control/unit/relocation/privacy coverage has historical evidence
+  retained unchanged.
 - **Provenance correction:** frozen reproduction prose `17` is superseded by
   evidence (`tests/test_ready.py` 18 test methods, `evidence/unit_tests.log`
   `Ran 18 tests`); frozen lane unmodified. Historical failures/evidence bytes
@@ -61,8 +71,8 @@ tracked staging.**
   documented there.
 - **Preserved earliest failures:** runtime wrapper self-errors and run1 lint
   expectation mismatch (classified gate-expectation against published
-  corrected clock advice, fixed in `gate_contract.py`; no source/lint
-  weakening).
+  corrected clock advice, fixed in the gate contract checker (now shell
+  `gate_contract.sh`); no source/lint weakening).
 
 ## Non-claims
 

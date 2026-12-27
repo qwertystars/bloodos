@@ -1,11 +1,11 @@
 # verification/ipc/ evidence
 
-`test-run.log` is sanitized output captured from the authorized serialized
-heavy-job command:
+`test-run.log` is sanitized output captured inside the authorized serialized
+heavy-job scope (the mandatory gate is coordination-owned) running the lane
+harness:
 
 ```sh
-python3 -B coordination/scripts/heavy_job.py run -- ./verification/ipc/test.sh \
-  > verification/ipc/evidence/test-run.log 2>&1
+./verification/ipc/test.sh > verification/ipc/evidence/test-run.log 2>&1
 ```
 
 Recorded result: pinned compiler version check, component lightweight static
@@ -13,7 +13,9 @@ check PASS, source/independent-test SHA-256 hashes, comment/string-stripped
 boundary scan PASS, `blood check` PASS, 7/7 independent VM tests
 listed/executed/passed, `caps: []` grep PASS, and private work/cache removed on
 exit. The recorded log uses `<checkout>`, `<private-work>`, and `<private-cache>`
-placeholders; no host paths are retained.
+placeholders; no host paths are retained. The recorded run predates the
+2026-12-27 lane Python retirement; current `test.sh` uses shell-native static
+checks and invokes no Python (reduced coverage noted in the lane README).
 
 The first gated attempt failed before compilation because the original shell
 boundary grep matched forbidden words inside documentation comments. That

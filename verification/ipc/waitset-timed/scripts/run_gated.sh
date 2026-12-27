@@ -100,7 +100,7 @@ unset BLOOD_CACHE_DIR BLOOD_PKG_CACHE BLOOD_OBJ_CACHE BLOOD_STD_STORE
 export HOME="$SCR/home"
 export TMPDIR="$SCR/tmp" TMP="$SCR/tmp" TEMP="$SCR/tmp"
 export XDG_CACHE_HOME="$SCR/cache"
-export BLOOD_JOBS=1 BLOOD_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+export BLOOD_JOBS=1 BLOOD_THREADS=1
 [ -x "$BLOOD" ] || lane_fail "missing pinned Blood compiler"
 
 validate_private_env() {
@@ -128,7 +128,28 @@ validate_private_env() {
     [ -x "$BLOOD" ] || lane_fail "compiler unavailable"
 }
 
-sanitize() { python3 -B "$LANE/scripts/sanitize_stream.py" "$ROOT" "$LANE" "$(id -un)"; }
+sanitize() {
+    local user
+    user="$(id -un)"
+    awk -v root="$ROOT" -v lane="$LANE" -v user="$user" '
+    function rep(s, from, to,    out, idx) {
+        if (from == "") return s
+        out = ""
+        while ((idx = index(s, from)) > 0) {
+            out = out substr(s, 1, idx - 1) to
+            s = substr(s, idx + length(from))
+        }
+        return out s
+    }
+    {
+        line = $0
+        line = rep(line, lane, "<lane>")
+        line = rep(line, root, "<root>")
+        gsub(/\/home\/[A-Za-z0-9._-]+/, "/home/<user>", line)
+        line = rep(line, user, "<user>")
+        print line
+    }'
+}
 
 RUN_START="$EV/run.txt"
 {
@@ -145,11 +166,9 @@ RUN_START="$EV/run.txt"
 cp -a "$STAGE"/. "$SCR/pkg/"
 validate_private_env
 {
-    python3 -B "$LANE/scripts/make_pins.py" --check
-    python3 -B "$LANE/scripts/stage.py" --verify-only
-    python3 -B "$LANE/scripts/preflight_static.py"
+    "$LANE/scripts/static_preflight.sh"
 } 2>&1 | sanitize > "$EV/static-preflight.log" \
-    || lane_fail "static preflight failed inside scope"
+    || lane_fail "static preflight failed inside scope (shell-native reduced-coverage check)"
 grep -q '^pins: PASS ' "$EV/static-preflight.log" || lane_fail "pins preflight did not pass"
 grep -q '^stage: PASS ' "$EV/static-preflight.log" || lane_fail "stage preflight did not pass"
 grep -q '^STATIC_PREFLIGHT_PASS ' "$EV/static-preflight.log" || lane_fail "static preflight did not pass"
@@ -185,7 +204,7 @@ require_contract() {
     local file="${3:-$EV/$step.log}"
     local rc=0
     set +e
-    python3 -B "$LANE/scripts/gate_contract.py" "$kind" "$file" \
+    "$LANE/scripts/gate_contract.sh" "$kind" "$file" \
         >> "$EV/contract-check.log" 2>&1
     rc=$?
     set -e

@@ -50,12 +50,13 @@ checker-order failure repro1 are preserved under `evidence/`.
 - Gated `blood test --engine vm` must report
   `listed=0 picked=13 executed=13 passed=13 failed=0 skipped=0 refused=0`.
   VM tests are distinct from the standalone direct-x64 demo build/run.
-- **Checker-order regression:** `scripts/check_gated.py` compares exact test
-  identity sets plus uniqueness, so sorted `blood test --list` output and
-  declaration order are both accepted while missing, extra, duplicate, or
-  summary-mismatched entries are rejected. The earlier order-sensitive checker
-  failure is preserved in `evidence/gated/repro1/` and covered by
-  `tests/test_ready.py::test_checker_order_regression_sorted_output_and_identity_sets`.
+- **Checker-order regression (historical):** the retired `scripts/check_gated.py`
+  and `tests/test_ready.py` compared exact test identity sets plus uniqueness,
+  so sorted `blood test --list` output and declaration order are both accepted
+  while missing, extra, duplicate, or summary-mismatched entries are rejected.
+  The earlier order-sensitive checker failure is preserved in
+  `evidence/gated/repro1/`; the Python regression test is retired (2026-12-27),
+  while the shell-native `run_gated.sh` retains the exact 13-identity-set check.
 - Required regression tokens (`token_of`, `WrongOwner`, `WaitLimit`,
   `Waiting`, `close_endpoint`, `WokenCancelled`, etc.) remain staged.
 
@@ -106,15 +107,15 @@ checker-order failure repro1 are preserved under `evidence/`.
 
 ## 5. Clean-stage verification, binding, and limits
 
-`scripts/verify_ready.py` reruns pins, stage verification, identity/invariant
-audit, source-linked traces, earliest-failure preservation, fix regressions,
-original oracle (7 scenarios + 85-sequence bounded sweep), local unit tests
-(including the preserved interleaving suite and checker-order regression),
-negative controls (missing tests, stale dependency bytes, stale guest-shim
-metadata, staged/reviewed source drift, direct multi-failure `try`),
-gated-evidence binding to exact stage/source/test identities, privacy scan, and
-clean-copy portability. All temporary copies live under the package and are
-removed before exit.
+The retired Python `scripts/verify_ready.py` runner formerly reran pins, stage
+verification, identity/invariant audit, source-linked traces, earliest-failure
+preservation, fix regressions, oracle, local unit tests, negative controls,
+gated-evidence binding, privacy scan, and clean-copy portability. Those Python
+tools/tests were removed on 2026-12-27; historical evidence outputs remain
+unchanged. Current shell checks (`scripts/check_pins.sh`,
+`scripts/check_stage.sh`, and `scripts/run_gated.sh` criteria) retain pins,
+stage/manifest/byte, test-identity, and core gated-log checks only (reduced
+coverage).
 
 Host-only limits: evidence is warm-only host Blood VM/native and standalone
 direct-x64 demo scope; not QEMU/guest, booted OS, kernel enforcement, real

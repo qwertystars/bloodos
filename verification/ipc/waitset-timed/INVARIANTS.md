@@ -3,9 +3,12 @@
 Scope: portable `verification/ipc/waitset-timed` publication candidate; host-static invariants over
 [`source/waitset_deadlines.blood`](source/waitset_deadlines.blood) against
 published corrected scheduler `81b6c3ad…`, clock `ea2a4678…`, and IPC
-`a36f1a1c…`. Machine-checked in [`scripts/check_invariants.py`](scripts/check_invariants.py)
-([`evidence/invariants.json`](evidence/invariants.json), 32 checks) and
-host-model traces in [`evidence/traces_summary.json`](evidence/traces_summary.json).
+`a36f1a1c…`. Historically machine-checked by the now-retired Python
+`scripts/check_invariants.py` ([`evidence/invariants.json`](evidence/invariants.json),
+32 checks) and host-model traces in
+[`evidence/traces_summary.json`](evidence/traces_summary.json). Those Python
+checks are retired (2026-12-27); evidence is preserved unchanged and active
+shell preflight covers pins/stage/provenance checks only (reduced coverage).
 
 ## 1. Ownership split and API boundary
 
@@ -88,7 +91,8 @@ host-model traces in [`evidence/traces_summary.json`](evidence/traces_summary.js
 ## 4. Gate contract and evidence-binding invariants
 
 - **Imported run2 logs accepted unchanged except sanitized attribution.**
-  Strengthened `scripts/gate_contract.py` validates historical
+  The shell `scripts/gate_contract.sh` (replacing retired
+  `gate_contract.py`) validates historical
   `evidence/gated/run2/` `check.log` (`ok: check` only), exact published
   `clock.MonotonicClock` advice line, exact 8 native `test-list.log` lines
   with one `query-v2` line and one summary, exact `test-vm.log` summary, and
@@ -99,27 +103,31 @@ host-model traces in [`evidence/traces_summary.json`](evidence/traces_summary.js
   `run1/run.txt`), whose lane/isolation lines use documented
   `<runtime-lane>`/`<ready-lane>` placeholders while preserving failure text,
   summaries, hashes, and manifest line.
-- **Future gated contract.** `scripts/run_gated.sh` invokes contract kinds
-  check, lint, test-list, test-vm, binary, and pkg-sha256; it runs
-  `readelf -lW` and `sha256sum -c MANIFEST.sha256`, whose exact eight
-  `name: OK` lines (including `blood-lint.json`) are required by
-  `validate_pkg_sha256`. Historical run2 `contract-check.log` remains the
-  preserved exact four-line pre-strengthening record; future runs emit six
+- **Future gated contract.** `scripts/run_gated.sh` invokes shell-native
+  `scripts/gate_contract.sh` for contract kinds check, lint, test-list, test-vm,
+  binary, and pkg-sha256 (reduced-coverage replacement for retired
+  `gate_contract.py`); it runs `readelf -lW` and
+  `sha256sum -c MANIFEST.sha256`, whose exact eight `name: OK` lines (including
+  `blood-lint.json`) are required. Historical run2 `contract-check.log` remains
+  the preserved exact four-line pre-strengthening record; future runs emit six
   lines.
-- **Mutation controls.** 49/49 controls in
+- **Mutation controls (historical).** 49/49 controls in
   [`evidence/negative_controls.txt`](evidence/negative_controls.txt) cover 15
   original contract/privacy/stage cases, six accepted baselines, and 28
-  gate/demo/native mutation/identity cases; `tests/test_ready.py` carries the
-  same strengthened-contract, duplicate/extra catch, exact-basename, and
-  run-gated assertions. 18 unit tests PASS. All 73 original binding-review
-  controls are mapped in [`CONTROL-MAPPING.md`](CONTROL-MAPPING.md).
-- **Full-package privacy.** `scripts/verify.py` invokes
-  `timed_common.full_package_privacy_findings` across the whole package; only
-  nine exact historical files may retain scratch/internal-lane tokens
+  gate/demo/native mutation/identity cases; the retired `tests/test_ready.py`
+  carried the same strengthened-contract, duplicate/extra catch,
+  exact-basename, and run-gated assertions (18 unit tests PASS historically).
+  All 73 original binding-review controls are mapped in
+  [`CONTROL-MAPPING.md`](CONTROL-MAPPING.md). These Python controls/tests were
+  retired on 2026-12-27 and are not active commands.
+- **Full-package privacy (historical).** The retired Python `scripts/verify.py`
+  invoked `timed_common.full_package_privacy_findings` across the whole package;
+  only nine exact historical files may retain scratch/internal-lane tokens
   (baseline fixture/README, baseline failure outputs, preserved
   publication-staging failure, preserved runtime-lane input verification),
   while host paths/usernames/keys/checkout paths remain rejected everywhere.
-  Relocated mixing fixture copies the published 13-test log.
+  Relocated mixing fixture copies the published 13-test log. Current shell
+  preflight checks reduced host/scratch patterns in `pins.json` and `stage/`.
 - **Reproduction count reconciliation.** Frozen reproduction evidence
   (`tests/test_ready.py` 18 test methods; `evidence/unit_tests.log` `Ran 18
   tests`) supersedes the earlier prose `17`; the frozen lane is unmodified.

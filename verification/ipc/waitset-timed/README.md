@@ -24,9 +24,10 @@ Git write, commit, or publication yet**.
 - **Lint advisory limit:** published corrected `clock.blood` emits one
   non-blocking `unmarked_copy` advisory; `blood-lint.json` allows only
   `large_copy_struct` and `unwired_export` (no `affine`/`unmarked_copy`
-  allowance added). `scripts/gate_contract.py` accepts only that exact
-  published advice line and rejects extra findings/cache fallback.
-- **Strengthened gate verifier:** `scripts/gate_contract.py` also pins the
+  allowance added). Shell `scripts/gate_contract.sh` (replacing retired
+  `gate_contract.py`) accepts only that exact published advice line and rejects
+  extra findings/cache fallback.
+- **Strengthened gate verifier:** shell `scripts/gate_contract.sh` also pins the
   demo binary identity (`e558d1e3…`, basename `waitset-deadlines-demo`),
   rejects `INTERP`/`DYNAMIC` headers and writable `LOAD` (wrapped or wide
   `readelf`), requires exact native-line format with one `query-v2` line and
@@ -44,6 +45,23 @@ Git write, commit, or publication yet**.
 - **No QEMU/guest, booted-OS, cold-build, kernel enforcement, real concurrency/
   preemption, driver/event-producer integration, security, performance,
   hardware, compatibility, or release claim.**
+
+## Python retirement (2026-12-27)
+
+Active tracked Python scripts/tests in this lane were removed so no active lane
+command invokes Python. Frozen historical vendor reference-model copies under
+`vendor/` remain because `pins.json`, stage provenance, and historical traces
+bind their hashes and upstream paths. Shell replacements retain feasible checks:
+`scripts/static_preflight.sh` (pins, 10-entry stage, manifest/bytes, test
+declaration count, `next_order` absence; warns on externally retired historical
+Python pins), `scripts/gate_contract.sh` (check/lint/test-list/test-vm/binary/
+pkg-sha256 log contract), and shell-based sanitization in `scripts/run_gated.sh`.
+Retired Python coverage (historical evidence retained unchanged) includes
+baseline/corrected identity and contract audits, invariant/model checks,
+trace/scenario reviews, publication binding, commit-dependency derivation,
+negative controls, unit tests, relocation/full-package privacy, and standalone
+`verify.py`; mentions of removed `.py` tools below describe historical
+provenance, not active commands.
 
 ## Exact candidate identities
 
@@ -95,10 +113,11 @@ Git write, commit, or publication yet**.
   failure text, summaries, hashes, and the manifest line. The pre-strengthening
   four-line `contract-check.log`, wrapped `readelf -l` binary record, and
   digest-format `pkg-sha256.txt` are byte-identical.
-  `scripts/check_publication.py` verifies the exact preserved contract record,
-  the sanitized `run.txt` attribution, and the run2 logs with the strengthened
-  verifier; new gated runs use the strengthened six-line contract and
-  manifest-check output.
+  the retired Python `scripts/check_publication.py` historically verified the
+  exact preserved contract record, the sanitized `run.txt` attribution, and the
+  run2 logs with the strengthened verifier; new gated runs use shell
+  `scripts/gate_contract.sh` with the six-line contract and manifest-check
+  output.
 - Dated superseded-count notes and the complete evidence inventory are in
   [`evidence/README.md`](evidence/README.md): preserved historical
   `input_verification.txt` (`lightweight=23/23`) and `earliest_failures.txt`
@@ -108,41 +127,40 @@ Git write, commit, or publication yet**.
 
 ## Packaging and privacy
 
-- `scripts/timed_common.py` locates the checkout root by walking upward for
-  `PROJECT.md`; no fixed work-lane depth assumption. The package verifies from
-  its nested candidate path and from a clean relocated
-  `<root>/verification/ipc/waitset-timed/` copy
+- The retired `scripts/timed_common.py` located the checkout root by walking
+  upward for `PROJECT.md`; no fixed work-lane depth assumption. The historical
+  relocation evidence records verification from its nested candidate path and
+  from a clean relocated `<root>/verification/ipc/waitset-timed/` copy
   (`evidence/relocation.txt`), including the published 13-test mixing fixture.
 - `scripts/run_gated.sh` fails closed outside the mandatory serialized
-  `coordination/scripts/heavy_job.py` scope, allows the portable package path
-  under `verification/ipc/waitset-timed/` as well as ignored work lanes, pins
-  private 0700 tmp, private home and cache inside the lane, and cleans scratch
-  on exit.
-- Full-package privacy scan clean (`evidence/candidate_privacy.txt`): no host
-  home/account path, username, host checkout path, private key, symlink,
-  binary, or bytecode anywhere; internal scratch/lane tokens are rejected
-  everywhere except the exact historical exception list in
-  `scripts/timed_common.py`. Preserved exceptions are the classified baseline
+  coordination heavy-job scope, allows the portable package path under
+  `verification/ipc/waitset-timed/` as well as ignored work lanes, pins private
+  0700 tmp, private home and cache inside the lane, cleans scratch on exit, and
+  invokes no Python (shell sanitization, static preflight, and gate contract).
+- Historical full-package privacy scan clean (`evidence/candidate_privacy.txt`)
+  and exception list were produced by the now-retired Python
+  `scripts/timed_common.py`: no host home/account path, username, host checkout
+  path, private key, symlink, binary, or bytecode anywhere; internal
+  scratch/lane tokens were rejected everywhere except the exact historical
+  exception list. Current shell preflight performs reduced pattern checks on
+  `pins.json` and `stage/`. Preserved exceptions are the classified baseline
   fixture and owner-regenerated baseline failure outputs, the historical
   publication-staging failure record, and the preserved historical runtime-lane
   input-verification record. Imported run1/run2/wrapper evidence uses
   documented `<runtime-lane>`/`<ready-lane>`/`<lane>` token replacements.
 
-## Reproduce lightweight checks (no compiler; pin tmp/cache in checkout `.bloodos`)
+## Reproduce lightweight checks (shell-only, no compiler)
+
+From the checkout root:
 
 ```sh
-ROOT="$(git rev-parse --show-toplevel)"
-SCRATCH="$ROOT/.bloodos"
-mkdir -p "$SCRATCH/tmp/waitset-timed-verify" \
-  "$SCRATCH/cache/waitset-timed-verify"
-cd "$ROOT/verification/ipc/waitset-timed"
-TMPDIR="$SCRATCH/tmp/waitset-timed-verify" \
-  TMP="$SCRATCH/tmp/waitset-timed-verify" \
-  TEMP="$SCRATCH/tmp/waitset-timed-verify" \
-  XDG_CACHE_HOME="$SCRATCH/cache/waitset-timed-verify" \
-  PYTHONDONTWRITEBYTECODE=1 python3 -B scripts/verify.py
+./verification/ipc/waitset-timed/scripts/static_preflight.sh
 ```
 
-All package-local temporary copies stay inside the package and are removed
-before exit. Deferred gated rerun remains only via the mandatory heavy slot
-(`scripts/run_gated.sh`), not executed by this publication-staging pass.
+The retired Python `scripts/verify.py` previously ran full lightweight checks
+(relocation, publication binding, negative controls, unit tests). Historical
+outputs remain under `evidence/` unchanged; active shell checks cover pins,
+stage/manifest/bytes, test declaration count, `next_order` absence, and gated
+log contracts (reduced coverage). Deferred gated rerun remains only via the
+mandatory serialized heavy-job scope running `scripts/run_gated.sh`, not
+executed by this publication-staging pass.

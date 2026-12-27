@@ -95,7 +95,6 @@ for _f in \
     "$REPO/components/ipc/package.blood" \
     "$REPO/components/ipc/demo.blood" \
     "$REPO/components/ipc/blood-lint.json" \
-    "$REPO/components/ipc/scripts/static_check.py" \
     "$REPO/verification/ipc/tests/independent_tests.blood"; do
     [ -f "$_f" ] || { echo "verification/ipc: missing input $_f" >&2; exit 2; }
 done
@@ -115,11 +114,20 @@ fi
 echo "== pinned compiler =="
 "$BLOOD" --version
 
-echo "== component lightweight static check =="
-(
-    cd "$REPO/components/ipc"
-    python3 -B scripts/static_check.py
-)
+echo "== shell-native lightweight static check =="
+grep -Fq 'namespace ipc;' "$REPO/components/ipc/ipc.blood" \
+    || { echo "verification/ipc: ipc.blood missing namespace ipc;" >&2; exit 1; }
+grep -Fq 'entry: "ipc.demo.main"' "$REPO/components/ipc/package.blood" \
+    || { echo "verification/ipc: package.blood missing demo entry" >&2; exit 1; }
+grep -Fq 'caps: []' "$REPO/components/ipc/package.blood" \
+    || { echo "verification/ipc: package.blood must keep caps: []" >&2; exit 1; }
+grep -Eq 'pub fn main\(\)[[:space:]]*->[[:space:]]*u8' "$REPO/components/ipc/demo.blood" \
+    || { echo "verification/ipc: demo.blood missing standalone main" >&2; exit 1; }
+[ "$(grep -cE '^test "' "$REPO/components/ipc/ipc_tests.blood")" -ge 9 ] \
+    || { echo "verification/ipc: ipc_tests.blood expected at least 9 tests" >&2; exit 1; }
+# Reduced coverage note: the retired components/ipc/scripts/static_check.py
+# additionally checked delimiter balance, unique public operations, and test
+# wiring. Those Python checks are not invoked by this lane.
 
 echo "== source and independent-test hashes =="
 sha256sum \
@@ -133,29 +141,40 @@ sha256sum \
     "$REPO/verification/ipc/tests/independent_tests.blood"
 
 echo "== static boundary scan =="
-if ! python3 -B - \
+if ! awk '
+function clean(line,    i, n, c, nxt, out, instr, esc) {
+    out = ""; instr = 0; esc = 0; n = length(line); i = 1
+    while (i <= n) {
+        c = substr(line, i, 1)
+        if (instr) {
+            if (esc) { esc = 0 }
+            else if (c == "\\") { esc = 1 }
+            else if (c == "\"") { instr = 0 }
+            out = out " "
+            i++
+            continue
+        }
+        nxt = (i < n) ? substr(line, i + 1, 1) : ""
+        if (c == "/" && nxt == "/") break
+        if (c == "\"") { instr = 1; out = out " "; i++; continue }
+        out = out c
+        i++
+    }
+    return out
+}
+{
+    code = clean($0)
+    if (code ~ /(^|[^A-Za-z0-9_])(std\.|Vec|Box|String|extern|ffi|asm|libc|unsafe|syscall|include_str|include_bytes)([^A-Za-z0-9_]|$)/) {
+        printf "%s:%d:%s\n", FILENAME, FNR, code
+        bad = 1
+    }
+}
+END { exit bad ? 1 : 0 }
+' \
     "$REPO/components/ipc/ipc.blood" \
     "$REPO/components/ipc/demo.blood" \
     "$REPO/components/ipc/package.blood" \
-    "$REPO/verification/ipc/tests/independent_tests.blood" <<'PY'
-import re
-import sys
-from pathlib import Path
-
-pattern = re.compile(r"std\.os\.Libc|\bextern\b|\bffi\b|\basm\b|\bVec\b|\bBox\b|\bString\b")
-hits = []
-for raw in sys.argv[1:]:
-    path = Path(raw)
-    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        code = line.split("//", 1)[0]
-        code = re.sub(r'"(?:\\.|[^"\\])*"', '""', code)
-        if pattern.search(code):
-            hits.append(f"{raw}:{line_no}:{code}")
-if hits:
-    print("\n".join(hits), file=sys.stderr)
-    raise SystemExit(1)
-PY
-then
+    "$REPO/verification/ipc/tests/independent_tests.blood"; then
     echo "verification/ipc: forbidden foreign/libc/asm/heap pattern" >&2
     exit 1
 fi

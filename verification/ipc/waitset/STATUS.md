@@ -22,11 +22,17 @@ or heavy run in this publication pass**.
   sorted `blood test --list` output to declaration order (`test-list-criteria`).
   Checker fixed to exact identity-set/uniqueness comparison; regression added
   in `tests/test_ready.py`; repro2 PASS. No product source or gate weakened.
-- **Lightweight verification:** pins/stage/invariant audit, source-linked
-  traces, preserved failures/regressions, oracle, negative controls, unit tests
-  (including checker-order regression, privacy, clean snapshot portability),
-  and gated-evidence binding PASS; outputs regenerated under `evidence/` by
-  owning scripts.
+- **Historical lightweight verification (outputs retained):** pins/stage/
+  invariant audit, source-linked traces, preserved failures/regressions,
+  oracle, negative controls, unit tests (including checker-order regression,
+  privacy, clean snapshot portability), and gated-evidence binding passed under
+  the since-retired Python tooling.
+- **Python retirement (2026-12-27):** all active lane Python scripts/tests were
+  removed; historical `evidence/` outputs are retained unchanged. Shell-native
+  `check_pins.sh`/`check_stage.sh` now cover pins (warning on externally retired
+  historical Python inputs), stage bytes/manifest, and 13 test identities; the
+  remaining model/oracle/regression/negative-control/unit-test/gated-binding
+  coverage is retired (reduced coverage).
 - **Scope limits:** warm-only host VM/native and standalone direct-x64 demo
   evidence only; terminal scheduler `CounterOverflow` is unreachable via finite
   public APIs and synthetic `next_order` restore is a non-public fixture only.

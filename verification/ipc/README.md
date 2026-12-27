@@ -47,11 +47,19 @@ The component sources are not modified or copied into this lane.
      exact drop/revoke/cancel accounting; a fault on a stale generation does not affect a
      reused endpoint slot.
 - `test.sh` — gated-lane harness. It validates checkout-contained `.bloodos` scratch/
-  toolchain overrides, runs the component lightweight static checker and hashes inputs,
-  scans for forbidden heap/foreign/libc/asm/ffi use, stages the actual component plus the
-  independent test file in a private workspace, and runs `blood check`, `blood test
-  --list`, and `blood test --engine vm`. Scratch and private cache are removed on exit.
+  toolchain overrides, runs shell-native metadata checks and hashes inputs, scans for
+  forbidden heap/foreign/libc/asm/ffi use with awk after comment/string stripping, stages
+  the actual component plus the independent test file in a private workspace, and runs
+  `blood check`, `blood test --list`, and `blood test --engine vm`. Scratch and private
+  cache are removed on exit.
 - `evidence/README.md` — evidence index; `evidence/test-run.log` records the gated run.
+
+**Python retirement (2026-12-27):** active lane Python scripts/tests were removed so no
+active lane command invokes Python. `test.sh` uses shell-native static checks instead of
+the component Python `static_check.py`; delimiter-balance, unique-public-operation, and
+test-wiring checks from that retired script are no longer invoked here (reduced coverage).
+Frozen historical vendor Python reference-model copies under `waitset-timed/vendor/` are
+retained for provenance.
 
 ## Independent static review notes
 
@@ -79,14 +87,13 @@ and not I2/I5/G3/G6 conformance.
 
 ## Running (only when the serialized heavy-job slot is explicitly authorized)
 
-From the checkout root:
+From the checkout root, inside an authorized serialized heavy-job scope obtained through
+the coordination-owned mandatory gate (`coordination/scripts/heavy_job.py`):
 
 ```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- ./verification/ipc/test.sh \
-  > verification/ipc/evidence/test-run.log 2>&1
+./verification/ipc/test.sh > verification/ipc/evidence/test-run.log 2>&1
 ```
 
-The first gated run failed before compilation on the boundary-scan comment false
-positive; after fixing that harness scan only, the rerun passed 7/7 tests and
-recorded sanitized evidence under `evidence/test-run.log`.
+The lane script itself invokes no Python. The first gated run failed before compilation
+on the boundary-scan comment false positive; after fixing that harness scan only, the
+rerun passed 7/7 tests and recorded sanitized evidence under `evidence/test-run.log`.

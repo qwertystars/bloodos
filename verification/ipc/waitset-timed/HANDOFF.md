@@ -42,10 +42,17 @@ publication only after that review.
   (`evidence/publication_negative_controls.txt`), all rejected/refused as
   expected. 18 unit tests PASS (`evidence/unit_tests.log`). All 73 original
   binding-review controls are individually mapped in `CONTROL-MAPPING.md`.
-- Lightweight verification: `scripts/verify.py` PASS including clean relocation
-  to `<root>/verification/ipc/waitset-timed/` (`evidence/relocation.txt`) and
-  full-package privacy scan clean (`evidence/candidate_privacy.txt`) with
-  precise historical exceptions.
+- Historical lightweight verification: retired Python `scripts/verify.py`
+  passed including clean relocation to `<root>/verification/ipc/waitset-timed/`
+  (`evidence/relocation.txt`) and full-package privacy scan clean
+  (`evidence/candidate_privacy.txt`) with precise historical exceptions.
+- **Python retirement (2026-12-27):** active lane Python scripts/tests were
+  removed; frozen `vendor/*.py` reference models remain for provenance. Shell
+  replacements: `scripts/static_preflight.sh`, `scripts/gate_contract.sh`, and
+  `scripts/run_gated.sh` (no Python invoked). Baseline/corrected identity and
+  contract audits, invariant/model/trace reviews, publication check, negative
+  controls, unit tests, relocation/privacy scan, and `verify.py` are retired
+  with historical evidence retained unchanged (reduced coverage).
 
 ## Earliest failures preserved and classified
 
@@ -74,8 +81,9 @@ publication only after that review.
 
 ## Post-publication reconciliation (2026-12-27)
 
-- Integrated the strengthened gate verifier from independent binding review:
-  `scripts/gate_contract.py` now pins demo binary SHA-256 `e558d1e3…` and
+- Integrated the strengthened gate verifier from independent binding review
+  (now shell `scripts/gate_contract.sh`, replacing retired
+  `gate_contract.py`): it pins demo binary SHA-256 `e558d1e3…` and
   basename `waitset-deadlines-demo`, rejects `INTERP`/`DYNAMIC` headers and
   writable `LOAD` (wrapped/wide `readelf`), requires exact native test-list
   format with one query and one summary line, exact check/test-VM summaries,
@@ -120,20 +128,22 @@ publication only after that review.
 
 ## Publisher checklist / open items
 
-- Re-run lightweight verification from the final destination with ignored
-  checkout scratch; confirm pins (`make_pins.py --check`), stage
-  (`stage.py --verify-only`), publication check (`scripts/check_publication.py
-  --write-evidence --check`), full-package privacy/relocation, mapping and
-  scoped review.
+- Re-run lightweight shell verification from the final destination
+  (`scripts/static_preflight.sh`, which verifies pins, stage/manifest/bytes,
+  test declaration count, and `next_order` absence with reduced coverage; warns
+  on externally retired historical Python pins). Historical publication check,
+  full-package privacy/relocation, and mapping checks are retired Python steps;
+  consult preserved evidence and perform scoped review.
 - Separate independent review is pending before any Git staging/commit/push.
 - Adopt the documented lint advisory expectation (published non-blocking
   `clock.MonotonicClock` advice) rather than the frozen ready `ok: 0 lint
   findings` expectation.
 - No independent reproduction: if a fresh independent warm gated rerun is
-  required, run only through `coordination/scripts/heavy_job.py run -- <package>/
-  scripts/run_gated.sh <run-id>` in an authorized serialized slot; stop at first
-  failure, preserve/classify cause, fix owning source/packaging, never weaken
-  gates or reset private scheduler `next_order`.
+  required, run `<package>/scripts/run_gated.sh <run-id>` only inside an
+  authorized serialized heavy-job scope obtained through the coordination-owned
+  mandatory gate; stop at first failure, preserve/classify cause, fix owning
+  source/packaging, never weaken gates or reset private scheduler `next_order`.
+  The runner invokes no Python (shell-native reduced-coverage preflight/contract).
 - Non-claims: warm-only host check/lint/VM/native/standalone demo evidence only;
   no QEMU/guest/booted-OS/cold/kernel enforcement/real concurrency/security/
   performance/hardware/compatibility/release claim. Ignored checkout scratch

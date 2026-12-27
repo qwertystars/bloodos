@@ -74,11 +74,11 @@ shims are not dependencies and are not staged.
 
 - `waitset.blood`, `waitset_tests.blood`, `demo.blood`, `package.blood`,
   `blood-lint.json` — independently reproduced candidate sources/config.
-- `scripts/` — owning pin/stage/audit/verification tools plus host-static
-  trace/oracle/regression models and the fail-closed gated runner/checker.
-- `tests/` — contract/regression tests (including checker-order regression,
-  earliest-failure preservation, privacy/cleanliness, and 16-test interleaving
-  suite).
+- `scripts/` — shell-native `check_pins.sh`, `check_stage.sh`, and fail-closed
+  gated runner `run_gated.sh`. The former host-static Python model/trace/oracle/
+  regression/fixer tools, unit tests (`tests/`), and gated criteria Python
+  checker were retired on 2026-12-27; their historical outputs remain under
+  `evidence/` (reduced coverage documented below).
 - `stage/`, `pins.json` — generated clean stage and pins.
 - `evidence/` — sanitized bound evidence, preserved pre-correction snapshot,
   runtime run1–run6 failures, repro1/repro2 gated logs, and lightweight outputs;
@@ -86,34 +86,37 @@ shims are not dependencies and are not staged.
 - `INVARIANTS.md`, `STATUS.md`, `HANDOFF.md` — derived invariants, status, and
   deferred handoff.
 
-## Reproduce lightweight checks (no compiler)
+## Reproduce lightweight checks (shell-only, no compiler)
 
 From the checkout root:
 
 ```sh
-python3 -B verification/ipc/waitset/scripts/make_pins.py --check
-python3 -B verification/ipc/waitset/scripts/stage.py --verify-only
-python3 -B verification/ipc/waitset/scripts/check_stage.py
-python3 -B verification/ipc/waitset/scripts/verify_ready.py
+./verification/ipc/waitset/scripts/check_pins.sh
+./verification/ipc/waitset/scripts/check_stage.sh
 ```
 
-`verify_ready.py` reruns pins/stage/invariant audit, source-linked traces,
-preserved failures/regressions, oracle, negative controls, gated-evidence
-binding, privacy scan, unit tests, and a clean-copy portability run containing
-only the explicit published inputs plus this package. All temporary copies are
-package-local and removed before exit.
+These shell checks verify lane/read-only pins (historical Python inputs absent
+after external retirement are warned and counted), clean stage entries and
+bytes against lane/published Blood sources, manifest/stage metadata, and the
+exact 13 test identities. The retired Python `verify_ready.py` runner previously
+also ran source-linked traces, oracle, regressions, negative controls, gated
+evidence binding, privacy scan, unit tests, and clean-copy portability; those
+steps are no longer active here and historical `evidence/` outputs are retained
+unchanged (reduced coverage).
 
 ## Deferred gated rerun (only in an authorized serialized heavy slot)
 
 No new heavy run was performed for this publication. The owning fail-closed
-runner remains available for a future authorized rerun through the mandatory
+shell runner remains available for a future authorized rerun inside the
+mandatory serialized heavy-job scope obtained through the coordination-owned
 gate (never nested):
 
 ```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- \
-  verification/ipc/waitset/scripts/run_gated.sh <run-id>
+verification/ipc/waitset/scripts/run_gated.sh <run-id>
 ```
+
+`run_gated.sh` invokes no Python; its stage audit and gated criteria checks are
+shell-native reduced-coverage replacements for the retired Python checks.
 
 ## Non-claims
 

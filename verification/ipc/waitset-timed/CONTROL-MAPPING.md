@@ -5,14 +5,17 @@ Date: 2026-12-27. Source baseline: independent binding-review
 `ac83da9aace16a7e6af56928f7cde04c5ef33eaac795b71f20860cfa793730f4`).
 Mapping is static documentation; every original control is accounted for below.
 
-Package permanent controls are 49 in `scripts/negative_controls.py`
-(`evidence/negative_controls.txt`): 15 original contract/privacy/stage cases,
-6 accepted run2/manifest baselines, and 28 gate/demo/native mutation controls.
-Unit tests (`tests/test_ready.py`) exercise the same contract functions and
-regressions. Repro-contract behavior is a frozen reproduction-lane snapshot,
-not shipped by this package; the package ships the strengthened corrected
-contract and log-acceptance/rejection behavior verified by the audit mapping
-and package controls.
+Package permanent controls were 49 in the now-retired Python
+`scripts/negative_controls.py` (`evidence/negative_controls.txt`): 15 original
+contract/privacy/stage cases, 6 accepted run2/manifest baselines, and 28
+gate/demo/native mutation controls. Retired unit tests (`tests/test_ready.py`)
+exercised the same contract functions and regressions. Repro-contract behavior
+is a frozen reproduction-lane snapshot, not shipped by this package; the
+package historically shipped the strengthened corrected contract and
+log-acceptance/rejection behavior verified by the audit mapping and package
+controls. On 2026-12-27 those Python controls/tests were removed; active shell
+`scripts/gate_contract.sh` retains gated log-contract validation only (reduced
+coverage). This table is preserved as historical mapping evidence.
 
 | # | Original binding control | Package mapping | Status |
 |---|---|---|---|

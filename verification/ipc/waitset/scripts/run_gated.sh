@@ -50,9 +50,8 @@ STAGE="$LANE/stage"
 if grep -R -n -E '[/]home[/]|[/]Users[/]|[.]bloodos[/]' "$STAGE" >/dev/null 2>&1; then
     fail "portable stage contains host path"
 fi
-python3 -B "$LANE/scripts/stage.py" --verify-only >/dev/null || fail "stage verify failed"
-python3 -B "$LANE/scripts/check_stage.py" --root "$ROOT" --lane "$LANE" >/dev/null \
-    || fail "stage invariant audit failed"
+"$LANE/scripts/check_stage.sh" >/dev/null \
+    || fail "stage verify/audit failed (shell-native reduced-coverage check)"
 
 TMPBASE="$ROOT/.bloodos/tmp"
 [ -d "$TMPBASE" ] && [ ! -L "$TMPBASE" ] || fail "checkout .bloodos/tmp missing or symlinked"
@@ -77,14 +76,23 @@ mkdir -p -m 0700 "$EV"
 EV_REL="${EV#"$ROOT"}"
 EV_DISPLAY="<checkout>${EV_REL}"
 sanitize_log() {
-    python3 -B - "$1" "$ROOT" "$HOME" <<'PY'
-import sys
-from pathlib import Path
-p = Path(sys.argv[1])
-text = p.read_text(encoding="utf-8", errors="replace")
-text = text.replace(sys.argv[2], "<checkout>").replace(sys.argv[3], "<home>")
-p.write_text(text, encoding="utf-8")
-PY
+    local file="$1" tmp="$1.tmp.$$"
+    awk -v root="$ROOT" -v home="$HOME" '
+    function rep(s, from, to,    out, idx) {
+        if (from == "") return s
+        out = ""
+        while ((idx = index(s, from)) > 0) {
+            out = out substr(s, 1, idx - 1) to
+            s = substr(s, idx + length(from))
+        }
+        return out s
+    }
+    {
+        line = $0
+        line = rep(line, root, "<checkout>")
+        line = rep(line, home, "<home>")
+        print line
+    }' "$file" > "$tmp" && mv -- "$tmp" "$file"
 }
 run_logged() {
     local step="$1" logfile="$2"
@@ -119,7 +127,7 @@ BLOOD="${BLOOD:-$TOOL/v0.0.23/blood}"
 unset BLOOD_CACHE_DIR BLOOD_PKG_CACHE BLOOD_OBJ_CACHE
 export XDG_CACHE_HOME="$SCR/cache"
 export TMPDIR="$SCR/tmp" TMP="$SCR/tmp" TEMP="$SCR/tmp"
-export BLOOD_JOBS=1 BLOOD_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+export BLOOD_JOBS=1 BLOOD_THREADS=1
 if [ -d "$TOOL/temp-deps/root/usr/lib/llvm-21/bin" ]; then
     export PATH="$TOOL/temp-deps/root/usr/lib/llvm-21/bin:$PATH"
 fi
@@ -132,10 +140,113 @@ mark_fail() {
     printf 'GATED_HANDOFF_FAIL step=%s rc=%s evidence=%s\n' "$step" "$rc" "$EV_DISPLAY" >&2
     exit "$rc"
 }
+check_criteria() {
+    local step="$1" errors=0 names expected count unique line
+    case "$step" in
+        check)
+            grep -Fq "ok: check" "$EV/check.log" \
+                || { printf 'gated-criteria FAIL check: check.log missing ok: check\n' >&2; errors=1; }
+            ;;
+        lint)
+            grep -Fq "ok: 0 lint findings" "$EV/lint.log" \
+                || { printf 'gated-criteria FAIL lint: lint.log missing ok: 0 lint findings\n' >&2; errors=1; }
+            if grep -Eq "(warning|advice) lint\[" "$EV/lint.log"; then
+                printf 'gated-criteria FAIL lint: lint.log contains lint findings\n' >&2
+                errors=1
+            fi
+            ;;
+        test-list)
+            grep -Fq "ok listed=13 picked=13 executed=0 passed=0 failed=0 skipped=0 refused=0" \
+                "$EV/test-list.log" \
+                || { printf 'gated-criteria FAIL test-list: missing exact 13-test summary\n' >&2; errors=1; }
+            names="$(sed -n 's/^waitset\.tests\.\(.*\) (depth 0, Direct) native$/\1/p' \
+                "$EV/test-list.log" | LC_ALL=C sort)"
+            expected="$(cat <<'EOF' | LC_ALL=C sort
+bounded config, entry capacity, snapshots, clear and init
+readiness-before-block picks lowest ready index and cancels earlier tokens
+blocked wait uses serialized notify and deterministic resolve winner
+explicit cancellation cancels tokens wakes owner and prevents dispatch
+revocation wakes blocked owner and deterministically reports cancellation or ready winner
+rollback on waitset and realm waiter capacity exhaustion and revoked handle
+task cancellation and slot reuse reject stale waitset and clean tokens
+stale notify after external wake and key reuse preserves other waiter
+arm rejects duplicate wait key while another task is blocked
+armed init rejects busy and preserves token ownership
+failed notify WrongOwner keeps blocked obligation and retries after wait-slot reuse
+failed cancel under waiter exhaustion reclaims slot and retry wakes owner
+stale token after endpoint close and waiter slot reuse preserves new waiter
+EOF
+)"
+            count="$(printf '%s\n' "$names" | grep -c . || true)"
+            unique="$(printf '%s\n' "$names" | sort -u | grep -c . || true)"
+            if [ "$count" -ne 13 ] || [ "$unique" -ne 13 ] || [ "$names" != "$expected" ]; then
+                printf 'gated-criteria FAIL test-list: names differ count=%s unique=%s\n' \
+                    "$count" "$unique" >&2
+                errors=1
+            fi
+            ;;
+        test-vm)
+            grep -Fq "ok listed=0 picked=13 executed=13 passed=13 failed=0 skipped=0 refused=0" \
+                "$EV/test-vm.log" \
+                || { printf 'gated-criteria FAIL test-vm: missing exact 13/13 VM summary\n' >&2; errors=1; }
+            ;;
+        build)
+            grep -Fq "ok: built waitset.demo.main" "$EV/build.log" \
+                || { printf 'gated-criteria FAIL build: build.log missing success\n' >&2; errors=1; }
+            grep -Fq "ELF 64-bit LSB executable" "$EV/binary.txt" \
+                || { printf 'gated-criteria FAIL build: binary is not ELF64 executable\n' >&2; errors=1; }
+            grep -Fq "statically linked" "$EV/binary.txt" \
+                || { printf 'gated-criteria FAIL build: binary is not statically linked\n' >&2; errors=1; }
+            grep -Fq "There is no dynamic section" "$EV/binary.txt" \
+                || { printf 'gated-criteria FAIL build: binary has a dynamic section\n' >&2; errors=1; }
+            if ! awk '
+                function flush_block(   flags) {
+                    if (block != "") {
+                        nblocks++
+                        if (match(block, /(^|[[:space:]])(RWE|RW|R E|R|W|E)([[:space:]]|$)/)) {
+                            flags = substr(block, RSTART, RLENGTH)
+                            if (index(flags, "W") > 0) bad = 1
+                        } else bad = 1
+                    }
+                    block = ""
+                }
+                /^[[:space:]]*LOAD[[:space:]]/ { flush_block(); block = $0; inblock = 1; next }
+                inblock {
+                    if ($0 ~ /^[[:space:]]*$/) { flush_block(); inblock = 0; next }
+                    if ($0 ~ /^[[:space:]]*[A-Z][A-Z0-9_]*[[:space:]]/) { flush_block(); inblock = 0; next }
+                    if ($0 ~ /^[[:space:]]/) { block = block " " $0; next }
+                    flush_block(); inblock = 0
+                }
+                END { flush_block(); exit (bad || nblocks == 0) ? 1 : 0 }
+            ' "$EV/binary.txt"; then
+                printf 'gated-criteria FAIL build: writable/unparsed/missing LOAD segment\n' >&2
+                errors=1
+            fi
+            ;;
+        demo-run)
+            grep -Fq "demo_exit=0" "$EV/demo-run.log" \
+                || { printf 'gated-criteria FAIL demo-run: missing demo_exit=0\n' >&2; errors=1; }
+            ;;
+        status)
+            for line in \
+                "status=PASS" "check=ok" "lint_findings=0" "test_list=13" \
+                "vm_tests=13/13" "standalone_demo_exit=0" "scratch=cleaned"; do
+                grep -Fq "$line" "$EV/status.txt" \
+                    || { printf 'gated-criteria FAIL status: status.txt missing %s\n' "$line" >&2; errors=1; }
+            done
+            ;;
+        *)
+            printf 'gated-criteria FAIL %s: unknown step\n' "$step" >&2
+            errors=1
+            ;;
+    esac
+    [ "$errors" -eq 0 ] || return 1
+    printf 'gated-criteria PASS %s\n' "$step"
+}
 criteria() {
-    local step="$1"
-    python3 -B "$LANE/scripts/check_gated.py" --ev "$EV" --step "$step" \
-        || mark_fail "$step-criteria" "$?"
+    local step="$1" rc=0
+    check_criteria "$step" || rc=$?
+    [ "$rc" -eq 0 ] || mark_fail "$step-criteria" "$rc"
 }
 
 run_logged check check.log "$BLOOD" --db "$SCR/db-check" check .

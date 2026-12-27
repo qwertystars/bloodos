@@ -36,30 +36,35 @@
   hashes bound to `stage/`
 - `status.txt`: `status=PASS`, `vm_tests=13/13`, `standalone_demo_exit=0`
 
-## Reproduce lightweight checks (no compiler)
+## Reproduce lightweight checks (shell-only, no compiler)
 
 From checkout root:
 
 ```sh
-python3 -B verification/ipc/waitset/scripts/make_pins.py --check
-python3 -B verification/ipc/waitset/scripts/stage.py --verify-only
-python3 -B verification/ipc/waitset/scripts/check_stage.py
-python3 -B verification/ipc/waitset/scripts/verify_ready.py
+./verification/ipc/waitset/scripts/check_pins.sh
+./verification/ipc/waitset/scripts/check_stage.sh
 ```
+
+**Python retirement (2026-12-27):** active lane Python scripts/tests (models,
+traces, oracle, regressions, fixers, pin/stage/verify tooling, unit tests) were
+removed and preserved in local ignored scratch; no active lane command invokes
+Python. Shell checks retain pins, stage/manifest/byte, and test-identity checks;
+model/oracle/regression/negative-control/unit-test/gated-binding/portability
+coverage is retired and its historical evidence remains unchanged.
 
 ## Deferred gated rerun (authorized serialized slot only)
 
 No gated work was repeated for publication. If a future owner authorizes a
-rerun, use the mandatory gate from checkout root (never nest):
+rerun, use the mandatory coordination-owned serialized heavy gate from checkout
+root (never nest), then run inside that scope:
 
 ```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- \
-  verification/ipc/waitset/scripts/run_gated.sh <run-id>
+verification/ipc/waitset/scripts/run_gated.sh <run-id>
 ```
 
 `scripts/run_gated.sh` fails closed unless inside the verified heavy serial
-scope, uses checkout `.bloodos/tmp` scratch cleaned on exit, sanitizes logs
+scope, invokes no Python (shell-native stage/audit/criteria checks with reduced
+coverage), uses checkout `.bloodos/tmp` scratch cleaned on exit, sanitizes logs
 with `<checkout>`/`<home>` placeholders, and writes per-run evidence under
 `verification/ipc/waitset/evidence/gated/<run-id>/`.
 

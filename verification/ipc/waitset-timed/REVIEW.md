@@ -6,6 +6,15 @@ package at commit `905bbda` (`verification/ipc/waitset/`), and published
 corrected scheduler/clock inputs at `verification/scheduler/deadline-queue`
 (`383c135` runtime hardening; inputs fixed at `1478fe0`).
 
+**Python retirement (2026-12-27):** the Python scripts and unit tests named
+below (contract/identity/invariant/baseline/publication/negative-control/
+timing-model/review/verify tooling) were removed from the active lane and
+preserved in ignored local scratch; historical evidence under `evidence/` is
+retained unchanged. Active shell replacements are `scripts/static_preflight.sh`,
+`scripts/gate_contract.sh`, and the shell-only `scripts/run_gated.sh`; they
+retain pins/stage/log-contract checks with reduced coverage. References to
+removed `.py` tools below document historical provenance, not active commands.
+
 ## Reproduced baseline failures
 
 Baseline is the review-corrected candidate pins/source integrated naively
