@@ -28,8 +28,7 @@ are created.
 | [`package.blood`](package.blood) | Standalone package `elf`, entry `elf.demo.main`, `caps: []` |
 | [`fixtures/examples.json`](fixtures/examples.json) | Pinned deb/ELF SHA-256, length, metadata length and expected facts for four real examples |
 | [`fixtures/ubuntu_fixtures.blood`](fixtures/ubuntu_fixtures.blood) | Deterministic generated Blood constants holding the bounded metadata prefixes |
-| [`scripts/extract_fixtures.py`](scripts/extract_fixtures.py) | Safe static stdlib extractor/verifier (`--write` / `--check`), no package code execution |
-| [`tests/test_extract_fixtures.py`](tests/test_extract_fixtures.py) | Fixture extractor tests: real pin verification, tamper refusal, malformed ar, no exec primitives |
+| [`fixtures/ubuntu_fixtures.blood`](fixtures/ubuntu_fixtures.blood) | Committed static Ubuntu ELF metadata fixtures; verified by pinned SHA-256 in `test.sh` |
 | [`test.sh`](test.sh) | Reproducible lane check: fixture verify, Python tests, `blood check`/`lint`/VM tests, standalone demo inspection |
 | [`REFERENCES.md`](REFERENCES.md) | Pinned gABI/psABI references and normative field rules |
 | [`AGENTS.md`](AGENTS.md) | Lane ownership, purity, verification, scratch and dependency rules |
@@ -176,25 +175,15 @@ cover page-rounded overlap (RW+RX and BSS spill), non-exec/BSS/outside/zero/stal
 entries, interpreter-without-entry, nonzero unused slots, invalid OSABI, and absent or
 out-of-range interpreter metadata, plus valid entry/metadata boundary controls.
 
-## Actual hash-pinned examples and safe fixture preparation
+## Actual hash-pinned examples
 
 `compatibility/primary/debs/` is the hash-pinned Ubuntu archive input owned by the
-compatibility lane. `scripts/extract_fixtures.py --check`:
-
-1. reads `compatibility/debs.lock.json` and verifies each manifest `inventory_id`,
-   `deb_path`, selected-origin SHA-256 and byte size;
-2. verifies the actual `.deb` bytes against the pin, parses the ar archive and
-   `data.tar*` in memory with Python 3.14 stdlib only, and verifies the extracted ELF
-   bytes against the pinned SHA-256/size;
-3. recomputes the ELF metadata prefix length (header + program headers + interpreter
-   bytes, capped at 4096 bytes), checks all manifest-derived facts, and compares the
-   generated Blood fixture source byte-for-byte with
-   `fixtures/ubuntu_fixtures.blood`.
-
-No maintainer script is extracted or run, no payload is written to disk by the
-extractor, and no subprocess/exec/extractall is used (enforced by
-`tests/test_extract_fixtures.py`). The checked-in fixture contains only the small
-header/phdr/interpreter prefixes plus the full ELF/deb SHA-256 and file-length pins.
+compatibility lane. The checked-in fixture `fixtures/ubuntu_fixtures.blood` contains
+only the small header/phdr/interpreter prefixes plus the full ELF/deb SHA-256 and
+file-length pins. Its exact bytes are verified by pinned SHA-256 in `test.sh`; the
+former Python extractor was removed from the public tree under the Python-retirement
+requirement. Regeneration against pinned `.deb` inputs remains a future Blood-native
+tooling task.
 Examples (full hashes in `fixtures/examples.json`):
 
 | Fixture | Role | Pinned example | Facts exercised |
@@ -223,16 +212,14 @@ cd "$REPO"
 
 `test.sh` runs cheapest first and stops at the first failure:
 
-1. `python3 -B scripts/extract_fixtures.py --check` (all `.deb`/ELF hash pins + fixture
-   source equality);
-2. `python3 -B -m unittest discover -s tests -v` (extractor tamper/malformed/no-exec
-   controls);
-3. `blood check .` and `blood lint .` with private cache/db
+1. pinned SHA-256 verification of `fixtures/examples.json` and
+   `fixtures/ubuntu_fixtures.blood`;
+2. `blood check .` and `blood lint .` with private cache/db
    (`blood-lint.json` allows only `unwired_export`, because this is a library API not
    yet wired into a loader);
-4. `blood test --engine vm .` (validator and placement VM tests, no Clang; observed
+3. `blood test --engine vm .` (validator and placement VM tests, no Clang; observed
    output in [`evidence/test-run.txt`](evidence/test-run.txt));
-5. standalone direct-x64 build with `PATH=/usr/bin:/bin` (no Clang),
+4. standalone direct-x64 build with `PATH=/usr/bin:/bin` (no Clang),
    `BLOOD_DEV_BACKEND=x64 BLOOD_DEV_STANDALONE=1`, inspect static/no-dynamic/no-writable-
    LOAD/no-libc-strings, run host demo (exit 0). This is host-run core evidence, not
    QEMU/guest evidence.
@@ -310,13 +297,10 @@ interpreter consistency, unused slots, and OSABI/interpreter metadata).
   the guest, replace the host compiler path; keep the core source unchanged. The
   temporary extracted Clang/LLD directory is only prepended for normal host build paths
   and is not used by the VM tests or stripped-PATH standalone build.
-- **Fixture tooling:** Python 3.14 stdlib (host Python license, preinstalled; no
-  redistribution) plus read-only pinned compatibility debs are used only to regenerate/
-  verify `fixtures/ubuntu_fixtures.blood`. Removal path: after compatibility publishes a
-  canonical static extracted-header corpus (or Blood itself can statically read the
-  pinned `.deb` archives), replace/delete `scripts/extract_fixtures.py` and the Python
-  test; the committed fixture source and pure Blood tests remain standalone. No Python
-  or third-party code enters the guest/core.
+- **Fixture tooling:** the committed `fixtures/ubuntu_fixtures.blood` source is
+  standalone and verified by pinned SHA-256 in `test.sh`; the former Python extractor
+  and test were removed from the public tree. No Python or third-party code enters the
+  guest/core.
 - **Inspection tools:** preinstalled `file`, `readelf`, `ldd`, `strings` (binutils
   GPL-3+, external, not linked/redistributed) are used only to inspect the standalone
   Blood demo binary in `test.sh`, never in validation logic or tests. Replace with

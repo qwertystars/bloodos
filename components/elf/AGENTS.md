@@ -42,17 +42,16 @@
   no-partial-plan returns. Never weaken a guard to make a fixture pass; investigate the
   actual header and update the documented rule or fixture pin.
 - **Fixture pins:** `fixtures/examples.json` and `fixtures/ubuntu_fixtures.blood` are
-  generated/verified from exact hash-pinned deb and ELF SHA-256 values; regenerate only
-  with `python3 -B scripts/extract_fixtures.py --write` and keep `--check` passing.
-  Never silently replace real examples with synthetic bytes or loosen `MAX_METADATA_BYTES`.
+  committed static fixtures verified by pinned SHA-256 in `test.sh`. Never silently
+  replace real examples with synthetic bytes or loosen `MAX_METADATA_BYTES`.
 - **Verification order (§0 rule 6):** cheapest first, stop at first failure:
-  1. `python3 -B scripts/extract_fixtures.py --check`;
-  2. `python3 -B -m unittest discover -s tests -v`;
-  3. `blood check .` and `blood lint .` after sourcing
+  1. pinned SHA-256 verification of `fixtures/examples.json` and
+     `fixtures/ubuntu_fixtures.blood`;
+  2. `blood check .` and `blood lint .` after sourcing
      `<checkout>/.bloodos/toolchains/bloodos-toolchain/env.sh` (or exporting
      `BLOODOS_TOOLCHAIN`, `BLOOD_CACHE_DIR`, and `TMPDIR` under `.bloodos/`) with a
      private `--db`;
-  4. `blood test --engine vm .`;
+  3. `blood test --engine vm .`;
   5. `./test.sh` (includes standalone direct-x64 build/run exercising validator and
      placement plus binary inspection) and inspect evidence logs. Keep placement edge
      cases covered for real pinned headers, independent boundary/malformed controls, and

@@ -103,13 +103,12 @@ fi
 
 cd "$ROOT"
 
-echo "== static fixture hash verification (no package code execution) =="
-python3 -B scripts/extract_fixtures.py --check
+echo "== static fixture hash verification =="
+printf '%s  %s\n' \
+  '509ef07ec873317354c6b8de1a9148ab175eed3d0d3b89aef556fc4454e47b40' 'fixtures/examples.json' \
+  '6d497b61b1ccf58cd0bb4e5af6e4e16249003c941895e4a8aac278ecf3768516' 'fixtures/ubuntu_fixtures.blood' \
+  | sha256sum -c -
 echo "PASS fixture verification"
-
-echo "== fixture extractor tests (Python stdlib, private byte handling) =="
-python3 -B -m unittest discover -s tests -v
-echo "PASS fixture tests"
 
 echo "== Blood check (pinned $("$BLOOD" --version 2>/dev/null || echo unknown)) =="
 "$BLOOD" --db "$DB" check .
