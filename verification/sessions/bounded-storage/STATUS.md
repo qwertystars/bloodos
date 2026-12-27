@@ -1,15 +1,20 @@
 # verification/sessions/bounded-storage STATUS
 
-State: integrated self-contained opt-in comparison; **current corrected package
-runtime status UNRUN** after two archived gated attempts **FAIL**.
-Static/model, owner-regression, and archive verification only; no
-VM/native test, build, QEMU/guest boot, heavy scope, or release claim exists.
-The archived first attempt records `published_host-check` PASS and
+State: integrated self-contained opt-in comparison; **attempt 3 warm
+host-process runtime status PASS** (validated isolated gated result integrated
+under `evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/`) after
+two archived gated attempts **FAIL**. Warm host-process Blood 0.0.23
+`check`/`lint`/VM/native results only; no build/QEMU/guest boot/cold-toolchain/
+hardware/booted-OS/enforcement/security/performance/durability or release
+claim. The archived first attempt records `published_host-check` PASS and
 `published_host-lint` FAIL (strict lint before VM/native); the archived second
 attempt records `published_host` and `ready` check/lint/VM/native PASS,
 `quota_release` check/lint PASS, then `quota_release-vm` FAIL 42/44 with two
-differential test assertion failures before `quota_release-native`; live
-`evidence/gated/` is absent for the clean next attempt.
+differential test assertion failures before `quota_release-native`. Attempt 3
+ran all 12 commands PASS in an isolated exact copy with warm pinned Blood
+0.0.23 (`published_host` 30/30, `ready` 37/37, `quota_release` 44/44); tested
+snapshot identity `625188a0…` is kept intact and live `evidence/gated/` remains
+absent.
 
 ## Completed
 
@@ -146,6 +151,26 @@ differential test assertion failures before `quota_release-native`; live
   complete 20; private 15; fixture 18). Removed live `evidence/gated/` and
   `evidence/gated-results.txt` only after archive verification; corrected
   package runtime remains **UNRUN**/not reattempted.
+- Independently verified and integrated attempt 3 warm host-process PASS from an
+  isolated exact copy of the snapshot `625188a075aa8b64685be6e9309aacd5447b8c18e727b07c2cdb25cfdee0de93`
+  / stage `ab9c3a00e007b03296d124be6d6612be09f0532c33545d47a2e696f185efccb7`
+  package against published `aac0801`: all 12 `check`/`lint`/VM/native logs
+  match recorded sizes/hashes/headers with warm pinned compiler sha256
+  `94a976eface5c6d2aa6e47ecc67791e0efbd041c6cc01b56c430428855e3d654`; actual
+  discovery is 111 identities with digest
+  `a2df3ec25dd98b012abe4e898e42329d8bcf1276c393846b812bebb940caa67b`
+  (30/37/44); 48 pinned inputs/provenance/oracle/compiler bindings match.
+  Integrated exact result, 12 logs, and summary via owner-validated versioned
+  evidence at
+  `evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/`
+  (`results.json` sha256
+  `bdb4715a38e0e4e3b24b29baa72ddfa181d546d7035edf298f1f632d21e181e4`,
+  `gated-results.txt` sha256
+  `b69b895c1b029728f22a519154f93a72d38e40be32ee5194f904e3cdfe461274`);
+  `validate_results.py --results .../evidence/gated/results.json` ACCEPT fresh
+  PASS. Snapshot-covered package identity is unchanged; prior attempt-1 and
+  attempt-2 archives remain preserved and owner-checked; privacy scan clean;
+  live `evidence/gated/` remains absent.
 
 ## Evidence
 
@@ -156,6 +181,10 @@ differential test assertion failures before `quota_release-native`; live
   exact second gated attempt FAIL (`gated/results.json`, all 11 gated logs,
   `gated-results.txt`, `MANIFEST.json`) with tested input identity, failing
   tests, and cause.
+- `evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/` — validated
+  exact warm host-process attempt 3 PASS (`evidence/gated/results.json`, all
+  12 bounded command logs, `gated-results.txt`), tested snapshot identity
+  `625188a0…` and owner `validate_results.py` ACCEPT.
 - `evidence/lightweight-verify.txt` — all lightweight checks.
 - `evidence/{snapshot-verification,staging,fixture-discovery,test-audit,classification,ic-verification,oracle-check,transcript-comparison,state-transcript-comparison,result-refusal,log-bounds}.txt|json`.
 - `snapshot/MANIFEST.sha256`, `pins.json`, `stage/MANIFEST.sha256`.
@@ -173,7 +202,7 @@ differential test assertion failures before `quota_release-native`; live
   frozen-mirror owner, and immutable first-/second-FAIL archive controls only;
   no compiler execution or runtime evidence).
 
-## Deferred (exact gated handoff)
+## Future gated rerun handoff
 
 ```sh
 python3 -B coordination/scripts/heavy_job.py preflight
@@ -181,6 +210,13 @@ python3 -B coordination/scripts/heavy_job.py run -- \
   python3 -B verification/sessions/bounded-storage/scripts/run_gated.py
 ```
 
-Runtime VM/native results under `evidence/gated/` are absent after archiving
-the first and second FAILs and remain **UNRUN** for the corrected package until
-the next authorized serial heavy slot executes this command.
+Attempt 3 warm host-process PASS is validated and retained under versioned
+evidence above; live `evidence/gated/` remains absent and the tested snapshot
+identity is unchanged. Any future rerun requires a fresh authorized serial
+heavy slot and leaves these historical/validated artifacts untouched. Validate
+attempt 3 with:
+
+```sh
+python3 -B verification/sessions/bounded-storage/scripts/validate_results.py \
+  --results verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/evidence/gated/results.json
+```

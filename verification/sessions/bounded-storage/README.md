@@ -4,12 +4,20 @@ Self-contained, public-safe, **opt-in** verification package comparing tracked
 published host sessions (`components/sessions/`) with three isolated source
 packages: the published host baseline plus two packaged bounded-storage
 variants (`ready` and `quota_release`). It is not a default test suite and does
-not run automatically. The current corrected package has no runtime PASS; the
-first and second authorized host-first gated attempts are preserved immutably
-as **FAIL** (`evidence/historical/gated-attempt-1-lint-fail/` and
-`evidence/historical/gated-attempt-2-quota-vm-fail/`), and `evidence/gated/` is
-absent for the clean next attempt. Static/model verification and owner
-regressions only are indexed here.
+not run automatically. The third authorized **warm host-process** gated
+attempt passed all 12 `check`/`lint`/`VM`/`native` commands
+(`published_host` 30/30, `ready` 37/37, `quota_release` 44/44) with the warm
+pinned Blood 0.0.23 toolchain. Its exact validated result, 12 bounded logs, and
+summary are integrated under
+`evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/` with tested
+snapshot identity kept intact at
+`625188a075aa8b64685be6e9309aacd5447b8c18e727b07c2cdb25cfdee0de93`; the first and
+second authorized gated attempts remain preserved immutably as **FAIL**
+(`evidence/historical/gated-attempt-1-lint-fail/` and
+`evidence/historical/gated-attempt-2-quota-vm-fail/`), and live
+`evidence/gated/` is absent. Warm host-process results are not QEMU/guest,
+cold-toolchain, hardware, booted-OS, enforcement, security, performance,
+durability, or release evidence.
 
 ## Scope and non-claims
 
@@ -35,13 +43,17 @@ regressions only are indexed here.
   lightweight verification. The archived first gated attempt records only
   `published_host-check` PASS and `published_host-lint` FAIL (strict
   `unused_local` on an intentionally ID-reserving fixture binding) before
-  VM/native; actual compiler-lint evidence is limited to that preserved
-  archived log (one warning, exit 1). The archived second gated attempt records
+  VM/native; that archived first-attempt lint log (one warning, exit 1) is the
+  preserved failure evidence. The archived second gated attempt records
   `published_host` 30/30 and `ready` 37/37 check/lint/VM/native PASS,
   `quota_release` check/lint PASS, then `quota_release-vm` FAIL 42/44 with two
-  differential test assertion failures before `quota_release-native`; its
-  preserved logs are the only VM evidence, and the corrected package is not
-  reattempted here. Python model evidence is not Blood execution evidence.
+  differential test assertion failures before `quota_release-native`. The
+  third warm host-process attempt passed all 12 commands with `failed=0
+  skipped=0 refused=0` on warm pinned Blood 0.0.23 (including post-fix
+  `check`/`lint` clean logs); its exact result/logs are validated under
+  `evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/` and are
+  preserved host-process comparison evidence only, not booted/enforced OS
+  evidence. Python model evidence is not Blood execution evidence.
 - ID reservation note: `Realm.create_session`/`GuestRealm.create_session`
   increment `next_session` on every successful call, so fixture calls whose
   returned handle is intentionally discarded must remain; underscore-prefixed
@@ -66,7 +78,10 @@ intentional semantic divergence and all-variant parity cases.
 
 `fixtures/comparison.json` declares `execution_policy`:
 `opt_in: true`, `default_execution: "disabled"`,
-`requires_heavy_gate_for_runtime: true`, and `runtime_status: "unrun"`.
+`requires_heavy_gate_for_runtime: true`, and `runtime_status: "unrun"` (the
+frozen pre-run fixture-contract state; the validated warm host-process attempt
+3 result is bound separately under versioned evidence without altering tested
+snapshot/fixture identity).
 
 - `inputs/` — packaged published-host deltas/fixtures, frozen parity snapshots,
   and model metadata.
@@ -114,8 +129,11 @@ intentional semantic divergence and all-variant parity cases.
 - `evidence/` — generated static/model evidence from lightweight verification.
   `evidence/historical/gated-attempt-1-lint-fail/` and
   `evidence/historical/gated-attempt-2-quota-vm-fail/` are the immutable
-  archived first and second gated FAILs with exact tested input identities;
-  live `evidence/gated/` is absent until the next authorized heavy-gated run.
+  archived first and second gated FAILs with exact tested input identities.
+  `evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/` holds the
+  exact validated warm host-process PASS result, all 12 bounded logs, and
+  summary, bound to tested snapshot `625188a0…`; live `evidence/gated/` is
+  absent.
 
 ## Reproduce lightweight verification (no compiler execution)
 
@@ -128,6 +146,8 @@ python3 -B verification/sessions/bounded-storage/scripts/sync_frozen_fixtures.py
 python3 -B verification/sessions/bounded-storage/scripts/archive_first_failure.py --check
 python3 -B verification/sessions/bounded-storage/scripts/archive_attempt2_failure.py --check
 python3 -B verification/sessions/bounded-storage/scripts/verify_lightweight.py
+python3 -B verification/sessions/bounded-storage/scripts/validate_results.py \
+  --results verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/evidence/gated/results.json
 ```
 
 The lightweight verifier checks clean self-contained snapshot identity and
@@ -160,9 +180,10 @@ python3 -B verification/sessions/bounded-storage/tests/test_private_cache_regres
 python3 -B verification/sessions/bounded-storage/tests/test_fixture_owner_regressions.py
 ```
 
-## Exact gated host-first handoff (deferred, not run here)
+## Validated warm host-first result and deferred rerun handoff
 
-Only in an authorized serial heavy slot:
+Only in an authorized serial heavy slot (future rerun; attempt 3 already
+executed in an isolated exact copy):
 
 ```sh
 python3 -B coordination/scripts/heavy_job.py preflight
@@ -172,7 +193,7 @@ python3 -B coordination/scripts/heavy_job.py run -- \
 
 `run_gated.py` refuses direct non-heavy invocation, reruns lightweight
 verification, stages isolated variants from published host inputs plus packaged
-deltas, and runs pinned Blood 0.0.23 `check`, `lint`, VM, and native tests
+deltas, and runs warm pinned Blood 0.0.23 `check`, `lint`, VM, and native tests
 host-first with bounded logs. Private cache/XDG bindings are revalidated before
 each command and again after the command loops before result acceptance.
 Scratch is created under checkout
@@ -180,14 +201,17 @@ Scratch is created under checkout
 package's `evidence/gated/` when the gated command actually executes. The
 first attempt is archived immutably at
 `evidence/historical/gated-attempt-1-lint-fail/` (check PASS, lint FAIL on
-`unused_local`; VM/native not run), and the second attempt is archived
-immutably at `evidence/historical/gated-attempt-2-quota-vm-fail/`
-(published_host/ready pass, quota_release check/lint pass, quota_release-vm
-42/44 with two differential test assertion failures, quota_release-native not
-run); the corrected package is staged for a clean next attempt and has no live
-`evidence/gated/`. No QEMU/guest phase is included. Afterward validate with:
+`unused_local`; VM/native not run), the second attempt is archived immutably at
+`evidence/historical/gated-attempt-2-quota-vm-fail/` (published_host/ready
+pass, quota_release check/lint pass, quota_release-vm 42/44 with two
+differential test assertion failures, quota_release-native not run), and the
+third warm host-process attempt PASS is integrated at
+`evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/` (12/12 commands
+exit 0, warm host-process only, no QEMU/guest/cold/hardware claim). Live
+`evidence/gated/` remains absent. No QEMU/guest phase is included. Validate the
+retained attempt-3 result with:
 
 ```sh
 python3 -B verification/sessions/bounded-storage/scripts/validate_results.py \
-  --results verification/sessions/bounded-storage/evidence/gated/results.json
+  --results verification/sessions/bounded-storage/evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/evidence/gated/results.json
 ```

@@ -2,20 +2,25 @@
 
 ## Status
 
-Current corrected package runtime status: **UNRUN** (not reattempted after the
-second-attempt differential test correction). Two authorized host-first gated
-attempts are preserved immutably as **FAIL**:
-`evidence/historical/gated-attempt-1-lint-fail/` (`published_host-check` PASS,
-then strict `published_host-lint` FAIL on `unused_local` at
-`interleaving_published_host_fixtures.blood:322`, stopping before VM/native) and
-`evidence/historical/gated-attempt-2-quota-vm-fail/` (`published_host` and
-`ready` check/lint/VM/native PASS, `quota_release` check/lint PASS, then
-`quota_release-vm` FAIL 42/44 with two differential test assertion failures
-before `quota_release-native`). Static/model verification, clean staging, owner
-mirror regeneration, immutable archive checks, and lightweight/mocked
-regressions are complete. Live `evidence/gated/` and
-`evidence/gated-results.txt` were removed only after verified archiving for a
-clean next attempt.
+Current package runtime status: **attempt 3 warm host-process PASS** (validated
+isolated exact-copy gated run with warm pinned Blood 0.0.23; all 12
+`check`/`lint`/VM/native commands exit 0; `published_host` 30/30, `ready`
+37/37, `quota_release` 44/44). Its exact result, 12 bounded logs, and summary
+are integrated under
+`evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/` while tested
+snapshot identity
+`625188a075aa8b64685be6e9309aacd5447b8c18e727b07c2cdb25cfdee0de93`
+stays intact. Two earlier authorized gated attempts remain preserved immutably
+as **FAIL**: `evidence/historical/gated-attempt-1-lint-fail/`
+(`published_host-check` PASS, then strict `published_host-lint` FAIL on
+`unused_local` at `interleaving_published_host_fixtures.blood:322`, stopping
+before VM/native) and `evidence/historical/gated-attempt-2-quota-vm-fail/`
+(`published_host` and `ready` check/lint/VM/native PASS, `quota_release`
+check/lint PASS, then `quota_release-vm` FAIL 42/44 with two differential test
+assertion failures before `quota_release-native`). Static/model verification,
+clean staging, owner mirror regeneration, immutable archive checks,
+lightweight/mocked regressions, and attempt-3 validation are complete. Live
+`evidence/gated/` and `evidence/gated-results.txt` remain absent.
 
 ## Archived first FAIL and fixture correction
 
@@ -34,10 +39,12 @@ clean next attempt.
   asserted IDs (`h2=5`, `s9=9`, `s10=10`). Renamed intentional discarded
   bindings only (`_c0`; ready/quota `_h`, `_gh`, `_c0`, `_gc`) in delta fixture
   owners; regenerated frozen mirrors with `scripts/sync_frozen_fixtures.py`;
-  strict lint allowances unchanged (`unused_local` still disallowed). Actual
-  compiler-lint evidence is limited to the preserved archived
-  `gated/published_host-lint.log` (one warning, exit 1); cross-variant findings
-  are static scanner output and no post-fix compiler/lint run is claimed here.
+  strict lint allowances unchanged (`unused_local` still disallowed). The
+  archived first-attempt `gated/published_host-lint.log` is the preserved
+  failure evidence (one warning, exit 1); post-fix strict lint passes are
+  preserved in attempt-3 `published_host-lint`, `ready-lint`, and
+  `quota_release-lint` logs (`ok: 0 lint findings`, exit 0). Cross-variant
+  findings in that archive are static scanner output.
 - Regression: `tests/test_fixture_owner_regressions.py` (18 checks) plus
   lightweight static unused-local/ID-reservation/mirror/archive guards;
   archive checks enforce canonical MANIFEST bytes, exactly one preserved
@@ -86,34 +93,36 @@ clean next attempt.
   `verify_lightweight.py` (stage sha256
   `ab9c3a00e007b03296d124be6d6612be09f0532c33545d47a2e696f185efccb7`,
   ALL CHECKS PASSED; mocked 199; portability 19; complete 20; private 15;
-  fixture 18). Corrected package remains **UNRUN**/not reattempted; live
-  `evidence/gated/` is absent.
+  fixture 18). Corrected package remains **UNRUN**/not reattempted at that
+  stage; subsequent attempt 3 warm host-process PASS is validated below.
 
-## Exact gated host command (not run)
+## Validated attempt 3 warm host-process PASS (published `aac0801` identity)
 
-From checkout root in an authorized serial heavy slot only:
-
-```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- \
-  python3 -B verification/sessions/bounded-storage/scripts/run_gated.py
-```
-
-Then validate the fresh result and bounded logs:
-
-```sh
-python3 -B verification/sessions/bounded-storage/scripts/validate_results.py \
-  --results verification/sessions/bounded-storage/evidence/gated/results.json
-```
-
-Expected gated outcomes: `published_host` 30, `ready` 37, `quota_release` 44
-tests; host `check`/`lint`/VM/native pass with `failed=0 skipped=0 refused=0`;
-logs bounded to <= 65536 bytes with hashes matching result records. Any
-compile/type/lint/test failure stops at first failure and remains a blocker;
-the archived first attempt stopped at strict `published_host-lint` and the
-archived second attempt stopped at `quota_release-vm` differential test
-assertions; both corrections are staged for this clean next attempt (not run
-here). No QEMU/guest phase is part of this handoff.
+- Exact validated evidence:
+  `evidence/validated/attempt-3-warm-host-pass-snapshot-625188a0/`
+  (`evidence/gated/results.json`, all 12 bounded logs, `gated-results.txt`).
+  Result sha256
+  `bdb4715a38e0e4e3b24b29baa72ddfa181d546d7035edf298f1f632d21e181e4`;
+  summary sha256
+  `b69b895c1b029728f22a519154f93a72d38e40be32ee5194f904e3cdfe461274`.
+- Tested identity: compiler sha256
+  `94a976eface5c6d2aa6e47e67791e0efbd041c6cc01b56c430428855e3d654` (warm
+  pinned Blood 0.0.23), pins
+  `451fe994c45e180fa3370f05641cfc99d274f37fd1c1e93de2fbbf8e6f7686d1`,
+  snapshot `625188a075aa8b64685be6e9309aacd5447b8c18e727b07c2cdb25cfdee0de93`,
+  stage `ab9c3a00e007b03296d124be6d6612be09f0532c33545d47a2e696f185efccb7`;
+  48 pinned inputs/provenance/oracle bindings match; exact 111 identities
+  (`a2df3ec25dd98b012abe4e898e42329d8bcf1276c393846b812bebb940caa67b`,
+  30/37/44 discovery).
+- Run scope: warm host-process Blood `check`/`lint`/VM/native only, all 12
+  commands exit 0 with `failed=0 skipped=0 refused=0`, logs bounded/untruncated
+  and hashes/headers bound to compiler/stage; `validate_results.py --results
+  .../evidence/gated/results.json` reports ACCEPT fresh PASS.
+- Preservation: snapshot-covered package files and tested snapshot identity are
+  unchanged; attempt-1 and attempt-2 archives remain intact and owner-checked;
+  live `evidence/gated/` is absent. This is warm host-process evidence only: no
+  QEMU/guest boot, cold-toolchain, hardware, booted-OS, enforcement, security,
+  performance, durability, or release claim.
 
 Pre-handoff lightweight/mocked regression check (no real compiler execution;
 mock scratch is checkout-local and removed; gate-like HOME basename `home` is
@@ -146,17 +155,18 @@ external-cache fallback refusal; ID-reserving underscore fixture bindings and
 exact ID assertions; no unused non-underscore delta fixture locals; strict
 lint allowances unchanged; frozen mirrors regenerated from delta owners; and
 immutable first- and second-FAIL archives verified with exact historical tested
-identities. Corrected package remains **UNRUN** (not reattempted); live
-`evidence/gated/` is absent for the clean next attempt.
+identities. Attempt 3 warm host-process PASS is validated and retained under
+versioned evidence with tested snapshot identity intact; live `evidence/gated/`
+is absent.
 
 ## Non-claims
 
-Lightweight Python/static/model/owner-regression checks only. The archived
+Lightweight Python/static/model/owner-regression checks plus the preserved warm
+host-process attempt-3 Blood 0.0.23 `check`/`lint`/VM/native logs. The archived
 first gated attempt is historical FAIL evidence (host `check` PASS, `lint`
-FAIL before VM/native; its preserved lint log's single warning is the only
-actual compiler-lint evidence), and the archived second gated attempt is
-historical FAIL evidence (published_host/ready pass, quota_release check/lint
-pass, quota_release-vm 42/44 with two differential test assertion failures,
-quota_release-native not run). Neither is a runtime PASS or corrected-package
-rerun; no post-fix compiler/VM/native test, build, QEMU/guest boot, booted-OS,
-enforcement, security, performance, durability, or release claim.
+FAIL before VM/native), and the archived second gated attempt is historical
+FAIL evidence (published_host/ready pass, quota_release check/lint pass,
+quota_release-vm 42/44 with two differential test assertion failures,
+quota_release-native not run). Attempt-3 is warm host-process PASS only, not
+QEMU/guest boot, cold-toolchain, hardware, booted-OS, enforcement, security,
+performance, durability, or release evidence.
