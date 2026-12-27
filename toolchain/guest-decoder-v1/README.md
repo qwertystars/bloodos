@@ -1,141 +1,128 @@
 # Guest decoder overlay (`guest-decoder-v1`)
 
 Self-contained, opt-in, public-safe overlay for the integrated instruction-aware
-Blood decoder, legacy-prefixed GOT guard, evaluation scanner, boot purity check,
-and frozen fixture sets. It is additive only: tracked `toolchain/boot_emit/`,
-`boot/test.sh`, `evaluation/`, published v3 artifacts/pins, preserved v2/legacy
-v1 artifacts, and unrelated files are never modified unless an owner explicitly
-runs `apply_overlay.py --apply` in an authorized isolated staging slot.
+Blood decoder, legacy-prefixed GOT guard, and frozen fixture sets. It is
+additive only: tracked `toolchain/boot_emit/`, `boot/test.sh`, `evaluation/`,
+published v3 artifacts/pins, preserved v2/legacy v1 artifacts, and unrelated
+files are never modified by this package.
 
-This integration pass provides lightweight static/packaging verification only.
-No compiler build, Blood execution, QEMU run, heavy scope, tracked overwrite,
-or release claim was performed here. The gated runner command is deferred to
-the serial owner.
+## Python retirement (2026-12-27)
+
+Under the no-Python-files rule, all 17 active tracked Python files in this lane
+were removed after byte-exact preservation under the ignored archival path
+`.bloodos/work/python-retired/toolchain/` (not tracked, not active):
+
+- the ten Python verification, strictness, discovery, overlay-apply,
+  regeneration, and regression scripts from the former scripts directory;
+- all five Python fixture generators from the former generator directory;
+- the two evaluation Python overlay copies from the former evaluation-overlay
+  directory.
+
+No active command in this package invokes Python. `scripts/gated_repro.sh` and
+`overlay/boot/test.sh` are fail-closed retirement stubs that invoke no
+interpreter, compiler, QEMU, heavy gate, or helper. Frozen pre-retirement
+evidence files remain unchanged under `evidence/`; the frozen patch series
+under `patches/` remains unchanged as historical provenance and still embeds
+the retired Python target diffs. No active command applies or regenerates
+those patches. A Blood replacement verifier, overlay-apply path, fixture
+generator, and gated runner are pending.
+
+Owner-safe manifest/checksum edits are dated 2026-12-27 and recorded in
+`manifest.json` `retirement`: retired overlay Python entries were removed from
+`manifest.json`, `overlay.sha256`, and `target_root_relative_paths`; five
+removed generator entries were removed from `fixtures/SHA256SUMS` (92 -> 87
+files) and its pin and count refreshed; `fixtures/oracle/manifest.json` now
+records the generator as historically retired; and the changed
+`overlay/boot/test.sh` retirement stub pin was refreshed. Evidence logs were
+not edited.
 
 ## Contents
 
-- `overlay/` — six frozen target files (`toolchain/boot_emit/{main,x86,x86_decode_tests}.blood`,
-  `boot/test.sh`, `evaluation/bloodos_eval/{blood_smoke.py,x86_code_purity.py}`).
-  `x86_decode_tests.blood` includes the tested startup-tail correction
-  (`assert scan_tail.instructions == 3u64`, `ud2; hlt; jmp $` = 3 instructions).
-  Its SHA-256 `7542b2cd…` and the emitter/scanner hashes match the passing
-  isolated runtime attempt4 staged sources exactly.
-- `patches/` — frozen series `00`–`03` and deterministic combined
-  `00-03-integrated.patch`. `scripts/make_patches.py` regenerates all series
-  patches and the combined patch from clean baseline sources + overlay, using
-  frozen `03` as the semantic split boundary.
-- `fixtures/` — 82 frozen cases in four sets: `candidate` (13, including frozen
-  real guest-tasks payload), `review` (14), `oracle` (32), `got_prefix` (23),
-  plus frozen `real/guest-guard-payload.elf`; deterministic generators under
-  `fixtures/generators/` and `fixtures/SHA256SUMS` pinning every fixture and
-  generator file (92 files, unchanged from the release package).
-- `manifest.json`, `overlay.sha256`, `patches/SHA256SUMS` — pinned clean baseline
-  (`base_git_head` plus baseline-blob/sha256), overlay, patches, fixture sets,
-  historical controls, and v1/v2/v3 published file pins.
-- `scripts/` — verification, strictness, discovery, staging, regeneration, and
-  deferred gated runner:
-  - `verify_release.py` — independent verifier: package pins, strict contract/
-    version separation, 82 fixture decisions (Blood source model vs independent
-    Python scanner), 38 decoder assumptions, real/published payloads, boot-image
-    windows vs bridge rejection, historical controls/suites, patch-series/
-    combined reproducibility, combined-patch deterministic regeneration, and
-    deterministic fixture regeneration.
-  - `strict_check.py` — fail-closed guard/assertion/diagnostic/version check;
-    rejects relaxed guards/assertions, raw byte scans returning, stale v1/v2
-    contamination, historical-file patch targets, missing startup-tail
-    correction, and attempt4 source-parity drift.
-  - `discovery_check.py` — static model of the pinned Blood compiler rule: when
-    `package.blood` omits `batches:`, canonical test paths (`*_tests.blood`, etc.)
-    split into an inferred `[.Test, .Leaf]` batch; verifies
-    `x86_decode_tests.blood` is excluded from production and owns exactly the 13
-    frozen Blood test declarations.
-  - `apply_overlay.py` — fail-closed check/apply/idempotent overlay application
-    restricted to the checkout or non-private checkout `.bloodos`; refuses
-    baseline mismatches, symlinks, traversal, external paths, and package-pin
-    tamper.
-  - `run_regressions.py` — strict built-emitter harness: fresh output directory
-    only, exact accept/reject receipts; runs 82 fixtures + 3 real/published
-    payloads (85 checks). A stale pre-fix emitter fails the 15 negative
-    GOT-prefix fixtures.
-  - `verify_lightweight.py` — clean tracked-source export (`git archive HEAD`
-    under validated checkout scratch), full `verify_release.py`, overlay
-    staging/idempotence, tamper refusal (including stale startup-tail count),
-    deterministic two-run regeneration, discovery tamper refusal, stale-emitter
-    refusal, and direct gated-runner fail-closed check.
-  - `regenerate.py` — deterministic regeneration of fixtures, patch series +
-    combined patch, manifest, and derived checksums from clean source root +
-    overlay.
-  - `gated_repro.sh` — deferred fail-closed serial runner (see below).
-  - `package_lib.py` — fail-closed pins/checkout/validated scratch helpers.
+- `overlay/` — three frozen Blood target files
+  (`toolchain/boot_emit/{main,x86,x86_decode_tests}.blood`) and the fail-closed
+  retirement stub `overlay/boot/test.sh` (not an active verification gate).
+  `x86_decode_tests.blood` retains the tested startup-tail correction
+  (`assert scan_tail.instructions == 3u64`, `ud2; hlt; jmp $` = 3
+  instructions); its SHA-256 `7542b2cd…` and the emitter hash match the
+  passing isolated runtime attempt4 staged sources. Retired evaluation Python
+  overlay copies are preserved only under the archival path.
+- `patches/` — frozen pre-retirement series `00`–`03` and deterministic
+  combined `00-03-integrated.patch`, retained unchanged as historical
+  provenance; the Python regeneration command is retired. They still target
+  the pre-retirement boot/evaluation files and are not reproducible by an
+  active command.
+- `fixtures/` — 82 frozen cases in four sets: `candidate` (13, including
+  frozen real guest-tasks payload), `review` (14), `oracle` (32), `got_prefix`
+  (23), plus frozen `real/guest-guard-payload.elf`. The five Python generator
+  scripts were retired; `fixtures/SHA256SUMS` pins the 87 remaining fixture and
+  manifest files. `fixtures/oracle/manifest.json` records the retired
+  generator historically.
+- `manifest.json`, `overlay.sha256`, `patches/SHA256SUMS` — package pins updated
+  with dated retirement edits for removed Python overlay entries, retired
+  fixture generator entries, and the retirement-stub hash; frozen patches
+  remain pin-identical.
+- `scripts/gated_repro.sh` — fail-closed retirement stub (no active verifier,
+  generator, or gated runner).
 
 ## Version separation
 
-- `boot/expected-sha256sums.v3` + `boot/out/v3/*` are verified as the published v3
-  artifacts; `boot/expected-sha256sums` + `boot/out/*` are verified as distinct
-  preserved v2 artifacts; `boot/out/legacy-v1/*` is verified as preserved v1 with
-  its intentional historical `0f 05` tail. v2/v3 kernel payloads contain no raw
-  literal `0f 05`; patches touch only the six active paths and no historical
-  control file; `boot/test.sh` keeps v3-only publication/pinning markers and
-  v2/v3 paths distinct.
+- `boot/expected-sha256sums.v3` + `boot/out/v3/*` are verified historically as
+  the published v3 artifacts; `boot/expected-sha256sums` + `boot/out/*` are
+  verified historically as distinct preserved v2 artifacts; `boot/out/legacy-v1/*`
+  is verified historically as preserved v1 with its intentional historical
+  `0f 05` tail. v2/v3 kernel payloads contain no raw literal `0f 05`; patches
+  touch only the pre-retirement six active paths and no historical control
+  file; `boot/test.sh` keeps v3-only publication/pinning markers and v2/v3
+  paths distinct.
 - The tracked `boot/serial-guest-v1/` publication and published v3 artifacts/pins
   remain untouched. `manifest.json` pins its clean baseline commit from the
-  current published checkout (`0f5708c…`).
+  pre-retirement checkout (`0f5708c…`).
 
-## Scratch and usage
+## Scratch and usage (retired)
 
-All scratch defaults to validated checkout `.bloodos/tmp/guest-decoder-v1/` and
-is removed after each command. `BLOODOS_DECODER_SCRATCH` may override it only to
-a path under checkout `.bloodos/{tmp,work}`, never `.bloodos/private`, external,
-or through symlinks; invalid overrides fail closed.
-
-```sh
-# Independent verification against a clean published v3 source root
-python3 -B toolchain/guest-decoder-v1/scripts/verify_release.py \
-  --root <clean-published-v3-root> \
-  --evidence-dir toolchain/guest-decoder-v1/evidence
-
-# Lightweight clean staging, tamper refusal, deterministic regeneration, evidence
-python3 -B toolchain/guest-decoder-v1/scripts/verify_lightweight.py
-
-# Strict contract/version check and compiler test discovery preflight
-python3 -B toolchain/guest-decoder-v1/scripts/strict_check.py --root <root> --require-clean
-python3 -B toolchain/guest-decoder-v1/scripts/discovery_check.py \
-  --root <root> --stage <staged-boot_emit>
-
-# Read-only overlay check, then apply to an isolated clean source copy
-python3 -B toolchain/guest-decoder-v1/scripts/apply_overlay.py --root <isolated-root>
-python3 -B toolchain/guest-decoder-v1/scripts/apply_overlay.py --root <isolated-root> --apply
-
-# Deterministic regeneration (only in a disposable copy; preserves frozen package)
-python3 -B toolchain/guest-decoder-v1/scripts/regenerate.py --root <root>
-```
-
-## Deferred gated runner (not executed in this pass)
+No active verification, regeneration, staging, or apply command remains in this
+package. The prior Python commands are retired and their preserved copies live
+only under `.bloodos/work/python-retired/toolchain/`; they are not active and
+must not be invoked as part of this package. Only the fail-closed shell entry
+point remains:
 
 ```sh
-python3 -B coordination/scripts/heavy_job.py run -- \
-  ./toolchain/guest-decoder-v1/scripts/gated_repro.sh
+# Exits 2 with a retirement diagnostic; invokes no interpreter or helper.
+./toolchain/guest-decoder-v1/scripts/gated_repro.sh
 ```
 
-The runner refuses non-gated invocation before writes; verifies package/root pins,
-strictness, and Blood compiler test discovery; provisions the pinned patched
-compiler; runs `blood check .`, real `test --list .` (requires the canonical test
-name and `listed=13 picked=13`), real `test --engine vm .` (requires
-`picked=13 executed=13 passed=13 failed=0 skipped=0 refused=0`); requires a newly
-created non-symlink emitter from staged sources (stale output refused, staged
-source re-hashed after build); and runs `run_regressions.py` requiring exact
-`85/85`. Evidence goes under `evidence/gated-runs/<run-id>/`; scratch stays under
-checkout `.bloodos/tmp/guest-decoder-v1/gated-run` and is cleaned.
+The deferred gated runner is retired (see below). A Blood replacement is
+required before any verification, staging, apply, regeneration, fixture
+generation, or gated reproduction can run again.
+
+## Deferred gated runner (retired, not runnable)
+
+`scripts/gated_repro.sh` is a fail-closed retirement stub. It invokes no
+interpreter, compiler, QEMU, heavy gate, or helper and exits 2. Historically it
+was intended to refuse non-gated invocation before writes; verify package/root
+pins, strictness, and Blood compiler test discovery; provision the pinned
+patched compiler; run `blood check .`, real `test --list .` (canonical test
+name and `listed=13 picked=13`), real `test --engine vm .` (exact `picked=13
+executed=13 passed=13 failed=0 skipped=0 refused=0`), require a fresh
+non-symlink emitter from staged sources, and run the 85/85 regression harness.
+Those Python harnesses are retired and preserved under the archival path;
+evidence under `evidence/gated-runs/` was never generated here. A Blood
+replacement gated runner is an open owner dependency.
 
 ## Evidence and limits
 
-Current lightweight evidence is generated under `evidence/` by the owning commands
-(`verify_release.py`, `verify_lightweight.py`): no hand-edited generated files.
-Source parity with the passing isolated runtime attempt4 run is verified from its
-scratch source hashes (`main` `2107671f…`, `x86` `1e481f0a…`,
-`x86_decode_tests` `7542b2cd…`, `package.blood` `c1a1b4ac…`); this package does not
-re-run that compiler/runtime suite and does not claim a compiler build, Blood test
-execution, booted QEMU result, independent review, release readiness, or closure
-of open blockers: dynamic `C3`/CFG return targets, unsupported ISA surface, the
-fixed boot-bridge decoder boundary, and the pinned compiler-patch raw-loop test
-remain owner-tracked gaps.
+Frozen pre-retirement lightweight evidence remains unchanged under `evidence/`
+(produced by the now-retired Python commands; no hand-edited generated files):
+pre-retirement release/clean-source verification, lightweight verification,
+tamper-refusal, deterministic regeneration, staging/apply, discovery check,
+historical controls, and gated fail-closed logs. Those logs predate the
+2026-12-27 retirement; they are historical record, not a claim that any check
+was re-run after Python removal. Source parity with the passing isolated
+runtime attempt4 run remains recorded from its scratch source hashes (`main`
+`2107671f…`, `x86` `1e481f0a…`, `x86_decode_tests` `7542b2cd…`,
+`package.blood` `c1a1b4ac…`); this package does not re-run that
+compiler/runtime suite and does not claim a compiler build, Blood test
+execution, booted QEMU result, independent review, release readiness, or
+closure of open blockers: dynamic `C3`/CFG return targets, unsupported ISA
+surface, the fixed boot-bridge decoder boundary, and the pinned
+compiler-patch raw-loop test remain owner-tracked gaps.
