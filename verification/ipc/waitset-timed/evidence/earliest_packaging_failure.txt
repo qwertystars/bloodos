@@ -1,0 +1,30 @@
+PASS identities_baseline expected_rc=1 rc=1
+PASS baseline_stale_pins_preserved
+FAIL baseline_failures rc=1 FileNotFoundError: [Errno 2] No such file or directory: '<checkout>/.bloodos/verification/scheduler/deadline-queue/inputs/fixed/scheduler.blood'
+FAIL pins_check rc=1 missing or symlinked published input: verification/ipc/waitset/waitset.blood
+FAIL stage_verify rc=1 missing/symlinked published dependency: verification/scheduler/deadline-queue/inputs/fixed/clock.blood
+FAIL identities_corrected rc=1 FileNotFoundError: [Errno 2] No such file or directory: '<checkout>/.bloodos/verification/ipc/waitset/waitset_tests.blood'
+FAIL contract_corrected rc=1 FileNotFoundError: [Errno 2] No such file or directory: '<checkout>/.bloodos/verification/scheduler/deadline-queue/inputs/fixed/scheduler.blood'
+FAIL invariants rc=1 FileNotFoundError: [Errno 2] No such file or directory: '<checkout>/.bloodos/verification/scheduler/deadline-queue/inputs/fixed/scheduler.blood'
+FAIL review_traces rc=1 missing published ipc.blood
+FAIL negative_controls rc=1 FileNotFoundError: [Errno 2] No such file or directory: '<checkout>/.bloodos/verification/scheduler/deadline-queue/inputs/fixed/scheduler.blood'
+FAIL unit_tests rc=1 FAILED (errors=8)
+PASS test_identities_exact local=8 unique=8 published=13
+PASS stage_privacy_clean entries=10
+Traceback (most recent call last):
+  File "<checkout>/.bloodos/work/team-timed-waitset-public-stage/candidate/scripts/verify.py", line 248, in <module>
+    raise SystemExit(main())
+                     ~~~~^^
+  File "<checkout>/.bloodos/work/team-timed-waitset-public-stage/candidate/scripts/verify.py", line 204, in main
+    published_hashes = {rel: tc.sha_path(tc.ROOT / rel) for rel in tc.ACTUAL}
+                             ~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "<checkout>/.bloodos/work/team-timed-waitset-public-stage/candidate/scripts/timed_common.py", line 120, in sha_path
+    return sha_bytes(path.read_bytes())
+                     ~~~~~~~~~~~~~~~^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 778, in read_bytes
+    with self.open(mode='rb', buffering=0) as f:
+         ~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 772, in open
+    return io.open(self, mode, buffering, encoding, errors, newline)
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<checkout>/.bloodos/verification/ipc/waitset/waitset.blood'

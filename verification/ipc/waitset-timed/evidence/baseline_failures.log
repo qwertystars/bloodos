@@ -1,0 +1,47 @@
+baseline integration failures (published 905bbda + corrected scheduler):
+stale pins findings=34:
+  FAIL stale_pin_path: missing published identity verification/ipc/waitset/waitset.blood (expected 539ee67eb5ed)
+  FAIL stale_pin_path: missing published identity verification/ipc/waitset/waitset_tests.blood (expected c70205f15482)
+  FAIL stale_pin_path: missing published identity verification/ipc/waitset/demo.blood (expected 5dd532df1f1b)
+  FAIL stale_pin_path: missing published identity verification/ipc/waitset/package.blood (expected d68b04c56e10)
+  FAIL stale_pin_path: missing published identity verification/ipc/waitset/blood-lint.json (expected 03cca215e8ce)
+  FAIL stale_pin_path: missing published identity verification/ipc/waitset/stage/scheduler.blood (expected 4b8a60e0eb08)
+  FAIL stale_pin_path: missing published identity verification/ipc/waitset/stage/ipc.blood (expected a36f1a1c9aad)
+  FAIL stale_pin_path: missing published identity verification/scheduler/deadline-queue/inputs/fixed/scheduler.blood (expected 81b6c3adfb2c)
+  FAIL stale_pin_path: missing published identity verification/scheduler/deadline-queue/inputs/fixed/clock.blood (expected ea2a4678dc89)
+  FAIL stale_pin_path: missing published identity verification/scheduler/deadline-queue/prototype/source_model.py (expected d67657b25cbc)
+  FAIL stale_pin_path: missing published identity verification/scheduler/deadline-queue/prototype/reference_model.py (expected bf2d1fef7551)
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-clock-runtime/published/verification/scheduler/deadline-queue/inputs/fixed/clock.blood
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-clock-runtime/published/verification/scheduler/deadline-queue/inputs/fixed/scheduler.blood
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-clock-runtime/published/verification/scheduler/deadline-queue/prototype/reference_model.py
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-clock-runtime/published/verification/scheduler/deadline-queue/prototype/source_model.py
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-clock-runtime/stage/components/scheduler/clock.blood
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-clock-runtime/stage/components/scheduler/scheduler.blood
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-waitset-reproduction/blood-lint.json
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-waitset-reproduction/demo.blood
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-waitset-reproduction/package.blood
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-waitset-reproduction/waitset.blood
+  FAIL stale_pin_path: internal lane provenance .bloodos/work/team-waitset-reproduction/waitset_tests.blood
+  FAIL missing_published_identity: verification/ipc/waitset/waitset.blood
+  FAIL missing_published_identity: verification/ipc/waitset/blood-lint.json
+  FAIL missing_published_identity: verification/scheduler/deadline-queue/inputs/fixed/scheduler.blood
+  FAIL missing_published_identity: verification/scheduler/deadline-queue/inputs/fixed/clock.blood
+  FAIL missing_published_identity: verification/scheduler/deadline-queue/prototype/source_model.py
+  FAIL missing_published_identity: verification/scheduler/deadline-queue/prototype/reference_model.py
+  FAIL missing_published_waitset_commit: pins omit 905bbda waitset publication
+  FAIL stale_dependency_source: scheduler.blood source .bloodos/work/team-clock-runtime/stage/components/scheduler/scheduler.blood
+  FAIL stale_dependency_source: clock.blood source .bloodos/work/team-clock-runtime/stage/components/scheduler/clock.blood
+  FAIL stale_vendor_upstream: vendor/runtime_reference_model.py -> .bloodos/work/team-clock-runtime/published/verification/scheduler/deadline-queue/prototype/reference_model.py
+  FAIL stale_vendor_upstream: vendor/runtime_source_model.py -> .bloodos/work/team-clock-runtime/published/verification/scheduler/deadline-queue/prototype/source_model.py
+  FAIL baseline pins contain internal .bloodos paths
+typing failures findings=2:
+  FAIL published_905bbda_demo_exhaustive_catch_against_corrected_scheduler [blood_check_type_mismatch_exhaustive_catch]
+    missing_variants=['scheduler.SchedulerError.DeadlineOverflow']
+    classification=Published 905bbda waitset demo.main exhaustive catch lists the old scheduler error set; corrected scheduler adds DeadlineOverflow, so integrating 905bbda against corrected scheduler leaves the catch non-exhaustive / typed failure until DeadlineOverflow is added.
+    correction=Timed adapter demo lists all 43 variants (9 WaitsetError + 10 corrected SchedulerError + 24 ipc.Failure) and source contract checks exact variant coverage.
+  FAIL timed_adapter_against_published_905bbda_old_scheduler [blood_check_api_type_mismatch]
+    missing_scheduler_methods=['block_current_until', 'deadline', 'deadline_count', 'now_ns', 'schedule_deadline', 'task_deadline']
+    missing_clock_dependency=True
+    classification=Published 905bbda stage carries the pre-deadline scheduler (4b8a60e0) without clock.blood; the timed adapter calls corrected attached-deadline APIs and clock.DeadlineId, so it is a typed/API mismatch until integrated against corrected scheduler 81b6c3ad + clock ea2a4678.
+    correction=Stage and pins bind corrected published deadline-queue inputs (scheduler 81b6c3ad + clock ea2a4678) and published IPC; adapter required API audit passes.
+result: PASS baseline failures reproduced/classified

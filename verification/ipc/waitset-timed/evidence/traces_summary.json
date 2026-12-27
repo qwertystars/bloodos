@@ -1,0 +1,198 @@
+{
+  "invariants_checked": [
+    "exactly-once wake for notify-wins and expiry-wins orders, including ready-before-tick-expiry",
+    "timer cancellation: notify win/wake/cancel/expiry retire attached deadline; stale cleanup never cancels other waiter",
+    "IPC token ownership: tokens remain live until resolve/cancel; failed wake releases tokens but keeps Blocked obligation; reused token generation preserved",
+    "failed arm atomic rollback for realm WaitLimit, deadline CapacityExhausted, DeadlineOverflow precheck, duplicate-key WrongOwner",
+    "stale task/deadline slot reuse preserves new waiter/deadline and generation",
+    "model-only terminal CounterOverflow retains Blocked obligation and conserves/release tokens with no public repair"
+  ],
+  "model_only_note": "terminal_scheduler_order_exhaustion_model_only injects private next_order=U64_MAX on a throwaway host-model fixture and never resets/puts it in native gates; native terminal timeout exhaustion covers reachable timeout cleanup/repeat-wake rejection",
+  "models": {
+    "ipc_reference_published": {
+      "path": "vendor/ipc_reference_model.py",
+      "sha256": "5694aa08350846cc4f521cc9123ed2a133d60654e671efc96ac96b5a913f753f",
+      "upstream": "boot/task-guest-v1/tools/blood_model.py"
+    },
+    "scheduler_reference_independent": {
+      "path": "vendor/runtime_reference_model.py",
+      "sha256": "bf2d1fef75516a71697e2cf19403a187d3886fd87b04956523a5dd7f39f1dd8a",
+      "upstream": "verification/scheduler/deadline-queue/prototype/reference_model.py"
+    },
+    "scheduler_source_fixed": {
+      "path": "vendor/runtime_source_model.py",
+      "sha256": "d67657b25cbcccde11f04c341783e3bcf329ac8edeef88d08c4d1dfe31cf41e0",
+      "upstream": "verification/scheduler/deadline-queue/prototype/source_model.py"
+    }
+  },
+  "ok": true,
+  "schema": 1,
+  "scope": "independent host-model traces only; no Blood compiler/VM/QEMU",
+  "trace_count": 9,
+  "traces": [
+    {
+      "backends": [
+        "runtime_source_fixed",
+        "runtime_reference_independent"
+      ],
+      "covers": [
+        "exactly-once-wake",
+        "notify-before-expiry",
+        "timer-cancellation",
+        "ipc-token-ownership"
+      ],
+      "model_only_terminal_injection": false,
+      "name": "notify_before_expiry_wins",
+      "native_test_binding": "timed arm attaches scheduler deadline and notify before expiry wins single wake",
+      "sha256": "cfcecf2945f53b5f51c76489975e5d65b541eb584c6144987c0aa82d8f2c9e55",
+      "step_count": 6,
+      "trace": "evidence/traces/notify_before_expiry_wins.json"
+    },
+    {
+      "backends": [
+        "runtime_source_fixed",
+        "runtime_reference_independent"
+      ],
+      "covers": [
+        "exactly-once-wake",
+        "expiry-before-notify",
+        "simultaneous-ready-and-expiry",
+        "timer-cancellation",
+        "terminal-timeout"
+      ],
+      "model_only_terminal_injection": false,
+      "name": "expiry_before_notify_wins",
+      "native_test_binding": "expiry before notify owns single wake and resolve returns timeout",
+      "sha256": "48f76ef8aedc0eb0079002bf6727f89b85943da7c400147450eded1146f41acd",
+      "step_count": 7,
+      "trace": "evidence/traces/expiry_before_notify_wins.json"
+    },
+    {
+      "backends": [
+        "runtime_source_fixed",
+        "runtime_reference_independent"
+      ],
+      "covers": [
+        "explicit-cancel",
+        "timer-cancellation",
+        "ipc-token-ownership"
+      ],
+      "model_only_terminal_injection": false,
+      "name": "blocked_cancel",
+      "native_test_binding": "explicit cancellation wakes blocked timed owner and cancels attached deadline",
+      "sha256": "d2b4c9569ded5529ff79ba3e1414045e2d4d6fc58f209c817648829966fca62d",
+      "step_count": 3,
+      "trace": "evidence/traces/blocked_cancel.json"
+    },
+    {
+      "backends": [
+        "runtime_source_fixed",
+        "runtime_reference_independent"
+      ],
+      "covers": [
+        "expired-cancel",
+        "single-wake",
+        "competitor-preserved"
+      ],
+      "model_only_terminal_injection": false,
+      "name": "expired_cancel_competitor",
+      "native_test_binding": "cancel of expired wait does not steal single wake from key competitor",
+      "sha256": "f8736c506ed5bb6f81943ace9e135bfab6bdca85c03331580231faafd36e3958",
+      "step_count": 4,
+      "trace": "evidence/traces/expired_cancel_competitor.json"
+    },
+    {
+      "backends": [
+        "runtime_source_fixed",
+        "runtime_reference_independent"
+      ],
+      "covers": [
+        "slot-reuse",
+        "stale-owner-cleanup",
+        "new-deadline-preserved",
+        "ipc-token-ownership"
+      ],
+      "model_only_terminal_injection": false,
+      "name": "stale_timeout_slot_reuse",
+      "native_test_binding": "stale timeout after slot reuse preserves new timed waiter and deadline",
+      "sha256": "e241a9248def381c13c4240d29888d1578e2e1253efc526cec2620b01048a463",
+      "step_count": 8,
+      "trace": "evidence/traces/stale_timeout_slot_reuse.json"
+    },
+    {
+      "backends": [
+        "runtime_source_fixed",
+        "runtime_reference_independent"
+      ],
+      "covers": [
+        "failed-arm-atomic",
+        "realm-waitlimit",
+        "deadline-capacity",
+        "overflow-precheck",
+        "duplicate-key-wrong-owner",
+        "ipc-token-ownership"
+      ],
+      "model_only_terminal_injection": false,
+      "name": "failed_arm_rollback",
+      "native_test_binding": "failed timed arm rolls back tokens on realm capacity deadline capacity and overflow",
+      "sha256": "fb0dc4843ba7c0462d61bb1ed672907ba0f65091dedfa04e23cadee9005fabec",
+      "step_count": 14,
+      "trace": "evidence/traces/failed_arm_rollback.json"
+    },
+    {
+      "backends": [
+        "runtime_source_fixed",
+        "runtime_reference_independent"
+      ],
+      "covers": [
+        "wrong-owner-recoverable",
+        "blocked-obligation-retained",
+        "token-release",
+        "reused-waiter-preserved",
+        "retry-wake"
+      ],
+      "model_only_terminal_injection": false,
+      "name": "recoverable_wrong_owner",
+      "native_test_binding": "recoverable wrong owner keeps blocked obligation and retry wakes reused waiter safe",
+      "sha256": "b63a9ccf8b5593ebec8ca2570c8e412c8e0254e46366cde3042906b2e6e4aa1e",
+      "step_count": 6,
+      "trace": "evidence/traces/recoverable_wrong_owner.json"
+    },
+    {
+      "backends": [
+        "runtime_source_fixed",
+        "runtime_reference_independent"
+      ],
+      "covers": [
+        "terminal-timeout",
+        "token-exhaustion",
+        "repeat-wake-rejected",
+        "no-timer-after-resolve"
+      ],
+      "model_only_terminal_injection": false,
+      "name": "terminal_timeout_cleanup",
+      "native_test_binding": "terminal timeout exhaustion cleans all tokens and rejects repeat wake",
+      "sha256": "f6cbaff12a5d7166b32371c41b46119afb8c9cc0a0fba5fe1ceb467fe994d7f8",
+      "step_count": 6,
+      "trace": "evidence/traces/terminal_timeout_cleanup.json"
+    },
+    {
+      "backends": [
+        "runtime_source_fixed",
+        "runtime_reference_independent"
+      ],
+      "covers": [
+        "terminal-scheduler-counteroverflow",
+        "model-injected-private-state",
+        "token-conservation",
+        "blocked-obligation-retained"
+      ],
+      "model_only_terminal_injection": true,
+      "name": "terminal_scheduler_order_exhaustion_model_only",
+      "native_test_binding": null,
+      "sha256": "10739c5073549939a264dec39f860c02cd1b5e2266d4571598712fb12853ff6a",
+      "step_count": 8,
+      "trace": "evidence/traces/terminal_scheduler_order_exhaustion_model_only.json"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+local native tests=8 unique=8
+  1. timed arm attaches scheduler deadline and notify before expiry wins single wake
+  2. expiry before notify owns single wake and resolve returns timeout
+  3. explicit cancellation wakes blocked timed owner and cancels attached deadline
+  4. cancel of expired wait does not steal single wake from key competitor
+  5. stale timeout after slot reuse preserves new timed waiter and deadline
+  6. failed timed arm rolls back tokens on realm capacity deadline capacity and overflow
+  7. recoverable wrong owner keeps blocked obligation and retry wakes reused waiter safe
+  8. terminal timeout exhaustion cleans all tokens and rejects repeat wake
+published 905bbda waitset tests=13 unique=13
+  1. bounded config, entry capacity, snapshots, clear and init
+  2. readiness-before-block picks lowest ready index and cancels earlier tokens
+  3. blocked wait uses serialized notify and deterministic resolve winner
+  4. explicit cancellation cancels tokens wakes owner and prevents dispatch
+  5. revocation wakes blocked owner and deterministically reports cancellation or ready winner
+  6. rollback on waitset and realm waiter capacity exhaustion and revoked handle
+  7. task cancellation and slot reuse reject stale waitset and clean tokens
+  8. stale notify after external wake and key reuse preserves other waiter
+  9. arm rejects duplicate wait key while another task is blocked
+  10. armed init rejects busy and preserves token ownership
+  11. failed notify WrongOwner keeps blocked obligation and retries after wait-slot reuse
+  12. failed cancel under waiter exhaustion reclaims slot and retry wakes owner
+  13. stale token after endpoint close and waiter slot reuse preserves new waiter

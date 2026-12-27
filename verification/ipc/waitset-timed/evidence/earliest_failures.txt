@@ -1,0 +1,31 @@
+Earliest failures preserved (sanitized)
+=======================================
+Harness self-errors before candidate acceptance:
+- Attempt 0 evidence: wrapper_self_error.txt. `env.sh` unsets helper `fail` and
+  scratch containment omitted the scratch root; failed before Blood invocation.
+- Attempt 1 evidence: gated/run1/run.txt, static-preflight.log, check.log,
+  lint.log, contract-check.log. Blood check PASS `ok: check`; blood lint exit 0
+  with single published advice `clock.MonotonicClock: advice lint[unmarked_copy]`.
+  Wrapper expected `ok: 0 lint findings` then exited 127 on helper-name typo
+  (`mark_lane_fail`). Logs preserved unedited; no status.txt fabricated.
+
+Classification:
+- Gate-expectation mismatch against published corrected clock.blood, not a
+  Blood source defect. Corroborated by published scheduler evidence
+  verification/scheduler/deadline-queue/evidence/runtime-run2/lint.log which
+  records the same single non-blocking advice.
+- Scoped blood-lint.json unchanged: allow only large_copy_struct/unwired_export;
+  no affine/unmarked_copy allowance added (no safeguard weakening).
+
+Correction and regression:
+- scripts/gate_contract.py validates exact published lint advice line only,
+  rejecting extra findings, summary drift, and cache fallback marker.
+- scripts/run_gated.sh uses gate_contract.py for check/lint/test-list/test-vm.
+- tests/test_ready.py::test_gated_lint_contract_accepts_only_published_clock_advice
+  locks advice acceptance, extra-finding/fallback rejection, and exact lint
+  config bytes; unit tests 11/11 OK; lightweight verification 23/23 PASS.
+
+Authorized rerun:
+- gated/run2 PASS: check ok, lint published advice only, test-list 8 exact
+  native identities, VM 8/8 passed, standalone direct-x64 static ELF64 demo
+  exit 0, no dynamic section/writable LOAD, scratch cleaned.

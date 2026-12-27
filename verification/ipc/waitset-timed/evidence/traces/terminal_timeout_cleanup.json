@@ -1,0 +1,423 @@
+{
+  "backends": [
+    "runtime_source_fixed",
+    "runtime_reference_independent"
+  ],
+  "backends_identical": true,
+  "covers": [
+    "terminal-timeout",
+    "token-exhaustion",
+    "repeat-wake-rejected",
+    "no-timer-after-resolve"
+  ],
+  "model_only_terminal_injection": false,
+  "name": "terminal_timeout_cleanup",
+  "native_test_binding": "terminal timeout exhaustion cleans all tokens and rejects repeat wake",
+  "native_test_declared": true,
+  "schema": 1,
+  "scope": "host-model trace over published corrected deadline-queue source/reference models and boot IPC reference; not Blood/native/QEMU",
+  "source": "source/waitset_deadlines.blood",
+  "source_links": {
+    "Waitset.arm": {
+      "line": 461,
+      "text": "pub fn Waitset.arm("
+    },
+    "Waitset.cancel": {
+      "line": 832,
+      "text": "pub fn Waitset.cancel("
+    },
+    "Waitset.notify": {
+      "line": 564,
+      "text": "pub fn Waitset.notify("
+    },
+    "Waitset.resolve": {
+      "line": 718,
+      "text": "pub fn Waitset.resolve("
+    },
+    "cleanup_stale": {
+      "line": 419,
+      "text": "priv fn cleanup_stale(mut w: Waitset, mut r: ipc.Realm) {"
+    },
+    "clear_deadline": {
+      "line": 194,
+      "text": "priv fn clear_deadline(mut w: Waitset) {"
+    },
+    "observe_timeout": {
+      "line": 178,
+      "text": "priv fn observe_timeout(w: Waitset, s: scheduler.Scheduler) -> bool {"
+    },
+    "release_blocked_tokens": {
+      "line": 431,
+      "text": "priv fn release_blocked_tokens(mut w: Waitset, mut r: ipc.Realm) -> u64 {"
+    },
+    "rollback_arm": {
+      "line": 447,
+      "text": "priv fn rollback_arm(mut w: Waitset, mut r: ipc.Realm) {"
+    }
+  },
+  "step_count": 6,
+  "steps": [
+    {
+      "action": "expired_two_tokens_pending_owner_running",
+      "snapshot": {
+        "realm": {
+          "endpoints": 2,
+          "handles": 3,
+          "messages": 1,
+          "waiters": 2,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_count": 0,
+          "now_ns": 5,
+          "now_ticks": 5,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Runnable",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_time": 5,
+          "entries": [
+            {
+              "cancelled": false,
+              "token_live": true
+            },
+            {
+              "cancelled": false,
+              "token_live": true
+            }
+          ],
+          "has_deadline": true,
+          "live_tokens": 2,
+          "state": "Blocked"
+        }
+      }
+    },
+    {
+      "action": "resolve_timeout_exhausts_all_tokens",
+      "result": [
+        "Timeout",
+        null
+      ],
+      "snapshot": {
+        "realm": {
+          "endpoints": 2,
+          "handles": 3,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_count": 0,
+          "now_ns": 5,
+          "now_ticks": 5,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Runnable",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": null,
+          "deadline_time": 0,
+          "entries": [
+            {
+              "cancelled": false,
+              "token_live": false
+            },
+            {
+              "cancelled": false,
+              "token_live": false
+            }
+          ],
+          "has_deadline": false,
+          "live_tokens": 0,
+          "state": "Idle"
+        }
+      }
+    },
+    {
+      "action": "late_notify_not_armed",
+      "result": [
+        "NotArmed",
+        null
+      ],
+      "snapshot": {
+        "realm": {
+          "endpoints": 2,
+          "handles": 3,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_count": 0,
+          "now_ns": 5,
+          "now_ticks": 5,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Runnable",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": null,
+          "deadline_time": 0,
+          "entries": [
+            {
+              "cancelled": false,
+              "token_live": false
+            },
+            {
+              "cancelled": false,
+              "token_live": false
+            }
+          ],
+          "has_deadline": false,
+          "live_tokens": 0,
+          "state": "Idle"
+        }
+      }
+    },
+    {
+      "action": "repeat_resolve_after_timeout_rejected",
+      "result": {
+        "error": "NotWoken"
+      },
+      "snapshot": {
+        "realm": {
+          "endpoints": 2,
+          "handles": 3,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_count": 0,
+          "now_ns": 5,
+          "now_ticks": 5,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Runnable",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": null,
+          "deadline_time": 0,
+          "entries": [
+            {
+              "cancelled": false,
+              "token_live": false
+            },
+            {
+              "cancelled": false,
+              "token_live": false
+            }
+          ],
+          "has_deadline": false,
+          "live_tokens": 0,
+          "state": "Idle"
+        }
+      }
+    },
+    {
+      "action": "idle_cancel_inert",
+      "result": {
+        "cancelled_tokens": 0,
+        "woke": false
+      },
+      "snapshot": {
+        "realm": {
+          "endpoints": 2,
+          "handles": 3,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_count": 0,
+          "now_ns": 5,
+          "now_ticks": 5,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Runnable",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": null,
+          "deadline_time": 0,
+          "entries": [
+            {
+              "cancelled": false,
+              "token_live": false
+            },
+            {
+              "cancelled": false,
+              "token_live": false
+            }
+          ],
+          "has_deadline": false,
+          "live_tokens": 0,
+          "state": "Idle"
+        }
+      }
+    },
+    {
+      "action": "no_repeat_wake_clean_exit",
+      "snapshot": {
+        "realm": {
+          "endpoints": 2,
+          "handles": 3,
+          "messages": 0,
+          "waiters": 0,
+          "words": 0
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 0,
+          "audit_ok": true,
+          "current": null,
+          "deadline_count": 0,
+          "now_ns": 25,
+          "now_ticks": 25,
+          "states": {}
+        },
+        "waitset": {
+          "deadline": null,
+          "deadline_time": 0,
+          "entries": [
+            {
+              "cancelled": false,
+              "token_live": false
+            },
+            {
+              "cancelled": false,
+              "token_live": false
+            }
+          ],
+          "has_deadline": false,
+          "live_tokens": 0,
+          "state": "Idle"
+        }
+      }
+    }
+  ]
+}

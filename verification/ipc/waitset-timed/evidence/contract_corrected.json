@@ -1,0 +1,85 @@
+{
+  "details": {
+    "api_audit": {
+      "adapter_public_methods": 19,
+      "counts": {
+        "adapter_calls": 139,
+        "config_literals": 5,
+        "enum_references": 129,
+        "ipc_calls": 80,
+        "scheduler_calls": 190
+      },
+      "enum_types_checked": [
+        "clock.ClockError",
+        "clock.QueueViolation",
+        "ipc.EndpointStatus",
+        "ipc.Failure",
+        "ipc.Right",
+        "ipc.Violation",
+        "ipc.WaitKind",
+        "ipc.WaitOutcome",
+        "ipc.WaitStatus",
+        "scheduler.SchedulerError",
+        "scheduler.TaskState",
+        "scheduler.TickResult",
+        "scheduler.Violation",
+        "waitset_deadlines.ArmOutcome",
+        "waitset_deadlines.NotifyOutcome",
+        "waitset_deadlines.Resolution",
+        "waitset_deadlines.WaitsetError",
+        "waitset_deadlines.WaitsetState"
+      ],
+      "ipc_config_fields": [
+        "max_endpoints",
+        "max_handles",
+        "max_message_words",
+        "max_messages",
+        "max_queue_depth",
+        "max_waiters",
+        "word_budget"
+      ],
+      "ipc_public_methods": 15,
+      "scheduler_config_fields": [
+        "base_slice",
+        "max_deadlines",
+        "max_tasks",
+        "ns_per_tick",
+        "starvation_threshold",
+        "wakeup_credit"
+      ],
+      "scheduler_public_methods": 37
+    },
+    "lint_config_ok": true,
+    "lint_config_present": true,
+    "native_tests": [
+      "timed arm attaches scheduler deadline and notify before expiry wins single wake",
+      "expiry before notify owns single wake and resolve returns timeout",
+      "explicit cancellation wakes blocked timed owner and cancels attached deadline",
+      "cancel of expired wait does not steal single wake from key competitor",
+      "stale timeout after slot reuse preserves new timed waiter and deadline",
+      "failed timed arm rolls back tokens on realm capacity deadline capacity and overflow",
+      "recoverable wrong owner keeps blocked obligation and retry wakes reused waiter safe",
+      "terminal timeout exhaustion cleans all tokens and rejects repeat wake"
+    ],
+    "stage_entries": [
+      "MANIFEST.sha256",
+      "blood-lint.json",
+      "clock.blood",
+      "demo.blood",
+      "ipc.blood",
+      "package.blood",
+      "scheduler.blood",
+      "stage.json",
+      "waitset_deadlines.blood",
+      "waitset_deadlines_tests.blood"
+    ],
+    "try_sites": []
+  },
+  "error_count": 0,
+  "errors": [],
+  "findings": [],
+  "ok": true,
+  "schema": 1,
+  "scope": "host-static API/type/lint/native-regression audit; not Blood compiler/VM/QEMU",
+  "target": "corrected"
+}

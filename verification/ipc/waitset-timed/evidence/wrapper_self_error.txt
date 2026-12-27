@@ -1,0 +1,17 @@
+Wrapper self-errors (not candidate Blood failures)
+==================================================
+Attempt 0: before any Blood invocation. env.sh unsets helper function named
+`fail`; scratch containment pattern also omitted the scratch root. Fixed in
+wrapper before rerun.
+Attempt 1: wrapper ran Blood check (PASS `ok: check`) and lint (exit 0 with the
+single published unmarked_copy advice), then contract assertion helper typo
+`mark_lane_fail` exited 127; logs preserved in evidence/gated/run1/.
+Rerun logs below show the preserved run metadata before invocation:
+lane=<runtime-lane>
+isolation=isolated-copy-of-frozen-<ready-lane>
+scope=warm-only Blood check/lint/test-list/vm-tests/standalone-x64-build-run
+private_binding=HOME,TMPDIR,TMP,TEMP,XDG_CACHE_HOME private 0700 dirs inside lane scratch; explicit cache env unset
+fallback_rejection=env mismatch/symlink/mode/owner and compiler ignoring-cache-directory marker fail closed
+injected_exhaustion=model-only; native stage next_order absent
+scratch=cleaned-on-exit
+stage_manifest_sha256=c2a62047ff3399e987dff0f79c6fd38ec8edf7e23c2aaa5a528f918055570a04

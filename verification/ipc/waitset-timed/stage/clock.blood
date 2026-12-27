@@ -1,0 +1,383 @@
+/// Bounded, no-heap, deterministic monotonic clock and stable deadline queue for BloodOS.
+///
+/// This is pure policy state, not a hardware clocksource or timer interrupt owner. The clock
+/// advances only through checked explicit deltas and never moves backwards; the queue stores a
+/// fixed number of absolute nanosecond deadlines in caller-owned storage, an O(max_deadlines)
+/// bounded scan selecting the earliest due entry. No heap, `Vec`/`Box`, `std` service, libc/FFI,
+/// writable static data, wall clock, RNG, or host syscall is used.
+///
+/// Deadlines are absolute `u64` values compared against an explicit `now` and never added here;
+/// relative deadline arithmetic belongs to [[MonotonicClock.deadline_after]]. Equal deadlines
+/// expire in stable insertion order (then slot), so replayed runs fire identically. Cancellation
+/// and expiry both retire a generation-tagged handle; recycling a slot requires a fresh
+/// generation, and stale handles fail typed rather than aliasing a new deadline.
+namespace clock;
+
+/// Compiled maximum deadline slots (fixed-array bound; config must be `1..=MAX_DEADLINES`).
+pub const MAX_DEADLINES: u64 = 32u64;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// Typed, atomic clock/queue refusals. Mutating failures leave state unchanged.
+@derive(Eq, Show, Copy)
+pub enum ClockError {
+    InvalidConfig,
+    CapacityExhausted,
+    StaleHandle,
+    CounterOverflow,
+    ClockOverflow,
+    NonMonotonic,
+}
+
+/// Generation-tagged deadline handle. Generation starts at 1 and increments on slot recycle.
+@derive(Eq, Show, Copy)
+pub struct DeadlineId {
+    pub slot: u64,
+    pub generation: u64,
+}
+
+/// Read-only snapshot of a live deadline.
+@derive(Eq, Show, Copy)
+pub struct DeadlineInfo {
+    pub id: DeadlineId,
+    pub deadline_ns: u64,
+    pub tag: u64,
+    pub order: u64,
+}
+
+/// One expired deadline returned by [[DeadlineQueue.pop_due]]. Its `id` is retired (stale).
+@derive(Eq, Show, Copy)
+pub struct ExpiredDeadline {
+    pub id: DeadlineId,
+    pub deadline_ns: u64,
+    pub tag: u64,
+}
+
+/// Structural invariant violation reported by [[DeadlineQueue.first_violation]].
+@derive(Eq, Show, Copy)
+pub enum QueueViolation {
+    CapacityExceeded,
+    InvalidConfig,
+    GenerationZero,
+    OrderZero,
+}
+
+/// Single monotonic nanosecond epoch. Construct once and advance forward only.
+pub struct MonotonicClock {
+    priv now_ns: u64,
+}
+
+/// Creates a clock at epoch 0.
+pub fn MonotonicClock.new() -> MonotonicClock {
+    MonotonicClock { now_ns: 0u64 }
+}
+
+/// Creates a clock at an explicit starting instant; it can only advance from there.
+pub fn MonotonicClock.starting_at(now_ns: u64) -> MonotonicClock {
+    MonotonicClock { now_ns: now_ns }
+}
+
+/// Returns the current monotonic timestamp in nanoseconds.
+pub fn MonotonicClock.now_ns(c: MonotonicClock) -> u64 {
+    c.now_ns
+}
+
+/// Checked addition for deadline arithmetic; refuses wraparound with `ClockOverflow`.
+pub fn add_checked(base: u64, delta: u64) -> u64 fails { ClockError } {
+    if delta > U64_MAX - base {
+        fail ClockError.ClockOverflow
+    }
+    base + delta
+}
+
+/// Absolute deadline `now + delay`, checked before any state is armed.
+pub fn MonotonicClock.deadline_after(c: MonotonicClock, delay_ns: u64) -> u64 fails { ClockError } {
+    add_checked(c.now_ns, delay_ns)?
+}
+
+/// Advances the clock by `delta_ns`, returning the new timestamp. Overflow is refused atomically.
+pub fn MonotonicClock.advance_ns(mut c: MonotonicClock, delta_ns: u64) -> u64 fails { ClockError } {
+    c.now_ns = add_checked(c.now_ns, delta_ns)?
+    c.now_ns
+}
+
+/// Advances the clock to an absolute timestamp; refuses backward or overflowing moves atomically.
+pub fn MonotonicClock.advance_to(mut c: MonotonicClock, target_ns: u64) -> u64 fails { ClockError } {
+    if target_ns < c.now_ns {
+        fail ClockError.NonMonotonic
+    }
+    c.now_ns = target_ns
+    target_ns
+}
+
+/// Saturating time remaining until `deadline_ns`; zero once due or past.
+pub fn MonotonicClock.remaining_ns(c: MonotonicClock, deadline_ns: u64) -> u64 {
+    if deadline_ns <= c.now_ns {
+        0u64
+    } else {
+        deadline_ns - c.now_ns
+    }
+}
+
+@derive(Copy)
+priv struct DeadlineSlot {
+    occupied: bool,
+    generation: u64,
+    deadline_ns: u64,
+    tag: u64,
+    order: u64,
+}
+
+priv fn empty_slot() -> DeadlineSlot {
+    DeadlineSlot {
+        occupied: false,
+        generation: 0u64,
+        deadline_ns: 0u64,
+        tag: 0u64,
+        order: 0u64,
+    }
+}
+
+/// Caller-owned bounded queue of absolute deadlines in fixed storage, embedded by value.
+pub struct DeadlineQueue {
+    priv max_deadlines: u64,
+    priv slots: [DeadlineSlot; 32],
+    priv next_order: u64,
+}
+
+/// Creates an empty queue after validating the fixed-array capacity bound.
+pub fn DeadlineQueue.new(max_deadlines: u64) -> DeadlineQueue fails { ClockError } {
+    if max_deadlines == 0u64 || max_deadlines > MAX_DEADLINES {
+        fail ClockError.InvalidConfig
+    }
+    DeadlineQueue {
+        max_deadlines: max_deadlines,
+        slots: [empty_slot(); 32],
+        next_order: 1u64,
+    }
+}
+
+/// Configured queue capacity.
+pub fn DeadlineQueue.capacity(q: DeadlineQueue) -> u64 {
+    q.max_deadlines
+}
+
+/// Number of live deadlines.
+pub fn DeadlineQueue.len(q: DeadlineQueue) -> u64 {
+    let count = 0u64
+    for i in 0..q.max_deadlines {
+        if q.slots[i].occupied {
+            count = count + 1u64
+        }
+    }
+    count
+}
+
+/// Arms an absolute deadline in the lowest free slot with a fresh generation and insertion order.
+/// Mutating failures (capacity, generation, order counter) are prevalidated and atomic.
+pub fn DeadlineQueue.schedule(mut q: DeadlineQueue, deadline_ns: u64, tag: u64) -> DeadlineId fails { ClockError } {
+    let idx = match find_free_slot(q) {
+        .Some(i) => i,
+        .None => fail ClockError.CapacityExhausted,
+    }
+    if q.slots[idx].generation == U64_MAX {
+        fail ClockError.CounterOverflow
+    }
+    if !order_can_advance(q, 1u64) {
+        fail ClockError.CounterOverflow
+    }
+    let generation = q.slots[idx].generation + 1u64
+    let order = q.next_order
+    q.next_order = q.next_order + 1u64
+    q.slots[idx].occupied = true
+    q.slots[idx].generation = generation
+    q.slots[idx].deadline_ns = deadline_ns
+    q.slots[idx].tag = tag
+    q.slots[idx].order = order
+    DeadlineId { slot: idx, generation: generation }
+}
+
+/// Cancels a live deadline and retires its handle. Stale, already-expired, or out-of-range
+/// handles fail `StaleHandle` atomically.
+pub fn DeadlineQueue.cancel(mut q: DeadlineQueue, id: DeadlineId) -> () fails { ClockError } {
+    let idx = require_live(q, id)?
+    q.slots[idx].occupied = false
+    ()
+}
+
+/// Read-only snapshot of a live handle, or `.None` for free/stale/out-of-range handles.
+pub fn DeadlineQueue.deadline(q: DeadlineQueue, id: DeadlineId) -> Option<DeadlineInfo> {
+    if id.slot >= q.max_deadlines || id.slot >= MAX_DEADLINES {
+        return Option.None
+    }
+    let rec = q.slots[id.slot]
+    if !rec.occupied || rec.generation != id.generation {
+        return Option.None
+    }
+    Option.Some(DeadlineInfo {
+        id: id,
+        deadline_ns: rec.deadline_ns,
+        tag: rec.tag,
+        order: rec.order,
+    })
+}
+
+/// True only for an occupied slot whose generation matches `id`.
+pub fn DeadlineQueue.is_live(q: DeadlineQueue, id: DeadlineId) -> bool {
+    match q.deadline(id) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+/// Earliest armed deadline timestamp, regardless of `now`, or `.None` when empty.
+pub fn DeadlineQueue.next_deadline_ns(q: DeadlineQueue) -> Option<u64> {
+    match earliest_index(q, U64_MAX, false) {
+        .Some(i) => Option.Some(q.slots[i].deadline_ns),
+        .None => Option.None,
+    }
+}
+
+/// Earliest entry whose deadline is at or before `now`, without removing it.
+pub fn DeadlineQueue.peek_due(q: DeadlineQueue, now_ns: u64) -> Option<DeadlineInfo> {
+    match earliest_index(q, now_ns, true) {
+        .Some(i) => {
+            let rec = q.slots[i]
+            Option.Some(DeadlineInfo {
+                id: DeadlineId { slot: i, generation: rec.generation },
+                deadline_ns: rec.deadline_ns,
+                tag: rec.tag,
+                order: rec.order,
+            })
+        }
+        .None => Option.None,
+    }
+}
+
+/// Number of live deadlines due at or before `now_ns` (stable order is not changed).
+pub fn DeadlineQueue.due_count(q: DeadlineQueue, now_ns: u64) -> u64 {
+    let count = 0u64
+    for i in 0..q.max_deadlines {
+        let rec = q.slots[i]
+        if rec.occupied && rec.deadline_ns <= now_ns {
+            count = count + 1u64
+        }
+    }
+    count
+}
+
+/// Removes and returns the earliest deadline at or before `now_ns`, retiring its handle.
+/// Ordering is `(deadline_ns, insertion order, slot)`, so equal deadlines expire stably even
+/// after unrelated slots were cancelled or recycled.
+pub fn DeadlineQueue.pop_due(mut q: DeadlineQueue, now_ns: u64) -> Option<ExpiredDeadline> {
+    match earliest_index(q, now_ns, true) {
+        .Some(i) => {
+            let rec = q.slots[i]
+            q.slots[i].occupied = false
+            Option.Some(ExpiredDeadline {
+                id: DeadlineId { slot: i, generation: rec.generation },
+                deadline_ns: rec.deadline_ns,
+                tag: rec.tag,
+            })
+        }
+        .None => Option.None,
+    }
+}
+
+/// First structural invariant violation, or `.None` when the queue is consistent.
+pub fn DeadlineQueue.first_violation(q: DeadlineQueue) -> Option<QueueViolation> {
+    if q.max_deadlines == 0u64 || q.max_deadlines > MAX_DEADLINES {
+        return Option.Some(QueueViolation.InvalidConfig)
+    }
+    if q.next_order == 0u64 {
+        return Option.Some(QueueViolation.OrderZero)
+    }
+    let occupied = 0u64
+    for i in 0..q.max_deadlines {
+        let rec = q.slots[i]
+        if rec.occupied {
+            occupied = occupied + 1u64
+            if rec.generation == 0u64 {
+                return Option.Some(QueueViolation.GenerationZero)
+            }
+            if rec.order == 0u64 {
+                return Option.Some(QueueViolation.OrderZero)
+            }
+        }
+    }
+    if occupied > q.max_deadlines {
+        return Option.Some(QueueViolation.CapacityExceeded)
+    }
+    Option.None
+}
+
+/// True when [[DeadlineQueue.first_violation]] reports no violation.
+pub fn DeadlineQueue.audit_ok(q: DeadlineQueue) -> bool {
+    match q.first_violation() {
+        .None => true,
+        .Some(_) => false,
+    }
+}
+
+// --- Internal helpers ---
+
+priv fn find_free_slot(q: DeadlineQueue) -> Option<u64> {
+    let i = 0u64
+    while i < q.max_deadlines {
+        if !q.slots[i].occupied {
+            return Option.Some(i)
+        }
+        i = i + 1u64
+    }
+    Option.None
+}
+
+priv fn require_live(q: DeadlineQueue, id: DeadlineId) -> u64 fails { ClockError } {
+    if id.slot >= q.max_deadlines || id.slot >= MAX_DEADLINES {
+        fail ClockError.StaleHandle
+    }
+    let rec = q.slots[id.slot]
+    if !rec.occupied || rec.generation != id.generation {
+        fail ClockError.StaleHandle
+    }
+    id.slot
+}
+
+priv fn order_can_advance(q: DeadlineQueue, count: u64) -> bool {
+    if count == 0u64 {
+        return true
+    }
+    q.next_order <= U64_MAX - count
+}
+
+priv fn deadline_before(a: DeadlineSlot, b: DeadlineSlot, a_slot: u64, b_slot: u64) -> bool {
+    a.deadline_ns < b.deadline_ns
+        || (a.deadline_ns == b.deadline_ns
+            && (a.order < b.order || (a.order == b.order && a_slot < b_slot)))
+}
+
+/// Scans all configured slots and returns the best due (or overall earliest when `bounded` is
+/// false) index. Fixed O(max_deadlines) work; no heap or auxiliary storage.
+priv fn earliest_index(q: DeadlineQueue, now_ns: u64, bounded: bool) -> Option<u64> {
+    let found = false
+    let best = 0u64
+    for i in 0..q.max_deadlines {
+        let rec = q.slots[i]
+        let eligible = if bounded {
+            rec.occupied && rec.deadline_ns <= now_ns
+        } else {
+            rec.occupied
+        }
+        if eligible {
+            if !found || deadline_before(rec, q.slots[best], i, best) {
+                found = true
+                best = i
+            }
+        }
+    }
+    if found {
+        Option.Some(best)
+    } else {
+        Option.None
+    }
+}

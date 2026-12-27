@@ -1,0 +1,557 @@
+{
+  "backends": [
+    "runtime_source_fixed",
+    "runtime_reference_independent"
+  ],
+  "backends_identical": true,
+  "covers": [
+    "terminal-scheduler-counteroverflow",
+    "model-injected-private-state",
+    "token-conservation",
+    "blocked-obligation-retained"
+  ],
+  "model_only_terminal_injection": true,
+  "name": "terminal_scheduler_order_exhaustion_model_only",
+  "native_test_binding": null,
+  "native_test_declared": null,
+  "schema": 1,
+  "scope": "host-model trace over published corrected deadline-queue source/reference models and boot IPC reference; not Blood/native/QEMU",
+  "source": "source/waitset_deadlines.blood",
+  "source_links": {
+    "Waitset.arm": {
+      "line": 461,
+      "text": "pub fn Waitset.arm("
+    },
+    "Waitset.cancel": {
+      "line": 832,
+      "text": "pub fn Waitset.cancel("
+    },
+    "Waitset.notify": {
+      "line": 564,
+      "text": "pub fn Waitset.notify("
+    },
+    "Waitset.resolve": {
+      "line": 718,
+      "text": "pub fn Waitset.resolve("
+    },
+    "cleanup_stale": {
+      "line": 419,
+      "text": "priv fn cleanup_stale(mut w: Waitset, mut r: ipc.Realm) {"
+    },
+    "clear_deadline": {
+      "line": 194,
+      "text": "priv fn clear_deadline(mut w: Waitset) {"
+    },
+    "observe_timeout": {
+      "line": 178,
+      "text": "priv fn observe_timeout(w: Waitset, s: scheduler.Scheduler) -> bool {"
+    },
+    "release_blocked_tokens": {
+      "line": 431,
+      "text": "priv fn release_blocked_tokens(mut w: Waitset, mut r: ipc.Realm) -> u64 {"
+    },
+    "rollback_arm": {
+      "line": 447,
+      "text": "priv fn rollback_arm(mut w: Waitset, mut r: ipc.Realm) {"
+    }
+  },
+  "step_count": 8,
+  "steps": [
+    {
+      "action": "model_only_inject_next_order_u64_max_no_reset",
+      "extra": {
+        "model_only_private_injection": true,
+        "next_order_injected": 18446744073709551615
+      },
+      "snapshot": {
+        "realm": {
+          "endpoints": 1,
+          "handles": 2,
+          "messages": 1,
+          "waiters": 1,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 1
+          },
+          "deadline_count": 1,
+          "now_ns": 0,
+          "now_ticks": 0,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": true,
+              "state": "Blocked",
+              "wait_key": 220
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_time": 10,
+          "entries": [
+            {
+              "cancelled": false,
+              "token_live": true
+            }
+          ],
+          "has_deadline": true,
+          "live_tokens": 1,
+          "state": "Blocked"
+        }
+      }
+    },
+    {
+      "action": "notify_terminal_counteroverflow",
+      "result": {
+        "error": "CounterOverflow"
+      },
+      "snapshot": {
+        "realm": {
+          "endpoints": 1,
+          "handles": 2,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 1
+          },
+          "deadline_count": 1,
+          "now_ns": 0,
+          "now_ticks": 0,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": true,
+              "state": "Blocked",
+              "wait_key": 220
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_time": 10,
+          "entries": [
+            {
+              "cancelled": true,
+              "token_live": false
+            }
+          ],
+          "has_deadline": true,
+          "live_tokens": 0,
+          "state": "Blocked"
+        }
+      }
+    },
+    {
+      "action": "terminal_obligation_retained_tokens_conserved",
+      "snapshot": {
+        "realm": {
+          "endpoints": 1,
+          "handles": 2,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 1
+          },
+          "deadline_count": 1,
+          "now_ns": 0,
+          "now_ticks": 0,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": true,
+              "state": "Blocked",
+              "wait_key": 220
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_time": 10,
+          "entries": [
+            {
+              "cancelled": true,
+              "token_live": false
+            }
+          ],
+          "has_deadline": true,
+          "live_tokens": 0,
+          "state": "Blocked"
+        }
+      }
+    },
+    {
+      "action": "tick_terminal_counteroverflow_atomic",
+      "result": {
+        "error": "CounterOverflow"
+      },
+      "snapshot": {
+        "realm": {
+          "endpoints": 1,
+          "handles": 2,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 1
+          },
+          "deadline_count": 1,
+          "now_ns": 0,
+          "now_ticks": 0,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": true,
+              "state": "Blocked",
+              "wait_key": 220
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_time": 10,
+          "entries": [
+            {
+              "cancelled": true,
+              "token_live": false
+            }
+          ],
+          "has_deadline": true,
+          "live_tokens": 0,
+          "state": "Blocked"
+        }
+      }
+    },
+    {
+      "action": "tick_failure_atomic_time_and_block_preserved",
+      "snapshot": {
+        "realm": {
+          "endpoints": 1,
+          "handles": 2,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 1
+          },
+          "deadline_count": 1,
+          "now_ns": 0,
+          "now_ticks": 0,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": true,
+              "state": "Blocked",
+              "wait_key": 220
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_time": 10,
+          "entries": [
+            {
+              "cancelled": true,
+              "token_live": false
+            }
+          ],
+          "has_deadline": true,
+          "live_tokens": 0,
+          "state": "Blocked"
+        }
+      }
+    },
+    {
+      "action": "retry_notify_terminal_cannot_repair",
+      "result": {
+        "error": "CounterOverflow"
+      },
+      "snapshot": {
+        "realm": {
+          "endpoints": 1,
+          "handles": 2,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 1
+          },
+          "deadline_count": 1,
+          "now_ns": 0,
+          "now_ticks": 0,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": true,
+              "state": "Blocked",
+              "wait_key": 220
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_time": 10,
+          "entries": [
+            {
+              "cancelled": true,
+              "token_live": false
+            }
+          ],
+          "has_deadline": true,
+          "live_tokens": 0,
+          "state": "Blocked"
+        }
+      }
+    },
+    {
+      "action": "retry_cancel_terminal_cannot_repair",
+      "result": {
+        "error": "CounterOverflow"
+      },
+      "snapshot": {
+        "realm": {
+          "endpoints": 1,
+          "handles": 2,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 1
+          },
+          "deadline_count": 1,
+          "now_ns": 0,
+          "now_ticks": 0,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": true,
+              "state": "Blocked",
+              "wait_key": 220
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_time": 10,
+          "entries": [
+            {
+              "cancelled": true,
+              "token_live": false
+            }
+          ],
+          "has_deadline": true,
+          "live_tokens": 0,
+          "state": "Blocked"
+        }
+      }
+    },
+    {
+      "action": "terminal_no_public_repair_fixture_discarded",
+      "snapshot": {
+        "realm": {
+          "endpoints": 1,
+          "handles": 2,
+          "messages": 1,
+          "waiters": 0,
+          "words": 1
+        },
+        "realm_audit": 0,
+        "scheduler": {
+          "active": 2,
+          "audit_ok": true,
+          "current": {
+            "generation": 1,
+            "slot": 1
+          },
+          "deadline_count": 1,
+          "now_ns": 0,
+          "now_ticks": 0,
+          "states": {
+            "0": {
+              "handle": {
+                "generation": 1,
+                "slot": 0
+              },
+              "has_deadline": true,
+              "state": "Blocked",
+              "wait_key": 220
+            },
+            "1": {
+              "handle": {
+                "generation": 1,
+                "slot": 1
+              },
+              "has_deadline": false,
+              "state": "Running",
+              "wait_key": null
+            }
+          }
+        },
+        "waitset": {
+          "deadline": {
+            "generation": 1,
+            "slot": 0
+          },
+          "deadline_time": 10,
+          "entries": [
+            {
+              "cancelled": true,
+              "token_live": false
+            }
+          ],
+          "has_deadline": true,
+          "live_tokens": 0,
+          "state": "Blocked"
+        }
+      }
+    }
+  ]
+}
