@@ -13,6 +13,19 @@
 > independent rerun are under `evidence/attempt4/`; independent review and tracked
 > publication remain pending. No private sibling-lane scratch paths are retained.
 
+> **Python retirement note (2026-12-27).** All active tracked lane Python
+> tooling (`scripts/*.py`, `tests/*.py`, and generated `staging/scripts/*.py`
+> copies — 27 files) was removed and preserved byte-exact under
+> `.bloodos/work/python-retired/vfs-lanes/`. The frozen pinned evidence
+> verifier `evidence/attempt4/verify_public_evidence.py` remains byte-unchanged
+> for provenance only (its retired checker imports are gone; it is not an active
+> command). `scripts/run_gated.sh` and its staged copy are fail-closed
+> retirement stubs invoking no interpreter, compiler, or QEMU. Blood
+> sources/tests/fixtures/patches and frozen evidence are unchanged. All Python
+> script/test/check/runner descriptions below are historical pre-retirement
+> records; active verification is reduced to the stubs until Blood-native
+> replacements exist.
+
 ## What exists now
 
 - Portable opt-in overlay at `boot/vfs-guest-v1/` against published
@@ -118,23 +131,22 @@
   stripped-subprocess leakage refusal and default helper inheritance, and
   lightweight suites pass in normal and synthetic gate-variable parent
   environments.
-- Regenerated fixtures/patch/negative fixtures/staging/provenance/static checks
-  via owning commands; both lightweight suites (`run_all.py`,
-  `verify_lightweight.py`) pass live in the checkout; `static-checks.txt` unittest
-  timing normalized for byte-reproducible reruns; frozen attempt-20 files
-  byte-unchanged. Gate identity/compatibility and live acceptance evidence are in
-  `<lane-scratch>/evidence/`.
+- Historically regenerated fixtures/patch/negative fixtures/staging/provenance/
+  static checks via the now-retired owning Python commands; both removed
+  lightweight suites (`run_all.py`, `verify_lightweight.py`) passed before
+  retirement; `static-checks.txt` is frozen pre-retirement evidence with
+  normalized unittest timing; frozen attempt-20 files byte-unchanged. Gate
+  identity/compatibility and live acceptance evidence are historical.
 
-## Attempt-4 own self-run PASS recorded; future reruns require a fresh heavy slot
+## Attempt-4 own self-run PASS recorded; gated rerun retired pending Blood replacement
 
-From checkout root:
-
-```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- ./boot/vfs-guest-v1/scripts/run_gated.sh
-```
-
-Order/controls inside runner:
+The former deferred gated runner command block and the Python helpers it
+invoked (`check_warm_cache.py`, `write_provenance.py`, `check_prior_evidence.py`,
+`stage.py`, `run_all.py`, `check_disassembly.py`, `inspect_generated.py`,
+`check_evidence.py`, plus external W^X/QEMU wrappers) were retired under the
+no-Python-files rule. `scripts/run_gated.sh` now fails closed (exit 2) and
+invokes no interpreter, compiler, or QEMU. The historical pre-retirement
+order/controls inside that runner are:
 
 1. `check_warm_cache.py --print-env` read-only first. Missing/corrupt/symlink or
    unpinned compile inputs/cache fail closed exit 2 **before** scratch/staging/log

@@ -13,10 +13,23 @@
 > independent rerun are under `evidence/attempt4/`; independent review and tracked
 > publication remain pending. No private sibling-lane scratch paths are retained.
 
-Updated: 2026-12-27 (publication profile: attempt-4 own self-run PASS carried
-under evidence/attempt4 with integrated byte-identical independent rerun;
-geometry/reservation integration, readiness/audit corrections and strict
-emitter controls retained; independent review and tracked publication pending)
+> **Python retirement note (2026-12-27).** All active tracked lane Python
+> tooling (`scripts/*.py`, `tests/*.py`, generated `staging/scripts/*.py` —
+> 27 files) was removed and preserved byte-exact under
+> `.bloodos/work/python-retired/vfs-lanes/`. The frozen pinned evidence
+> verifier `evidence/attempt4/verify_public_evidence.py` remains byte-unchanged
+> for provenance only and is not an active command. `scripts/run_gated.sh` and
+> its staged copy are fail-closed retirement stubs that invoke no interpreter,
+> compiler, or QEMU. Blood sources/tests/fixtures/patches and frozen evidence
+> are unchanged. Historical `.py`/script/test references below describe
+> pre-retirement work; active verification is reduced to the stubs until
+> Blood-native replacements exist.
+
+Updated: 2026-12-27 (Python tooling retired; publication profile: attempt-4 own
+self-run PASS carried under evidence/attempt4 with integrated byte-identical
+independent rerun; geometry/reservation integration, readiness/audit
+corrections and strict emitter controls retained as historical evidence;
+independent review and tracked publication pending)
 
 Scope: isolated publication candidate for `boot/vfs-guest-v1`; overlay runtime
 scratch is `.bloodos/work/vfs-guest-v1/`. This publication-profile pass did not
@@ -27,6 +40,13 @@ read-only and byte-unchanged; frozen attempt-20 evidence is byte-unchanged.
 
 ## Completed
 
+- [x] Retired all 27 active lane Python files (`scripts/*.py`, `tests/*.py`,
+      generated `staging/scripts/*.py`) after byte-exact preservation under
+      `.bloodos/work/python-retired/vfs-lanes/`; retained frozen pinned
+      `evidence/attempt4/verify_public_evidence.py` unchanged for provenance;
+      converted `scripts/run_gated.sh` and its staged copy to fail-closed
+      shell stubs invoking no interpreter/compiler/QEMU; reduced verification
+      coverage documented in README/HANDOFF.
 - [x] Read `PROJECT.md`, required guides/orchestration §0, published VFS/v3
       contracts/pins, the portable integration handoff, and the completed reviewed
       geometry-fix handoff/patch/fixtures/tests.

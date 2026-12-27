@@ -1,5 +1,13 @@
 # Provenance and unknown embedded review authorship
 
+> **Python retirement note (2026-12-27).** All active lane Python scripts and
+> tests (20 files) were removed and preserved under
+> `.bloodos/work/python-retired/vfs-lanes/`; active verification is reduced to
+> shell-only `scripts/check.sh`, and no active command invokes Python. Frozen
+> snapshots under `inputs/frozen/` (including pinned `fix/reference.py` and
+> historical `run_gated.sh` copies) and preserved evidence remain byte-unchanged
+> for provenance only.
+
 ## Established facts
 
 - The portable candidate is built from frozen `team-init-vfs-ready` and frozen

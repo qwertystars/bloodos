@@ -13,6 +13,21 @@
 > independent rerun are under `evidence/attempt4/`; independent review and tracked
 > publication remain pending. No private sibling-lane scratch paths are retained.
 
+> **Python retirement note (2026-12-27).** All active tracked lane Python
+> tooling (`scripts/*.py`, `tests/*.py`, and the generated
+> `staging/scripts/*.py` copies — 27 files) was removed under the
+> no-Python-files rule and preserved byte-exact under
+> `.bloodos/work/python-retired/vfs-lanes/`. The frozen pinned evidence
+> verifier `evidence/attempt4/verify_public_evidence.py` is retained
+> byte-unchanged for evidence provenance only; its retired checker imports are
+> gone and it is not an active lane command. `scripts/run_gated.sh` and its
+> staged copy are fail-closed retirement stubs that invoke no interpreter,
+> compiler, or QEMU. Blood sources/tests/fixtures/patches and frozen
+> historical evidence are unchanged. All Python script/test/check/runner
+> descriptions in this document are historical pre-retirement records; active
+> lane verification is reduced to shell-only retirement stubs until
+> Blood-native replacements exist.
+
 This isolated publication candidate packages the tested overlay snapshot and integrates the isolated in-place VFS storage
 adaptation, bounded reservation ledger, per-image loader/QEMU geometry derivation,
 and guest scenario from the frozen **prior implementation run (attempt 20)** plus
@@ -191,25 +206,14 @@ modified. It is not auto-applied.
 | `source/host/*` | Byte-identical published mirrors of `components/vfs/{vfs_tests.blood,package.blood,blood-lint.json}` |
 | `fixtures/*` | Generated workspace/metadata/ledger negative/boundary cases, pinned v3 stack/guard/reserved layout, failure-order/atomicity contract, metadata manifest |
 | `patches/vfs-inplace.patch` | Deterministic generated unified diff from pinned published `components/vfs/vfs.blood` to `source/vfs.blood` |
-| `scripts/geometry.py` | Per-image ELF32/QEMU 10.2.1 geometry derivation and source/fixture invariant validation |
-| `scripts/gen_fixtures.py`, `scripts/make_patch.py`, `scripts/gen_negative_fixtures.py` | Owning deterministic generators with `--check` |
-| `scripts/check_disassembly.py` | Deferred post-build disassembly verifier: decoded syscall/raw `0f05`, frame/stack/copy-loop limits, per-iteration copy-loop accounting (concrete max derived from actual emitted artifact; frozen prior records `1024 B`), whole-Vfs-scale copy rejection, hazards, cyclic/indirect checks |
-| `scripts/inspect_generated.py` | Pre-QEMU generated-copy, slice-header/cell/bitmap reference, per-image guest/v3 metadata/workspace/guard exclusion, shared fixed-six/per-payload handoff checks, derived static/conservative headroom floor inspection; clears stale output and writes atomically |
-| `scripts/check_evidence.py` | Post-run gated evidence validator: immutable candidate provenance/source anchors, strict pin/input parsing including `geometry.py`, live pin/provenance/input re-verification and `results.json` observed `heavy_gate_pin` (`239ddf59…`), exact 12/13-marker stage sequence including `inspect_generated`, host/W^X/build/QEMU logs, strict byte-identical tracked emitter source hashes/no relaxation/zero raw `0f05`, independent ELF disassembly + inspection recomputation, derived guest/v3 geometry, shared fixed-six/per-payload handoff and full-payload-window source-control checks, canary-measurable alias-free status `74..80`, exact coordinate/headroom arithmetic (`16360-8192=8168`, runtime headroom `8176`, static headroom derived from actual upper with conservative floor); writes results only under lane scratch |
-| `scripts/check_warm_cache.py` | Strictly read-only warm-only precondition: pinned provision inputs + existing verified warm freestanding cache/stamp/compiler/std-store; no cold provisioning or writes; exit 2 with path-safe message |
-| `scripts/stage.py` | Owning clean staging builder/checker for tracked `staging/` and lane scratch; exact 33-file staged tree plus manifest with owner/parity provenance; refuses private/external/symlink destinations |
-| `scripts/run_gated.sh` | Deferred warm-only gated runner (heavy gate only; never run in this pass) writing only under `.bloodos/work/vfs-guest-v1/run/`; sanitizes logs; leaves artifacts/evidence |
-| `scripts/import_prior_evidence.py`, `scripts/check_prior_evidence.py` | Explicit sanitizing importer for preserved frozen attempt-20 evidence and its anchored/non-claim/sanitization/historical-vs-candidate verifier |
-| `scripts/overlay_common.py`, `scripts/write_provenance.py` | Public-safe pins/parity/sanitize helpers and owning generator/checker for `pins.json`, `PROVENANCE.json`, `provenance/*.sha256` |
-| `scripts/static_tests.py`, `scripts/verify_lightweight.py`, `scripts/run_all.py` | Lightweight static audit, checker wrapper, and full sanitized transcript writer |
-| `tests/negative-fixtures/*` | Generated negative mutation fixtures for layout/metadata/workspace/guard/stack-basis/copy/frame/syscall/schema validators; `tests/test_overlay.py` applies them plus staging/warm/hygiene/checker-helper and historical-results-candidate tamper tests |
-| `tests/test_merge_regressions.py` | Permanent merge regressions for manifest/provenance separation, staging containment, frozen historical-evidence boundary, checker stack/direct-main accounting, and integrated reservation/loader geometry |
-| `tests/test_geometry_integration.py` | Permanent per-image geometry, changed-extent/malformed-ELF, pin/stage, malformed-inspection, and earliest-failure/frozen-boundary negative controls |
-| `tests/test_ready_resume_regressions.py` | Permanent readiness regressions for shifted PT_LOAD paddr, tampered guest handoff/bootstrap/PT_STACK, payload-specific handoff/full-window controls, non-regular staging, runtime stack status/headroom, exact exit tokens, per-image metadata placement, strict emitter raw-scan invariants, warm-cache path symlinks/wrong `ld.lld` target, frozen historical re-bless refusal, literal Blood array-length/repeat vs runtime-capacity/`mut`/`Option` convention consistency, reservation post-collision snapshot ordering, workspace-control/ledger capacity literal ties, and inert runner refusals |
-| `staging/` | Generated clean 33-file staging tree + `MANIFEST.sha256` with owner/parity provenance (byte-identical to overlay/owner sources) |
+| `scripts/run_gated.sh` | Fail-closed retirement stub; invokes no interpreter, heavy gate, compiler, or QEMU |
+| Retired Python tooling | Removed `scripts/*.py` (16), generated `staging/scripts/*.py` (7), and `tests/*.py` (4); preserved under `.bloodos/work/python-retired/vfs-lanes/`. Historical pre-retirement roles: geometry derivation, fixture/patch/negative-fixture generation, disassembly/inspection/evidence verification, warm-cache precondition, staging, provenance/prior-evidence helpers, lightweight runner/static audit, and regression/negative-fixture tests |
+| `tests/negative-fixtures/*` | Frozen generated negative mutation fixtures (their Python validators/tests were retired) |
+| `staging/` | Pre-retirement generated staging tree with `MANIFEST.sha256`; Blood sources/fixtures/patches remain intact, generated Python script copies retired, and `scripts/run_gated.sh` is a retirement stub. Manifest/provenance still record pre-retirement Python hashes pending a Blood generator |
 | `evidence/prior-attempt-20/` | Sanitized frozen attempt-20 logs (20), `results.json`, `disassembly.json`, `inspection-before-qemu.json`, local relaxation patch, `MANIFEST.json` with prior-run/non-claim labels |
-| `evidence/static-checks.txt` | Generated sanitized lightweight transcript from `run_all.py` |
-| `pins.json`, `PROVENANCE.json`, `provenance/` | Generated public provenance and preserved v3/v2/owner/input pins |
+| `evidence/static-checks.txt` | Frozen sanitized pre-retirement lightweight transcript |
+| `pins.json`, `PROVENANCE.json`, `provenance/` | Frozen pre-retirement generated provenance and preserved v3/v2/owner/input pins |
+| `evidence/attempt4/verify_public_evidence.py` | Frozen pinned historical evidence-bundle verifier retained unchanged for provenance; retired checker imports are absent, so it is not an active command |
 
 ## Prior attempt-20 evidence retained (sanitized, not transferred)
 
@@ -242,63 +246,60 @@ maximum.
 
 Sanitization replaced frozen scratch paths with `<frozen-lane-stage>` /
 `<frozen-lane-scratch>` and home paths with `<home>`; hashes, statuses, and numeric
-values are unchanged. Frozen prior-evidence source anchors are kept separately from
-candidate source anchors in `scripts/overlay_common.py`; changing candidate sources
-fails candidate anchors/provenance closed and historical attempt-20 results cannot
-certify a modified guest.
+values are unchanged. Frozen prior-evidence source anchors were kept separately
+from candidate source anchors in the historical pre-retirement `overlay_common.py`
+(removed; archived under `.bloodos/work/python-retired/vfs-lanes/`); changing
+candidate sources historically failed candidate anchors/provenance closed and
+historical attempt-20 results cannot certify a modified guest. No active
+provenance checker remains.
 
-## Reproduce lightweight checks (no compiler/build/QEMU/scope)
+## Verification status (Python tooling retired; reduced coverage)
 
-From checkout root:
+The former lightweight verification commands (`gen_fixtures.py`, `stage.py`,
+`write_provenance.py`, `run_all.py`, `verify_lightweight.py` and the four
+`tests/test_*.py` suites) were removed under the no-Python-files rule and are
+preserved under `.bloodos/work/python-retired/vfs-lanes/`. They historically
+checked provenance/pins/prior evidence/fixtures/patch/negative fixtures/tracked
+staging/static contracts and recorded `evidence/static-checks.txt`; that
+transcript is now frozen pre-retirement evidence and is not reproduced by any
+active command.
 
-```sh
-python3 -B boot/vfs-guest-v1/scripts/gen_fixtures.py
-python3 -B boot/vfs-guest-v1/scripts/stage.py
-python3 -B boot/vfs-guest-v1/scripts/write_provenance.py --write
-python3 -B boot/vfs-guest-v1/scripts/run_all.py
-python3 -B boot/vfs-guest-v1/scripts/verify_lightweight.py
-```
+No active lane shell/Blood verification command remains for this lane:
+`scripts/run_gated.sh` and its staged copy fail closed with exit 2 and invoke no
+interpreter, compiler, or QEMU. Reduced coverage: provenance/generator checks,
+fixture regeneration, disassembly/inspection/evidence validation, warm-cache
+preflight, staging regeneration, and all lightweight/gated regressions are not
+currently runnable until Blood-native replacements exist. Do not treat the
+frozen evidence or fail-closed stubs as a fresh pass.
 
-`run_all.py` checks provenance/pins/prior evidence/fixtures/patch/negative fixtures/
-tracked staging/static contracts, runs `tests/test_overlay.py`,
-`tests/test_merge_regressions.py`, `tests/test_geometry_integration.py`, and
-`tests/test_ready_resume_regressions.py`, and records
-`evidence/static-checks.txt` with unittest timing normalized for byte-reproducible
-owner reruns. All scratch stays under `.bloodos/work/vfs-guest-v1/` and is cleaned;
-no `__pycache__`, symlinks, or private host/sibling-lane paths are retained.
-`--check` variants of the generators verify committed generated outputs without
-hand edits.
+## Retired deferred gated handoff (no active command)
 
-## Exact deferred gated handoff (NOT run in this pass)
-
-Run only in an authorized serial heavy slot from checkout root:
-
-```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- ./boot/vfs-guest-v1/scripts/run_gated.sh
-```
-
-The runner requires the heavy serial env, first runs `check_warm_cache.py`
-(read-only; fails closed exit 2 before staging/log writes if pinned inputs or the
-warm cache/stamp/compiler/std-store are missing/invalid; never cold-provisions),
-verifies provenance/prior anchors/pins, stages the clean 33-file bundle, runs the
-lightweight suite, then host check/lint/VM tests, guest check/build, strict
-byte-identical tracked-emitter build/emit with no local raw-scan relaxation
-(source hashes logged; raw non-instruction `0f05` forbidden), W^X, disassembly/
-copy/guard check, pre-QEMU inspection (with `inspect_generated=PASS` marker and atomic JSON),
-pinned QEMU 10.2.1 at `-m 64M/64M/96M/128M`, and `check_evidence.py` in two phases
-(`--pre-final`, exact final `check_evidence=PASS` marker append, then full default
-validation including phase-1 log). Expected on success: host VM
-`passed=10 failed=0`, guest status in `74..80` repeated across all four runs
-(never ambiguous raw `exit:135`/status 67, guest failure-code aliases, or
+The former deferred gated handoff required an authorized serial heavy slot and
+ran `scripts/run_gated.sh`; that runner has been retired to a fail-closed stub
+because its Python provenance/staging/geometry/disassembly/inspection/QEMU/
+evidence helpers were removed. The historical pre-retirement runner required
+the heavy serial env, ran `check_warm_cache.py` (read-only; fails closed exit 2
+before staging/log writes if pinned inputs or the warm cache/stamp/compiler/
+std-store are missing/invalid; never cold-provisions), verified provenance/prior
+anchors/pins, staged the clean 33-file bundle, ran the lightweight suite, then
+host check/lint/VM tests, guest check/build, strict byte-identical
+tracked-emitter build/emit with no local raw-scan relaxation (source hashes
+logged; raw non-instruction `0f05` forbidden), W^X, disassembly/copy/guard
+check, pre-QEMU inspection (with `inspect_generated=PASS` marker and atomic
+JSON), pinned QEMU 10.2.1 at `-m 64M/64M/96M/128M`, and `check_evidence.py` in
+two phases (`--pre-final`, exact final `check_evidence=PASS` marker append, then
+full default validation including phase-1 log). Expected historical success:
+host VM `passed=10 failed=0`, guest status in `74..80` repeated across all four
+runs (never ambiguous raw `exit:135`/status 67, guest failure-code aliases, or
 safe-fault handler statuses `64..73`; prior status `80` is historical only),
 exact `emitted_wx_static_ok` line, zero decoded syscalls, independently
-recomputed disassembly/inspection (copy maximum and static headroom derived from
-the actual emitted artifact/candidate upper), `check_evidence: PASS` with
+recomputed disassembly/inspection (copy maximum and static headroom derived
+from the actual emitted artifact/candidate upper), `check_evidence: PASS` with
 reconciled stack fields, scratch results in
-`.bloodos/work/vfs-guest-v1/run/evidence/results.json`. Any first failure stops the
-run; do not weaken checks or hand-edit evidence. A fresh pass remains own-run
-evidence until independently reviewed.
+`.bloodos/work/vfs-guest-v1/run/evidence/results.json`. Any first failure stops
+the run; do not weaken checks or hand-edit evidence. A fresh pass remains
+own-run evidence until independently reviewed. No such pass can currently run
+from this lane without a Blood-native replacement.
 
 ## Publication and owner follow-ups (outside this lane)
 

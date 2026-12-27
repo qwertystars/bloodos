@@ -1,5 +1,12 @@
 # Causes, classifications, and preserved failures
 
+> **Python retirement note (2026-12-27).** References below to `scripts/*.py`
+> and `tests/*.py` are historical pre-retirement records; those 20 files were
+> removed and preserved under `.bloodos/work/python-retired/vfs-lanes/`.
+> Frozen evidence and the pinned frozen `inputs/frozen/fix/reference.py` remain
+> unchanged. Active verification is the reduced shell-only `scripts/check.sh`;
+> no active command invokes Python.
+
 ## Publication packaging failure (first failure of this pass)
 
 An isolated public-path snapshot attempt using the frozen ready package at

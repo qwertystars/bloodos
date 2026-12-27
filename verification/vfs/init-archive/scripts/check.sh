@@ -1,33 +1,71 @@
 #!/bin/bash
-# Lightweight-only package verification. No compiler, build, QEMU, scope, or external scratch.
+# Shell-only lightweight verification for the portable init_vfs candidate.
+# Active Python generators/verifiers/tests were removed under the
+# no-Python-files rule and preserved under .bloodos/work/python-retired/vfs-lanes/.
+# This reduced check validates file presence, pinned/frozen snapshot hashes,
+# stage/fixture manifests, source/stage byte parity, and absence of active
+# Python outside the frozen pinned snapshot. It invokes no interpreter,
+# compiler, build, QEMU, scope, or external scratch, and leaves frozen
+# evidence untouched (stdout only).
 set -euo pipefail
-exec 2>&1
 LANE="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")/.." && pwd -P)"
-export PYTHONDONTWRITEBYTECODE=1
-export PYTHONUNBUFFERED=1
-mkdir -p "$LANE/evidence"
-{
-    echo "== portable package pins =="
-    python3 -B "$LANE/scripts/make_pins.py" --check
-    echo "== deterministic inert fixtures =="
-    python3 -B "$LANE/scripts/gen_fixtures.py" --check
-    echo "== clean deterministic regeneration =="
-    python3 -B "$LANE/scripts/regenerate.py"
-    echo "== derived parser rules from actual parser =="
-    python3 -B "$LANE/scripts/parser_rules.py"
-    echo "== differential verification =="
-    python3 -B "$LANE/scripts/differential.py" | tee "$LANE/evidence/differential-run.txt"
-    echo "== three findings reproduction =="
-    python3 -B "$LANE/scripts/reproduce_findings.py"
-    echo "== native Blood test discovery =="
-    python3 -B "$LANE/scripts/native_test_discovery.py"
-    echo "== portable isolated stage =="
-    python3 -B "$LANE/scripts/stage.py" --check
-    echo "== public-package verification and negative privacy controls =="
-    python3 -B "$LANE/scripts/verify_ready.py"
-    echo "== static contract check (no compiler) =="
-    python3 -B "$LANE/scripts/static_check.py"
-    echo "== model/source/stage unit tests =="
-    python3 -B -m unittest discover -s "$LANE/tests" -v
-    echo "PASS lightweight init-vfs public candidate checks"
-} 2>&1 | tee "$LANE/evidence/lightweight.txt"
+fail() { printf 'init-vfs check: FAIL: %s\n' "$*" >&2; exit 1; }
+require_file() {
+    [ -f "$LANE/$1" ] || fail "missing required file: $1"
+    [ ! -L "$LANE/$1" ] || fail "symlink refused for required file: $1"
+}
+check_hash() {
+    local rel="$1" expected="$2" actual
+    require_file "$rel"
+    actual="$(sha256sum "$LANE/$rel" | awk '{print $1}')"
+    [ "$actual" = "$expected" ] || fail "pinned hash mismatch: $rel ($actual != $expected)"
+}
+
+echo "== shell-only reduced package checks (historical Python checks retired) =="
+for rel in \
+    inputs/init_archive.blood \
+    inputs/vfs.blood \
+    source/init_vfs.blood \
+    source/init_vfs_tests.blood \
+    source/init_vfs_fixtures.blood \
+    source/demo.blood \
+    source/package.blood \
+    source/blood-lint.json \
+    stage/MANIFEST.sha256 \
+    stage/.team-init-vfs-public-stage \
+    fixtures/MANIFEST.sha256 \
+    fixtures/MANIFEST.json \
+    pins.json \
+    inputs/frozen/fix/reference.py; do
+    require_file "$rel"
+done
+
+echo "== pinned dependency/frozen snapshot hashes =="
+check_hash inputs/init_archive.blood 1ce749c83f07d08fb09621b2d3fb10209b1d3ca7904bfafeab091ec65eae7764
+check_hash inputs/vfs.blood 5705fffdab608e36726a835f4b7dc86cb84ba0bbeb7b5bb095031bfcce99d184
+check_hash source/demo.blood 32a79cfadd37d60e2e7a624f3fb7a988851a7501c3cc171523dafab2f6c0372c
+check_hash inputs/frozen/fix/reference.py e6d31cc198f46b562ff25b87f5cbbef96b6c975de49e48eb16880e21459ea9a1
+check_hash inputs/frozen/final/run_gated.sh 752a7f9e847dbb1c25e10e748e4bb8f6d5f050e512c0520a106e7cbee3d5d096
+check_hash inputs/frozen/fix/run_gated.sh 088037295d8999cf0d2e70c05bc48efdf6cf087454d48f77cec28420b99ca09b
+check_hash evidence/preserved/team-init-vfs-REVIEW.md 59d4de5f132fc479bd684f49222a2519325a0929c6a2a8dea37f7c733310811c
+check_hash evidence/preserved/team-init-vfs-fix-REVIEW.md fba12008a34bae8afe2b1dfa6b29eb3d942250a99fc554295045fef8281d592d
+
+echo "== frozen stage and fixture manifests =="
+( cd "$LANE/stage" && sha256sum -c MANIFEST.sha256 )
+( cd "$LANE/fixtures" && sha256sum -c MANIFEST.sha256 )
+
+echo "== source/inputs/stage byte parity =="
+for f in blood-lint.json demo.blood init_vfs.blood init_vfs_fixtures.blood init_vfs_tests.blood package.blood; do
+    cmp -s "$LANE/source/$f" "$LANE/stage/package/$f" || fail "stage differs from source: $f"
+done
+cmp -s "$LANE/inputs/init_archive.blood" "$LANE/stage/package/init_archive.blood" || fail "stage differs from init_archive snapshot"
+cmp -s "$LANE/inputs/vfs.blood" "$LANE/stage/package/vfs.blood" || fail "stage differs from published vfs snapshot"
+
+echo "== no active Python outside frozen snapshot =="
+active_py="$(find "$LANE" -path "$LANE/inputs/frozen" -prune -o -type f -name '*.py' -print)"
+if [ -n "$active_py" ]; then
+    printf '%s\n' "$active_py" >&2
+    fail "active Python file remains outside frozen inputs"
+fi
+
+echo "PASS lightweight init-vfs shell checks (reduced coverage; retired Python checks not run)"
