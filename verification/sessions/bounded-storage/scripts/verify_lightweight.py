@@ -229,6 +229,7 @@ def main() -> int:
         WORK / "scripts" / "snapshot_lib.py",
         WORK / "scripts" / "sync_frozen_fixtures.py",
         WORK / "scripts" / "archive_first_failure.py",
+        WORK / "scripts" / "archive_attempt2_failure.py",
         WORK / "scripts" / "internal" / "lifetime_oracle.py",
         WORK / "scripts" / "internal" / "quota_model_oracle.py",
         WORK / "scripts" / "internal" / "state_explore.py",
@@ -386,6 +387,11 @@ def main() -> int:
         (
             "historical_first_failure_archive_owner_check",
             "archive_first_failure.py",
+            "PASS immutable archive intact",
+        ),
+        (
+            "historical_second_failure_archive_owner_check",
+            "archive_attempt2_failure.py",
             "PASS immutable archive intact",
         ),
     ):

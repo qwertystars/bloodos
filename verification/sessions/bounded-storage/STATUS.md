@@ -1,11 +1,14 @@
 # verification/sessions/bounded-storage STATUS
 
 State: integrated self-contained opt-in comparison; **current corrected package
-runtime status UNRUN** after the archived first gated attempt **FAIL**.
+runtime status UNRUN** after two archived gated attempts **FAIL**.
 Static/model, owner-regression, and archive verification only; no
 VM/native test, build, QEMU/guest boot, heavy scope, or release claim exists.
 The archived first attempt records `published_host-check` PASS and
-`published_host-lint` FAIL (strict lint before VM/native); live
+`published_host-lint` FAIL (strict lint before VM/native); the archived second
+attempt records `published_host` and `ready` check/lint/VM/native PASS,
+`quota_release` check/lint PASS, then `quota_release-vm` FAIL 42/44 with two
+differential test assertion failures before `quota_release-native`; live
 `evidence/gated/` is absent for the clean next attempt.
 
 ## Completed
@@ -112,12 +115,47 @@ The archived first attempt records `published_host-check` PASS and
   complete 20; private 15; fixture 17). Removed live `evidence/gated/` and
   `evidence/gated-results.txt` only after archive verification for a clean
   next attempt; corrected package runtime remains **UNRUN**/not reattempted.
+- Preserved the second gated attempt's exact FAIL and tested input identity in
+  immutable `evidence/historical/gated-attempt-2-quota-vm-fail/` via
+  `scripts/archive_attempt2_failure.py` (refuses overwrite; MANIFEST binds
+  compiler, pins/comparison/outcomes/transcript/state/snapshot/stage contract
+  hashes and canonical 48-input digest
+  `32429100964b830392b49c15a2b021cc47c0660f0488aaa96c2c8e33fc27fbfc`):
+  `published_host` 30/30 and `ready` 37/37 passed check/lint/VM/native;
+  `quota_release` check/lint passed; `quota_release-vm` exited 1 with
+  `listed=0 picked=44 executed=44 passed=42 failed=2 skipped=0 refused=0`;
+  `quota_release-native` was not run. Independently verified the two failing
+  tests against source, specification, oracle, and rights invariants:
+  `differential revoked capability churn preserves bounded history and fails
+  typed` asserted host `active_capabilities() == 0` after granting live
+  `host25` (host correctly has 1 live capability); `differential teardown
+  failure stays atomic under reclamation pressure` asserted `use_capability`
+  by the Failed `victim` returns `Revoked` (policy correctly fails
+  `SessionFailed` on actor liveness before capability checks; live `watcher`
+  still returns `Revoked`). Corrected only those test assertions to explicit
+  host 1 / guest 0 counts and `SessionFailed` for the Failed actor while
+  retaining live actor `Revoked`/`AlreadyRevoked` evidence; no policy/source or
+  lint-allowance changes. Synced frozen lifetime transcripts from owner-generated
+  oracle output, regenerated transcript expectations, snapshot (80 files,
+  sha256 `625188a075aa8b64685be6e9309aacd5447b8c18e727b07c2cdb25cfdee0de93`),
+  pins (sha256
+  `451fe994c45e180fa3370f05641cfc99d274f37fd1c1e93de2fbbf8e6f7686d1`),
+  stage (sha256
+  `ab9c3a00e007b03296d124be6d6612be09f0532c33545d47a2e696f185efccb7`),
+  and lightweight evidence (ALL CHECKS PASSED; mocked 199; portability 19;
+  complete 20; private 15; fixture 18). Removed live `evidence/gated/` and
+  `evidence/gated-results.txt` only after archive verification; corrected
+  package runtime remains **UNRUN**/not reattempted.
 
 ## Evidence
 
 - `evidence/historical/gated-attempt-1-lint-fail/` — immutable archived exact
   first gated attempt FAIL (`gated/results.json`, check/lint logs,
   `gated-results.txt`, `MANIFEST.json`) with tested input identity and cause.
+- `evidence/historical/gated-attempt-2-quota-vm-fail/` — immutable archived
+  exact second gated attempt FAIL (`gated/results.json`, all 11 gated logs,
+  `gated-results.txt`, `MANIFEST.json`) with tested input identity, failing
+  tests, and cause.
 - `evidence/lightweight-verify.txt` — all lightweight checks.
 - `evidence/{snapshot-verification,staging,fixture-discovery,test-audit,classification,ic-verification,oracle-check,transcript-comparison,state-transcript-comparison,result-refusal,log-bounds}.txt|json`.
 - `snapshot/MANIFEST.sha256`, `pins.json`, `stage/MANIFEST.sha256`.
@@ -132,8 +170,8 @@ The archived first attempt records `published_host-check` PASS and
   XDG/cache, fallback, per-command and post-command guard, and base/helper
   controls only; no gated runtime evidence).
 - `tests/test_fixture_owner_regressions.py` (static ID-reservation/strict-lint,
-  frozen-mirror owner, and immutable first-FAIL archive controls only; no
-  compiler execution or runtime evidence).
+  frozen-mirror owner, and immutable first-/second-FAIL archive controls only;
+  no compiler execution or runtime evidence).
 
 ## Deferred (exact gated handoff)
 
@@ -144,5 +182,5 @@ python3 -B coordination/scripts/heavy_job.py run -- \
 ```
 
 Runtime VM/native results under `evidence/gated/` are absent after archiving
-the first FAIL and remain **UNRUN** for the corrected package until the next
-authorized serial heavy slot executes this command.
+the first and second FAILs and remain **UNRUN** for the corrected package until
+the next authorized serial heavy slot executes this command.

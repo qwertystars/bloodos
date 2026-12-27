@@ -485,13 +485,16 @@ test "differential revoked capability churn preserves bounded history and fails 
     assert (try g.revoke(ghuman, gmid)) is .Err(sessions.Failure.AlreadyRevoked)
     assert host_check_error(r, a, main, sessions.Right.View)
         == guest_check_error(g, ga, gmain, sessions.Right.View)
-    // Host Vec accepts the 25th revoked-capability record; guest fails explicitly
+    // Host Vec accepts the 25th capability record (live); guest fails explicitly
     // before mutation because both the table and bounded history are full.
     let host25 = r.grant(human, a, main, sessions.Rights.view_only(), 20u64)?
     assert sessions.CapId.raw(host25) == 25u64
     assert (try g.grant(ghuman, ga, gmain, sessions.Rights.view_only(), 20u64))
         is .Err(sessions.Failure.CapabilityLimit)
-    assert r.active_capabilities() == 0u64 && g.active_capabilities() == 0u64
+    assert r.active_capabilities() == 1u64
+    assert g.active_capabilities() == 0u64
+    assert r.capability(host25) is .Some(_)
+    assert r.use_capability(a, host25, sessions.Right.View)? == main
     assert r.audit().len() == 0u64 && g.audit_ok()
 }
 
@@ -602,12 +605,18 @@ test "differential teardown failure stays atomic under reclamation pressure" {
     assert g.display_status(gvd) == sessions.DisplayStatus.Held { owner: gvictim }
     assert r.memory_used() == 6u64 && g.memory_used() == 6u64
     assert host_use_error(mut r, victim, cap_held, sessions.Right.View)
-        == Option.Some(sessions.Failure.Revoked)
+        == Option.Some(sessions.Failure.SessionFailed)
     assert guest_use_error(mut g, gvictim, gcap_held, sessions.Right.View)
-        == Option.Some(sessions.Failure.Revoked)
+        == Option.Some(sessions.Failure.SessionFailed)
     assert host_use_error(mut r, watcher, cap_disp, sessions.Right.View)
         == Option.Some(sessions.Failure.Revoked)
     assert guest_use_error(mut g, gwatcher, gcap_disp, sessions.Right.View)
+        == Option.Some(sessions.Failure.Revoked)
+    assert (try r.revoke(human, cap_held)) is .Err(sessions.Failure.AlreadyRevoked)
+    assert (try g.revoke(ghuman, gcap_held)) is .Err(sessions.Failure.AlreadyRevoked)
+    assert host_check_error(r, watcher, vd, sessions.Right.View)
+        == Option.Some(sessions.Failure.Revoked)
+    assert guest_check_error(g, gwatcher, gvd, sessions.Right.View)
         == Option.Some(sessions.Failure.Revoked)
     assert r.audit().len() == 0u64 && g.audit_ok()
 
@@ -628,9 +637,19 @@ test "differential teardown failure stays atomic under reclamation pressure" {
     assert r.display_status(vd) == sessions.DisplayStatus.Held { owner: victim }
     assert g.display_status(gvd) == sessions.DisplayStatus.Held { owner: gvictim }
     assert r.memory_used() == 6u64 && g.memory_used() == 6u64
+    assert host_use_error(mut r, victim, cap_held, sessions.Right.View)
+        == Option.Some(sessions.Failure.SessionFailed)
     assert guest_use_error(mut g, gvictim, gcap_held, sessions.Right.View)
+        == Option.Some(sessions.Failure.SessionFailed)
+    assert host_use_error(mut r, watcher, cap_disp, sessions.Right.View)
         == Option.Some(sessions.Failure.Revoked)
     assert guest_use_error(mut g, gwatcher, gcap_disp, sessions.Right.View)
+        == Option.Some(sessions.Failure.Revoked)
+    assert (try r.revoke(human, cap_held)) is .Err(sessions.Failure.AlreadyRevoked)
+    assert (try g.revoke(ghuman, gcap_held)) is .Err(sessions.Failure.AlreadyRevoked)
+    assert host_check_error(r, watcher, vd, sessions.Right.View)
+        == Option.Some(sessions.Failure.Revoked)
+    assert guest_check_error(g, gwatcher, gvd, sessions.Right.View)
         == Option.Some(sessions.Failure.Revoked)
     assert r.audit().len() == 0u64 && g.audit_ok()
     r.close_session(victim, victim)?

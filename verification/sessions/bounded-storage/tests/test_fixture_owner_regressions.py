@@ -217,6 +217,43 @@ def test_owner_mirrors_and_archive_checks() -> None:
             "inputs_sha256_canonical": manifest.get("tested_input_identity", {}).get("inputs_sha256_canonical"),
         }),
     )
+    archive2 = run_owner("archive_attempt2_failure.py", "--check")
+    manifest2_path = (
+        WORK / "evidence" / "historical" / "gated-attempt-2-quota-vm-fail" / "MANIFEST.json"
+    )
+    manifest2 = (
+        json.loads(manifest2_path.read_text(encoding="utf-8"))
+        if manifest2_path.is_file()
+        else {}
+    )
+    failing_tests = [
+        item.get("test")
+        for item in manifest2.get("first_failure", {}).get("failing_tests", [])
+        if isinstance(item, dict)
+    ]
+    check(
+        archive2.returncode == 0
+        and "PASS immutable archive intact" in archive2.stdout
+        and manifest2.get("status") == "archived-second-gated-attempt-FAIL"
+        and manifest2.get("first_failure", {}).get("stage") == "quota_release-vm"
+        and manifest2.get("first_failure", {}).get("counts")
+        == "listed=0 picked=44 executed=44 passed=42 failed=2 skipped=0 refused=0"
+        and failing_tests
+        == [
+            "sessions.storage_tests.differential revoked capability churn preserves bounded history and fails typed",
+            "sessions.storage_tests.differential teardown failure stays atomic under reclamation pressure",
+        ]
+        and manifest2.get("tested_input_identity", {}).get("inputs_sha256_canonical")
+        == "32429100964b830392b49c15a2b021cc47c0660f0488aaa96c2c8e33fc27fbfc"
+        and not (WORK / "evidence" / "gated").exists()
+        and not (WORK / "evidence" / "gated-results.txt").exists(),
+        "historical_second_fail_archive_and_clean_next_attempt",
+        archive2.stdout + archive2.stderr + json.dumps({
+            "status": manifest2.get("status"),
+            "failing_tests": failing_tests,
+            "inputs_sha256_canonical": manifest2.get("tested_input_identity", {}).get("inputs_sha256_canonical"),
+        }),
+    )
 
 
 def make_archive_case(name: str) -> tuple[Path, Path]:
