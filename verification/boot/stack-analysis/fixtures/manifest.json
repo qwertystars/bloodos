@@ -1,0 +1,1993 @@
+{
+  "cases": [
+    {
+      "checks": {
+        "call_graph_cyclic": false,
+        "max_stack_depth_bytes": 447,
+        "max_stack_path_call_depth_edges": 2,
+        "path_call_return_addresses_bytes": 16,
+        "path_dynamic_call_area_sum_bytes": 31,
+        "path_frame_sub_rsp_sum_bytes": 384,
+        "path_function_count": 3,
+        "path_saved_rbp_sum_bytes": 16,
+        "unknown_reachable_count": 0
+      },
+      "description": "bounded root->f1->f2 chain with dynamic call-area stack",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_simple_chain",
+      "path": "cases/pass_simple_chain.elf",
+      "sha256": "bdc48c377c9eb7520f38a141d1ac6a62b5e1b9bef896c375b475a9d3182b4a8d",
+      "size": 4464
+    },
+    {
+      "checks": {
+        "max_stack_depth_bytes": 8287,
+        "path_dynamic_call_area_sum_bytes": 15,
+        "path_frame_sub_rsp_sum_bytes": 8240,
+        "probe_function": 4198432,
+        "probe_iterations": 2,
+        "probe_total_bytes": 8192
+      },
+      "description": "stack-probe loop loop total must be 0x2000 not one 0x1000 step",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_probe_loop",
+      "path": "cases/pass_probe_loop.elf",
+      "sha256": "40cd28962076b74de5ef66fa9d27b62ad0da82130512db9e72ceaf85777ef100",
+      "size": 4464
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "lowest_stack_address": 33558473,
+        "max_stack_depth_bytes": 16415,
+        "overflow_bytes": 55
+      },
+      "description": "frame allocation crosses stack low into 0x2000000 guard page",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_deep_frame",
+      "path": "cases/unsafe_deep_frame.elf",
+      "sha256": "089c2fe6ba328287a6e04bc037b8e5c7ef7b1c8d2d1be7547291e64f50cc4001",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "call_graph_cyclic": true,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "recursive_call_cycle"
+      },
+      "description": "direct recursive call cycle is UNKNOWN, never skipped silently",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_recursion",
+      "path": "cases/unknown_recursion.elf",
+      "sha256": "16dab5423726f42563f00e7fefcc7c2da294bed52f2ce0d6c2e33f68fac999c2",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "indirect_call_unresolved"
+      },
+      "description": "call rax unresolved indirect target",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_indirect_call",
+      "path": "cases/unknown_indirect_call.elf",
+      "sha256": "cb08d14988aaa0d1ad8b07cea9f45d198a8a6b327559cf785724fd48e8395540",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "call_got_target_not_instruction_boundary"
+      },
+      "description": "GOT call pointer points at data, not executable boundary",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [
+        4194560
+      ],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_got_data",
+      "path": "cases/unknown_got_data.elf",
+      "sha256": "558d89e8063d8dd9358f20d3fde14be8d7ead7fe93264269dc8d542f747e54d4",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "call_edges_got_resolved": 1,
+        "max_stack_depth_bytes": 143,
+        "path_function_count": 3,
+        "unknown_reachable_count": 0
+      },
+      "description": "RIP-relative GOT pointer resolved from ELF .got to function",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [
+        4198464
+      ],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_got_call",
+      "path": "cases/pass_got_call.elf",
+      "sha256": "f074c5e54e47a24cc6324b15ad8dbe340c632f73c65bd468f13a073cd9518241",
+      "size": 4456
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "dynamic_or_negative_rsp_adjustment"
+      },
+      "description": "sub rsp,rax is dynamic and must fail closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_dynamic_rsp",
+      "path": "cases/unknown_dynamic_rsp.elf",
+      "sha256": "8e5eca2f2b8d2108b767fce17142d5627c142cf5e4ca8bfb3e06b4b4bcb432ef",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unhandled_rsp_modification"
+      },
+      "description": "lea rsp,[rsp+0x10] is not modeled and must fail closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_lea_rsp",
+      "path": "cases/unknown_lea_rsp.elf",
+      "sha256": "39d47f49f2d928bc78ee202cdbaedbecc939493c477a0f2d1e440064935551d5",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "local_peak_instruction_contains": "[rbp-0x4000]",
+        "local_peak_kind": "memory_operand",
+        "max_stack_depth_bytes": 16415,
+        "overflow_bytes": 55
+      },
+      "description": "small rsp frame but rbp-relative write reaches guard page",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_red_zone",
+      "path": "cases/unsafe_red_zone.elf",
+      "sha256": "93b21b82bd8f47d5d4c4ce0fb9f07c03574a1b7efafc454ade7d2102cee962ca",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "complex_stack_memory_operand"
+      },
+      "description": "indexed rsp-relative memory operand fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_complex_mem",
+      "path": "cases/unknown_complex_mem.elf",
+      "sha256": "26e60e1a349fff846fc3f48ec325828747a3d4727aa707c9ab21b682502b9023",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "control_flow_target_outside_function_or_indirect"
+      },
+      "description": "jmp rax unresolved control flow",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_indirect_jump",
+      "path": "cases/unknown_indirect_jump.elf",
+      "sha256": "13f6f24f838ce8ba60cd087d4770dc224dd2e1483c4349166c01c39bb4cbac00",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "max_stack_depth_bytes": 815,
+        "path_call_return_addresses_bytes": 16,
+        "path_dynamic_call_area_sum_bytes": 527,
+        "path_frame_sub_rsp_sum_bytes": 256,
+        "path_saved_rbp_sum_bytes": 16,
+        "unknown_reachable_count": 0
+      },
+      "description": "conditional branch join conservatively takes max rsp depth",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_branch_join",
+      "path": "cases/pass_branch_join.elf",
+      "sha256": "a36431b09d53fc0d541b5226c9b5d9073fdd2cbd45b8c5ebb63fffd12c3dabc1",
+      "size": 4464
+    },
+    {
+      "checks": {
+        "max_stack_depth_bytes": 95,
+        "unknown_reachable_count": 0
+      },
+      "description": "stack-balanced CFG loop converges without unknown",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_balanced_loop",
+      "path": "cases/pass_balanced_loop.elf",
+      "sha256": "a64ccba9048c380d7e4e1415be7135befe775182433032b2817de84f0e029f12",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "stack_state_grows_in_loop"
+      },
+      "description": "unrecognized stack-growing loop fails closed as UNKNOWN",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_growing_loop",
+      "path": "cases/unknown_growing_loop.elf",
+      "sha256": "abfa86d5d9cfbc56c44723924269d7d2afb2c43bf6d03dbc254065f52379390b",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "available_bytes": 232,
+        "guard_page_bytes": 256,
+        "max_stack_depth_bytes": 287,
+        "overflow_bytes": 55
+      },
+      "description": "same pattern with smaller reserved stack crosses guard boundary",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "small",
+      "layout_path": "layouts/small_stack.json",
+      "name": "unsafe_small_stack_layout",
+      "path": "cases/unsafe_small_stack_layout.elf",
+      "sha256": "5bce0fcf88e520cfefd69d5a8038b44adf9dd60c4f8131f9a3503983270ab44c",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "local_peak_base": "r11",
+        "local_peak_kind": "memory_operand",
+        "local_peak_provenance": "tracked_alias",
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "overflow_bytes": 4128
+      },
+      "description": "lea r11,[rbp-0x5000]; mov [r11],rax crosses guard",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_lea_escape",
+      "path": "cases/unsafe_lea_escape.elf",
+      "sha256": "d88b37bd1d21845e30aac35404ddc249791de1c979784f32a889112d3d9587ee",
+      "size": 4400
+    },
+    {
+      "checks": {
+        "local_peak_base": "r10",
+        "local_peak_kind": "memory_operand",
+        "local_peak_provenance": "tracked_alias",
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "overflow_bytes": 4128
+      },
+      "description": "stack-derived pointer alias through mov survives original overwrite",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_lea_alias_escape",
+      "path": "cases/unsafe_lea_alias_escape.elf",
+      "sha256": "3a277d0d782c37149ca4261a1a1c24a2ead651b3e53e37014f79bb4778ae86ea",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "local_peak_instruction_contains": "[r11]",
+        "local_peak_kind": "memory_operand",
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "overflow_bytes": 4128
+      },
+      "description": "lea plus immediate sub arithmetic tracks stack pointer depth",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_lea_arithmetic_escape",
+      "path": "cases/unsafe_lea_arithmetic_escape.elf",
+      "sha256": "d28f464c982457758c82ccd448d19b689a2330b92161ffee46133173c516c3c0",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "local_peak_base": "r10",
+        "local_peak_kind": "memory_operand",
+        "local_peak_provenance": "tracked_alias",
+        "max_stack_allocation_bytes": 47,
+        "max_stack_depth_bytes": 543,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 543
+      },
+      "description": "alias memory reference distinguished from allocation",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_lea_alias_reference",
+      "path": "cases/pass_lea_alias_reference.elf",
+      "sha256": "f6c7b1ab25209632ac4cb8b3e5cc87fd30533513c6c4d16f1d112927e3c2862c",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 24,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 8,
+        "unknown_reachable_count": 0
+      },
+      "description": "non-stack register write clears prior stack provenance",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_lea_write_clears_provenance",
+      "path": "cases/pass_lea_write_clears_provenance.elf",
+      "sha256": "0bb27af7087ede991d2c78df85a65d345187a486f6969f2d51abcfb0fee049f5",
+      "size": 4400
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 40,
+        "max_stack_depth_bytes": 40,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 16,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "dynamic add on stack-derived pointer taints and fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_dynamic_stack_pointer_arithmetic",
+      "path": "cases/unknown_dynamic_stack_pointer_arithmetic.elf",
+      "sha256": "23d3941f0fd7003c23b5d9677590fa01561753fdb770af7f820b9606d2f7cf02",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "dynamic indexed lea from stack pointer taints provenance",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_dynamic_lea_stack_pointer",
+      "path": "cases/unknown_dynamic_lea_stack_pointer.elf",
+      "sha256": "a0ba64e5f5b09bbbcf7f3165b95614ea58d4a660d15292cc3d227fbeb13e62b4",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "partial low-register write taints stack provenance",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_partial_write_stack_pointer",
+      "path": "cases/unknown_partial_write_stack_pointer.elf",
+      "sha256": "6cec0782943f753417b48e7fcd360372cb95d909773e67539cc134fc0f6c0ad2",
+      "size": 4400
+    },
+    {
+      "checks": {
+        "unknown_reachable_count": 1,
+        "unknown_reason": "mov_rsp_from_unknown_stack_pointer"
+      },
+      "description": "unknown-offset stack alias restored to rsp fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_stack_pointer_into_rsp",
+      "path": "cases/unknown_stack_pointer_into_rsp.elf",
+      "sha256": "fa12b90c5ed8dd6876ebee8e851cdd9b0e1a05726fed2393981897d7e2d17eca",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 40,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "shifted masked index overflows 64-bit bounds and fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_bounds_overflow",
+      "path": "cases/unknown_bounds_overflow.elf",
+      "sha256": "d25332a18b2baab7240b815c6d37c439e1875005a98e76e6b02ddcacab9bb00d",
+      "size": 4416
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 40,
+        "max_stack_depth_bytes": 264,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 264,
+        "unknown_reachable_count": 0
+      },
+      "description": "branch join takes upper bound hull of bounded index ranges",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_branch_merge_hull",
+      "path": "cases/pass_branch_merge_hull.elf",
+      "sha256": "616bc15b806078235ee9da2113333298f77f57fbf41abe273f403cffc8d29b5d",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 40,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "join with unbounded branch keeps stack-derived index UNKNOWN",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_branch_merge_unbounded",
+      "path": "cases/unknown_branch_merge_unbounded.elf",
+      "sha256": "73fb5a1aada7b3f2882d6faa7063b50f3a2676ed644580daa7715aeb39201dbf",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 40,
+        "max_stack_depth_bytes": 264,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 264,
+        "unknown_reachable_count": 0
+      },
+      "description": "clean lea overwrite drops prior stack-pointer taint",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_taint_dropped_clean_overwrite",
+      "path": "cases/pass_taint_dropped_clean_overwrite.elf",
+      "sha256": "221696460530159a71216f77697ca336f58f90758d6a79b95a4253a426895967",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 40,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "unknown load overwrites bounded index and drops stale range",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_stale_bounds_dropped",
+      "path": "cases/unknown_stale_bounds_dropped.elf",
+      "sha256": "4c302f0be60102656c9fe090fc5bc07a7a110db006bfd398791b5cee372902db",
+      "size": 4416
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 40,
+        "max_stack_depth_bytes": 1032,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 1032,
+        "unknown_reachable_count": 0
+      },
+      "description": "narrow load width and shift bounds keep indexed access finite",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_width_bounded_index",
+      "path": "cases/pass_width_bounded_index.elf",
+      "sha256": "1d0aa5707d419117a9c25a76063414f35e0fbe222ec03f0da5806e3ea98e9edd",
+      "size": 4416
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 40,
+        "max_stack_depth_bytes": 20728,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20728,
+        "overflow_bytes": 4368
+      },
+      "description": "dominating bound proves out-of-bounds indexed reach crosses guard",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_bounded_index_out_of_bounds",
+      "path": "cases/unsafe_bounded_index_out_of_bounds.elf",
+      "sha256": "d8cf7dfbeee78d2801ef3bc4895e457dbada12eae4e4c01f4e72a12f763f4f6a",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 552,
+        "max_stack_depth_bytes": 552,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 520,
+        "unknown_reachable_count": 0
+      },
+      "description": "materialized boolean flag carries dominating comparison bounds",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_boolean_materialized_bounds",
+      "path": "cases/pass_boolean_materialized_bounds.elf",
+      "sha256": "112efe8a71f83f1ca017679941a97653396db798941caed37720ec355c13351b",
+      "size": 4496
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 296,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "unrelated constant boolean flag does not bound unknown index",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_unrelated_boolean_flag",
+      "path": "cases/unknown_unrelated_boolean_flag.elf",
+      "sha256": "6a4a6b2b86aaf161e393817af7477187daaa7a6c0b1ba54c2b2de9c34ac491b2",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "max_stack_allocation_bytes": 552,
+        "max_stack_depth_bytes": 552,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 536,
+        "unknown_reachable_count": 0
+      },
+      "description": "fixed-trip counted copy loop preserves pointer range and scalar slot",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_counted_copy_loop",
+      "path": "cases/pass_counted_copy_loop.elf",
+      "sha256": "6176d1fc098f3949f17bdf84585d093a20e78d42cab243955227ac3555906ab8",
+      "size": 4472
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "local_peak_base": "r10",
+        "local_peak_kind": "memory_operand",
+        "local_peak_provenance": "tracked_alias",
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "overflow_bytes": 4128,
+        "unknown_reachable_count": 0
+      },
+      "description": "spilled stack-derived alias reloaded into another register crosses guard",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_spill_reload_alias",
+      "path": "cases/unsafe_spill_reload_alias.elf",
+      "sha256": "b3eb8bb2e415aa3eddb706fb57cb36d3b7ef866a039dc420875bfc4b3af6c982",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "local_peak_base": "r11",
+        "local_peak_kind": "memory_operand",
+        "local_peak_provenance": "tracked_alias",
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "overflow_bytes": 4128,
+        "unknown_reachable_count": 0
+      },
+      "description": "spilled stack-derived alias reloaded into same register crosses guard",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_reload_same_reg_alias",
+      "path": "cases/unsafe_reload_same_reg_alias.elf",
+      "sha256": "e781ead71cb679e8628202858b237bc4922f6ea9cf940f624e360fe25ec262f5",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "local_peak_base": "r10",
+        "local_peak_kind": "memory_operand",
+        "local_peak_provenance": "tracked_alias",
+        "max_stack_allocation_bytes": 32,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "overflow_bytes": 4128,
+        "unknown_reachable_count": 0
+      },
+      "description": "stack-derived alias pushed and popped crosses guard",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_push_pop_alias",
+      "path": "cases/unsafe_push_pop_alias.elf",
+      "sha256": "510cc4b4088969557941e08c93a35d7b4039737bfaa8e21744c83359a3d8eb39",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 56,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "overflow_bytes": 4128,
+        "unknown_reachable_count": 0
+      },
+      "description": "callee dereference of stack-derived pointer argument crosses guard",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_callee_alias_arg",
+      "path": "cases/unsafe_callee_alias_arg.elf",
+      "sha256": "70c458d6d6fbb0535fc2e623dc10e24f183ac4f8c5914649e6dc5057acf46810",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 24,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 16,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "partial byte overwrite of tracked pointer slot fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_partial_slot_overwrite",
+      "path": "cases/unknown_partial_slot_overwrite.elf",
+      "sha256": "7e2ac6e674ab7bc2b775ffc1b8dee7eb4f0c98267d7246c3565b95da03f63d1e",
+      "size": 4416
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 24,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 16,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "partial-width reload of tracked pointer slot fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_partial_slot_reload",
+      "path": "cases/unknown_partial_slot_reload.elf",
+      "sha256": "646fcc5e6fb40e2fe769a9b3b8f240d7c8c276e038b956924160c69c02b9013a",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "headroom_bytes": -4128,
+        "max_stack_allocation_bytes": 40,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "overflow_bytes": 4128,
+        "unknown_reachable_count": 0
+      },
+      "description": "call pointer-arg invalidation preserves caller pointer slot",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_call_slot_reload",
+      "path": "cases/unsafe_call_slot_reload.elf",
+      "sha256": "6c8c4ee79cbd8341eac77089a867436acd3487275d658f9d0c42639d4af20f2a",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "headroom_bytes": 16304,
+        "max_stack_allocation_bytes": 56,
+        "max_stack_depth_bytes": 56,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 40,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "callee stack-pointer store into caller slot fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_callee_caller_slot_write",
+      "path": "cases/unknown_callee_caller_slot_write.elf",
+      "sha256": "718a6c6ec5a2929e62877ce3cb545d18e1693ace76e839cfcd08944f76d4bfae",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 24,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 16,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "partial arithmetic write to tracked pointer slot fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_partial_slot_add_write",
+      "path": "cases/unknown_partial_slot_add_write.elf",
+      "sha256": "f61aed2f405f342f21ba35fe55ba677298e9e18b195e5cd0c6b80533689926dd",
+      "size": 4416
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 24,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 16,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "movsxd reload of tracked pointer slot fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_partial_slot_movsxd_reload",
+      "path": "cases/unknown_partial_slot_movsxd_reload.elf",
+      "sha256": "6e11369467c42a840bef132ba36a71439df6239c10dcf48a55424366b35ff6ed",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 64,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "unknown_reachable_count": 0
+      },
+      "description": "stack-passed pointer argument dereferenced in callee",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_stack_arg_callee_deref",
+      "path": "cases/unsafe_stack_arg_callee_deref.elf",
+      "sha256": "b2a9a9f0e005983215fa34ff3c5ff86571e5da85f2b39cff3cbef7f5bd086a7d",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 56,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "unknown_reachable_count": 0
+      },
+      "description": "callee loads pointer from caller slot via pointer arg",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_callee_load_caller_slot",
+      "path": "cases/unsafe_callee_load_caller_slot.elf",
+      "sha256": "1156c3376de4e6d84fb555e7b29b0850aa530a7ac5ace6a8e243c4337688ccdb",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 56,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "unknown_reachable_count": 0
+      },
+      "description": "conditional callee write may preserve caller deep pointer",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_cond_callee_write_preserve_deep",
+      "path": "cases/unsafe_cond_callee_write_preserve_deep.elf",
+      "sha256": "fa754b46f67155ddd088bd57a1ebed6bb002426f91fb5993fb77f8e018dcf265",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 56,
+        "max_stack_depth_bytes": 20520,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20520,
+        "unknown_reachable_count": 0
+      },
+      "description": "returned deep pointer survives a second preserving call",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_call_then_call_preserve",
+      "path": "cases/unsafe_call_then_call_preserve.elf",
+      "sha256": "22dbf74293afd7b35cfbe47f68973942d6a534792cd4a1fcbd4cc2b1f2104a07",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "unknown_reachable_count": 0
+      },
+      "description": "leave preserves non-rbp register pointer provenance",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_leave_preserves_reg",
+      "path": "cases/unsafe_leave_preserves_reg.elf",
+      "sha256": "9e3d40d2b875673fc2ff56fe6263a04a69ab4d3d2e5816d17c7a7bd06f094c07",
+      "size": 4400
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 24,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 8,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "saved caller rbp load and deep alias fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_saved_rbp_load_deref",
+      "path": "cases/unknown_saved_rbp_load_deref.elf",
+      "sha256": "ecbc5839fa50e9180207a129e56650f07a028d1b055f8f61026f02c638c0f371",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 24,
+        "max_stack_depth_bytes": 24,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 20,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "misaligned pop overlapping pointer slot fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_pop_overlap_pointer",
+      "path": "cases/unknown_pop_overlap_pointer.elf",
+      "sha256": "53d50cd44ed5bbcbdc9b19795854a8c6ad317f33b56edc4aba9e1c98ecf1931a",
+      "size": 4408
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 64,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "unknown_reachable_count": 0
+      },
+      "description": "stack-passed pointer arg read via rbp+0x10",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_stack_arg_rbp_offset",
+      "path": "cases/unsafe_stack_arg_rbp_offset.elf",
+      "sha256": "f2cc332e6a759886658200d2c8577fa58cc42a807d5860ea4d978a96fca5d8f2",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 56,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "unknown_reachable_count": 0
+      },
+      "description": "callee returns pointer loaded from caller slot",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_caller_slot_load_returned",
+      "path": "cases/unsafe_caller_slot_load_returned.elf",
+      "sha256": "65cfb73553dede47f7aedabedd964bc0591261e748744cb7f5fb9f0b79cb06c7",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 40,
+        "max_stack_depth_bytes": 40,
+        "max_stack_memory_reference_bytes": 40,
+        "unknown_reachable_count": 0
+      },
+      "description": "definite scalar clobber of r11 makes caller deref non-stack",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_callee_scalar_clobber_r11",
+      "path": "cases/pass_callee_scalar_clobber_r11.elf",
+      "sha256": "2082da72b5cabfb9fa4bb9dd573d275b40145b789d81f47ddad239a6335e7cec",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 40,
+        "max_stack_depth_bytes": 20488,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20488,
+        "unknown_reachable_count": 0
+      },
+      "description": "conditional scalar clobber may preserve caller deep r11",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unsafe_callee_may_scalar_clobber_r11",
+      "path": "cases/unsafe_callee_may_scalar_clobber_r11.elf",
+      "sha256": "f606b7f4f04269be7923fce7603319735d484fa1ce2e570f76e6b4bcc4ea2781",
+      "size": 4424
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 111,
+        "max_stack_depth_bytes": 20575,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20575,
+        "overflow_bytes": 4215,
+        "unknown_reachable_count": 0
+      },
+      "description": "wrapper returns callee deep rax directly; use after wrapper",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r1_wrapper_return_liveness",
+      "path": "cases/r1_wrapper_return_liveness.elf",
+      "sha256": "bdc51afbb7bcb76b5ffa7418ed2756328403a9979e6adf315683c019842cbd37",
+      "size": 4496
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 111,
+        "max_stack_depth_bytes": 20575,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20575,
+        "overflow_bytes": 4215,
+        "unknown_reachable_count": 0
+      },
+      "description": "wrapper call retptr then add rsp/pop/ret without touching rax",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r1b_wrapper_return_liveness_add",
+      "path": "cases/r1b_wrapper_return_liveness_add.elf",
+      "sha256": "d61740f7696eedbfaad05e266a89f02066280c06e52b2cbeb7deb20fe6602579",
+      "size": 4496
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 79,
+        "max_stack_depth_bytes": 20543,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20543,
+        "overflow_bytes": 4183,
+        "unknown_reachable_count": 0
+      },
+      "description": "pop qword [rax] dereferences returned deep rax",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r2_pop_mem_returned_pointer",
+      "path": "cases/r2_pop_mem_returned_pointer.elf",
+      "sha256": "73a44c36e2ee2c68a08aac132afa2f6bc117ba4e6fac11c7030159da67330335",
+      "size": 4464
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 79,
+        "max_stack_depth_bytes": 20543,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20543,
+        "overflow_bytes": 4183,
+        "unknown_reachable_count": 0
+      },
+      "description": "pop [rax] then mov [rax],rax; second use keeps rax live",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r2b_pop_mem_then_mov_control",
+      "path": "cases/r2b_pop_mem_then_mov_control.elf",
+      "sha256": "0a062f3b4205de81bdef54e383d741d480b0b35a6c7bcd0d9bdfaeeefbef2e8d",
+      "size": 4464
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 47,
+        "max_stack_depth_bytes": 20511,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20511,
+        "overflow_bytes": 4151,
+        "unknown_reachable_count": 0
+      },
+      "description": "add scalar r10, deep pointer r11; r10 dereferenced",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r3_add_pointer_source_r10",
+      "path": "cases/r3_add_pointer_source_r10.elf",
+      "sha256": "007617d59ffe58ed5013a8dbee18e3f38ddaf344cc66bc817d25b7e1e96039ec",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 47,
+        "max_stack_depth_bytes": 20511,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20511,
+        "overflow_bytes": 4151,
+        "unknown_reachable_count": 0
+      },
+      "description": "add scalar rax, deep pointer r11; rax dereferenced",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r3b_add_pointer_source_rax",
+      "path": "cases/r3b_add_pointer_source_rax.elf",
+      "sha256": "cc9da98ef2a6ca9246a85bcf13fb0dd4c03247db174d339cf809f12a3d2935da",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 47,
+        "max_stack_depth_bytes": 47,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 31,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "sub scalar r10, deep pointer r11; r10 dereferenced",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r3c_sub_pointer_source_r10",
+      "path": "cases/r3c_sub_pointer_source_r10.elf",
+      "sha256": "918ce57f6ea40d889974e244eaf1d26d18a4f5814adc55ad271ccbc9f8cfa3bf",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 95,
+        "max_stack_depth_bytes": 20511,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20511,
+        "overflow_bytes": 4151,
+        "unknown_reachable_count": 0
+      },
+      "description": "stack-passed pointer arg at [rsp] in preallocated frame",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r5_stack_arg_at_rsp",
+      "path": "cases/r5_stack_arg_at_rsp.elf",
+      "sha256": "c9988e997e2ff261805d2a335f9c442bfef435e4bcb884bad66973db776c49f1",
+      "size": 4464
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 95,
+        "max_stack_depth_bytes": 20511,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20511,
+        "overflow_bytes": 4151,
+        "unknown_reachable_count": 0
+      },
+      "description": "stack-passed pointer arg at [rsp+8] in preallocated frame",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r5b_stack_arg_at_rsp_plus8",
+      "path": "cases/r5b_stack_arg_at_rsp_plus8.elf",
+      "sha256": "933c351c82106b4a7edf1c1edfcaba25039f99c958d5824ca92074badc45c7ef",
+      "size": 4464
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 95,
+        "max_stack_depth_bytes": 20511,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20511,
+        "overflow_bytes": 4151,
+        "unknown_reachable_count": 0
+      },
+      "description": "stack-passed pointer-to-caller-slot at [rsp]",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r5c_stack_arg_ptr_to_slot_at_rsp",
+      "path": "cases/r5c_stack_arg_ptr_to_slot_at_rsp.elf",
+      "sha256": "34ee46ee61c4f452b75fd52df3a5c5d4ea420989517cd63ec6e74ae0b3a4ccfb",
+      "size": 4480
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 103,
+        "max_stack_depth_bytes": 103,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 87,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "callee overwrites caller scalar-slot bound via stack arg",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r6_scalar_slot_stack_arg_write",
+      "path": "cases/r6_scalar_slot_stack_arg_write.elf",
+      "sha256": "ff90e030af5c4a5c23ce4032ce345291891d4516d34d676e8e2483eadb899c4b",
+      "size": 4520
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 95,
+        "max_stack_depth_bytes": 95,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 79,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "callee overwrites caller scalar-slot bound via register arg",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r6b_scalar_slot_reg_arg_control",
+      "path": "cases/r6b_scalar_slot_reg_arg_control.elf",
+      "sha256": "6ee45e8bce9e377072be1bb1da745f5cf7609f58c52613c936ca378510ae1b5b",
+      "size": 4496
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 79,
+        "max_stack_depth_bytes": 20511,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20511,
+        "overflow_bytes": 4151,
+        "unknown_reachable_count": 0
+      },
+      "description": "callee dereferences caller-provided deep pointer in r11",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r7_callee_deref_caller_r11",
+      "path": "cases/r7_callee_deref_caller_r11.elf",
+      "sha256": "0da0e58d9f0634eedb883328731a7a1dbd19847fc3bd073f8a5e8910cc9bb45e",
+      "size": 4456
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 79,
+        "max_stack_depth_bytes": 20511,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20511,
+        "overflow_bytes": 4151,
+        "unknown_reachable_count": 0
+      },
+      "description": "callee returns caller r11 deep pointer in rax",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r7b_callee_copy_caller_r11_rax",
+      "path": "cases/r7b_callee_copy_caller_r11_rax.elf",
+      "sha256": "3faf2130cc4844d57adb8ae5dde24bed691e0c9c33ec39de8dacfa8c9cb74ef3",
+      "size": 4456
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": false,
+        "guard_touched": true,
+        "max_stack_allocation_bytes": 79,
+        "max_stack_depth_bytes": 20511,
+        "max_stack_depth_effect": "memory_reference",
+        "max_stack_memory_reference_bytes": 20511,
+        "overflow_bytes": 4151,
+        "unknown_reachable_count": 0
+      },
+      "description": "callee dereferences caller-provided deep pointer in rbx",
+      "expect_exit": 1,
+      "expect_status": "UNSAFE",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r7c_callee_deref_caller_rbx",
+      "path": "cases/r7c_callee_deref_caller_rbx.elf",
+      "sha256": "dbf4177a7b197e997456f3725d50d36c7c8c7f3bdf1e95863f0044bb7ae1d4ef",
+      "size": 4456
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 95,
+        "max_stack_depth_bytes": 95,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 79,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "scalar store through merged pointer range keeps pointer slot",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "r8_range_scalar_store_drops_slot",
+      "path": "cases/r8_range_scalar_store_drops_slot.elf",
+      "sha256": "5f2ffde3a46205119fb74315ba5e3792337fd1f0d89211715cdd1b06c75f4758",
+      "size": 4456
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 47,
+        "max_stack_depth_bytes": 47,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 32,
+        "unknown_reachable_count": 0
+      },
+      "description": "32-bit zero-extending mask of pointer yields bounded scalar",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_mask32_pointer_to_bool",
+      "path": "cases/pass_mask32_pointer_to_bool.elf",
+      "sha256": "f153e6485007931f28e4b903acf5be36a97a66411f934817fe0f41c8784ae48a",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 32,
+        "unknown_reachable_count": 0
+      },
+      "description": "partial pointer byte store in exact local slot stays bounded",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_partial_pointer_byte_local_taint",
+      "path": "cases/pass_partial_pointer_byte_local_taint.elf",
+      "sha256": "cb98022539b69a4ae597d05f917e84e44a79f5ac9473af57f0ae39bf55e6149b",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "wider reload of tainted byte slot then deref stays UNKNOWN",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_partial_pointer_byte_reload_deref",
+      "path": "cases/unknown_partial_pointer_byte_reload_deref.elf",
+      "sha256": "ab2bf15a67eb1f30ae0f8b356386ef606b879ee9700b80b9ae81888fe5620af7",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 95,
+        "max_stack_depth_bytes": 95,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 63,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "partial pointer store into caller frame fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_partial_pointer_store_caller_frame",
+      "path": "cases/unknown_partial_pointer_store_caller_frame.elf",
+      "sha256": "13c8d75783379aa7218bf99014d663382b3fa1910df04381e5cb0957dd1ec451",
+      "size": 4464
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "memory add pointer-source RMW fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_add_ptr_source",
+      "path": "cases/unknown_rmw_add_ptr_source.elf",
+      "sha256": "1245cc941b396841108c8cf6cd0c18132fc7036d39cfea226d4322518905721a",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "memory sub pointer-source RMW fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_sub_ptr_source",
+      "path": "cases/unknown_rmw_sub_ptr_source.elf",
+      "sha256": "9ab44b72a0633d0ea517ad4f4ff5d1f6b5fab4f3828a118db513c5100058b809",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "memory and pointer-source RMW fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_and_ptr_source",
+      "path": "cases/unknown_rmw_and_ptr_source.elf",
+      "sha256": "16357b72deb3ec6d4109f2b1ba509743e989a1856dbfdf63656e6eb1d3bc5850",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "memory or pointer-source RMW fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_or_ptr_source",
+      "path": "cases/unknown_rmw_or_ptr_source.elf",
+      "sha256": "3923cea3ee187ed8b53e17b5fe0605f56cbe339b2499cd3a656ed24ae0f44a5d",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "memory xor pointer-source RMW fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_xor_ptr_source",
+      "path": "cases/unknown_rmw_xor_ptr_source.elf",
+      "sha256": "5c7ef2b23c6ce0b63de4e62f03856c60e6384317d965329677048399c06535a3",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "memory adc pointer-source RMW fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_adc_ptr_source",
+      "path": "cases/unknown_rmw_adc_ptr_source.elf",
+      "sha256": "d9f1aa7ca2c7bbfea77ee2687af6a46bcb8e2d8081761dfd7e6e33b25b2c01f5",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "memory sbb pointer-source RMW fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_sbb_ptr_source",
+      "path": "cases/unknown_rmw_sbb_ptr_source.elf",
+      "sha256": "fb171e819fc47da82ed316ac5b452e198a2e563bbabfe5c4e02b6ec78a140173",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "pointer-source RMW on zero slot still fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_add_zero_ptr_source",
+      "path": "cases/unknown_rmw_add_zero_ptr_source.elf",
+      "sha256": "a7c8375cc6ef825f8d052b308000c82bc8b35aff2c7070686eb968cf758e0605",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 47,
+        "max_stack_depth_bytes": 47,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 31,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "pointer-source RMW into caller frame fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_caller_frame_ptr_source",
+      "path": "cases/unknown_rmw_caller_frame_ptr_source.elf",
+      "sha256": "88c53fc2f414fc1c95a3dcd1ef1e2d02ddacf9d826185699f1a570589f074ad9",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 47,
+        "max_stack_depth_bytes": 47,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 31,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "pointer-source RMW through unresolved destination fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_unresolved_ptr_source",
+      "path": "cases/unknown_rmw_unresolved_ptr_source.elf",
+      "sha256": "ecc4304ab0a6f7a20eb11ed1552d386c5d680e6d899d94dc53777d928b5912fd",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "stack_pointer_exchange_unsupported"
+      },
+      "description": "pointer-source xchg exchange fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_exchange_xchg_ptr_source",
+      "path": "cases/unknown_exchange_xchg_ptr_source.elf",
+      "sha256": "6a4d496bf6ea1a5b66af8f50278d3ca00b900d5ec7435769d8ae5db852aa9583",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "stack_pointer_exchange_unsupported"
+      },
+      "description": "pointer-source xadd exchange fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_exchange_xadd_ptr_source",
+      "path": "cases/unknown_exchange_xadd_ptr_source.elf",
+      "sha256": "7584e6a941598fec586f181c57776b95a5ded25994f385b08397364786412b3d",
+      "size": 4456
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "stack_pointer_exchange_unsupported"
+      },
+      "description": "pointer-source cmpxchg exchange fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_exchange_cmpxchg_ptr_source",
+      "path": "cases/unknown_exchange_cmpxchg_ptr_source.elf",
+      "sha256": "1a440f43453c9aa9b3a5e235d8ec991f2b7a2390830636563e01cfdb9fd83b57",
+      "size": 4456
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 39,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "unary RMW on tracked pointer slot fails closed on reload",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_rmw_inc_ptr_slot",
+      "path": "cases/unknown_rmw_inc_ptr_slot.elf",
+      "sha256": "0379c8612fb7295c8523df71f91735b04c31e2b327e9b4f8356c141d8206e6da",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 71,
+        "max_stack_depth_bytes": 71,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 71,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "pop pointer into local slot fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_pop_ptr_local_slot",
+      "path": "cases/unknown_pop_ptr_local_slot.elf",
+      "sha256": "65870e9354b66366b050532fd96b578bccacf82a37194f27d74200d019c752f8",
+      "size": 4440
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 103,
+        "max_stack_depth_bytes": 103,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 103,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "pop pointer into caller slot through rdi fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_pop_ptr_caller_slot",
+      "path": "cases/unknown_pop_ptr_caller_slot.elf",
+      "sha256": "25e4b6666f271345b9ce949e0fe8ed02dc4d76d5256269cde03fe7b69658e165",
+      "size": 4464
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 55,
+        "max_stack_depth_bytes": 55,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 55,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "pop pointer into direct caller frame fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_pop_ptr_caller_frame",
+      "path": "cases/unknown_pop_ptr_caller_frame.elf",
+      "sha256": "820c9d7aa035b07d7b9793e290a85ef7eb1cb97bffdaae15ef45c4547b9a1943",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 55,
+        "max_stack_depth_bytes": 55,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 55,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_spilled_to_memory"
+      },
+      "description": "pop pointer through unresolved destination fails closed",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_pop_ptr_unresolved_dest",
+      "path": "cases/unknown_pop_ptr_unresolved_dest.elf",
+      "sha256": "fb702e814a5533c61028a87adb2258e3a3ac1477ac08bf7aeb4bd18c907727b9",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 71,
+        "max_stack_depth_bytes": 71,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 71,
+        "unknown_reachable_count": 1,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "scalar pop over tracked pointer slot poisons provenance",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_pop_scalar_over_ptr_slot",
+      "path": "cases/unknown_pop_scalar_over_ptr_slot.elf",
+      "sha256": "6cae799f1185997568d8a10d4dc2bfa6902d7251830de41a1bc64077bbe3bf97",
+      "size": 4448
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 71,
+        "max_stack_depth_bytes": 71,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 71,
+        "unknown_reachable_count": 0
+      },
+      "description": "scalar pop into local slot stays bounded PASS",
+      "expect_exit": 0,
+      "expect_status": "PASS",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "pass_pop_scalar_local_slot",
+      "path": "cases/pass_pop_scalar_local_slot.elf",
+      "sha256": "e8e6f23b2e83e041207d966133a8c9b73ce4464b2358b53817cac76516f388ca",
+      "size": 4432
+    },
+    {
+      "checks": {
+        "fits_mapped_stack": true,
+        "max_stack_allocation_bytes": 63,
+        "max_stack_depth_bytes": 63,
+        "max_stack_depth_effect": "allocation",
+        "max_stack_memory_reference_bytes": 31,
+        "unknown_reachable_count": 2,
+        "unknown_reason": "unknown_stack_pointer_memory_reference"
+      },
+      "description": "single address keeps two independent unknown reasons",
+      "expect_exit": 2,
+      "expect_status": "UNKNOWN",
+      "got_values": [],
+      "layout": "v3",
+      "layout_path": "../layouts/v3-guest.json",
+      "name": "unknown_multi_reason_same_address",
+      "path": "cases/unknown_multi_reason_same_address.elf",
+      "sha256": "f62c753d29d690fb74d4d0e6dc73f012f1aaf32f45fa3d00a1e32ff2b34d48db",
+      "size": 4432
+    }
+  ],
+  "generator": "fixtures/make_fixtures.py",
+  "invalid_inputs": [
+    {
+      "description": "non-ELF input",
+      "expect_exit": 3,
+      "path": "invalid/not_elf.bin"
+    },
+    {
+      "description": "truncated ELF header",
+      "expect_exit": 3,
+      "path": "invalid/truncated_elf.bin"
+    }
+  ],
+  "layouts": {
+    "invalid_guard_overlap": "layouts/invalid_guard_overlap.json",
+    "invalid_no_guard_below": "layouts/invalid_no_guard_below.json",
+    "small_stack": "layouts/small_stack.json"
+  },
+  "schema": 1,
+  "v3_layout": "../layouts/v3-guest.json"
+}
