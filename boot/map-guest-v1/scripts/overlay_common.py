@@ -50,6 +50,44 @@ PRESERVED_V2 = {
         "fa6144fd4a1ea88d5c0f8ccfc8e589a21ccce31b76d389273c83f5d0dc04dc5a",
 }
 
+# Current published mandatory gate/tooling pin (commit 83c2dc5). Keep this
+# separate from archived runtime evidence: the gated QEMU run retained in
+# evidence/runtime/ was executed with the earlier historical hash recorded in
+# ARCHIVED_TESTED_GATE_PINS below, which is never rewritten or required to
+# equal current bytes. Live/current checks must match CURRENT_GATE_PINS.
+CURRENT_GATE_PINS = {
+    "coordination/scripts/heavy_job.py":
+        "239ddf593ab035801ef5a55b38eaa0dc67d8bd9315127b19cadaee1565f78ecc",
+}
+CURRENT_GATE_SOURCE = {
+    "path": "coordination/scripts/heavy_job.py",
+    "commit": "83c2dc554d078a2be3c8f80a71bdea2bc9b7dd97d1e831852ae51b33bab3af32",
+    "commit_subject": "Harden heavy-job gate handshake and teardown",
+    "committed_at": "2026-12-27T14:33:38+05:30",
+}
+# Historical tested-input hash preserved byte-for-byte in
+# evidence/runtime/input-sha256.txt and results.json from the archived gated
+# QEMU run; this is historical provenance evidence, not a current-file pin.
+ARCHIVED_TESTED_GATE_PINS = {
+    "coordination/scripts/heavy_job.py":
+        "12e3e17f7ede0911fa9383b73b9646cc19874f1a7bf116f1f19fc42e0cc97f9a",
+}
+ARCHIVED_TESTED_GATE_SOURCE = {
+    "path": "coordination/scripts/heavy_job.py",
+    "recorded_in": "evidence/runtime/input-sha256.txt",
+    "results_in": "evidence/runtime/results.json",
+    "archived_evidence_commit": "dc38c4351eee2c8fe7346c3e9ceb53f043aac099981328be07ae21349c57e67e",
+    "archived_evidence_committed_at": "2026-12-27T04:14:16+05:30",
+}
+GATE_PIN_SEPARATION_DATE = "2026-12-27"
+GATE_PIN_SEPARATION_SUMMARY = (
+    "2026-12-27: current published coordination/scripts/heavy_job.py gate/tooling "
+    "pin is separated from the archived gated QEMU run's exact tested-input hash; "
+    "archived evidence/runtime/input-sha256.txt and results.json retain the historical "
+    "tested hash unchanged, while current gate checks require the current pin and all "
+    "other archived tested inputs still match published bytes."
+)
+
 # Published owner/toolchain/helper inputs read by the overlay or its deferred runner.
 SUPPORT_PINS = {
     "components/memory/memory.blood":
@@ -64,14 +102,13 @@ SUPPORT_PINS = {
         "5cf33f0afaee0534c8a0273ffca4f289a21e201a769ab61419652e202dd0926a",
     "boot/tests/hardening/check_emitted_wx.py":
         "ce382c6a3ec546bdab01b8bb26444b463779d7b9ab3705ff8ba0586d02438ac0",
-    "coordination/scripts/heavy_job.py":
-        "12e3e17f7ede0911fa9383b73b9646cc19874f1a7bf116f1f19fc42e0cc97f9a",
 }
 
 INPUT_PINS = {
     **PRESERVED_V3,
     **PRESERVED_V2,
     **SUPPORT_PINS,
+    **CURRENT_GATE_PINS,
 }
 
 PIN_ROLES = {
@@ -96,8 +133,36 @@ PIN_ROLES = {
     "boot/tests/hardening/qemu_status.py": "published signal-safe QEMU status wrapper",
     "boot/tests/hardening/qemu_status_regression.py": "published QEMU status regression",
     "boot/tests/hardening/check_emitted_wx.py": "published emitted W^X checker",
-    "coordination/scripts/heavy_job.py": "mandatory heavy-job gate",
+    "coordination/scripts/heavy_job.py": "current mandatory heavy-job gate/tooling pin",
 }
+
+
+def gate_pin_separation() -> dict:
+    return {
+        "recorded_on": GATE_PIN_SEPARATION_DATE,
+        "summary": GATE_PIN_SEPARATION_SUMMARY,
+        "current_gate": {
+            rel: {
+                "sha256": digest,
+                "role": PIN_ROLES[rel],
+                "source_commit": CURRENT_GATE_SOURCE["commit"],
+                "source_commit_subject": CURRENT_GATE_SOURCE["commit_subject"],
+                "source_committed_at": CURRENT_GATE_SOURCE["committed_at"],
+            }
+            for rel, digest in sorted(CURRENT_GATE_PINS.items())
+        },
+        "archived_runtime_tested_gate_input": {
+            rel: {
+                "sha256": digest,
+                "role": "archived gated QEMU run tested gate/tooling input (historical; not current pin)",
+                "recorded_in": ARCHIVED_TESTED_GATE_SOURCE["recorded_in"],
+                "results_in": ARCHIVED_TESTED_GATE_SOURCE["results_in"],
+                "archived_evidence_commit": ARCHIVED_TESTED_GATE_SOURCE["archived_evidence_commit"],
+                "archived_evidence_committed_at": ARCHIVED_TESTED_GATE_SOURCE["archived_evidence_committed_at"],
+            }
+            for rel, digest in sorted(ARCHIVED_TESTED_GATE_PINS.items())
+        },
+    }
 
 # Generated/manifest-managed files excluded from the source overlay manifest.
 EXCLUDED_TOP = {"PROVENANCE.json", "STAGE_MANIFEST.json", "STAGE_SHA256SUMS"}

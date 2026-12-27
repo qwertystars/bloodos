@@ -83,6 +83,7 @@ def pins_doc() -> dict:
             rel: {"sha256": digest, "role": C.PIN_ROLES[rel]}
             for rel, digest in sorted(C.INPUT_PINS.items())
         },
+        "gate_pin_separation": C.gate_pin_separation(),
     }
 
 
@@ -146,8 +147,9 @@ def provenance_doc(overlay_manifest_sha: str, inputs_manifest_sha: str,
             "intended_pin_file": "boot/expected-sha256sums.map-guest-v1",
             "independent_review": "archived-independent-static-runtime-artifact-review-pass",
             "evidence_mode": "archived sanitized own-check gated warm QEMU 10.2.1/SeaBIOS/isa-debug-exit emulator run; publication pass did not rerun builds or QEMU",
-            "exact_tested_inputs": "evidence/runtime/input-sha256.txt records exact gated-run input hashes; runtime source/helper inputs match the published tree, while generated PROVENANCE.json/STAGE_MANIFEST.json/STAGE_SHA256SUMS were regenerated after the run to record this evidence",
+            "exact_tested_inputs": "evidence/runtime/input-sha256.txt records exact gated-run input hashes; archived runtime source/helper inputs other than the separately pinned historical gate/tooling input match the published tree byte-for-byte, while generated PROVENANCE.json/STAGE_MANIFEST.json/STAGE_SHA256SUMS were regenerated after the run to record this evidence; the archived coordination/scripts/heavy_job.py tested hash remains historical evidence and the current gate/tooling pin is recorded separately",
         },
+        "gate_pin_separation": C.gate_pin_separation(),
         "source_origin": {
             "description": "self-contained public-safe opt-in overlay integrating the independently reviewed additive v4 early-map candidate; no private sibling tree is read at runtime",
             "preserved_versions_untouched": ["v3", "v2"],

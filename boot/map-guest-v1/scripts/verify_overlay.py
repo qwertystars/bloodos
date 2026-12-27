@@ -86,6 +86,10 @@ def main() -> int:
 
     try:
         C.verify_preserved_pins(ROOT)
+        for rel, want in C.CURRENT_GATE_PINS.items():
+            path = ROOT / rel
+            if path.is_symlink() or not path.is_file() or C.sha_file(path) != want:
+                failures.append(f"current gate/tooling pin drift: {rel}")
     except C.OverlayError as exc:
         failures.append(str(exc))
 
@@ -165,6 +169,15 @@ def main() -> int:
         "artifacts must not be claimed published")
     req(provenance.get("runtime", {}).get("artifact_namespace") is None,
         "artifact namespace must remain unpublished")
+    gate_sep = provenance.get("gate_pin_separation", {})
+    req(gate_sep.get("recorded_on") == C.GATE_PIN_SEPARATION_DATE,
+        "provenance gate-pin separation date missing")
+    for rel, want in C.CURRENT_GATE_PINS.items():
+        req(gate_sep.get("current_gate", {}).get(rel, {}).get("sha256") == want,
+            f"provenance current gate pin drift: {rel}")
+    for rel, want in C.ARCHIVED_TESTED_GATE_PINS.items():
+        req(gate_sep.get("archived_runtime_tested_gate_input", {}).get(rel, {}).get("sha256") == want,
+            f"provenance archived gate pin drift: {rel}")
     req(provenance.get("overlay_files", {}).get("README.md") == C.sha_file(BASE / "README.md"),
         "provenance overlay hash mismatch")
 
@@ -216,10 +229,21 @@ def main() -> int:
         for rel, want in tested_metadata.items():
             req(tested_inputs.get(rel) == want,
                 f"tested generated metadata hash drift: {rel}")
+        archived_gate = C.ARCHIVED_TESTED_GATE_PINS
+        for rel, want in archived_gate.items():
+            req(tested_inputs.get(rel) == want,
+                f"archived tested gate input drift: {rel}")
         for rel, want in tested_inputs.items():
             if rel in tested_metadata:
                 continue
             path = ROOT / rel
+            if rel in archived_gate:
+                current_want = C.CURRENT_GATE_PINS.get(rel)
+                if current_want is None:
+                    failures.append(f"archived gate input lacks current pin: {rel}")
+                elif path.is_symlink() or not path.is_file() or C.sha_file(path) != current_want:
+                    failures.append(f"current gate/tooling pin drift: {rel}")
+                continue
             if path.is_symlink() or not path.is_file() or C.sha_file(path) != want:
                 failures.append(f"published input differs from tested runtime input: {rel}")
         results = json.loads((ev_dir / "results.json").read_text(encoding="utf-8"))
