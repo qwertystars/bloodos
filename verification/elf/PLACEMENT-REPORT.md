@@ -1,5 +1,12 @@
 # Independent verification of `components/elf/placement.blood`
 
+> **Python retirement note (2026-12-27):** the former Python placement oracle/generator
+> (`tools/placement_oracle.py`), self-check tool (`tools/check_placement.py`), and prior
+> ELF oracle (`tools/elf_oracle.py`) were removed from the public tree under the
+> Python-retirement requirement. Frozen Blood conformance sources and evidence logs
+> remain; [`run_placement.sh`](run_placement.sh) now checks their pinned hashes and runs
+> the Blood placement suites with documented reduced coverage.
+
 Scope: independent, read-only verification of the pure placement policy added in
 [`components/elf/placement.blood`](../../components/elf/placement.blood), as a separate
 consumer of validated `elf.LoadPlan` values. All repository writes are under
@@ -39,13 +46,16 @@ placement safety and budget calculations if trusted.
 ./verification/elf/run_placement.sh
 ```
 
-The script records tool/input hashes in
-[`evidence/placement-inputs-sha256.log`](evidence/placement-inputs-sha256.log), checks
-oracle/generated files, runs Python self-checks, runs `components/elf/test.sh` in a
-private scratch copy, runs the green independent placement suite with component tests
-removed, runs the expected-red counterexample suite separately, confirms generated
-files remain current, proves all inputs and prior evidence are unchanged, and removes
-scratch. Summary: [`evidence/placement-summary.txt`](evidence/placement-summary.txt).
+Historically the script recorded tool/input hashes in
+[`evidence/placement-inputs-sha256.log`](evidence/placement-inputs-sha256.log), checked
+oracle/generated files, ran Python self-checks, ran `components/elf/test.sh` in a
+private scratch copy, ran the green independent placement suite with component tests
+removed, ran the expected-red counterexample suite separately, confirmed generated
+files remained current, proved inputs/prior evidence unchanged, and removed scratch.
+After Python retirement, `run_placement.sh` pins the committed placement Blood source
+hashes, runs the Blood suites in scratch, and records reduced coverage (Python oracle/
+generator/self-checks retired). Frozen historical summary:
+[`evidence/placement-summary.txt`](evidence/placement-summary.txt).
 
 | Check | Observed result | Evidence |
 |---|---|---|
@@ -58,13 +68,13 @@ scratch. Summary: [`evidence/placement-summary.txt`](evidence/placement-summary.
 
 ## Independent bounded exhaustive oracle and coverage
 
-[`tools/placement_oracle.py`](tools/placement_oracle.py) independently implements the
-documented placement policy and a **brute-force bounded bias search** (enumerates every
-aligned candidate bias in the bounded window rather than using a jump heuristic).
-Real plans come from static in-memory extraction/validation of the hash-pinned Ubuntu
-headers via the prior independent [`tools/elf_oracle.py`](tools/elf_oracle.py); no
-package code is executed. It reads only pinned `.deb` bytes in memory after verifying
-SHA-256/size against `compatibility/debs.lock.json`.
+The former `tools/placement_oracle.py` (removed under Python retirement) independently
+implemented the documented placement policy and a **brute-force bounded bias search**
+(enumerates every aligned candidate bias in the bounded window rather than using a jump
+heuristic). Real plans came from static in-memory extraction/validation of the
+hash-pinned Ubuntu headers via the prior independent `tools/elf_oracle.py` (also
+retired); no package code was executed. It read only pinned `.deb` bytes in memory
+after verifying SHA-256/size against `compatibility/debs.lock.json`.
 
 Green cases (`1,501`) include:
 
@@ -193,19 +203,19 @@ limitations; a loader must rely on the validator or independently validate these
 
 ## Files added for this placement verification
 
-- [`run_placement.sh`](run_placement.sh) — reproducible placement verification runner.
-- [`tools/placement_oracle.py`](tools/placement_oracle.py) — independent brute-force
-  bounded placement oracle, real-plan loader, and Blood generator (`--write`/`--check`/
-  `--summary`).
-- [`tools/check_placement.py`](tools/check_placement.py) — oracle/generator/AST self-checks.
+- [`run_placement.sh`](run_placement.sh) — Blood-native placement verification runner
+  with pinned conformance-source hashes and reduced coverage (no Python invocation).
+- Former `tools/placement_oracle.py`, `tools/check_placement.py`, and
+  `tools/elf_oracle.py` — retired and removed from the public tree; historical
+  oracle/tool results remain in frozen evidence logs.
 - [`tests/placement_generated_tests.blood`](tests/placement_generated_tests.blood) —
-  generated 1,501-case green conformance suite.
+  frozen generated 1,501-case green conformance suite (pinned by SHA-256 in runner).
 - [`tests/placement_adversarial_tests.blood`](tests/placement_adversarial_tests.blood) —
   5 hand-written adversarial/atomicity/boundary checks.
 - [`tests/placement_observations.blood`](tests/placement_observations.blood) —
   2 forged-field characterization tests.
 - [`tests/placement_counterexamples.blood`](tests/placement_counterexamples.blood) —
   9 expected-red strict-invariant counterexamples.
-- [`evidence/placement-*.log`](evidence/) / `placement-*.json` — observed evidence.
-  Previous `verification/elf/REPORT.md`, tooling, tests, and evidence were preserved
-  unchanged.
+- [`evidence/placement-*.log`](evidence/) / `placement-*.json` — frozen observed evidence.
+  Package/lane Markdown docs were updated with retirement notes; frozen logs and
+  historical report findings remain intact.

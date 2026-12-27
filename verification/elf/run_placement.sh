@@ -100,7 +100,6 @@ mkdir -p "$SCR/tmp"
 chmod 700 "$SCR" "$SCR/tmp"
 [ "$(CDPATH= cd -- "$SCR" && pwd -P)" = "$SCR" ] || { echo "verification/elf placement: scratch symlink escape" >&2; exit 2; }
 export TMPDIR="$SCR/tmp" TMP="$SCR/tmp" TEMP="$SCR/tmp"
-export PYTHONDONTWRITEBYTECODE=1
 
 PREV_FILES=(
     verification/elf/REPORT.md
@@ -115,14 +114,10 @@ PREV_FILES=(
     verification/elf/evidence/oracle-scan.json
     verification/elf/evidence/python-tests.log
     verification/elf/evidence/summary.txt
-    verification/elf/tools/elf_oracle.py
     verification/elf/tests/adversarial_tests.blood
     verification/elf/tests/generated_conformance_tests.blood
-    verification/elf/tests/test_oracle.py
 )
 NEW_INPUTS=(
-    verification/elf/tools/placement_oracle.py
-    verification/elf/tools/check_placement.py
     verification/elf/run_placement.sh
     verification/elf/tests/placement_generated_tests.blood
     verification/elf/tests/placement_adversarial_tests.blood
@@ -133,8 +128,7 @@ NEW_INPUTS=(
 # Record tool/input identities and snapshot inputs before any test run.
 (
     cd "$ROOT"
-    echo "# git HEAD $(git rev-parse HEAD)"
-    python3 --version
+    echo "# git HEAD $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
     "$BLOOD_BIN" --version
     sha256sum "$BLOOD_BIN"
     find components/elf -type f -print0 | sort -z | xargs -0 sha256sum
@@ -152,30 +146,30 @@ fail=0
 note() { echo "$*" | tee -a "$EVID/placement-summary.txt"; }
 
 : > "$EVID/placement-summary.txt"
-note "verification/elf placement independent reproduction"
+note "verification/elf placement independent reproduction (Blood-native suites; reduced coverage after Python retirement)"
 note "scratch=$SCR (removed on exit)"
-note "blood=$BLOOD_BIN python=$(python3 --version 2>&1)"
+note "blood=$BLOOD_BIN"
 note "prior evidence/report files checked unchanged (not overwritten)"
 
-# 0. Independent placement oracle/generator checks and Python oracle self-checks.
-if python3 -B "$HERE/tools/placement_oracle.py" --check > "$EVID/placement-oracle-check.log" 2>&1; then
-    note "PASS independent placement oracle + generated conformance files current"
+# 0. Pinned committed placement Blood sources (former Python placement oracle/
+# generator and tooling self-checks retired under the Python-retirement requirement).
+if printf '%s  %s\n' \
+        '82e7c5a2497ffdfd76a0e5b7df47cc827d30b7bd44b59d80b30ecab42d7b0941' 'verification/elf/tests/placement_counterexamples.blood' \
+        'b61f4f253d6939161e5ed18bd657642d68332ff7bc1fede195a1baafac92f454' 'verification/elf/tests/placement_generated_tests.blood' \
+        'd776de00bae0544e257194f590b1035425175ff5a478ec859158e9f2652f9e48' 'verification/elf/tests/placement_adversarial_tests.blood' \
+        'a557315b3dfbd5c4ff6b37315ed83c5b91cfb41f4025886c9b2c908bc7e6ed39' 'verification/elf/tests/placement_observations.blood' \
+        | (cd "$ROOT" && sha256sum -c -) > "$SCR/placement-pins.log" 2>&1; then
+    note "PASS frozen placement conformance Blood source hashes"
 else
     fail=1
-    note "FAIL placement oracle check (see placement-oracle-check.log)"
+    note "FAIL placement conformance Blood source hash mismatch"
+    cat "$SCR/placement-pins.log"
 fi
-if python3 -B "$HERE/tools/placement_oracle.py" --summary > "$EVID/placement-oracle-summary.json" 2>&1; then
-    note "PASS placement oracle summary recorded"
-else
+if find "$HERE" -type f -name '*.py' -print -quit | grep -q .; then
     fail=1
-    note "FAIL placement oracle summary"
+    note "FAIL active Python file remains under verification/elf/"
 fi
-if python3 -B "$HERE/tools/check_placement.py" > "$EVID/placement-python-check.log" 2>&1; then
-    note "PASS independent Python oracle/tooling checks"
-else
-    fail=1
-    note "FAIL independent Python placement checks (see placement-python-check.log)"
-fi
+note "REDUCED COVERAGE: independent Python placement oracle/generator/summary and tooling self-checks retired; Blood suites remain active"
 
 # 1. Baseline: component's own test.sh (now validator + placement) in private scratch.
 mkdir -p "$SCR/baseline/components"
@@ -264,12 +258,17 @@ else
     note "UNEXPECTED counterexample result (exit=$ce_rc; see placement-counterexample-vm.log)"
 fi
 
-# 4. Generated files still current and all inputs/previous evidence unchanged.
-if python3 -B "$HERE/tools/placement_oracle.py" --check > "$EVID/placement-oracle-check-after.log" 2>&1; then
-    note "PASS generated placement conformance files still current after run"
+# 4. Committed placement Blood sources unchanged and all inputs/previous evidence unchanged.
+if printf '%s  %s\n' \
+        '82e7c5a2497ffdfd76a0e5b7df47cc827d30b7bd44b59d80b30ecab42d7b0941' 'verification/elf/tests/placement_counterexamples.blood' \
+        'b61f4f253d6939161e5ed18bd657642d68332ff7bc1fede195a1baafac92f454' 'verification/elf/tests/placement_generated_tests.blood' \
+        'd776de00bae0544e257194f590b1035425175ff5a478ec859158e9f2652f9e48' 'verification/elf/tests/placement_adversarial_tests.blood' \
+        'a557315b3dfbd5c4ff6b37315ed83c5b91cfb41f4025886c9b2c908bc7e6ed39' 'verification/elf/tests/placement_observations.blood' \
+        | (cd "$ROOT" && sha256sum -c -) > "$SCR/placement-pins-after.log" 2>&1; then
+    note "PASS committed placement conformance Blood sources unchanged during run"
 else
     fail=1
-    note "FAIL placement generator drift during run"
+    note "FAIL committed placement conformance Blood sources changed during run"
 fi
 if (cd "$ROOT" && sha256sum -c "$SCR/inputs.before") > "$EVID/placement-inputs-unchanged.log" 2>&1; then
     note "PASS components/elf, compatibility pins, prior verification files, and toolchain compiler unchanged"

@@ -4,26 +4,29 @@
 
 Updated only `verification/scheduler/deadline-queue/` and the binding-fix work
 lane. Tracked `components/scheduler/` and sibling runtime/review lanes were
-read-only and unchanged. Lightweight host static/Python-model verification PASS:
-`202 checks / 0 failures`; permanent portable-guard/inert-mock regressions PASS
-(9 tests, including 15 mutated binding controls); hardened runtime binding
-verifier PASS `333 checks / 0 failures` and all 95 mutated identity controls
-fail closed (35 core caught + 60 previously missed binding gaps closed);
-sanitized warm runtime run2 evidence imported and bound with historical bytes
-preserved; no compiler/build/VM/QEMU/heavy scope/Git write in this integration
-pass.
+read-only and unchanged. Historical lightweight host static/Python-model
+verification PASS (`202 checks / 0 failures`), historical portable-guard/inert-mock
+regressions PASS (9 tests, including 15 mutated binding controls), and historical
+hardened runtime binding verifier PASS (`333 checks / 0 failures`, all 95 mutated
+identity controls fail closed: 35 core caught + 60 previously missed binding gaps
+closed); sanitized warm runtime run2 evidence imported and bound with historical
+bytes preserved. Under the Python-retirement requirement those Python owners were
+removed from the public tree; frozen evidence remains, active shell-only checks
+live in [`scripts/check_preserved.sh`](scripts/check_preserved.sh), and fresh
+model/binding/integration execution is reduced coverage until Blood-native
+replacements exist. No compiler/build/VM/QEMU/heavy scope/Git write occurred in
+this integration carry-forward.
 
-Evidence generated only by owning commands:
-- `evidence/results.json`, `evidence/lightweight.txt` — `prototype/checks.py`.
-- `snapshot/MANIFEST.sha256`, `pins.json` — `prototype/make_snapshot.py`
-  (50 pinned files: inputs, prototype, scripts, tests, sanitized runtime
-  evidence, binding ledger).
+Historical evidence generated only by now-retired owning commands (frozen):
+- `evidence/results.json`, `evidence/lightweight.txt` — former `prototype/checks.py`.
+- `snapshot/MANIFEST.sha256`, `pins.json` — former `prototype/make_snapshot.py`
+  (50 pinned files including retired Python paths; frozen manifest retained).
 - `evidence/runtime-run1/`, `evidence/runtime-run2/`,
   `evidence/runtime-runner/`, `evidence/runtime-binding.json` —
-  `scripts/import_runtime_evidence.py` with explicit source paths/token
+  former `scripts/import_runtime_evidence.py` with explicit source paths/token
   replacements.
 - `evidence/integration.json`, `evidence/integration.txt` —
-  `scripts/verify_integration.py`.
+  former `scripts/verify_integration.py`.
 
 ## Integrated content
 
@@ -36,19 +39,15 @@ Evidence generated only by owning commands:
   ownership/mode/symlink verification.
 - `scripts/mock_blood.sh`: inert local emulation of pinned compiler cache
   selection; never compiles/builds/writes a fallback path.
-- `scripts/import_runtime_evidence.py`: sanitizing importer/binding owner.
-- `scripts/verify_runtime_evidence.py`: hardened permanent binding/cause/runner
-  verifier; recomputes stage manifest from `stage_files`, pins exact
-  stage/package/run/runner file sets, checks all 7 integrated guard hashes/bytes,
-  checks exact run1/run2 semantic logs and standalone ELF/demo identity, and pins
-  binding classification/distinction fields.
-- `scripts/verify_integration.py`: runs and records lightweight integration.
-- `tests/test_cache_guards.py`: permanent regressions (9 tests) covering
-  inert-mock `0775` reproduction and `0755` compiler acceptance vs `0700` scratch
-  policy, `umask 002`/`000`, symlink/missing/wrong-owner/forbidden-prefix
-  pre-invocation controls, fallback log variants, run2 binding/earliest-failure
-  audit, `test_mutated_identity_controls_fail_closed` (15 controls), and
-  privacy/syntax/snapshot invariants.
+- `scripts/check_preserved.sh`: active shell-only preservation check (no active
+  Python, frozen snapshot non-Python entry hashes, frozen JSON readability, and
+  guard/mock/prepare-scratch smoke checks).
+- Former `scripts/import_runtime_evidence.py`,
+  `scripts/verify_runtime_evidence.py`, `scripts/verify_integration.py`, and
+  `tests/test_cache_guards.py` — retired and removed from the public tree under
+  Python retirement; historical findings and frozen evidence remain documented
+  here and in `evidence/`. Full binding/model/integration verification is reduced
+  coverage pending Blood-native replacement.
 
 ## Findings preserved and classified
 
@@ -100,31 +99,34 @@ Evidence generated only by owning commands:
 
 ## Reproduce
 
+The former Python model/snapshot/runtime-binding/integration/unittest commands
+are retired and removed; they are not active commands. Run the shell-only check:
+
 ```sh
-python3 -B verification/scheduler/deadline-queue/prototype/verify_snapshot.py
-python3 -B verification/scheduler/deadline-queue/prototype/checks.py
-python3 -B verification/scheduler/deadline-queue/scripts/verify_runtime_evidence.py
-python3 -B -m unittest discover -s verification/scheduler/deadline-queue/tests -v
-python3 -B verification/scheduler/deadline-queue/scripts/verify_integration.py
+./verification/scheduler/deadline-queue/scripts/check_preserved.sh
 ```
 
-Owner regeneration: `prototype/make_snapshot.py`, `prototype/checks.py`,
-`scripts/import_runtime_evidence.py` (explicit source paths and 6 ordered token
-replacements), and `scripts/verify_integration.py`. Do not hand-edit generated
-evidence, manifest, or pins. Expected clean results: model checks `202/0`,
-runtime binding verifier `333/0`, guard regressions `9/9`, integration PASS.
+Expected: no active Python files; frozen snapshot manifest non-Python entries
+verify; frozen JSON evidence parses; portable guard/mock/prepare-scratch smoke
+checks pass. Historical expected results from the former Python owners remain
+frozen: model checks `202/0`, runtime binding verifier `333/0`, guard regressions
+`9/9`, integration PASS. Frozen generated evidence/manifests/pins include
+retired Python paths and must not be hand-edited or regenerated without a
+Blood-native owner; full regeneration is deferred.
 
 ## Owner next steps (deferred, not run)
 
 1. Review and, if authorized, apply the generalized portable cache guards to
    the runtime runner lane; any runner replacement requires fresh preflight and
-   serialized heavy gated validation (`coordination/scripts/heavy_job.py`),
-   stopping at the first failure. Do not treat this lane's static/inert-mock
-   guard tests as gated runtime evidence.
+   serialized heavy gated validation through the mandated coordinator gate
+   (currently a Python file outside this lane; its Blood-native migration is a
+   blocker), stopping at the first failure. Do not treat this lane's
+   static/inert-mock guard checks as gated runtime evidence.
 2. Scheduler owner reviews/promotes staged clock + reviewed tick-order fix into
    owning `components/scheduler/` only after authorization; preserve run2
    evidence distinction from later guard changes.
-3. Regenerate owning lane manifests/evidence from its owning generators.
+3. Regenerate owning lane manifests/evidence from a Blood-native owning generator
+   when available; retired Python generators are removed.
 
 Non-claims: logical policy model, host shell/inert-mock, and imported warm
 host-process VM/native/standalone evidence only; no compiler/build/QEMU/guest/

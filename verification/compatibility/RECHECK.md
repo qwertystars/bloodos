@@ -1,13 +1,23 @@
 # Compatibility re-verification after regeneration
 
-Date: 2026-12-26. Scope: independent read-only recheck of regenerated
+Date: 2026-12-26. **Python retirement note (2026-12-27):** the former Python
+verifiers/tests (`scripts/verify.py`, `scripts/recheck.py`,
+`tests/test_recheck.py`, `tests/test_service_providers_recheck.py`, and
+`privacy_redaction_check.py`) were removed from the public tree; frozen
+historical logs and hash manifests remain unchanged as historical evidence.
+[`run.sh`](run.sh) and [`run-service-providers.sh`](run-service-providers.sh)
+now perform shell-only pin/JSON/evidence-presence and source-immutability
+checks with documented reduced coverage pending Blood-native replacement.
+
+Scope: independent read-only recheck of regenerated
 [`compatibility/`](../../compatibility/README.md) against the findings in the preserved
 historical [`REPORT.md`](REPORT.md), the current regenerated [`inventory/`](../../inventory/README.md),
-and the pinned `.deb` payloads. The original `REPORT.md`, `evidence/`, `scripts/verify.py`,
-and original harness copy (`scripts/run-historical.sh`) are preserved unchanged; their
-hashes are in [`recheck-evidence/historical-hashes.sha256`](recheck-evidence/historical-hashes.sha256)
-and checked by [`recheck-evidence/historical-preserved.log`](recheck-evidence/historical-preserved.log).
-New logs are under [`recheck-evidence/`](recheck-evidence/). No package code was executed,
+and the pinned `.deb` payloads. The original `REPORT.md`, `evidence/`, and original harness
+copy (`scripts/run-historical.sh`) are preserved with their historical findings/hashes in
+[`recheck-evidence/historical-hashes.sha256`](recheck-evidence/historical-hashes.sha256)
+and frozen check in [`recheck-evidence/historical-preserved.log`](recheck-evidence/historical-preserved.log)
+(that frozen manifest still names retired Python paths). Historical logs are under
+[`recheck-evidence/`](recheck-evidence/). No package code was executed,
 no system files or packages were changed, no commits were made, and no delegation was used.
 
 ## Verdict
@@ -27,18 +37,20 @@ documented static-only residuals:
   the regenerated compatibility data; the current harness passes the isolated suite
   when the copied source tree is stable (see orchestration section).
 
-Current reproduction (offline, private scratch):
+Current shell-only reproduction (offline, private scratch; no Python):
 
 ```sh
 ./verification/compatibility/run.sh
 ```
 
-The runner executes compatibility tests (27 passing), offline lock verification, a
-byte-identical rebuild (52 locked outputs + `build.lock.json`), the read-only
-inventory signature/checksum chain, the schema-aware independent recheck
-([`scripts/recheck.py`](scripts/recheck.py)), the recheck tests
-([`tests/test_recheck.py`](tests/test_recheck.py)), and historical-evidence/source
-preservation checks. Results are in [`recheck-evidence/`](recheck-evidence/):
+Historically the Python runner executed compatibility tests (27 passing), offline
+lock verification, a byte-identical rebuild (52 locked outputs + `build.lock.json`),
+the read-only inventory signature/checksum chain, the schema-aware independent recheck
+(`scripts/recheck.py`), the recheck tests (`tests/test_recheck.py`), and
+historical-evidence/source preservation checks. Those Python owners are retired;
+the current shell runner checks pinned deb hashes/sizes, JSON validity, frozen
+evidence presence, absence of active Python files, and source immutability, and
+records reduced coverage. Historical results are in [`recheck-evidence/`](recheck-evidence/):
 `compat-tests.log`, `compat-fetch.log`, `compat-rebuild.log`, `inventory-chain.log`,
 `recheck-independent.log`, `recheck-tests.log`, `historical-preserved.log`,
 `inputs.log`, `inputs-unchanged.log`, and `orchestration-opt-in-isolated.log`.
@@ -47,7 +59,7 @@ preservation checks. Results are in [`recheck-evidence/`](recheck-evidence/):
 
 | Original finding | Current status | Independent evidence |
 |---|---|---|
-| 1. `DF_1_PIE` omitted | **Closed.** All 356 ELFs match `readelf` metadata/classification/flags: 291 `pie-executable` (290 with interpreter, 1 without: `/usr/sbin/ldconfig`), 56 `shared-object` (1 with interpreter: `libc.so.6`, 42 with SONAME, 14 without), 9 `relocatable`, 0 executable/core/other; PIE flag mismatches 0. Old misleading summary keys absent. | [`recheck-evidence/recheck-independent.log`](recheck-evidence/recheck-independent.log) §ELF; `tests/test_recheck.py` `test_finding1_pie_flags_and_classification` |
+| 1. `DF_1_PIE` omitted | **Closed.** All 356 ELFs match `readelf` metadata/classification/flags: 291 `pie-executable` (290 with interpreter, 1 without: `/usr/sbin/ldconfig`), 56 `shared-object` (1 with interpreter: `libc.so.6`, 42 with SONAME, 14 without), 9 `relocatable`, 0 executable/core/other; PIE flag mismatches 0. Old misleading summary keys absent. | [`recheck-evidence/recheck-independent.log`](recheck-evidence/recheck-independent.log) §ELF; historical `tests/test_recheck.py` `test_finding1_pie_flags_and_classification` (retired) |
 | 2. Defined copy-relocation version loss | **Closed.** All 64,612 dynamic symbols match a readelf-derived multiset including new `version_source`/`copy_relocation`; all 1,633 defined VERNEED symbols have `copy_relocation=true`, `version_source="verneed"`, `version`+`version_file` non-null; e.g. `bash` `stdout@GLIBC_2.2.5`/`libc.so.6` and `BC@NCURSES6_TINFO_5.0.19991023`/`libtinfo.so.6`; `base-files` `locale-check` `stderr`; summary `defined_copy_relocations=1633`, `defined_versioned_by_source={verdef:19627, verneed:1633}`; `exported_versioned=21260`, `exported_unversioned=9364`. | [`recheck-evidence/recheck-independent.log`](recheck-evidence/recheck-independent.log) §ELF; `test_finding2_copy_relocation_schema_and_versions` |
 | 3. udev physical-line overcount | **Closed.** Independent continuation-folding gives 874 logical rules and 955 nonblank/non-comment physical lines across 50 rule files; `rule_keys` match per file; samples `60-evdev.rules` 8/16, `71-seat.rules` 24/32, `70-uaccess.rules` 44/45. `physical_line_count` is nonblank/non-comment lines (comments/blank excluded). | [`recheck-evidence/recheck-independent.log`](recheck-evidence/recheck-independent.log) §services; `test_finding3_udev_logical_and_physical_counts` |
 | 4. Omitted service/config descriptors | **Closed.** 559 service records now include all 14 `systemd-unit-link` alias/mask symlinks, 2 `dbus-main-config`, 4 `polkit-rules` + 1 `polkit-rules-link`, 3 `gsettings-override`, 1 `config-fragment-link`; independent raw XML/regex/symlink checks match all fields (D-Bus policies/includes/limits/listen/auth, polkit action/subject fields, override values, resolved target/mask). | [`recheck-evidence/recheck-independent.log`](recheck-evidence/recheck-independent.log) §services; `test_finding4_service_descriptor_coverage` |
@@ -137,17 +149,18 @@ assertions**, not a compatibility data failure:
 
 Corrections made only under `verification/compatibility/`:
 
-- Preserved `REPORT.md`, `evidence/`, and `scripts/verify.py`; archived the original
-  harness as `scripts/run-historical.sh` and added current schema-aware
-  `scripts/recheck.py` plus `tests/test_recheck.py`.
+- Historically preserved `REPORT.md`, `evidence/`, and `scripts/verify.py`;
+  archived the original harness as `scripts/run-historical.sh` and added then-current
+  schema-aware `scripts/recheck.py` plus `tests/test_recheck.py` (the Python verifier/
+  recheck/tests were later removed under Python retirement; `run-historical.sh` now
+  provides shell-only reduced checks).
 - Updated `run.sh` to run the recheck, write only to `recheck-evidence/`, avoid
   requiring `.git` (use `BLOODOS_SOURCE_REV` or explicit "isolated copy" label),
   snapshot/hash `compatibility/`, `inventory/`, and non-log
   `verification/compatibility/` sources before/after, and verify historical hashes.
-- Independent isolated orchestration run (stable inputs,
-  2026-12-26T09:24:27Z) with `coordination/scripts/orchestrate.py run --suite
-  verification-compatibility --scratch-root <private> --out <private>/run2.json --log
-  <private>/run2.log`: **pass**, step `compatibility-verification-run` exit 0,
+- Historical independent isolated orchestration run (stable inputs,
+  2026-12-26T09:24:27Z; former Python orchestration harness command, now retired
+  and not an active command) recorded **pass**, step `compatibility-verification-run` exit 0,
   duration 30,033 ms, `source_integrity.unchanged=true` (paths
   `verification/compatibility`, `compatibility`, `inventory`, sha256
   `3c879c16…c817`), scratch removed. Evidence:
@@ -164,15 +177,18 @@ Corrections made only under `verification/compatibility/`:
   `inventory` (already declared in `coordination/orchestration.json` for suite
   `verification-compatibility`). No `.git`, `coordination/`, or other lane is needed;
   the isolated copy works with historical evidence and new recheck logs present.
-- **Required tools (already declared):** `tool:bash`, `tool:python3` (stdlib 3.14.4),
-  `tool:dpkg-deb`, `tool:readelf`, `tool:nm`, `tool:gpgv`.
+- **Required tools after Python retirement:** `tool:bash`, `tool:jq`,
+  `tool:sha256sum`/coreutils/findutils, `tool:dpkg-deb`, `tool:readelf`, `tool:nm`,
+  `tool:gpgv`. The historical orchestration suite declaration may still list
+  `tool:python3` outside this lane until coordination is updated.
 - **POSIX/coreutils/findutils utilities used by `run.sh`** (present on host; consider
   explicit declarations if orchestrator enforces strict prerequisites):
   `mktemp`, `mkdir`, `chmod`, `rm`, `find`, `sort`, `xargs`, `sha256sum`, `diff`,
   `tail`, `head`, `cat`, `wc`. `git` is optional and no longer invoked when absent.
-- **Optional host corroboration:** `dpkg-query` for read-only host package-owner
-  checks in `recheck.py`; absence is logged and does not fail the suite. No network,
-  package installation, or system writes are required.
+- **Historical optional host corroboration:** `dpkg-query` was used for read-only
+  host package-owner checks in retired `recheck.py`; it is not invoked by the
+  current shell runner. No network, package installation, or system writes are
+  required.
 - **Timeout:** existing 150 s suite timeout is ample (~30 s observed isolated run).
 - **Write boundary:** runner writes only inside its private scratch and inside the
   copied `verification/compatibility/recheck-evidence/` directory; original source
@@ -181,13 +197,15 @@ Corrections made only under `verification/compatibility/`:
 ## Evidence index
 
 - Historical preserved: [`REPORT.md`](REPORT.md), [`evidence/`](evidence/),
-  [`scripts/verify.py`](scripts/verify.py), [`scripts/run-historical.sh`](scripts/run-historical.sh),
-  hashes in [`recheck-evidence/historical-hashes.sha256`](recheck-evidence/historical-hashes.sha256)
-  and check in [`recheck-evidence/historical-preserved.log`](recheck-evidence/historical-preserved.log).
-- Current independent recheck: [`scripts/recheck.py`](scripts/recheck.py),
-  [`recheck-evidence/recheck-independent.log`](recheck-evidence/recheck-independent.log),
-  [`tests/test_recheck.py`](tests/test_recheck.py),
-  [`recheck-evidence/recheck-tests.log`](recheck-evidence/recheck-tests.log).
+  [`scripts/run-historical.sh`](scripts/run-historical.sh),
+  frozen hashes in [`recheck-evidence/historical-hashes.sha256`](recheck-evidence/historical-hashes.sha256)
+  and frozen check in [`recheck-evidence/historical-preserved.log`](recheck-evidence/historical-preserved.log).
+  The retired Python verifier `scripts/verify.py` was removed from the public tree;
+  its frozen hash remains in the historical manifest.
+- Historical independent recheck logs: [`recheck-evidence/recheck-independent.log`](recheck-evidence/recheck-independent.log),
+  [`recheck-evidence/recheck-tests.log`](recheck-evidence/recheck-tests.log);
+  former owners `scripts/recheck.py` and `tests/test_recheck.py` were removed under
+  Python retirement.
 - Compatibility suite/rebuild/inventory chain:
   [`recheck-evidence/compat-tests.log`](recheck-evidence/compat-tests.log),
   [`recheck-evidence/compat-fetch.log`](recheck-evidence/compat-fetch.log),

@@ -12,23 +12,30 @@ lightweight regressions, plus sanitized runtime run1/run2 evidence binding.
 
 ## Status and evidence boundary
 
-- **Lightweight host static/Python-model verification: PASS** (`evidence/results.json`,
-  `evidence/lightweight.txt`; snapshot check in `prototype/verify_snapshot.py`):
-  `202 checks / 0 failures`.
-- **Permanent portable-guard/inert-mock regressions: PASS 9 tests**
-  (`tests/test_cache_guards.py`, `evidence/integration.json`,
+- **Historical lightweight host static/Python-model verification: PASS**
+  (`evidence/results.json`, `evidence/lightweight.txt`; former snapshot check in
+  retired `prototype/verify_snapshot.py`): `202 checks / 0 failures`. Frozen
+  evidence preserved; Python model/verifier tools were removed from the public
+  tree under the Python-retirement requirement.
+- **Historical portable-guard/inert-mock regressions: PASS 9 tests**
+  (former retired `tests/test_cache_guards.py`, `evidence/integration.json`,
   `evidence/integration.txt`), including 15 fail-closed mutated identity controls.
-- **Sanitized warm runtime evidence bound**: run2 host-process warm gated run
-  imported from the separate runtime lane into `evidence/runtime-run2/` with
-  exact tested source/runner binding in `evidence/runtime-binding.json`; earliest
-  run1 failure preserved in `evidence/runtime-run1/`. The hardened binding
-  verifier recomputes the tested stage manifest from `stage_files`, pins exact
-  stage/package/run/runner file sets, checks all seven integrated guard hashes,
-  checks exact run1/run2 semantic logs and standalone identity, and pins the
+  Active shell-only preservation/guard smoke checks are in
+  [`scripts/check_preserved.sh`](scripts/check_preserved.sh).
+- **Sanitized warm runtime evidence bound (frozen historical evidence)**: run2
+  host-process warm gated run imported from the separate runtime lane into
+  `evidence/runtime-run2/` with exact tested source/runner binding in
+  `evidence/runtime-binding.json`; earliest run1 failure preserved in
+  `evidence/runtime-run1/`. The retired hardened Python binding verifier
+  historically recomputed the tested stage manifest from `stage_files`, pinned exact
+  stage/package/run/runner file sets, checked all seven integrated guard hashes,
+  checked exact run1/run2 semantic logs and standalone identity, and pinned the
   binding classification/distinction fields: **`333 checks / 0 failures`**.
-  All **95** mutated identity controls fail closed (the prior verifier caught
-  35 core controls and missed 60 binding gaps). This package performed no
-  compiler, VM, native, or heavy-scope run itself.
+  All **95** mutated identity controls failed closed historically. Frozen
+  `snapshot/MANIFEST.sha256`, `pins.json`, and `evidence/runtime-binding.json`
+  still include hashes of retired Python paths; current shell checks verify the
+  remaining non-Python snapshot entries and guard behavior with reduced coverage.
+  This package performed no compiler, VM, native, or heavy-scope run itself.
 - **No Blood compiler, type checker, lint, VM, native build, standalone build,
   QEMU/guest, heavy scope, or release result was produced by this integration
   pass.** The three native Blood regressions added by `team-clock-fix` remain
@@ -45,8 +52,8 @@ lightweight regressions, plus sanitized runtime run1/run2 evidence binding.
 
 `inputs/frozen/` and `inputs/fixed/` are verbatim snapshots of the two staged
 handoff source sets (`clock.blood`, `scheduler.blood`, `clock_tests.blood`).
-Original hashes are pinned in `snapshot/MANIFEST.sha256`, `pins.json`, and
-`prototype/verify_snapshot.py`:
+Original hashes are pinned in frozen `snapshot/MANIFEST.sha256` and `pins.json`
+(and were historically checked by retired `prototype/verify_snapshot.py`):
 
 | Input | SHA-256 |
 |---|---|
@@ -56,17 +63,16 @@ Original hashes are pinned in `snapshot/MANIFEST.sha256`, `pins.json`, and
 | `frozen/clock_tests.blood` | `0fc380ad…9151d` (7 native tests) |
 | `fixed/clock_tests.blood` | `567c5de8…92e8` (appends 3 native regressions) |
 
-`prototype/verify_snapshot.py` verifies exact manifest coverage, original input
-hashes, pins consistency, unchanged tracked `components/scheduler/` baseline
-hashes, absence of generated artifacts, and privacy (no owner home path,
-username, ignored scratch root, external scratch marker, or private key).
-`snapshot/MANIFEST.sha256` and `pins.json` are generated only by
-`prototype/make_snapshot.py`; `evidence/results.json` and
-`evidence/lightweight.txt` only by `prototype/checks.py`;
-`evidence/runtime-run*/`, `evidence/runtime-runner/`, and
-`evidence/runtime-binding.json` only by `scripts/import_runtime_evidence.py`;
-`evidence/integration.*` only by `scripts/verify_integration.py`. None is
-hand-edited.
+Historically `prototype/verify_snapshot.py` verified exact manifest coverage,
+original input hashes, pins consistency, unchanged tracked `components/scheduler/`
+baseline hashes, absence of generated artifacts, and privacy. Those Python tools
+were removed under Python retirement; frozen `snapshot/MANIFEST.sha256`,
+`pins.json`, and evidence files remain unedited, including historical hashes of
+retired `.py` paths. [`scripts/check_preserved.sh`](scripts/check_preserved.sh)
+now shell-checks the remaining non-Python snapshot entries, frozen JSON
+readability, absence of active Python files, and portable guard smoke behavior.
+Full exact frozen-manifest verification/regeneration requires a Blood-native
+replacement (reduced coverage). Do not hand-edit frozen generated artifacts.
 
 ## Review findings against actual scheduler and FIFO invariants
 
@@ -193,69 +199,57 @@ writes a fallback path.
   private-state host Python model-only; compiled run2 covers only reachable
   deadline-queue capacity exhaustion, mixed deadlines, and atomic tick retry.
 
-## Prototype and checks
+## Prototype, checks, and Python retirement
 
-- `prototype/reference_model.py`: clean-room independent reference model written
-  from the public contract/FIFO invariant. Mutating methods commit only after
-  success, making contract atomicity intrinsic.
-- `prototype/source_model.py`: source-derived direct transliteration of the
-  frozen and fixed staged Blood sources (`tick_mode="frozen"|"fixed"`).
-- `prototype/checks.py`: source/patch/token/native-test static checks, FIFO
-  transition audit, snapshot/privacy verification, minimal false
-  `CounterOverflow` reproduction, mixed true exhaustion, exact boundary,
-  generic-due + attached-future, queue-capacity atomic retry, mixed tick
-  failure retry, tick order-delta samples, and deterministic random fixed/source
-  vs independent reference differential (50 seeds × 160 steps). It writes
-  `evidence/results.json` and `evidence/lightweight.txt`.
-- `prototype/make_snapshot.py`, `prototype/verify_snapshot.py`: snapshot/pins
-  generation and tamper/original-hash/privacy/clean-tree verification, covering
-  inputs, prototype, scripts, tests, sanitized runtime evidence, and the
-  binding ledger.
-- `scripts/cache_guard.sh`, `scripts/prepare_scratch.sh`,
-  `scripts/mock_blood.sh`: portable guards/preparation/inert compiler mock.
-- `scripts/import_runtime_evidence.py`: owner that imports sanitized evidence
-  with explicit source paths/token replacements and writes the binding ledger.
-- `scripts/verify_runtime_evidence.py`: permanent verifier for tested source
-  (stage manifest recomputed from `stage_files`), exact stage/package/run/runner
-  file sets, all seven integrated guard hashes, exact run1/run2 semantic logs
-  and standalone identity, binding classification/distinction fields, earliest
-  failures, later guards, and model-only exhaustion distinctions.
-- `tests/test_cache_guards.py`: permanent regressions (9 tests, including
-  inert-mock `0775` reproduction, `0755` compiler acceptance vs `0700` scratch
-  policy, `umask 002`/`000` trees, symlink/missing/wrong-owner/forbidden-prefix
-  controls, fallback variants, run2 binding audit,
-  `test_mutated_identity_controls_fail_closed` with 15 mutated binding controls,
-  and privacy/syntax/snapshot checks).
+The former Python model/prototype/verifier/import/unittest owners were removed
+from the public tree under the Python-retirement requirement; historical frozen
+evidence remains under `evidence/` and frozen snapshot manifests remain intact:
+- Retired removed owners: `prototype/reference_model.py`,
+  `prototype/source_model.py`, `prototype/checks.py`,
+  `prototype/make_snapshot.py`, `prototype/verify_snapshot.py`,
+  `scripts/import_runtime_evidence.py`,
+  `scripts/verify_runtime_evidence.py`, `scripts/verify_integration.py`, and
+  `tests/test_cache_guards.py`.
+- Active portable shell owners retained: `scripts/cache_guard.sh`,
+  `scripts/prepare_scratch.sh`, `scripts/mock_blood.sh`, and
+  [`scripts/check_preserved.sh`](scripts/check_preserved.sh).
+- Historical evidence preserved: `evidence/results.json`,
+  `evidence/lightweight.txt`, `evidence/integration.json`,
+  `evidence/integration.txt`, `evidence/runtime-binding.json`,
+  `evidence/runtime-run1/`, `evidence/runtime-run2/`,
+  `evidence/runtime-runner/`, `snapshot/MANIFEST.sha256`, and `pins.json`.
+  Frozen manifests still reference retired Python paths; exact full-manifest,
+  model/differential, binding, integration, and unittest reproduction is reduced
+  coverage until Blood-native replacements exist.
 
 ## Reproduce from checkout root
 
+The former Python model/snapshot/runtime-binding/integration/unittest commands
+are retired and removed; they are not active commands. Run the shell-only
+preservation and guard smoke check:
+
 ```sh
-python3 -B verification/scheduler/deadline-queue/prototype/verify_snapshot.py
-python3 -B verification/scheduler/deadline-queue/prototype/checks.py
-python3 -B verification/scheduler/deadline-queue/scripts/verify_runtime_evidence.py
-python3 -B -m unittest discover -s verification/scheduler/deadline-queue/tests -v
-python3 -B verification/scheduler/deadline-queue/scripts/verify_integration.py
+./verification/scheduler/deadline-queue/scripts/check_preserved.sh
 ```
 
-Expected: snapshot verifies all pinned files; model checks report PASS `202
-checks / 0 failures`; runtime binding verifier PASS `333 checks / 0 failures`;
-guard regressions PASS 9 tests (including the 15 mutated identity controls);
-integration evidence PASS. All commands are deterministic and offline;
-rerunning `checks.py` or `verify_integration.py` regenerates only their owned
-evidence files. `make_snapshot.py` regenerates manifest/pins;
-`import_runtime_evidence.py` regenerates sanitized evidence and binding from
-explicit source paths provided by the integration lane.
+Expected: no active Python files; frozen snapshot manifest non-Python entries
+verify; frozen JSON evidence parses; portable compiler-cache/private-dir/fallback
+guard and inert-mock/prepare-scratch smoke checks pass. This does not rerun the
+retired Python models/binding/integration suites (documented reduced coverage) and
+does not overwrite frozen evidence.
 
 ## Deferred work (not performed here)
 
 Tracked `components/scheduler/` was not altered; promoting the staged clock and
 reviewed tick-order fix, regenerating the lane manifest/evidence at its owner,
 and compiling/running the native Blood tests remains deferred to the scheduler
-owner in an authorized serialized heavy slot through
-`coordination/scripts/heavy_job.py` preflight/run. The first gated failure must
-stop promotion. Any later portable guard change would require its own authorized
-gated validation before replacing the tested runtime runner; no gate was
-weakened or bypassed here.
+owner in an authorized serialized heavy slot through the mandated coordinator
+gate. The historical coordinator gate is a Python file outside this lane
+(`coordination/scripts/heavy_job.py`) and is not an active command in this lane's
+docs; Blood-native gate migration is a documented blocker. The first gated
+failure must stop promotion. Any later portable guard change would require its
+own authorized gated validation before replacing the tested runtime runner; no
+gate was weakened or bypassed here.
 
 Residual invariant limitation (unchanged from review): invalid hand-injected
 duplicate deadline attachment is outside the public API and not checked by

@@ -1,5 +1,12 @@
 # Independent verification of `compatibility/`
 
+> **Python retirement note (2026-12-27):** the former Python verifier
+> (`scripts/verify.py`), recheck scripts, tests, and Python tooling were removed
+> from the public tree under the Python-retirement requirement. Frozen historical
+> evidence logs remain unchanged below; [`run.sh`](run.sh) now performs shell-only
+> pin/JSON/preservation checks with explicitly reduced coverage pending
+> Blood-native replacement.
+
 Scope: read-only verification of [`compatibility/`](../../compatibility/README.md) against the regenerated [`inventory/`](../../inventory/README.md) and the actual pinned `.deb` payloads. The only repository writes are under `verification/compatibility/`; all extraction and rebuilds ran in a private scratch directory under `~/.cache/tmp/opencode/` that was removed on exit. No package code was executed, no host packages or system files were changed, no commits were made, and no delegation was used.
 
 ## Verification outcome
@@ -21,7 +28,7 @@ I found several concrete defects and coverage omissions, most importantly:
 ./verification/compatibility/run.sh
 ```
 
-`run.sh` runs the lane tests, offline deb/lock verification, a deterministic rebuild into private scratch, the inventory signature/checksum chain (read-only), and [`scripts/verify.py`](scripts/verify.py); it then proves `compatibility/` hashes were unchanged. The independent script uses only host `dpkg-deb` 1.23.7 (static extraction/control reading), `readelf`/`nm` 2.46, and Python 3.14.4 stdlib; it never invokes any extracted binary or maintainer script. Tool and input identities are in [`evidence/inputs.log`](evidence/inputs.log).
+Historically `run.sh` ran the lane tests, offline deb/lock verification, a deterministic rebuild into private scratch, the inventory signature/checksum chain (read-only), and `scripts/verify.py`; it then proved `compatibility/` hashes were unchanged. The former independent Python script never invoked any extracted binary or maintainer script; tool and input identities are preserved in [`evidence/inputs.log`](evidence/inputs.log). After Python retirement, `run.sh` performs shell-only pinned-deb/JSON/evidence-presence and source-immutability checks; full extraction/rebuild/independent static verification is deferred to a Blood-native replacement (reduced coverage).
 
 ## Independently confirmed
 
@@ -92,6 +99,6 @@ The 9 criteria / 79 references are structurally valid and unexecuted; all refere
 
 ## Files
 
-- [`run.sh`](run.sh) — reproducible wrapper (private scratch, evidence logs).
-- [`scripts/verify.py`](scripts/verify.py) — independent static checks.
-- [`evidence/`](evidence/) — tool/input identities and logs: `compat-tests.log`, `compat-fetch.log`, `compat-rebuild.log`, `inventory-chain.log`, `independent-verify.log`, `inputs.log`, `inputs-unchanged.log`.
+- [`run.sh`](run.sh) — shell-only pin/evidence/preservation wrapper with reduced coverage (private scratch; does not overwrite frozen evidence logs).
+- Former `scripts/verify.py` and Python lane/recheck tooling — retired and removed from the public tree; their historical results are preserved in the frozen logs below.
+- [`evidence/`](evidence/) — tool/input identities and frozen historical logs: `compat-tests.log`, `compat-fetch.log`, `compat-rebuild.log`, `inventory-chain.log`, `independent-verify.log`, `inputs.log`, `inputs-unchanged.log`.

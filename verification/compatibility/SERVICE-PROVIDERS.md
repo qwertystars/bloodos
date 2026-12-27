@@ -1,6 +1,13 @@
 # Independent verification of `compatibility/service-providers/`
 
-Date: 2026-12-26. Scope: read-only verification of
+Date: 2026-12-26. **Python retirement note (2026-12-27):** the former Python
+provider verifier, recheck tests, and privacy checker were removed from the public
+tree; frozen historical evidence logs remain unchanged below.
+[`run-service-providers.sh`](run-service-providers.sh) now performs shell-only
+provider deb/JSON/evidence-presence and source-immutability checks with documented
+reduced coverage pending Blood-native replacement.
+
+Scope: read-only verification of
 [`compatibility/service-providers/`](../../compatibility/service-providers/README.md)
 against the preserved baseline [`compatibility/`](../../compatibility/README.md) and
 regenerated [`inventory/`](../../inventory/README.md) records. All new writes are under
@@ -45,13 +52,17 @@ reproduces:
 ./verification/compatibility/run-service-providers.sh
 ```
 
-- Independent static verifier: [`scripts/verify_service_providers.py`](scripts/verify_service_providers.py),
-  uses host `dpkg-deb` static extraction/control reading, `readelf`, and Python stdlib
-  only, never executing package code. Log:
+- Historical independent static verifier (`scripts/verify_service_providers.py`,
+  retired and removed from the public tree) used host `dpkg-deb` static
+  extraction/control reading, `readelf`, and Python stdlib only, never executing
+  package code. Frozen log:
   [`service-providers-evidence/independent-verify.log`](service-providers-evidence/independent-verify.log).
-- Recheck tests: [`tests/test_service_providers_recheck.py`](tests/test_service_providers_recheck.py)
-  (5 new tests; together with prior `test_recheck.py`, 14/14 pass in
+- Historical recheck tests (`tests/test_service_providers_recheck.py`, retired and
+  removed; 5 new tests; together with prior retired `test_recheck.py`, 14/14 passed in
   [`service-providers-evidence/recheck-tests.log`](service-providers-evidence/recheck-tests.log)).
+  Current `run-service-providers.sh` performs shell-only provider pin/evidence checks
+  with reduced coverage; provider payload/static/rebuild re-verification awaits a
+  Blood-native replacement.
 - Lane tests: [`service-providers-evidence/provider-tests.log`](service-providers-evidence/provider-tests.log)
   (11/11 pass); offline fetch verification: [`service-providers-evidence/fetch.log`](service-providers-evidence/fetch.log);
   deterministic rebuild: [`service-providers-evidence/rebuild.log`](service-providers-evidence/rebuild.log);

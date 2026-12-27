@@ -101,19 +101,15 @@ chmod 700 "$SCR" "$SCR/tmp"
 [ "$(CDPATH= cd -- "$SCR" && pwd -P)" = "$SCR" ] || { echo "verification/elf: scratch symlink escape" >&2; exit 2; }
 export TMPDIR="$SCR/tmp" TMP="$SCR/tmp" TEMP="$SCR/tmp"
 
-export PYTHONDONTWRITEBYTECODE=1
-
 # Record tool/input identities and snapshot inputs before any test run.
 (
     cd "$ROOT"
-    echo "# git HEAD $(git rev-parse HEAD)"
-    python3 --version
+    echo "# git HEAD $(git rev-parse HEAD 2>/dev/null || echo unavailable)"
     "$BLOOD_BIN" --version
     sha256sum "$BLOOD_BIN"
     find components/elf -type f -print0 | sort -z | xargs -0 sha256sum
     sha256sum compatibility/debs.lock.json compatibility/dist/elf.jsonl.gz compatibility/primary/debs/*.deb
-    sha256sum verification/elf/run.sh verification/elf/tools/*.py verification/elf/tests/*.py \
-              verification/elf/tests/*.blood 2>/dev/null || true
+    sha256sum verification/elf/run.sh verification/elf/tests/*.blood
 ) > "$EVID/inputs-sha256.log"
 (
     cd "$ROOT"
@@ -143,31 +139,27 @@ fail=0
 note() { echo "$*" | tee -a "$EVID/summary.txt"; }
 
 : > "$EVID/summary.txt"
-note "verification/elf independent reproduction"
+note "verification/elf independent reproduction (Blood-native suites; reduced coverage after Python retirement)"
 note "scratch=$SCR (removed on exit)"
-note "blood=$BLOOD_BIN python=$(python3 --version 2>&1)"
+note "blood=$BLOOD_BIN"
 
-# 0. Independent oracle/generator/fixture-source check (static, in-memory only).
-if python3 -B "$HERE/tools/elf_oracle.py" --check > "$EVID/oracle-check.log" 2>&1; then
-    note "PASS independent oracle + fixture source + generated suite check"
+# 0. Pinned committed conformance Blood sources (former Python oracle/generator
+# and Python tooling tests retired under the Python-retirement requirement).
+if printf '%s  %s\n' \
+        'ae25e818ef1d91a2662e20be975cb6c1bf0ba3907128c300b0c720d002805d47' 'verification/elf/tests/adversarial_tests.blood' \
+        '99ab899adc152b2060c4f7f5758f603f1353d24e7665c456603f1affae8580f0' 'verification/elf/tests/generated_conformance_tests.blood' \
+        | (cd "$ROOT" && sha256sum -c -) > "$SCR/conformance-pins.log" 2>&1; then
+    note "PASS frozen independent conformance Blood source hashes"
 else
     fail=1
-    note "FAIL independent oracle check (see oracle-check.log)"
+    note "FAIL independent conformance Blood source hash mismatch (see scratch log)"
+    cat "$SCR/conformance-pins.log"
 fi
-if python3 -B "$HERE/tools/elf_oracle.py" --scan > "$EVID/oracle-scan.json" 2>&1; then
-    note "PASS independent pinned-ELF scan (see oracle-scan.json)"
-else
+if find "$HERE" -type f -name '*.py' -print -quit | grep -q .; then
     fail=1
-    note "FAIL independent pinned-ELF scan"
+    note "FAIL active Python file remains under verification/elf/"
 fi
-
-# 1. Independent Python tooling tests.
-if (cd "$ROOT" && python3 -B -m unittest discover -s verification/elf/tests -v) > "$EVID/python-tests.log" 2>&1; then
-    note "PASS independent Python oracle/tooling tests"
-else
-    fail=1
-    note "FAIL independent Python tests (see python-tests.log)"
-fi
+note "REDUCED COVERAGE: independent Python oracle/generator/fixture-source check, pinned-ELF scan and Python tooling tests retired; Blood suites remain active"
 
 # 2. Baseline: component's own test.sh in a private scratch copy.
 mkdir -p "$SCR/baseline/components"
@@ -230,11 +222,14 @@ else
     fail=1
     note "FAIL input hash changed during verification"
 fi
-if python3 -B "$HERE/tools/elf_oracle.py" --check > "$EVID/oracle-check-after.log" 2>&1; then
-    note "PASS generated conformance suite still current after run"
+if printf '%s  %s\n' \
+        'ae25e818ef1d91a2662e20be975cb6c1bf0ba3907128c300b0c720d002805d47' 'verification/elf/tests/adversarial_tests.blood' \
+        '99ab899adc152b2060c4f7f5758f603f1353d24e7665c456603f1affae8580f0' 'verification/elf/tests/generated_conformance_tests.blood' \
+        | (cd "$ROOT" && sha256sum -c -) > "$SCR/conformance-pins-after.log" 2>&1; then
+    note "PASS committed independent conformance Blood sources unchanged during run"
 else
     fail=1
-    note "FAIL generated conformance suite drifted during run"
+    note "FAIL committed conformance Blood sources changed during run"
 fi
 
 if [ "$fail" -eq 0 ]; then

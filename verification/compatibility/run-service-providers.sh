@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Independent verification runner for compatibility/service-providers/.
-# Writes only under verification/compatibility/service-providers-evidence/; uses
-# private scratch under repo-local .bloodos/tmp (removed on exit); never executes
-# package code or touches Git.
+# Shell-only pin/evidence check for compatibility/service-providers/ after
+# Python retirement. Historical Python verifier/tests/rebuild logs under
+# service-providers-evidence/ are frozen evidence and are not overwritten.
+# Full provider payload extraction/static recheck coverage is reduced until
+# Blood-native replacements exist.
+# - read-only over compatibility/ and inventory/
+# - private scratch under repo-local .bloodos/tmp (removed on exit)
+# - never executes package code, never edits host system, never commits
 set -euo pipefail
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
@@ -43,30 +47,6 @@ bloodos_resolve_workspace() {
     fi
     printf '%s\n' "$cand"
 }
-bloodos_norm_path() {
-    local val="$1" root="$2" path rp
-    [ -n "$val" ] || return 1
-    case "$val" in
-        /*) path="$val" ;;
-        *) case "/$val/" in *"/../"*|*"/./"*) return 1;; esac; path="$root/$val" ;;
-    esac
-    case "/$path/" in *"/../"*|*"/./"*) return 1;; esac
-    rp="$(realpath -m -- "$path")" || return 1
-    [ "$rp" = "$path" ] || return 1
-    case "$rp" in
-        "$root/.bloodos"|"$root/.bloodos/"|"$root/.bloodos/private"|"$root/.bloodos/private/"*) return 1;;
-        "$root/.bloodos/"*) printf '%s\n' "$rp"; return 0;;
-        *) return 1;;
-    esac
-}
-bloodos_resolve_override() {
-    local name="$1" val="$2" root="$3" out
-    if ! out="$(bloodos_norm_path "$val" "$root")"; then
-        echo "$BLOODOS_LABEL: invalid $name (must be inside checkout .bloodos tree, not private/symlink/traversal/external): $val" >&2
-        exit 2
-    fi
-    printf '%s\n' "$out"
-}
 
 HERE="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 _bloodos_default="$(CDPATH= cd -- "$HERE/../.." && pwd -P)"
@@ -80,8 +60,6 @@ mkdir -p -m 0700 "$TMP_BASE" "$CACHE_BASE"
 [ "$(CDPATH= cd -- "$TMP_BASE" && pwd -P)" = "$TMP_BASE" ] || { echo "verification/compatibility service-providers: tmp path escaped checkout" >&2; exit 2; }
 [ "$(CDPATH= cd -- "$CACHE_BASE" && pwd -P)" = "$CACHE_BASE" ] || { echo "verification/compatibility service-providers: cache path escaped checkout" >&2; exit 2; }
 export TMPDIR="$TMP_BASE" TMP="$TMP_BASE" TEMP="$TMP_BASE"
-EVID="$HERE/service-providers-evidence"
-mkdir -p "$EVID"
 
 SCR="$(mktemp -d "$TMP_BASE/verif-sp.XXXXXX")"
 cleanup() { rm -rf "$SCR"; }
@@ -92,86 +70,76 @@ chmod 700 "$SCR" "$SCR/tmp"
 export TMPDIR="$SCR/tmp" TMP="$SCR/tmp" TEMP="$SCR/tmp"
 cd "$ROOT"
 
-REV="unavailable (isolated copy or no git use; use inputs.log hashes)"
-if [ -n "${BLOODOS_SOURCE_REV:-}" ]; then
-    REV="$BLOODOS_SOURCE_REV"
-fi
-{
-    echo "# source revision: $REV"
-    python3 --version
-    dpkg-deb --version | head -1
-    readelf --version | head -1
-    sha256sum compatibility/service-providers/dist/build.lock.json \
-              compatibility/service-providers/debs.lock.json \
-              compatibility/service-providers/selection.json \
-              compatibility/service-providers/targets.json \
-              compatibility/dist/build.lock.json compatibility/debs.lock.json \
-              inventory/sources.lock.json inventory/dist/inventory.jsonl.gz \
-              verification/compatibility/service-providers-evidence/prior-verification-hashes.sha256
-} > "$EVID/inputs.log"
+fail=0
+note() { echo "$*"; }
+mark_fail() { echo "FAIL: $*"; fail=1; }
 
 snapshot_sources() {
     find compatibility inventory -type f -print0 | sort -z | xargs -0 sha256sum
-    find verification/compatibility -path 'verification/compatibility/service-providers-evidence' -prune \
-        -o -type f -print | sort | xargs sha256sum
 }
 snapshot_sources > "$SCR/sources.before"
 
-fail=0
-run_step() {
-    local name="$1"; shift
-    echo "== $name =="
-    local rc=0
-    "$@" > "$EVID/$name.log" 2>&1 || rc=$?
-    if [ "$rc" -eq 0 ]; then
-        tail -n 5 "$EVID/$name.log" || true
-    else
-        echo "FAIL $name"; cat "$EVID/$name.log"; fail=1
+for tool in bash jq sha256sum find xargs sort diff dpkg-deb readelf; do
+    command -v "$tool" >/dev/null 2>&1 || mark_fail "missing required shell tool $tool"
+done
+
+note "== shell-only provider input pin check =="
+SP="compatibility/service-providers"
+for f in \
+    "$SP/selection.json" "$SP/debs.lock.json" "$SP/targets.json" \
+    "$SP/dist/build.lock.json" "$SP/dist/summary.json" "$SP/dist/coverage.json" \
+    "$SP/dist/resolutions.json"; do
+    [ -f "$f" ] || { mark_fail "missing $f"; continue; }
+    jq empty "$f" >/dev/null 2>&1 || mark_fail "invalid JSON: $f"
+done
+
+deb_count=0
+while IFS=$'\t' read -r rel expected_sha expected_size; do
+    [ -n "$rel" ] || continue
+    p="$SP/$rel"
+    if [ ! -f "$p" ] || [ -L "$p" ]; then
+        mark_fail "missing/symlink pinned provider deb: $p"; continue
     fi
-}
+    actual_sha="$(sha256sum "$p" | awk '{print $1}')"
+    actual_size="$(stat -c '%s' -- "$p")"
+    if [ "$actual_sha" != "$expected_sha" ] || [ "$actual_size" != "$expected_size" ]; then
+        mark_fail "provider deb pin mismatch: $p"
+    fi
+    deb_count=$((deb_count + 1))
+done < <(jq -r '.packages[] | [.deb_path, .inventory_sha256, (.inventory_size_bytes|tostring)] | @tsv' "$SP/debs.lock.json")
+declared_count="$(jq -r '.package_count' "$SP/debs.lock.json")"
+[ "$deb_count" -eq "$declared_count" ] || mark_fail "verified $deb_count provider debs, lock declares $declared_count"
+[ "$deb_count" -gt 0 ] || mark_fail "no pinned provider debs verified"
+note "PASS provider deb/lock hashes + sizes ($deb_count packages)"
 
-mkdir -p "$SCR/provider-tmp"
-BLOODOS_PROVIDERS_TMP="$SCR/provider-tmp" PYTHONDONTWRITEBYTECODE=1 \
-    run_step provider-tests python3 -B -m unittest discover -s compatibility/service-providers/tests -v
-
-run_step fetch python3 -B compatibility/service-providers/scripts/fetch_providers.py
-
-echo "== deterministic provider rebuild into private scratch =="
-if python3 -B compatibility/service-providers/scripts/build_providers.py --out-dir "$SCR/dist" > "$SCR/build.out" 2>&1 && \
-   diff -rq compatibility/service-providers/dist "$SCR/dist" > "$EVID/rebuild.log" 2>&1; then
-    echo "byte-identical provider rebuild: $(find "$SCR/dist" -type f | wc -l) files" | tee -a "$EVID/rebuild.log"
-    cat "$SCR/build.out" >> "$EVID/rebuild.log"
-    tail -n 2 "$EVID/rebuild.log"
-else
-    echo "FAIL provider rebuild"
-    cat "$SCR/build.out" "$EVID/rebuild.log" 2>/dev/null || true
-    fail=1
+note "== frozen historical evidence presence =="
+EVID="$HERE/service-providers-evidence"
+for f in \
+    "$HERE/REPORT.md" "$HERE/RECHECK.md" "$HERE/SERVICE-PROVIDERS.md" \
+    "$HERE/privacy-redaction-transitions.json" \
+    "$EVID/fetch.log" "$EVID/independent-verify.log" "$EVID/inputs.log" \
+    "$EVID/inputs-unchanged.log" "$EVID/provider-tests.log" \
+    "$EVID/rebuild.log" "$EVID/recheck-tests.log" \
+    "$EVID/prior-evidence-preserved.log" "$EVID/prior-verification-hashes.sha256"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || mark_fail "missing frozen evidence: $f"
+done
+if find "$HERE" -type f -name '*.py' -print -quit | grep -q .; then
+    mark_fail "active Python file remains under verification/compatibility/"
 fi
+note "PASS frozen evidence present and no active verification/compatibility Python files"
 
-run_step independent-verify python3 -B verification/compatibility/scripts/verify_service_providers.py
-run_step recheck-tests python3 -B -m unittest discover -s verification/compatibility/tests -v
-
-echo "== prior verification evidence preservation =="
-if python3 -B "$HERE/privacy_redaction_check.py" \
-        --root "$ROOT" \
-        --manifest "$HERE/service-providers-evidence/prior-verification-hashes.sha256" \
-        > "$EVID/prior-evidence-preserved.log" 2>&1; then
-    echo "prior verification evidence hashes match ($(wc -l < "$EVID/prior-evidence-preserved.log") files)" | tee -a "$EVID/prior-evidence-preserved.log"
-    tail -n 2 "$EVID/prior-evidence-preserved.log"
-else
-    echo "FAIL prior verification evidence changed"; cat "$EVID/prior-evidence-preserved.log"; fail=1
-fi
-
+note "== historical source preservation =="
 snapshot_sources > "$SCR/sources.after"
-if diff -u "$SCR/sources.before" "$SCR/sources.after" > "$EVID/inputs-unchanged.log" 2>&1; then
-    echo "compatibility/, inventory/, and verification/compatibility/ sources unchanged: $(wc -l < "$SCR/sources.after") files hash-identical" | tee -a "$EVID/inputs-unchanged.log"
+if diff -u "$SCR/sources.before" "$SCR/sources.after" > "$SCR/inputs-unchanged.log" 2>&1; then
+    note "PASS compatibility/ and inventory/ source hashes unchanged ($(wc -l < "$SCR/sources.after") files)"
 else
-    echo "FAIL source inputs changed during verification"; cat "$EVID/inputs-unchanged.log"; fail=1
+    mark_fail "source inputs changed during shell check"
+    cat "$SCR/inputs-unchanged.log"
 fi
 
 if [ "$fail" -eq 0 ]; then
-    echo "RESULT: PASS (service-provider recheck; reconciliation and limitations in SERVICE-PROVIDERS.md)"
+    note "RESULT: PASS (shell-only provider pins/evidence/immutability; REDUCED COVERAGE: historical Python payload/provider tests, rebuild and static verifier are retired and preserved only as frozen evidence logs; Blood-native replacement deferred)"
 else
-    echo "RESULT: FAIL (see service-providers-evidence logs)"
+    note "RESULT: FAIL"
 fi
 exit "$fail"

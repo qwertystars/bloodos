@@ -1,5 +1,12 @@
 # Independent recheck of orchestration v1.1.0 against prior findings
 
+> **Python retirement note (2026-12-27):** the former Python boundary-fixture
+> reproducer (`reproduce_recheck_fixtures.py`) and other Python orchestration
+> reproducers were removed from the public tree under the Python-retirement
+> requirement. Frozen historical reports/evidence/manifests remain unchanged.
+> The active shell-only preservation check is [`check-preserved.sh`](check-preserved.sh);
+> fresh orchestration execution is deferred to Blood-native replacements.
+
 Date: 2026-12-26. Scope: independent verification of the v1.1.0 fixes in
 `coordination/scripts/orchestrate.py` (`ORCHESTRATOR_VERSION=1.1.0`) and
 `coordination/orchestration.json` (`config_version=2`) against findings D1-D11
@@ -21,12 +28,14 @@ snapshot config SHA-256:
 
 Prior evidence was preserved: all 94 pre-existing files under
 `verification/orchestration/` (including `REPORT.md`, the original
-`evidence/` tree, and `reproduce_fixture_checks.py`) are hash-identical before
-and after this recheck (`recheck-evidence/prior-evidence-unchanged.txt`;
+`evidence/` tree, and the then-present `reproduce_fixture_checks.py`, later
+retired) are hash-identical before and after this recheck
+(`recheck-evidence/prior-evidence-unchanged.txt`;
 `prior-evidence-before.sha256`). All new outputs are under
-`verification/orchestration/recheck-evidence/`; `RECHECK.md` and the new
-reproducer `reproduce_recheck_fixtures.py` were added. No files in
-`coordination/` were modified; no commits, system changes, or delegation.
+`verification/orchestration/recheck-evidence/`; `RECHECK.md` and the then-added
+reproducer `reproduce_recheck_fixtures.py` (later retired/removed under Python
+retirement) were added. No files in `coordination/` were modified; no commits,
+system changes, or delegation.
 
 ## Verdict
 
@@ -171,31 +180,18 @@ the current settled source (see D11).
 
 ## Reproduction
 
+The original Python orchestration commands and fixture reproducer are retired
+under the Python-retirement requirement and are not active reproduction commands.
+Frozen historical evidence remains under `recheck-evidence/`. The active
+shell-only preservation check is:
+
 ```sh
-# Frozen snapshot was created with cp -a of the repository tree; verify it
-# before/after with full-file sha256 manifests (see recheck-evidence/).
-SNAP=~/.cache/tmp/opencode/orch-recheck-20261226/snapshot
-ORCH="$SNAP/coordination/scripts/orchestrate.py"
-
-python3 -B "$ORCH" --root "$SNAP" list --json
-python3 -B "$ORCH" --root "$SNAP" verify-boot --json
-python3 -B "$ORCH" --root "$SNAP" run \
-  --scratch-root ~/.cache/tmp/opencode/orch-recheck-20261226/scratch-stable \
-  --out verification/orchestration/recheck-evidence/stable/stable-subset.json \
-  --log verification/orchestration/recheck-evidence/stable/stable-subset.log
-python3 -B "$ORCH" --root "$SNAP" self-test \
-  --scratch-root ~/.cache/tmp/opencode/orch-recheck-20261226/scratch-self-test \
-  --out verification/orchestration/recheck-evidence/self-test/fault-injection.json \
-  --log verification/orchestration/recheck-evidence/self-test/fault-injection.log
-python3 -B "$ORCH" --root "$SNAP" run --suite elf-model \
-  --scratch-root ~/.cache/tmp/opencode/orch-recheck-20261226/scratch-elf-model \
-  --out verification/orchestration/recheck-evidence/elf-model/elf-model.json \
-  --log verification/orchestration/recheck-evidence/elf-model/elf-model.log
-
-python3 -B verification/orchestration/reproduce_recheck_fixtures.py \
-  --orchestrator "$ORCH" --git-source "$SNAP/.git" \
-  --out-dir verification/orchestration/recheck-evidence/fixtures
+./verification/orchestration/check-preserved.sh
 ```
+
+REDUCED COVERAGE: fresh snapshot/orchestrator runs, self-test, `verify-boot`,
+opt-in suites, and boundary-fixture execution require a Blood-native
+orchestration implementation; the former Python harness/reproducer is not invoked.
 
 ## Evidence index (new files)
 
@@ -223,4 +219,5 @@ python3 -B verification/orchestration/reproduce_recheck_fixtures.py \
 - `recheck-evidence/live-coordination-validate.log`,
   `live-coordination-tests.log` (live repo post-recheck checks: validator OK,
   37 tests OK)
-- `reproduce_recheck_fixtures.py` — reproducible v1.1.0 boundary fixture runner
+- Former `reproduce_recheck_fixtures.py` — retired/removed Python v1.1.0 boundary
+  fixture runner; frozen fixture JSON/logs and `checks.json` remain in the evidence index

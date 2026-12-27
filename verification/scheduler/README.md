@@ -1,11 +1,13 @@
 # verification/scheduler/ — independent bounded fairness and starvation tests
 
 **Status:** Blood tests compiled and passed **5/5** in the host Blood VM through
-the serialized default `heavy_job.py` gate; sanitized log in
+the historical serialized coordinator gate; frozen sanitized log in
 [`evidence/test-run.log`](evidence/test-run.log) (exit 0, `blood check` ok,
 `blood test --list` listed 5, `blood test --engine vm` passed 5). No
 counterexamples were observed. Scope remains deterministic logical-clock model
-tests only; no kernel/preemption, latency, QEMU/guest, or hardware claim.
+tests only; no kernel/preemption, latency, QEMU/guest, or hardware claim. The
+lane's active harness is shell + Blood-native and does not invoke Python; the
+coordinator gate/harness migration is outside this lane.
 
 This lane tests `components/scheduler/` through its public API, independent of
 `components/scheduler/scheduler_tests.blood`. It owns `verification/scheduler/`
@@ -84,16 +86,24 @@ non-running tasks. Selection sees starvation only at `pick_next`.
 
 ## Running
 
-From the checkout root:
+The lane harness [`test.sh`](test.sh) itself is shell + Blood-native and invokes
+no Python. The historical heavy-job gate command used for the recorded run was a
+Python coordinator script outside this lane and is retired from active lane docs
+under the Python-retirement requirement; its frozen command/output provenance is
+kept in [`evidence/README.md`](evidence/README.md) and
+[`evidence/test-run.log`](evidence/test-run.log).
+
+Once the coordinator gate has a Blood-native replacement, heavy test execution
+must still go through that mandated gate. From the checkout root after that gate is
+available:
 
 ```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- ./verification/scheduler/test.sh \
-  > verification/scheduler/evidence/test-run.log 2>&1
+./verification/scheduler/test.sh
 ```
 
-The recorded run used this exact command after fresh preflight; the harness
-prints relative source hashes and removes private scratch on exit.
+The harness prints relative source hashes and removes private scratch on exit.
+No compiler/VM/QEMU/heavy-job invocation was performed by the Python-retirement
+documentation edit.
 
 ## Scope and non-claims
 

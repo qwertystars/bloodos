@@ -9,8 +9,11 @@ the F1 environment-dependent lock and F2 parent-lifetime lock defects.
 `bfb701bdb14592090d11e0f9decf3e216173b1eb7fcc670b50128ce56a349ab8`, `AGENTS.md`
 SHA-256 `c087b030b15d18779b6957bf462f0b2aad6486c1991ad7d50f18aef4ec4803d8`,
 matching `heavy-job-recheck-evidence/targets.sha256`) and found both defects
-fixed. Both reports and their reproducible scripts are published together so
-the historical defect/fix sequence remains explicit.
+fixed. Both report findings and frozen evidence remain published together so the
+historical defect/fix sequence remains explicit; their former Python reproducer
+scripts were removed from the public tree under the Python-retirement requirement
+and are not active commands. The shell-only preservation check is
+[`check-preserved.sh`](check-preserved.sh).
 
 The active-boot exclusion record
 (`heavy-job-recheck-evidence/exclusions.txt`) and the one-line coordination
@@ -35,7 +38,7 @@ ignored via `.gitignore` and preserved only in local working trees:
   report verdicts remain published.
 
 Historical preservation manifests (`prior-orchestration-files.sha256`) retain
-hashes for the omitted local files and for previously excluded local
-downloads/listings; a direct `sha256sum -c` on those historical manifests in a
-fresh clone will report omitted entries as missing. No published reproduction
-script depends on the omitted files.
+hashes for the omitted local files, previously excluded local downloads/listings,
+and now-retired Python reproducer paths; a direct `sha256sum -c` on those frozen
+manifests in a fresh clone will report omitted/retired entries as missing. The
+active shell-only preservation check does not depend on the omitted files.

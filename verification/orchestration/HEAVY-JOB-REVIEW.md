@@ -1,5 +1,12 @@
 # Independent lightweight review of `coordination/scripts/heavy_job.py`
 
+> **Python retirement note (2026-12-27):** the former Python reproducer
+> (`reproduce_heavy_job_checks.py`) was removed from the public tree under the
+> Python-retirement requirement. Frozen historical evidence/manifests remain
+> unchanged. The active shell-only preservation check is
+> [`check-preserved.sh`](check-preserved.sh); fresh heavy-job review execution is
+> deferred to Blood-native replacements (reduced coverage).
+
 Date: 2026-12-26. Scope: independent **lightweight** verification of
 `coordination/scripts/heavy_job.py` (reviewed SHA-256
 `2a2bdc96b8c70f8af7bc1f78b1c96aac6a2ab53b0fd94962683a8569aad688ca`). Only
@@ -160,29 +167,25 @@ Evidence:
 
 ## Reproduction
 
-```sh
-# Mocked lock-lifetime, differing-HOME lock path, preflight arithmetic,
-# verify_child_limits, serial-env, systemd-availability checks:
-python3 -B verification/orchestration/reproduce_heavy_job_checks.py
+The original Python mocked/live review commands are retired under the
+Python-retirement requirement and are not active reproduction commands. Frozen
+historical evidence remains under `heavy-job-evidence/`. The active shell-only
+preservation check is:
 
-# Lightweight live checks that were run (harmless minimal child only):
-python3 -B coordination/scripts/heavy_job.py preflight --json
-python3 -B coordination/scripts/heavy_job.py run \
-  --lock-file "$HOME/.cache/tmp/opencode/heavy-job-review.lock" -- \
-  python3 -B -c "print('ok')"
-python3 -B coordination/scripts/heavy_job.py __scope-exec \
-  --scope-unit definitely-not-our-scope.scope -- python3 -B -c "print('CHILD_RAN')"
+```sh
+./verification/orchestration/check-preserved.sh
 ```
 
-`reproduce_heavy_job_checks.py` uses only temporary scratch files and a tiny
-fake `systemd-run`/`systemctl` path for lock tests; it removes its scratch
-directory before exit. No real heavy command was wrapped or executed.
+REDUCED COVERAGE: fresh mocked lock/preflight/child-limit and live harmless-child
+checks require a Blood-native or shell-native review harness; the former Python
+reproducer (`reproduce_heavy_job_checks.py`, retired/removed) is not invoked and
+no heavy command is wrapped or executed by the active check.
 
-## Local validation note
+## Local validation note (historical, frozen logs)
 
-- `python3 -B coordination/scripts/validate.py` -> `coordination validation OK`
+- Historical `coordination/scripts/validate.py` runner -> `coordination validation OK`
   (`heavy-job-evidence/live-coordination-validate.log`).
-- `python3 -B -m unittest discover -s coordination/tests -v` -> 42 tests ran;
+- Historical `coordination/tests` unit-test command -> 42 tests ran;
   all `test_heavy_job.py` tests passed, but 2 pre-existing/concurrent
   `test_orchestration.py` freshness assertions failed because current
   `components/introspection` hash `7309a202...` differs from the deferred
@@ -206,7 +209,8 @@ directory before exit. No real heavy command was wrapped or executed.
   assertions (all assertions passed, including detection of F1/F2 behavior)
 - `heavy-job-evidence/prior-orchestration-files.sha256` — prior evidence
   preservation inventory (181 files, unchanged)
-- `reproduce_heavy_job_checks.py` — reproducible lightweight check script
+- Former `reproduce_heavy_job_checks.py` — retired/removed Python lightweight check
+  script; frozen `checks.json`/logs and manifests remain
 
 No task scratch, default heavy-job lock, transient `bloodos-heavy-*` scope, or
 `__pycache__` was left behind by this review; `coordination/` was not modified.

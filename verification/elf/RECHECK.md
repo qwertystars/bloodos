@@ -1,12 +1,20 @@
 # Independent recheck of updated `components/elf/`
 
+> **Python retirement note (2026-12-27):** the former Python validator/placement
+> oracles and Python tooling tests were removed from the public tree under the
+> Python-retirement requirement. Frozen historical reports/evidence logs remain;
+> [`run_recheck.sh`](run_recheck.sh) now verifies pinned Blood conformance-source
+> hashes, runs the Blood suites, does not rerun the retired Python orchestration
+> harness, and reports reduced coverage.
+
 Scope: independent recheck of the updated validator and placement code in
 [`components/elf/`](../../components/elf/README.md) against the historical
 verification findings in [`REPORT.md`](REPORT.md) and
 [`PLACEMENT-REPORT.md`](PLACEMENT-REPORT.md). All new repository writes are under
-`verification/elf/`; all historical `verification/elf/` reports, tools, tests, and
-evidence were preserved byte-for-byte (hash-checked in
-[`evidence/recheck-inputs-unchanged.log`](evidence/recheck-inputs-unchanged.log)).
+`verification/elf/`; historical evidence logs were preserved byte-for-byte (hash-checked
+in the frozen [`evidence/recheck-inputs-unchanged.log`](evidence/recheck-inputs-unchanged.log)),
+while Python tools/tests were later removed and docs updated with Python-retirement
+notes.
 Builds/tests ran in private scratch under `~/.cache/tmp/opencode/`, removed on exit,
 using the cached Blood v0.0.23 compiler read-only. No package code, extracted binaries,
 maintainer scripts, host changes, commits/Git writes, or delegation were used.
@@ -34,8 +42,9 @@ observations are now fixed; valid placement and validator behavior is preserved.
 - The historical full placement green suite is **75** blocks, reconciled as
   **73 valid blocks pass + 2 old metadata-observation blocks now expected-red** (see
   below).
-- The independent validator oracle suite still passes **32/32** blocks against updated
-  `elf.blood`; the Python validator oracle/fixture/generated check also passes.
+- The independent Blood validator oracle suite still passes **32/32** blocks against
+  updated `elf.blood`; the former Python validator oracle/fixture/generated check is
+  retired (historical log preserved), reducing current independent-oracle coverage.
 - Updated component `test.sh` reproduces in scratch: extractor verification/tests,
   `blood check`/`lint`, **14/14 VM tests** (10 existing + 4 new placement-invariant
   regression tests), standalone direct-x64 build with stripped `PATH`, and host demo
@@ -66,7 +75,7 @@ No test was removed or weakened to obtain the count.
 | 9 forged-plan defects: page-rounded overlap incl RW+RX, non-exec/BSS/zero/outside entries, interpreter-without-entry, stale entry/has_entry mismatch, nonzero unused slots, forged metadata | All 9 now return `InvalidPlan`; 9/9 historical expected-red counterexamples pass | [`recheck-counterexamples-vm.log`](evidence/recheck-counterexamples-vm.log) |
 | 2 forged metadata observations (`osabi=255`; absent interpreter nonzero metadata) | Both now return `InvalidPlan`; new tests cover absent offset/len, length <2 / >255, past-file, offset overflow, exact boundary, valid length 2/255, GNU OSABI, shared helpers | [`recheck-metadata-vm.log`](evidence/recheck-metadata-vm.log), [`recheck-observations-vm.log`](evidence/recheck-observations-vm.log) |
 | Valid placement exhaustive oracle and adversarial controls | 1,501 bounded cases + 5 adversarial blocks pass 73/73; real pinned plans unchanged | [`recheck-valid73-vm.log`](evidence/recheck-valid73-vm.log) |
-| Validator oracle behavior after shared helpers/refactor | Independent 32-block validator suite passes 32/32; Python oracle/fixture check and existing Python tests pass | [`recheck-validator32-vm.log`](evidence/recheck-validator32-vm.log), [`recheck-validator-oracle-check.log`](evidence/recheck-validator-oracle-check.log), [`recheck-python-tests.log`](evidence/recheck-python-tests.log) |
+| Validator oracle behavior after shared helpers/refactor | Independent 32-block Blood validator suite passed 32/32; historical Python oracle/fixture check and Python tests passed before retirement (frozen logs) | [`recheck-validator32-vm.log`](evidence/recheck-validator32-vm.log), [`recheck-validator-oracle-check.log`](evidence/recheck-validator-oracle-check.log), [`recheck-python-tests.log`](evidence/recheck-python-tests.log) |
 | Updated component baseline | `test.sh` passes 14/14 VM tests, lint clean, standalone static demo exit 0 | [`recheck-baseline-test-run.log`](evidence/recheck-baseline-test-run.log) |
 
 Code review of updated [`placement.blood`](../../components/elf/placement.blood) and
@@ -100,8 +109,9 @@ source edit as the cause for `elf-model`:
   `PATH` (`could not start clang`). The current demo uses a nonempty out-of-window
   reservation slice and builds a static demo successfully with `PATH=/usr/bin:/bin`,
   `BLOOD_DEV_STRICT=1`, and a fresh cache, exiting 0.
-- Current isolated orchestration `orchestrate.py run --suite elf-model` passes
-  `overall=pass`, `summary pass=1 failure=0`, source unchanged, scratch removed.
+- Historical isolated orchestration `orchestrate.py run --suite elf-model` passed
+  `overall=pass`, `summary pass=1 failure=0`, source unchanged, scratch removed; the
+  Python orchestration harness is retired/not rerun (frozen evidence retained).
 
 Evidence: [`recheck-empty-slice-current.log`](evidence/recheck-empty-slice-current.log),
 [`recheck-empty-slice-mutant.log`](evidence/recheck-empty-slice-mutant.log),
@@ -116,13 +126,15 @@ and `coordination/evidence/orchestration/historical-opt-in-diagnostics.log`.
 ./verification/elf/run_recheck.sh
 ```
 
-The script snapshots and verifies all `components/elf/`, compatibility pins,
-historical `verification/elf/` files, and new recheck inputs; runs the independent
-Python oracle/tooling checks; runs the updated component `test.sh` in scratch; runs
-the 9 counterexamples, 73 valid placement blocks, full 75-block historical suite, old
-2 observations, 3 new metadata tests, and 32 validator blocks in isolated Blood VM
-scratch; reproduces current vs empty-slice standalone behavior in scratch; runs the
-current isolated `elf-model` suite; and proves inputs/historical evidence unchanged.
+The script snapshots and verifies `components/elf/`, compatibility pins, current
+`verification/elf/` files, and recheck inputs; checks pinned hashes of the committed
+Blood conformance sources; runs the updated component `test.sh` in scratch; runs the
+9 counterexamples, 73 valid placement blocks, full 75-block historical suite, old 2
+observations, 3 new metadata tests, and 32 validator blocks in isolated Blood VM
+scratch; reproduces current vs empty-slice standalone behavior in scratch; preserves
+the frozen historical `elf-model` suite evidence without invoking the retired Python
+orchestration harness; and proves inputs/verification files unchanged. The independent
+Python oracle/placement/fixture/self-check tests are retired (reduced coverage).
 Summary and logs:
 
 - [`evidence/recheck-summary.txt`](evidence/recheck-summary.txt)
@@ -144,5 +156,7 @@ Summary and logs:
 - The one-time isolated orchestration run uses the current coordinator configuration
   and scratch tooling; it confirms the current harness path, while the historical
   failure mechanism is reproduced directly with the scratch empty-slice mutant.
-- Historical `REPORT.md`, `PLACEMENT-REPORT.md`, tests, tools, and evidence were not
-  modified; the new verdict is recorded here and in `evidence/recheck-*` only.
+- Historical `REPORT.md`, `PLACEMENT-REPORT.md`, and evidence logs retain the findings
+  with Python-retirement notes/link updates; retired Python tests/tools were removed
+  from the public tree, while committed Blood conformance files and frozen evidence
+  remain. The new verdict is recorded here and in frozen `evidence/recheck-*` logs.

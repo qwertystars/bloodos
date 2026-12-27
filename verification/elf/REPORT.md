@@ -1,5 +1,13 @@
 # Independent verification of `components/elf/`
 
+> **Python retirement note (2026-12-27):** the former Python oracle
+> (`tools/elf_oracle.py`) and Python tests (`tests/test_oracle.py`) were removed
+> from the public tree under the Python-retirement requirement. Committed Blood
+> conformance sources and frozen evidence logs remain; [`run.sh`](run.sh) now
+> verifies their pinned hashes and runs Blood-native suites with documented
+> reduced coverage. Oracle regeneration/generation checks await Blood-native
+> replacement.
+
 Scope: independent, read-only verification of [`components/elf/`](../../components/elf/README.md)
 as a static ELF64/amd64 load-plan validator. All repository writes are under
 `verification/elf/`; `components/elf/` was not modified (see
@@ -47,12 +55,15 @@ contract, not repaired in this lane.
 ./verification/elf/run.sh
 ```
 
-`run.sh` records input/compiler hashes in
-[`evidence/inputs-sha256.log`](evidence/inputs-sha256.log), verifies the independent
-oracle/fixture source and generated suite, runs Python tooling tests, runs the
-component's own `test.sh` in a fresh scratch copy, runs the independent Blood suite
-with component tests removed, proves inputs are unchanged, and removes scratch.
-Observed summary: [`evidence/summary.txt`](evidence/summary.txt).
+Historically `run.sh` recorded input/compiler hashes in
+[`evidence/inputs-sha256.log`](evidence/inputs-sha256.log), verified the independent
+oracle/fixture source and generated suite, ran Python tooling tests, ran the
+component's own `test.sh` in a fresh scratch copy, ran the independent Blood suite
+with component tests removed, proved inputs unchanged, and removed scratch. After
+Python retirement, `run.sh` checks pinned hashes of the committed independent Blood
+conformance sources, runs the component and independent Blood suites in scratch, and
+records reduced coverage (the Python oracle/generator/scan/tests are retired);
+frozen historical summary: [`evidence/summary.txt`](evidence/summary.txt).
 
 | Check | Observed result | Evidence |
 |---|---|---|
@@ -64,9 +75,9 @@ Observed summary: [`evidence/summary.txt`](evidence/summary.txt).
 
 ## Independent ABI model and case coverage
 
-[`tools/elf_oracle.py`](tools/elf_oracle.py) is a separate Python 3.14 stdlib
-implementation of ELF64/amd64 header decoding, program-header parsing, canonical
-interpreter-path checking, and the load-plan rules stated in
+The former `tools/elf_oracle.py` (removed under Python retirement) was a separate
+Python 3.14 stdlib implementation of ELF64/amd64 header decoding, program-header
+parsing, canonical interpreter-path checking, and the load-plan rules stated in
 [`components/elf/REFERENCES.md`](../../components/elf/REFERENCES.md) /
 [`README.md`](../../components/elf/README.md). It reads each pinned `.deb` directly
 in memory after verifying its SHA-256/size against `compatibility/debs.lock.json`,
@@ -141,15 +152,14 @@ image, while the embeddable 1024-byte prefix test expects `MetadataTruncated`.
 
 ## Files
 
-- [`run.sh`](run.sh) — reproducible verification runner (private scratch, evidence logs).
-- [`tools/elf_oracle.py`](tools/elf_oracle.py) — independent ELF64 load-plan oracle,
-  safe pinned-deb reader, component fixture verifier, and Blood test generator.
+- [`run.sh`](run.sh) — Blood-native verification runner with pinned conformance-source
+  hashes and reduced coverage (private scratch; no Python invocation).
+- Former `tools/elf_oracle.py` and `tests/test_oracle.py` — retired and removed from the
+  public tree; historical oracle scan/tests remain documented in frozen logs.
 - [`tests/adversarial_tests.blood`](tests/adversarial_tests.blood) — 5 hand-written
   atomicity/determinism/boundary/interpreter/characterization tests.
 - [`tests/generated_conformance_tests.blood`](tests/generated_conformance_tests.blood)
-  — deterministic 98-case synthetic + 20-case pinned suite generated from the oracle
-  (`--write` / `--check`).
-- [`tests/test_oracle.py`](tests/test_oracle.py) — Python tests for pins, all-ELF scan,
-  generated coverage, oracle controls, malformed ar handling, and no-exec constraints.
+  — frozen deterministic 98-case synthetic + 20-case pinned Blood suite; pinned by
+  SHA-256 in [`run.sh`](run.sh) (Blood-native regeneration deferred).
 - [`evidence/`](evidence/) — tool/input hashes, baseline/independent check and VM logs,
-  oracle scan JSON, Python tests, unchanged-input proof, and summary.
+  oracle scan JSON, historical Python test log, unchanged-input proof, and summary.

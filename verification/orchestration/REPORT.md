@@ -1,5 +1,13 @@
 # Independent verification of orchestration engine and config
 
+> **Python retirement note (2026-12-27):** the former Python boundary-fixture
+> reproducer (`reproduce_fixture_checks.py`) and other Python orchestration
+> reproducers were removed from the public tree under the Python-retirement
+> requirement. Frozen evidence logs/manifests remain unchanged. The active
+> shell-only check is [`check-preserved.sh`](check-preserved.sh); fresh
+> orchestration/engine execution is deferred to Blood-native replacements
+> (reduced coverage).
+
 Date: 2026-12-26. Scope: independent read-only verification of
 `coordination/scripts/orchestrate.py` and `coordination/orchestration.json`,
 with scratch evidence written only under `verification/orchestration/`. Test
@@ -63,8 +71,8 @@ suite/global deadline. A multi-step suite can exceed both the suite timeout and
 `max_total_duration_s`, finish all steps, and be reported `pass`, with the CLI
 returning 0.
 
-Reproduction: `python3 -B verification/orchestration/reproduce_fixture_checks.py`
-(`evidence/diagnostics/fixtures/budget-overrun.json` and `checks.json`):
+Historical reproduction (former Python reproducer `reproduce_fixture_checks.py`,
+now retired/removed; frozen evidence preserved) (`evidence/diagnostics/fixtures/budget-overrun.json` and `checks.json`):
 `max_total_duration_s=0.4`, suite `timeout_s=0.4`, two 0.25s steps both pass.
 Observed `overall_status=pass`, CLI rc=0, `suite_timeout_s≈0.4`,
 `suite_duration_ms=536.55`, `total_duration_ms=536.72`, both steps
@@ -320,42 +328,21 @@ a coverage observation, not a claim that every lane must be orchestrated.
 
 ## Reproduce
 
+The original Python orchestration commands and boundary-fixture reproducer are
+retired under the Python-retirement requirement and are not active reproduction
+commands. Frozen historical evidence remains under `evidence/` and
+`recheck-evidence/`. The active shell-only preservation check is:
+
 ```sh
-# Stable default subset (default scratch root, removed afterward)
-python3 -B coordination/scripts/orchestrate.py run \
-  --out verification/orchestration/evidence/stable/stable-subset.json \
-  --log verification/orchestration/evidence/stable/stable-subset.log
-
-# Self-test and boot pin verification
-python3 -B coordination/scripts/orchestrate.py self-test \
-  --scratch-root "$HOME/.cache/tmp/opencode/orch-verify-20261226/self-test-scratch" \
-  --out verification/orchestration/evidence/self-test/fault-injection.json \
-  --log verification/orchestration/evidence/self-test/fault-injection.log
-python3 -B coordination/scripts/orchestrate.py verify-boot --json
-
-# Each opt-in suite in its own private scratch root
-for id in evaluation-tests compatibility-tests verification-sessions-recheck \
-  verification-recovery boot-milestone verification-memory inventory-tests \
-  verification-compatibility; do
-  python3 -B coordination/scripts/orchestrate.py run --suite "$id" \
-    --scratch-root "$HOME/.cache/tmp/opencode/orch-verify-20261226/scratch-$id" \
-    --out "verification/orchestration/evidence/opt-in/$id.json" \
-    --log "verification/orchestration/evidence/opt-in/$id.log"
-done
-
-# Engine boundary fixtures (budget overrun, output cap, boot extra scope,
-# pre-existing scratch, child timeout); removes its own scratch root.
-python3 -B verification/orchestration/reproduce_fixture_checks.py
+./verification/orchestration/check-preserved.sh
 ```
 
-The strace isolation checks were run as `strace -f -qq -e trace=%file -o
-<task-scratch>/trace python3 -B coordination/scripts/orchestrate.py run
-[--suite ...]` followed by scanning trace lines containing the shared toolchain
-path and `O_WRONLY|O_RDWR|O_CREAT|O_TRUNC|O_APPEND`; summary files are in
-`evidence/isolation/strace-*-shared-writes.txt`. Full before/after shared
-toolchain metadata snapshots can be regenerated with `find
-"$HOME/.cache/tmp/opencode/bloodos-toolchain" -xdev -printf '%y %T@ %s %p\n' |
-sort` and diffed against `evidence/isolation/shared-toolchain.meta.diff`.
+REDUCED COVERAGE: fresh orchestration runs, self-test, `verify-boot`, opt-in
+suites, strace isolation, and boundary-fixture execution require a Blood-native
+orchestration implementation; the former Python harness/reproducer is not invoked.
+Historical strace summaries remain in `evidence/isolation/strace-*-shared-writes.txt`,
+and the historical shared-toolchain metadata diff remains at
+`evidence/isolation/shared-toolchain.meta.diff`.
 
 ## Evidence index
 
@@ -372,6 +359,6 @@ sort` and diffed against `evidence/isolation/shared-toolchain.meta.diff`.
 - `evidence/isolation/`: before/after snapshots + `repo-diff-summary.json`,
   shared toolchain diffs, strace summaries, opencode temp listing diff
 - `evidence/coordination-validate.log`, `evidence/coordination-tests.log`:
-  `python3 -B coordination/scripts/validate.py` -> `coordination validation OK`;
-  `python3 -B -m unittest discover -s coordination/tests -v` -> 32 tests OK
-- `reproduce_fixture_checks.py`: reproduces boundary fixture checks
+  frozen historical validator/tests logs (`coordination validation OK`; 32 tests OK)
+- Former `reproduce_fixture_checks.py`: retired/removed Python boundary-fixture
+  reproducer; historical fixture evidence remains under `evidence/diagnostics/fixtures/`

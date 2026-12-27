@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
-# Reproduce independent verification of compatibility/.
-# - read-only over compatibility/ and inventory/; writes logs only under verification/compatibility/evidence/
-# - uses private scratch under repo-local .bloodos/tmp (removed on exit)
-# - never executes package code, never edits the host system, never commits
+# Shell-only frozen-evidence check for the historical compatibility report.
+# The former Python historical runner/verifier (scripts/verify.py and
+# compatibility Python tooling) is retired; evidence/ logs are frozen
+# historical evidence and are not overwritten. Only shell-visible pin and
+# evidence-presence checks are reproduced here; full historical extraction/
+# verification coverage is reduced until a Blood-native replacement exists.
+# - read-only over compatibility/ and inventory/
+# - private scratch under repo-local .bloodos/tmp (removed on exit)
+# - never executes package code, never edits host system, never commits
 set -euo pipefail
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
@@ -43,33 +48,9 @@ bloodos_resolve_workspace() {
     fi
     printf '%s\n' "$cand"
 }
-bloodos_norm_path() {
-    local val="$1" root="$2" path rp
-    [ -n "$val" ] || return 1
-    case "$val" in
-        /*) path="$val" ;;
-        *) case "/$val/" in *"/../"*|*"/./"*) return 1;; esac; path="$root/$val" ;;
-    esac
-    case "/$path/" in *"/../"*|*"/./"*) return 1;; esac
-    rp="$(realpath -m -- "$path")" || return 1
-    [ "$rp" = "$path" ] || return 1
-    case "$rp" in
-        "$root/.bloodos"|"$root/.bloodos/"|"$root/.bloodos/private"|"$root/.bloodos/private/"*) return 1;;
-        "$root/.bloodos/"*) printf '%s\n' "$rp"; return 0;;
-        *) return 1;;
-    esac
-}
-bloodos_resolve_override() {
-    local name="$1" val="$2" root="$3" out
-    if ! out="$(bloodos_norm_path "$val" "$root")"; then
-        echo "$BLOODOS_LABEL: invalid $name (must be inside checkout .bloodos tree, not private/symlink/traversal/external): $val" >&2
-        exit 2
-    fi
-    printf '%s\n' "$out"
-}
 
 HERE="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-_bloodos_default="$(CDPATH= cd -- "$HERE/../.." && pwd -P)"
+_bloodos_default="$(CDPATH= cd -- "$HERE/../../.." && pwd -P)"
 ROOT="$(bloodos_resolve_workspace "${BLOODOS_WORKSPACE_ROOT:-$_bloodos_default}" "$BLOODOS_CHECKOUT_ROOT")"
 for _d in "$ROOT/.bloodos" "$ROOT/.bloodos/tmp" "$ROOT/.bloodos/cache" "$ROOT/.bloodos/toolchains"; do
     [ ! -L "$_d" ] || { echo "verification/compatibility historical: refusing symlinked private path $_d" >&2; exit 2; }
@@ -80,8 +61,6 @@ mkdir -p -m 0700 "$TMP_BASE" "$CACHE_BASE"
 [ "$(CDPATH= cd -- "$TMP_BASE" && pwd -P)" = "$TMP_BASE" ] || { echo "verification/compatibility historical: tmp path escaped checkout" >&2; exit 2; }
 [ "$(CDPATH= cd -- "$CACHE_BASE" && pwd -P)" = "$CACHE_BASE" ] || { echo "verification/compatibility historical: cache path escaped checkout" >&2; exit 2; }
 export TMPDIR="$TMP_BASE" TMP="$TMP_BASE" TEMP="$TMP_BASE"
-EVID="$HERE/evidence"
-mkdir -p "$EVID"
 
 SCR="$(mktemp -d "$TMP_BASE/verif-compat.XXXXXX")"
 cleanup() { rm -rf "$SCR"; }
@@ -90,75 +69,78 @@ mkdir -p "$SCR/tmp"
 chmod 700 "$SCR" "$SCR/tmp"
 [ "$(CDPATH= cd -- "$SCR" && pwd -P)" = "$SCR" ] || { echo "verification/compatibility historical: scratch symlink escape" >&2; exit 2; }
 export TMPDIR="$SCR/tmp" TMP="$SCR/tmp" TEMP="$SCR/tmp"
-
 cd "$ROOT"
 
-# Snapshot compatibility/ hashes + key input identities (before).
-find compatibility -type f -print0 | sort -z | xargs -0 sha256sum > "$SCR/compat.before"
-{
-    echo "# git HEAD $(git rev-parse HEAD)"
-    python3 --version
-    dpkg-deb --version | head -1
-    readelf --version | head -1
-    nm --version | head -1
-    gpgv --version | head -1
-    sha256sum compatibility/selection.json compatibility/debs.lock.json \
-              compatibility/criteria/behavior.json compatibility/dist/build.lock.json \
-              inventory/sources.lock.json inventory/dist/build.lock.json \
-              inventory/dist/inventory.jsonl.gz
-} > "$EVID/inputs.log"
-
+compat_dir="$(CDPATH= cd -- "$HERE/.." && pwd -P)"
+EVID="$compat_dir/evidence"
 fail=0
+note() { echo "$*"; }
+mark_fail() { echo "FAIL: $*"; fail=1; }
 
-echo "== compatibility lane tests =="
-mkdir -p "$SCR/testtmp"
-if BLOODOS_COMPAT_TMP="$SCR/testtmp" python3 -B -m unittest discover -s compatibility/tests -v > "$EVID/compat-tests.log" 2>&1; then
-    tail -n 4 "$EVID/compat-tests.log"
-else
-    echo "FAIL compatibility tests"; cat "$EVID/compat-tests.log"; fail=1
+snapshot_sources() {
+    find compatibility inventory -type f -print0 | sort -z | xargs -0 sha256sum
+}
+snapshot_sources > "$SCR/sources.before"
+
+for tool in bash jq sha256sum find xargs sort diff dpkg-deb readelf nm gpgv; do
+    command -v "$tool" >/dev/null 2>&1 || mark_fail "missing required shell tool $tool"
+done
+
+note "== shell-only historical pin check =="
+for f in \
+    compatibility/selection.json compatibility/debs.lock.json \
+    compatibility/criteria/behavior.json compatibility/dist/build.lock.json \
+    inventory/sources.lock.json inventory/dist/build.lock.json \
+    inventory/dist/inventory.jsonl.gz; do
+    [ -f "$f" ] && [ ! -L "$f" ] || mark_fail "missing historical input: $f"
+done
+jq empty compatibility/selection.json >/dev/null 2>&1 || mark_fail "invalid selection.json"
+jq empty compatibility/debs.lock.json >/dev/null 2>&1 || mark_fail "invalid debs.lock.json"
+
+deb_count=0
+while IFS=$'\t' read -r rel expected_sha expected_size; do
+    [ -n "$rel" ] || continue
+    p="compatibility/$rel"
+    if [ ! -f "$p" ] || [ -L "$p" ]; then
+        mark_fail "missing/symlink pinned deb: $p"; continue
+    fi
+    actual_sha="$(sha256sum "$p" | awk '{print $1}')"
+    actual_size="$(stat -c '%s' -- "$p")"
+    if [ "$actual_sha" != "$expected_sha" ] || [ "$actual_size" != "$expected_size" ]; then
+        mark_fail "deb pin mismatch: $p"
+    fi
+    deb_count=$((deb_count + 1))
+done < <(jq -r '.packages[] | [.deb_path, .inventory_sha256, (.inventory_size_bytes|tostring)] | @tsv' compatibility/debs.lock.json)
+declared_count="$(jq -r '.package_count' compatibility/debs.lock.json)"
+[ "$deb_count" -eq "$declared_count" ] || mark_fail "verified $deb_count debs, lock declares $declared_count"
+note "PASS historical deb/lock hashes + sizes ($deb_count packages)"
+
+note "== frozen historical evidence presence =="
+for f in \
+    "$compat_dir/REPORT.md" "$compat_dir/RECHECK.md" \
+    "$EVID/compat-tests.log" "$EVID/compat-fetch.log" \
+    "$EVID/compat-rebuild.log" "$EVID/inventory-chain.log" \
+    "$EVID/independent-verify.log" "$EVID/inputs.log" \
+    "$EVID/inputs-unchanged.log"; do
+    [ -f "$f" ] && [ ! -L "$f" ] || mark_fail "missing historical evidence: $f"
+done
+if find "$compat_dir" -type f -name '*.py' -print -quit | grep -q .; then
+    mark_fail "active Python file remains under verification/compatibility/"
 fi
+note "PASS historical evidence present and no active verification/compatibility Python files"
 
-echo "== offline deb/lock verification =="
-if python3 -B compatibility/scripts/fetch_debs.py > "$EVID/compat-fetch.log" 2>&1; then
-    cat "$EVID/compat-fetch.log"
+note "== historical source preservation =="
+snapshot_sources > "$SCR/sources.after"
+if diff -u "$SCR/sources.before" "$SCR/sources.after" > "$SCR/inputs-unchanged.log" 2>&1; then
+    note "PASS compatibility/ and inventory/ source hashes unchanged ($(wc -l < "$SCR/sources.after") files)"
 else
-    echo "FAIL compatibility fetch verification"; cat "$EVID/compat-fetch.log"; fail=1
-fi
-
-echo "== deterministic rebuild into private scratch =="
-if python3 -B compatibility/scripts/build_interfaces.py --out-dir "$SCR/dist" > "$SCR/rebuild.out" 2>&1 && \
-   diff -rq compatibility/dist "$SCR/dist" > "$EVID/compat-rebuild.log" 2>&1; then
-    echo "byte-identical rebuild: $(find "$SCR/dist" -type f | wc -l) files" | tee "$EVID/compat-rebuild.log"
-    cat "$SCR/rebuild.out" >> "$EVID/compat-rebuild.log"
-else
-    echo "FAIL deterministic rebuild"; cat "$SCR/rebuild.out" "$EVID/compat-rebuild.log" 2>/dev/null || true; fail=1
-fi
-
-echo "== regenerate-inventory signature/checksum chain (read-only) =="
-if python3 -B inventory/scripts/fetch_primary.py > "$EVID/inventory-chain.log" 2>&1; then
-    echo "inventory signature chain verified (48 files; snapshot 2026-12-26T07:15:00Z)"
-else
-    echo "FAIL inventory chain verification"; cat "$EVID/inventory-chain.log"; fail=1
-fi
-
-echo "== independent static verification =="
-if python3 -B verification/compatibility/scripts/verify.py > "$EVID/independent-verify.log" 2>&1; then
-    tail -n 30 "$EVID/independent-verify.log"
-else
-    echo "FAIL independent verification"; cat "$EVID/independent-verify.log"; fail=1
-fi
-
-# Prove compatibility/ hashes are unchanged by this verification run.
-find compatibility -type f -print0 | sort -z | xargs -0 sha256sum > "$SCR/compat.after"
-if diff -u "$SCR/compat.before" "$SCR/compat.after" > "$EVID/inputs-unchanged.log" 2>&1; then
-    echo "compatibility/ unchanged: $(wc -l < "$SCR/compat.after") files hash-identical" | tee -a "$EVID/inputs-unchanged.log"
-else
-    echo "FAIL compatibility/ changed during verification"; cat "$EVID/inputs-unchanged.log"; fail=1
+    mark_fail "source inputs changed during shell check"
+    cat "$SCR/inputs-unchanged.log"
 fi
 
 if [ "$fail" -eq 0 ]; then
-    echo "RESULT: PASS (integrity/reproduction checks; findings documented in REPORT.md)"
+    note "RESULT: PASS (shell-only historical pins/evidence/immutability; REDUCED COVERAGE: original Python tests/rebuild/inventory-chain/independent verifier are retired and preserved only as frozen evidence logs; Blood-native replacement deferred)"
 else
-    echo "RESULT: FAIL (see evidence logs)"
+    note "RESULT: FAIL"
 fi
 exit "$fail"

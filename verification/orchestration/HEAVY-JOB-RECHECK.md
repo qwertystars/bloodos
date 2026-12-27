@@ -1,5 +1,12 @@
 # Independent recheck of the updated `heavy_job.py` gate
 
+> **Python retirement note (2026-12-27):** the former Python reproducer
+> (`reproduce_heavy_job_recheck.py`) was removed from the public tree under the
+> Python-retirement requirement. Frozen historical evidence/manifests remain
+> unchanged. The active shell-only preservation check is
+> [`check-preserved.sh`](check-preserved.sh); fresh heavy-job recheck execution is
+> deferred to Blood-native replacements (reduced coverage).
+
 Date: 2026-12-26. Scope: independent **lightweight** recheck of the updated
 `coordination/scripts/heavy_job.py`
 (SHA-256 `bfb701bdb14592090d11e0f9decf3e216173b1eb7fcc670b50128ce56a349ab8`)
@@ -171,18 +178,20 @@ Evidence:
 
 ## Reproduction
 
-```sh
-# Mocked/process tests (scratch locks/fake systemd only; safe alongside boot scope):
-python3 -B verification/orchestration/reproduce_heavy_job_recheck.py
+The original Python mocked/process and read-only preflight commands are retired
+under the Python-retirement requirement and are not active reproduction commands.
+Frozen historical evidence remains under `heavy-job-recheck-evidence/`. The active
+shell-only preservation check is:
 
-# Read-only preflight:
-python3 -B coordination/scripts/heavy_job.py preflight --json
+```sh
+./verification/orchestration/check-preserved.sh
 ```
 
-Isolated real-scope checks were run with explicit scratch `--lock-file` and
-alternate `--unit-prefix` (`bloodos-heavy-recheck`,
-`bloodos-heavy-recheck-pd`); outputs are in
-`heavy-job-recheck-evidence/real-isolated-scope.*`,
+REDUCED COVERAGE: fresh mocked/process, preflight, parent-death, and isolated-scope
+checks require a Blood-native or shell-native recheck harness; the former Python
+reproducer (`reproduce_heavy_job_recheck.py`, retired/removed) is not invoked and the
+active check starts no scopes or heavy jobs. Historical isolated real-scope outputs
+remain in `heavy-job-recheck-evidence/real-isolated-scope.*`,
 `real-parent-death.*`, and `scope-exec-outside.*`.
 
 ## Evidence index
@@ -206,7 +215,8 @@ alternate `--unit-prefix` (`bloodos-heavy-recheck`,
 - `heavy-job-recheck-evidence/prior-orchestration-files.sha256` — prior 203
   files preserved
 - `heavy-job-recheck-evidence/live-coordination-validate.log` — validator OK
-- `reproduce_heavy_job_recheck.py` — reproducible check script
+- Former `reproduce_heavy_job_recheck.py` — retired/removed Python check script;
+  frozen `checks.json`/logs and manifests remain
 
 No task scratch, fake helper process, default lock modification, or
 `__pycache__` was left behind; the isolated test scopes were inactive after
