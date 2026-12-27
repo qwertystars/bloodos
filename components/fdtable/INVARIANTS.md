@@ -12,12 +12,15 @@ prior F19 failure was preserved and not retried. This public lane performed no
 compiler/heavy rerun; independent review pending. Each requirement maps to
 source, 16 public-API-only native tests (`fdtable_tests.blood`, VM PASS),
 historically 223 model-traced test/demo assertions (retired Python tooling
-archived in Git history; Python retirement in progress), preserved original 23
-fixtures (`fixtures/regressions.json`), 7 extended ownership fixtures
-(`fixtures/ownership_regressions.json`), and 15-scenario/585-sweep oracle
-evidence (`evidence/oracle.json`). Active Python files were removed from the
-lane and archived/available in Git history; frozen historical `.py` copies
-under `evidence/` and `provenance/` remain untouched.
+archived in Git history; Python retirement complete 2026-12-27), preserved
+original 23 fixtures (`fixtures/regressions.json`), 7 extended ownership
+fixtures (`fixtures/ownership_regressions.json`), and 15-scenario/585-sweep
+oracle evidence (`evidence/oracle.json`). All active Python files and the 11
+frozen historical `.py` copies under `evidence/` and `provenance/` were removed
+from the lane and archived/available in Git history; copies are preserved under
+`.bloodos/work/python-retired/fdtable/` and `.bloodos/work/python-retired/frozen/`,
+historical manifests retain pre-retirement hashes, and no `.py` remains in the
+lane.
 
 | # | Invariant | Source anchor | Direct tests / fixtures / oracle |
 |---|---|---|---|
@@ -84,9 +87,11 @@ under `evidence/` and `provenance/` remain untouched.
   non-adoptions from `PRIMARY-SOURCE.md`; no hidden default or wrapper is added.
 - **Mock resources / cheapest first:** all historical behavioral evidence is
   preserved host Python model/static/trace/negative controls under
-  `evidence/` and `provenance/`; those active Python tools were retired and are
-  archived in Git history (Python retirement in progress), and frozen
-  historical copies remain untouched. Active lightweight verification is the
+  `evidence/` and `provenance/`; those active Python tools and the 11 frozen
+  historical `.py` copies were retired on 2026-12-27 and are archived in Git
+  history / `.bloodos/work/python-retired/frozen/`. Historical manifests retain
+  pre-retirement hashes, no `.py` remains in the lane, and frozen historical
+  evidence bytes remain untouched. Active lightweight verification is the
   shell-only `test.sh` static/pin path under validated checkout `.bloodos`
   scratch and invokes no compiler/preflight/scope. The one authorized corrected
   heavy run was last and passed

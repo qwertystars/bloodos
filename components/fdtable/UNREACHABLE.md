@@ -5,9 +5,9 @@ public probe-only constructors (`FdId.from_parts`, `vfs.HandleId.from_parts`);
 they never access private `FdTable`/`FdSlot`/`OfdSlot` fields or mutate internal
 generation state. Historically the retired Python static guard (archived in
 Git history) rejected private-state tokens in the native tests and its
-negative controls proved a private backdoor is rejected; Python retirement is
-in progress, and active `test.sh` pins the exact core/test hashes. No test
-backdoor is permitted.
+negative controls proved a private backdoor is rejected; Python retirement
+completed on 2026-12-27 with no `.py` remaining in the lane, and active
+`test.sh` pins the exact core/test hashes. No test backdoor is permitted.
 
 ## Explicitly unreachable through finite public API
 
@@ -25,9 +25,10 @@ backdoor is permitted.
    `FdShape`/`OfdShape`, `RefcountMismatch`, `DuplicateBackingHandle`, or
    `VfsAuditFailed`. Historically `FdTable.audit` branches were exercised by
    retired host-model Python unit tests that injected model state (archived in
-   Git history, including the frozen baseline model under
-   `evidence/pre_correction/fd_model_baseline.py`); no native test backdoor
-   mutates private Blood fields.
+   Git history; the former frozen baseline model
+   `evidence/pre_correction/fd_model_baseline.py` was removed 2026-12-27 and
+   preserved under `.bloodos/work/python-retired/frozen/`); no native test
+   backdoor mutates private Blood fields.
 3. **Forged `OfdId` values.** `OfdId` is an internal/snapshot token and is not
    accepted as input by public table operations; `FdId.from_parts` is used only
    for documented stale/out-of-range/forged-token negative probes. It never

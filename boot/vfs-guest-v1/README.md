@@ -13,20 +13,24 @@
 > independent rerun are under `evidence/attempt4/`; independent review and tracked
 > publication remain pending. No private sibling-lane scratch paths are retained.
 
-> **Python retirement note (2026-12-27).** All active tracked lane Python
-> tooling (`scripts/*.py`, `tests/*.py`, and the generated
+> **Python retirement note (2026-12-27, complete).** All active tracked lane
+> Python tooling (`scripts/*.py`, `tests/*.py`, and the generated
 > `staging/scripts/*.py` copies — 27 files) was removed under the
 > no-Python-files rule and preserved byte-exact under
 > `.bloodos/work/python-retired/vfs-lanes/`. The frozen pinned evidence
-> verifier `evidence/attempt4/verify_public_evidence.py` is retained
-> byte-unchanged for evidence provenance only; its retired checker imports are
-> gone and it is not an active lane command. `scripts/run_gated.sh` and its
-> staged copy are fail-closed retirement stubs that invoke no interpreter,
-> compiler, or QEMU. Blood sources/tests/fixtures/patches and frozen
-> historical evidence are unchanged. All Python script/test/check/runner
-> descriptions in this document are historical pre-retirement records; active
-> lane verification is reduced to shell-only retirement stubs until
-> Blood-native replacements exist.
+> verifier `evidence/attempt4/verify_public_evidence.py` was also removed on
+> 2026-12-27 and preserved byte-exact under
+> `.bloodos/work/python-retired/frozen/boot/vfs-guest-v1/evidence/attempt4/verify_public_evidence.py`
+> plus Git history; no `.py` remains in the lane. Historical manifests and
+> provenance (`evidence/attempt4/MANIFEST.sha256`, `PUBLICATION-ANCHORS.json`,
+> `PROVENANCE.json`, `provenance/overlay-files.sha256`, and generated staging
+> manifests) retain their pre-retirement hashes unchanged and were not
+> rewritten. `scripts/run_gated.sh` and its staged copy are fail-closed
+> retirement stubs that invoke no interpreter, compiler, or QEMU. Blood
+> sources/tests/fixtures/patches and historical evidence payloads remain
+> unchanged. All Python script/test/check/runner descriptions in this document
+> are historical pre-retirement records; active lane verification is reduced to
+> shell-only retirement stubs until Blood-native replacements exist.
 
 This isolated publication candidate packages the tested overlay snapshot and integrates the isolated in-place VFS storage
 adaptation, bounded reservation ledger, per-image loader/QEMU geometry derivation,
@@ -213,7 +217,7 @@ modified. It is not auto-applied.
 | `evidence/prior-attempt-20/` | Sanitized frozen attempt-20 logs (20), `results.json`, `disassembly.json`, `inspection-before-qemu.json`, local relaxation patch, `MANIFEST.json` with prior-run/non-claim labels |
 | `evidence/static-checks.txt` | Frozen sanitized pre-retirement lightweight transcript |
 | `pins.json`, `PROVENANCE.json`, `provenance/` | Frozen pre-retirement generated provenance and preserved v3/v2/owner/input pins |
-| `evidence/attempt4/verify_public_evidence.py` | Frozen pinned historical evidence-bundle verifier retained unchanged for provenance; retired checker imports are absent, so it is not an active command |
+| Former `evidence/attempt4/verify_public_evidence.py` (retired 2026-12-27) | Removed under the no-Python-files rule and preserved under `.bloodos/work/python-retired/frozen/boot/vfs-guest-v1/evidence/attempt4/` plus Git history; historical `evidence/attempt4/MANIFEST.sha256` retains its pre-retirement hash; not an active command |
 
 ## Prior attempt-20 evidence retained (sanitized, not transferred)
 

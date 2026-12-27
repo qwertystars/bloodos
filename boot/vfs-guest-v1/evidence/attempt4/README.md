@@ -1,5 +1,17 @@
 # Isolated publication candidate evidence — attempt 4
 
+> **Python retirement note (2026-12-27, complete).** The historical verifier
+> `verify_public_evidence.py` was removed under the no-Python-files rule and
+> preserved byte-exact under
+> `.bloodos/work/python-retired/frozen/boot/vfs-guest-v1/evidence/attempt4/verify_public_evidence.py`
+> plus Git history; no `.py` remains under `boot/vfs-guest-v1/`. Historical
+> `MANIFEST.sha256`, `PUBLICATION-ANCHORS.json`, and `PROVENANCE.json` retain
+> their pre-retirement hashes (including the removed verifier and this README's
+> pre-retirement hash) unchanged and were not rewritten; hashes for the other
+> remaining evidence files still match. No active command invokes the retired
+> verifier; this README note is the only documentation update while the
+> historical evidence payload bytes remain unchanged.
+
 This directory is the sanitized, binary-free evidence payload for the isolated
 publication candidate (pending owner promotion), not a tracked checkout change.
 It carries the actual attempt-4 own self-run gated evidence (`check_evidence=PASS`,
@@ -24,14 +36,16 @@ performance, or release claim is made.
   attestation; no binary bytes), `independent-rerun/` sanitized provenance,
   `TESTED-OVERLAY-SNAPSHOT.sha256`/`TESTED-SNAPSHOT.json` tested-vs-publication
   boundary, `PROVENANCE.json`, `PUBLICATION-ANCHORS.json`, and `MANIFEST.sha256`.
-- `verify_public_evidence.py` pins the publication anchors digest, attestation,
+- `verify_public_evidence.py` (retired 2026-12-27; preserved under
+  `.bloodos/work/python-retired/frozen/boot/vfs-guest-v1/evidence/attempt4/verify_public_evidence.py`)
+  historically pinned the publication anchors digest, attestation,
   inspection/results/disassembly, overlay manifest/PROVENANCE and rerun manifest
-  hashes in code, validates every public file against the anchored manifest,
-  reuses unchanged overlay geometry/check_evidence validation (including full
-  inspection recomputation checks), and separates observed
+  hashes in code, validated every public file against the anchored manifest,
+  reused unchanged overlay geometry/check_evidence validation (including full
+  inspection recomputation checks), and separated observed
   `qemu_kernel_filename_len=93` from relocated-path geometry verification.
   External verification must independently hash the publication anchors/candidate
-  manifest; a self-contained verifier can be rewritten with its own bundle.
+  manifest; a self-contained replacement (if any) must be Blood-native.
 
 ## Excluded / sanitized
 
@@ -50,8 +64,7 @@ overwritten by attempt 4. The full preserved attempt-3 failure copy still exists
 and matches all 30 entries of its hash manifest; attempt-3 bytes are retained,
 not lost.
 
-Run:
-
-```sh
-python3 -B evidence/attempt4/verify_public_evidence.py
-```
+No active verification command remains: the former `python3 -B
+evidence/attempt4/verify_public_evidence.py` command was retired on 2026-12-27
+under the no-Python-files rule. Historical evidence and the pre-retirement
+manifest/anchor/provenance hashes remain preserved for provenance.

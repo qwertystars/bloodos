@@ -3,6 +3,9 @@
 # Verifies pins, the 10-entry stage, exact 8-stage-file set, source/dependency
 # bytes, manifest, test declaration count, and next_order absence. Python
 # identity/contract/invariant audits are retired (reduced coverage documented).
+# Historical Python vendor/reviewed pins retain pre-retirement hashes in
+# pins.json; absent .py inputs are reported as dated-retired warnings while all
+# remaining pinned files are still verified.
 set -euo pipefail
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
 LANE="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd -P)"
@@ -121,9 +124,20 @@ while IFS=$'\t' read -r rel upstream expected; do
     [ -n "${rel:-}" ] || continue
     vendor_count=$((vendor_count + 1))
     vfile="$LANE/$rel"
-    if [ -L "$vfile" ] || [ ! -f "$vfile" ]; then
-        printf 'static_preflight: vendor pin missing: %s\n' "$rel" >&2
+    if [ -L "$vfile" ]; then
+        printf 'static_preflight: vendor pin symlink refused: %s\n' "$rel" >&2
         failures=1
+    elif [ ! -f "$vfile" ]; then
+        case "$rel" in
+            *.py)
+                printf 'static_preflight: WARN historical Python vendor input absent (retired 2026-12-27): %s\n' "$rel" >&2
+                missing_historical_py=$((missing_historical_py + 1))
+                ;;
+            *)
+                printf 'static_preflight: vendor pin missing: %s\n' "$rel" >&2
+                failures=1
+                ;;
+        esac
     else
         actual="$(sha256sum -- "$vfile" | cut -d' ' -f1)"
         if [ "$actual" != "$expected" ]; then

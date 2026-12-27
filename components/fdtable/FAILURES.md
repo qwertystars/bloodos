@@ -1,15 +1,18 @@
 # Preserved earliest failures and classification (F1–F11)
 
-Historical tooling note (Python retirement in progress): Python tools named
-below were retired from the active lane tree and are archived/available in Git
-history (local copies under ignored `.bloodos/work/python-retired/fdtable/`);
-frozen evidence and provenance bytes remain unchanged. Active verification is
-the Blood-only shell flow in `test.sh`.
+Historical tooling note (Python retirement complete 2026-12-27): Python tools
+named below and the 11 frozen historical `.py` copies were retired from the
+lane tree and are archived/available in Git history (copies under ignored
+`.bloodos/work/python-retired/fdtable/` and `.bloodos/work/python-retired/frozen/`);
+historical manifests retain pre-retirement hashes, frozen evidence and
+provenance bytes remain unchanged, and no `.py` remains in the lane. Active
+verification is the Blood-only shell flow in `test.sh`.
 
 All failures below are command-produced in
 [`evidence/earliest_failures.txt`](evidence/earliest_failures.txt) by running
-the 23 direct regressions against the preserved pre-correction baseline
-(`evidence/pre_correction/fd_model_baseline.py`): **3 PASS / 20 FAIL**. The
+the 23 direct regressions against the preserved pre-correction baseline model
+(formerly `evidence/pre_correction/fd_model_baseline.py`, removed 2026-12-27
+and preserved under `.bloodos/work/python-retired/frozen/`): **3 PASS / 20 FAIL**. The
 corrected model passes **23 PASS / 0 FAIL**
 (`evidence/fixtures.txt`). This is host-Python fixture evidence only; Blood
 compilation is deferred/UNKNOWN. The pre-correction Blood draft is preserved at

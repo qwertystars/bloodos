@@ -46,17 +46,23 @@ Git write, commit, or publication yet**.
   preemption, driver/event-producer integration, security, performance,
   hardware, compatibility, or release claim.**
 
-## Python retirement (2026-12-27)
+## Python retirement (2026-12-27, complete)
 
-Active tracked Python scripts/tests in this lane were removed so no active lane
-command invokes Python. Frozen historical vendor reference-model copies under
-`vendor/` remain because `pins.json`, stage provenance, and historical traces
-bind their hashes and upstream paths. Shell replacements retain feasible checks:
+Active tracked Python scripts/tests in this lane and the three frozen historical
+vendor reference-model copies under `vendor/` were removed so no `.py` file
+remains in the lane tree; copies are preserved byte-exact under ignored
+`.bloodos/work/python-retired/` (including
+`.bloodos/work/python-retired/frozen/verification/ipc/waitset-timed/vendor/`)
+and Git history. Historical `pins.json`, `baseline/review-corrected-pins.json`,
+stage provenance, and historical traces/logs retain their pre-retirement hashes
+and upstream-path entries unchanged; they are preserved historical provenance
+and were not rewritten. Shell replacements retain feasible checks:
 `scripts/static_preflight.sh` (pins, 10-entry stage, manifest/bytes, test
-declaration count, `next_order` absence; warns on externally retired historical
-Python pins), `scripts/gate_contract.sh` (check/lint/test-list/test-vm/binary/
-pkg-sha256 log contract), and shell-based sanitization in `scripts/run_gated.sh`.
-Retired Python coverage (historical evidence retained unchanged) includes
+declaration count, `next_order` absence; warns on missing dated-retired
+historical Python pins/upstreams while verifying all remaining pinned files),
+`scripts/gate_contract.sh` (check/lint/test-list/test-vm/binary/pkg-sha256 log
+contract), and shell-based sanitization in `scripts/run_gated.sh`. Retired
+Python coverage (historical evidence retained unchanged) includes
 baseline/corrected identity and contract audits, invariant/model checks,
 trace/scenario reviews, publication binding, commit-dependency derivation,
 negative controls, unit tests, relocation/full-package privacy, and standalone

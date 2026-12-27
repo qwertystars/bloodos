@@ -15,12 +15,16 @@ table model over published `components/vfs` handles, not a kernel, syscall/ABI,
 filesystem/devices, fork/SCM_RIGHTS/`close_range`, signal/lock, concurrency/SMP,
 booted OS, security proof, performance result, or release evidence.
 
-**Python retirement is in progress.** Active Python host tools (the former
-`scripts/*.py` checks and `tests/test_fdtable.py`) were removed from the active
-lane tree and are archived/available in Git history (local copies were saved
-under ignored `.bloodos/work/python-retired/fdtable/`). Frozen historical
-copies under `evidence/` and `provenance/` remain untouched. Active verification
-is the Blood-only shell flow in `test.sh`; removed tools are not invoked.
+**Python retirement (2026-12-27, complete).** Active Python host tools (the
+former `scripts/*.py` checks and `tests/test_fdtable.py`, 25 files) and the 11
+frozen historical `.py` copies formerly under `evidence/` and `provenance/`
+were removed from the lane tree and are archived/available in Git history;
+copies are preserved under ignored `.bloodos/work/python-retired/fdtable/` and
+`.bloodos/work/python-retired/frozen/` respectively. No `.py` remains in the
+lane. Historical manifests and logs (including `pins.json`, `evidence/ready.json`,
+and the preserved provenance/evidence manifests) retain their pre-retirement
+hashes unchanged and were not rewritten. Active verification is the Blood-only
+shell flow in `test.sh`; removed tools are not invoked.
 
 Published `components/vfs/vfs.blood` SHA-256
 `5705fffdab608e36726a835f4b7dc86cb84ba0bbeb7b5bb095031bfcce99d184` is the only
@@ -58,10 +62,10 @@ set is `PROJECT.md` plus `components/vfs/vfs.blood`.
   reference metadata, public-API-only tests/no backdoors, core purity, exact
   carried evidence/source/ELF bindings, snapshot preservation, whole-tree
   privacy/path rules, and behavioral/tamper regressions. Those tools are
-  archived in Git history and Python retirement is in progress; their preserved
-  evidence remains unchanged. Active `test.sh` retains shell-only required-file
-  and pin checks (core/stage/reference/fixture hashes, stage manifest, and no
-  active `.py`), exact Blood check/lint/list/VM/demo output checks, and
+  archived in Git history and Python retirement completed on 2026-12-27; their
+  preserved evidence remains unchanged. Active `test.sh` retains shell-only
+  required-file and pin checks (core/stage/reference/fixture hashes, stage
+  manifest, and no `.py`), exact Blood check/lint/list/VM/demo output checks, and
   deterministic standalone rebuild/hash checks. No lint allowance was widened
   (`blood-lint.json` unchanged).
 
@@ -98,13 +102,13 @@ corrected model (revoked shared-target fixture fails legacy).
 | `INVARIANTS.md`, `FAILURES.md`, `UNREACHABLE.md`, `PROVENANCE.md` | Requirement mapping, §0 reconciliation, F1–F19 history, reachability/non-claims, provenance/public-safety boundary |
 | `fixtures/regressions.json`, `fixtures/ownership_regressions.json` | Original 23 preserved fixtures + 7 ownership/dup2-cloexec/teardown/generation fixtures |
 | `references/*.json` | Public-safe pinned grammar and direct-x64/VFS reference metadata (frozen; former Python validators archived in Git history) |
-| `provenance/` | Exact historical manifests + sanitized public snapshot manifests, preserved reviewed lane/inputs, F17 runtime failure/patch/pre-propagation, and F19 failed-tested identity/evidence (frozen bytes; historical Python copies untouched) |
+| `provenance/` | Exact historical manifests + sanitized public snapshot manifests, preserved reviewed lane/inputs, F17 runtime failure/patch/pre-propagation, and F19 failed-tested identity/evidence (frozen historical bytes; historical manifests retain pre-retirement hashes; retired frozen `.py` copies preserved under `.bloodos/work/python-retired/frozen/`) |
 | `evidence/warm-only/` | Sanitized original warm-only host run log, preflight, rc, pre/post manifests, cleanup observation, result, and provenance note (frozen bytes) |
 | `evidence/independent-repro/` | Sanitized independent reproduction warm-only host run log, preflight, result, exact identities, normalized comparison, preservation records, and provenance note (frozen bytes) |
-| `evidence/` | Preserved baseline evidence plus command-produced public lightweight logs/JSON from the retired Python tooling (frozen bytes) |
+| `evidence/` | Preserved baseline evidence plus command-produced public lightweight logs/JSON from the retired Python tooling (frozen historical bytes; retired frozen `.py` copies preserved under `.bloodos/work/python-retired/frozen/`) |
 | `stage/` | Clean portable stage: 5 package files + pinned `vfs.blood` + `MANIFEST.sha256` + `stage.json` (byte-identical to tested stage) |
-| `test.sh` | Shell-only static/pin checks (required files, pinned hashes, stage manifest, no active `.py`) first; Blood check/lint/list/VM/standalone+demo hash only via authorized serial heavy gate; exact shell output checks; `BLOODOS_FDTABLE_STATIC_ONLY=1` static path |
-| Retired Python tooling | Former `scripts/*.py` host model/oracle/static/trace/evidence/privacy/reference tools and `tests/test_fdtable.py` were removed from the active tree; archived/available in Git history and local ignored `.bloodos/work/python-retired/fdtable/`; Python retirement in progress |
+| `test.sh` | Shell-only static/pin checks (required files, pinned hashes, stage manifest, no `.py`) first; Blood check/lint/list/VM/standalone+demo hash only via authorized serial heavy gate; exact shell output checks; `BLOODOS_FDTABLE_STATIC_ONLY=1` static path |
+| Retired Python tooling | Former `scripts/*.py` host model/oracle/static/trace/evidence/privacy/reference tools and `tests/test_fdtable.py` (25) plus 11 frozen historical `.py` copies were removed from the lane tree; archived/available in Git history and preserved under ignored `.bloodos/work/python-retired/fdtable/` and `.bloodos/work/python-retired/frozen/`; Python retirement complete 2026-12-27 |
 
 ## Reproduce public lightweight checks (no compiler)
 
@@ -116,10 +120,12 @@ BLOODOS_FDTABLE_STATIC_ONLY=1 ./test.sh      # shell-only static/pin checks, no 
 The former Python verifier and its full host-model/oracle/static/trace/
 negative-control suite are retired and archived in Git history; their
 preserved evidence and frozen timing bytes remain untouched under `evidence/`
-and `provenance/`. Python retirement is in progress. The active lightweight
-entry is `test.sh` with `BLOODOS_FDTABLE_STATIC_ONLY=1`, which runs shell-only
-required-file/pin checks, stage manifest verification, and the no-active-`.py`
-guard before any compiler step.
+and `provenance/`. Python retirement completed on 2026-12-27 (the 11 frozen
+historical `.py` copies were also removed and preserved under
+`.bloodos/work/python-retired/frozen/`); historical manifests retain their
+pre-retirement hashes unchanged. The active lightweight entry is `test.sh` with
+`BLOODOS_FDTABLE_STATIC_ONLY=1`, which runs shell-only required-file/pin checks,
+stage manifest verification, and the no-`.py` guard before any compiler step.
 
 ## Carried warm-only host evidence and independent reproduction
 
@@ -153,13 +159,15 @@ pending; this publication lane performed no compiler or heavy rerun.**
 ## Non-claims
 
 Pure Blood source plus preserved historical host Python model/oracle/static/
-trace evidence (retired tools archived in Git history; Python retirement in
-progress) and two carried warm-only host results (original plus separate-lane
-independent reproduction: check/lint/16 VM tests, standalone direct-x64
-build/rebuild/run and demo binary hash PASS); prior F19 failed tested identity
-is preserved and was not retried. Frozen historical `.py` copies under
-`evidence/` and `provenance/` remain untouched; no active Python tooling is
-invoked. This is warm-only host-process/VM model evidence only; not kernel or
+trace evidence (retired tools archived in Git history; Python retirement
+complete 2026-12-27) and two carried warm-only host results (original plus
+separate-lane independent reproduction: check/lint/16 VM tests, standalone
+direct-x64 build/rebuild/run and demo binary hash PASS); prior F19 failed tested
+identity is preserved and was not retried. The 11 frozen historical `.py` copies
+formerly under `evidence/` and `provenance/` were removed on 2026-12-27 and
+preserved under `.bloodos/work/python-retired/frozen/`; historical manifests
+retain pre-retirement hashes; no `.py` remains in the lane and no Python tooling
+is invoked. This is warm-only host-process/VM model evidence only; not kernel or
 syscall/ABI, POSIX/libc conformance, file data/persistent
 filesystem/devices/permissions, fork/multi-process/SCM_RIGHTS, `close_range`,
 concurrency/thread/SMP, signals/locks, performance, security proof, Ubuntu

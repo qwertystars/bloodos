@@ -13,18 +13,21 @@
 > independent rerun are under `evidence/attempt4/`; independent review and tracked
 > publication remain pending. No private sibling-lane scratch paths are retained.
 
-> **Python retirement note (2026-12-27).** All active tracked lane Python
-> tooling (`scripts/*.py`, `tests/*.py`, and generated `staging/scripts/*.py`
-> copies — 27 files) was removed and preserved byte-exact under
-> `.bloodos/work/python-retired/vfs-lanes/`. The frozen pinned evidence
-> verifier `evidence/attempt4/verify_public_evidence.py` remains byte-unchanged
-> for provenance only (its retired checker imports are gone; it is not an active
-> command). `scripts/run_gated.sh` and its staged copy are fail-closed
-> retirement stubs invoking no interpreter, compiler, or QEMU. Blood
-> sources/tests/fixtures/patches and frozen evidence are unchanged. All Python
-> script/test/check/runner descriptions below are historical pre-retirement
-> records; active verification is reduced to the stubs until Blood-native
-> replacements exist.
+> **Python retirement note (2026-12-27, complete).** All active tracked lane
+> Python tooling (`scripts/*.py`, `tests/*.py`, and generated
+> `staging/scripts/*.py` copies — 27 files) was removed and preserved
+> byte-exact under `.bloodos/work/python-retired/vfs-lanes/`. The frozen pinned
+> evidence verifier `evidence/attempt4/verify_public_evidence.py` was also
+> removed on 2026-12-27 and preserved byte-exact under
+> `.bloodos/work/python-retired/frozen/boot/vfs-guest-v1/evidence/attempt4/verify_public_evidence.py`
+> plus Git history; no `.py` remains in the lane. Historical manifests and
+> provenance retain pre-retirement hashes unchanged and were not rewritten.
+> `scripts/run_gated.sh` and its staged copy are fail-closed retirement stubs
+> invoking no interpreter, compiler, or QEMU. Blood
+> sources/tests/fixtures/patches and historical evidence payloads are unchanged.
+> All Python script/test/check/runner descriptions below are historical
+> pre-retirement records; active verification is reduced to the stubs until
+> Blood-native replacements exist.
 
 ## What exists now
 

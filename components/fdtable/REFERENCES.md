@@ -37,8 +37,10 @@ fetch or compiler run was used by this public publication lane.
   `953d2593c69669fbfeaa06e7e93cd842cdfbbdb73dcaab5f9b52556895a96b03`.
   The retired Python reference validator (archived in Git history) validated
   schema/excerpt/path metadata and live hashes where public files exist;
-  `--write` failed closed. Python retirement is in progress; active `test.sh`
-  shell checks pin the reference JSON hashes.
+  `--write` failed closed. Python retirement completed on 2026-12-27 (no `.py`
+  remains in the lane; removed frozen copies preserved under
+  `.bloodos/work/python-retired/frozen/`); active `test.sh` shell checks pin the
+  reference JSON hashes.
 - `references/standalone_glue.json` records 11 pinned compiler/VFS/pipe
   anchors for direct-x64 type-glue rejection and fixed-array patterns. Internal
   snapshot prefixes were removed; original SHA-256
@@ -58,7 +60,10 @@ fetch or compiler run was used by this public publication lane.
   reviewed lane and VFS input snapshots (historical repository-relative labels).
 - `provenance/runtime/`, `provenance/pre-propagation/` — preserved F17 runtime
   failure report, heavy log, correction patch, isolated correction, and
-  pre-propagation sources.
+  pre-propagation sources (the retired Python copy formerly under
+  `provenance/pre-propagation/scripts/` is preserved under
+  `.bloodos/work/python-retired/frozen/`; historical manifests retain its
+  pre-retirement hash).
 - `provenance/failed-tested/` — preserved F19 failed-tested candidate identity
   and failure evidence (public-sanitized preflight/heavy-result copies noted in
   `provenance/failed-evidence/README.md`).

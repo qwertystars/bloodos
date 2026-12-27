@@ -3,11 +3,12 @@
 Date: 2026-12-27. State: **public-safe candidate ready for independent review**;
 carried single-lane **warm-only host** evidence plus **independently
 reproduced** warm-only host evidence integrated; **independent review pending**;
-not tracked, committed, or pushed. **Python retirement is in progress:** active
-Python host tools under the lane were removed and archived/available in Git
-history (local copies under ignored `.bloodos/work/python-retired/fdtable/`);
-frozen historical `.py` copies under `evidence/` and `provenance/` remain
-untouched.
+not tracked, committed, or pushed. **Python retirement (2026-12-27, complete):**
+all 25 active Python host tools and the 11 frozen historical `.py` copies under
+the lane were removed and archived/available in Git history; copies are
+preserved under ignored `.bloodos/work/python-retired/fdtable/` and
+`.bloodos/work/python-retired/frozen/`. No `.py` remains in the lane;
+historical manifests/logs retain pre-retirement hashes unchanged.
 
 ## Deliverable
 
@@ -15,8 +16,8 @@ untouched.
   path-relocatable; minimal relocation dependency set is `PROJECT.md` plus
   `components/vfs/vfs.blood`.
 - Active public-only checks: `test.sh` shell static/pin checks (required files,
-  pinned core/stage/reference/fixture hashes, stage manifest, no active `.py`)
-  with `BLOODOS_FDTABLE_STATIC_ONLY=1` for the no-compiler path; the full
+  pinned core/stage/reference/fixture hashes, stage manifest, no `.py`) with
+  `BLOODOS_FDTABLE_STATIC_ONLY=1` for the no-compiler path; the full
   Blood check/lint/list/VM/standalone flow runs only through the mandatory
   serial heavy gate. The former Python verifier and its full host-model/oracle/
   static/trace/evidence/negative-control suite are retired and archived in Git
@@ -34,7 +35,10 @@ untouched.
   `5705fffdab608e36726a835f4b7dc86cb84ba0bbeb7b5bb095031bfcce99d184`
 - Stage manifest `48fd19aa12e380cdf2474ab7e25c52c0f7869b756dd119660cb67c8ca3ebc5f6`;
   stage.json `3a23f3a95ad8329d726938cac521da9504757bd1ba3bd91893fa41eec4bc1895`;
-  test.sh `5a40ad6bfe17950269aea974b33fbbdd9fe3b281615b3bad4c73f7aef3bdbf57`.
+  current shell-only test.sh
+  `8fd055dacf11ea3407e3b8723980c32feec9990fae1acf8c299c1aaf803d4b82`
+  (historical pre-retirement tested identity `5a40ad6b...` retained in
+  evidence/provenance manifests).
 - Standalone ELF/rebuild hash
   `1b1e895f7d6ed70987b102a5426dff971deb967dd745d7c8a3ce7cc5cc02b89f`.
 
@@ -66,8 +70,10 @@ untouched.
   history) rejected host paths, account names, raw numeric scope/uid
   identifiers, raw lane PIDs, private keys, binaries/bytecode/symlinks/temp
   clutter, and internal scratch tokens outside documented `provenance/`. Active
-  `test.sh` shell checks pin required hashes and reject active `.py` files
-  outside frozen historical `evidence/` and `provenance/`.
+  `test.sh` shell checks pin required hashes and reject any `.py` file in the
+  lane (all retired 2026-12-27; removed frozen copies preserved under
+  `.bloodos/work/python-retired/frozen/`, historical manifests retain
+  pre-retirement hashes).
 
 ## Open / deferred
 

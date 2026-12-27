@@ -8,11 +8,13 @@ Read this, [`README.md`](README.md), [`INVARIANTS.md`](INVARIANTS.md),
 publication lane. Public snapshot manifests, historical provenance, preserved
 failed evidence, and carried warm-only evidence are read-only pins; preserve
 their bytes unchanged (the historical owning generators are retired and
-archived in Git history). **Python retirement is in progress:** active Python
-files under `components/fdtable` were removed and archived/available in Git
-history (local copies under ignored `.bloodos/work/python-retired/fdtable/`);
-frozen historical copies under `evidence/` and `provenance/` remain untouched.
-Do not add or invoke Python in this lane.
+archived in Git history, and historical manifests retain pre-retirement hashes).
+**Python retirement (2026-12-27, complete):** all 25 active Python files and the
+11 frozen historical `.py` copies under `components/fdtable` were removed and
+archived/available in Git history; copies are preserved under ignored
+`.bloodos/work/python-retired/fdtable/` and `.bloodos/work/python-retired/frozen/`
+respectively. No `.py` remains in this lane. Do not add or invoke Python in this
+lane.
 
 ## Scope and non-claims
 
@@ -77,11 +79,12 @@ Do not add or invoke Python in this lane.
   `fails` row must carry explicit `?`/`??` or be a direct `try` operand**
   (including failing tail calls; F17). The former Python convention/static/
   glue/reference/evidence guards that enforced these checks are retired and
-  archived in Git history; their preserved evidence remains unchanged. Active
-  `test.sh` shell checks pin exact core/stage/reference/fixture hashes and
-  reject any active `.py` outside frozen `evidence/` and `provenance/`. Python
-  retirement is in progress. Never widen `blood-lint.json` allowances without a
-  documented lane reason.
+  archived in Git history; their preserved evidence remains unchanged and
+  historical manifests retain pre-retirement hashes. Active `test.sh` shell
+  checks pin exact core/stage/reference/fixture hashes and reject any `.py` in
+  the lane (retired 2026-12-27; removed frozen copies preserved under
+  `.bloodos/work/python-retired/frozen/`). Never widen `blood-lint.json`
+  allowances without a documented lane reason.
 - **F17/F19 preservation/correction:** keep `provenance/runtime/`,
   `provenance/pre-propagation/`, and `provenance/failed-tested/` status and
   evidence intact (exact historical manifests under `provenance/manifests/`
@@ -131,8 +134,10 @@ BLOODOS_FDTABLE_STATIC_ONLY=1 ./test.sh      # shell-only static/pin checks
 The former Python lightweight checks (model, oracle, fixtures, static/trace/
 glue/reference scanners, evidence/privacy/path binding, verifier, unit tests)
 are retired and available in Git history; their preserved evidence and frozen
-outputs remain unchanged under `evidence/` and `provenance/`. Python retirement
-is in progress.
+outputs remain unchanged under `evidence/` and `provenance/`. The 11 frozen
+historical `.py` copies formerly there were retired on 2026-12-27 and preserved
+under `.bloodos/work/python-retired/frozen/`; historical manifests retain
+pre-retirement hashes; no `.py` remains in this lane.
 
 Full warm-run checks only through the mandatory serial heavy gate from the
 checkout root, warm pinned toolchain only, stop at first failure:

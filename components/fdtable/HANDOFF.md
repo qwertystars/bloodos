@@ -20,11 +20,13 @@ by this lane.
   `5705fffdab608e36726a835f4b7dc86cb84ba0bbeb7b5bb095031bfcce99d184`).
   Staged dependency is bundled in `stage/vfs.blood`; `stage/` is byte-identical
   to the tested stage (`MANIFEST.sha256` `48fd19aa...`).
-- **Python retirement is in progress:** active Python host tools were removed
-  from the lane and archived/available in Git history (local copies under
-  ignored `.bloodos/work/python-retired/fdtable/`); frozen historical `.py`
-  copies under `evidence/` and `provenance/` remain untouched. Active
-  verification is the Blood-only shell flow in `test.sh`.
+- **Python retirement (2026-12-27, complete):** active Python host tools (25
+  files) and the 11 frozen historical `.py` copies were removed from the lane
+  and archived/available in Git history; copies are preserved under ignored
+  `.bloodos/work/python-retired/fdtable/` and `.bloodos/work/python-retired/frozen/`.
+  No `.py` remains in the lane. Historical manifests/logs retain pre-retirement
+  hashes unchanged. Active verification is the Blood-only shell flow in
+  `test.sh`.
 
 ## Verified candidate identities
 
@@ -33,12 +35,17 @@ by this lane.
 - `demo.blood`: `cf3569038ca389d943cfab1bcc8137aca52dbf6d284430a6d025319de94abb1a`
 - `package.blood`: `5492aa33045d847c15b4a20a946caa361019d739e115e7af758e5ac85e02dd43`
 - `blood-lint.json`: `03cca215e8ce26c60ee33d4105cbe6fb9f88e47dacc3d64033a74702eafc073f`
-- `test.sh`: `5a40ad6bfe17950269aea974b33fbbdd9fe3b281615b3bad4c73f7aef3bdbf57`
+- `test.sh` (current shell-only, Python retirement complete):
+  `8fd055dacf11ea3407e3b8723980c32feec9990fae1acf8c299c1aaf803d4b82`
+  (historical pre-retirement tested identity
+  `5a40ad6bfe17950269aea974b33fbbdd9fe3b281615b3bad4c73f7aef3bdbf57`
+  preserved in evidence/provenance manifests and not rewritten)
 - `stage/MANIFEST.sha256`: `48fd19aa12e380cdf2474ab7e25c52c0f7869b756dd119660cb67c8ca3ebc5f6`
 - `stage/stage.json`: `3a23f3a95ad8329d726938cac521da9504757bd1ba3bd91893fa41eec4bc1895`
 - `pins.json`/`evidence/ready.json`: frozen historical snapshot manifests from
   the retired Python generators (archived in Git history); preserved unchanged
-  as read-only pins pending Blood replacement (owner gap).
+  as read-only pins pending Blood replacement (owner gap), retaining
+  pre-retirement hashes (including entries for the retired frozen `.py` copies).
 
 ## Evidence labels and limits
 
@@ -84,9 +91,12 @@ BLOODOS_FDTABLE_STATIC_ONLY=1 ./test.sh      # shell-only static/pin checks, no 
 The former Python verifier and its full host-model/oracle/static/trace/
 evidence/negative-control suite are retired and archived in Git history; its
 preserved evidence and frozen timing bytes remain unchanged under `evidence/`
-and `provenance/`. Python retirement is in progress. Active `test.sh` runs
-shell-only required-file/pin checks, stage manifest verification, and the
-no-active-`.py` guard before any compiler step.
+and `provenance/`. Python retirement completed on 2026-12-27; the 11 frozen
+historical `.py` copies were removed and preserved under
+`.bloodos/work/python-retired/frozen/`, and historical manifests retain
+pre-retirement hashes. Active `test.sh` runs shell-only required-file/pin
+checks, stage manifest verification, and the no-`.py` guard before any compiler
+step.
 
 ## Deferred
 

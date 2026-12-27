@@ -56,11 +56,17 @@ tracked staging.**
   905bbda/13-VM lists, old manifest, pkg hash mixing,
   source/staged/dependency/manifest/pin/published drift); 49
   contract/privacy/stage/gate-verifier controls and 18 unit tests PASS.
-- **Python retirement (2026-12-27):** all active lane Python scripts/tests were
-  removed; frozen `vendor/*.py` copies remain for provenance. Active shell
-  replacements (`scripts/static_preflight.sh`, `scripts/gate_contract.sh`,
-  shell-only `scripts/run_gated.sh`) retain pins/stage/log-contract checks
-  (reduced coverage); retired identity/contract/invariant/trace/publication/
+- **Python retirement (2026-12-27, complete):** all active lane Python
+  scripts/tests and the three frozen historical `vendor/*.py` reference models
+  were removed; copies are preserved under ignored
+  `.bloodos/work/python-retired/frozen/verification/ipc/waitset-timed/vendor/`
+  and Git history, and no `.py` remains in the lane. Historical `pins.json`,
+  baseline fixture, stage provenance, and historical logs retain pre-retirement
+  hashes unchanged. Active shell replacements (`scripts/static_preflight.sh`,
+  `scripts/gate_contract.sh`, shell-only `scripts/run_gated.sh`) retain
+  pins/stage/log-contract checks (reduced coverage; missing dated-retired
+  historical Python pins are warnings while remaining pinned files are
+  verified); retired identity/contract/invariant/trace/publication/
   negative-control/unit/relocation/privacy coverage has historical evidence
   retained unchanged.
 - **Provenance correction:** frozen reproduction prose `17` is superseded by

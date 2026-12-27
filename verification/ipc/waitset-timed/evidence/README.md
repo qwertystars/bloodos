@@ -6,16 +6,19 @@ independent binding review and resume audit. No independent reproduction is
 claimed; run2 is same-lane warm-only host evidence. No
 compiler/build/VM/native/QEMU was executed in the publication-staging lane.
 
-**Python retirement (2026-12-27):** all active lane Python scripts/tests that
-generated or validated this evidence were removed and preserved in ignored
-local scratch; frozen `vendor/*.py` reference models remain for provenance and
-all files under `evidence/` are retained unchanged. Historical references to
-removed `.py` scripts describe how evidence was produced, not active commands.
-Current shell checks are `scripts/static_preflight.sh`, `scripts/gate_contract.sh`,
-and the shell-only `scripts/run_gated.sh` (reduced coverage: pins, stage/
-manifest/bytes, `next_order` absence, and gated log contracts; model/oracle/
-identity/invariant/publication/negative-control/unit/relocation/privacy tools
-are retired).
+**Python retirement (2026-12-27, complete):** all active lane Python
+scripts/tests that generated or validated this evidence and the three frozen
+historical `vendor/*.py` reference models were removed and preserved in ignored
+local scratch (`.bloodos/work/python-retired/frozen/verification/ipc/waitset-timed/vendor/`)
+and Git history; all files under `evidence/` are retained unchanged and
+historical manifests/logs retain pre-retirement hashes unchanged. Historical
+references to removed `.py` scripts describe how evidence was produced, not
+active commands. Current shell checks are `scripts/static_preflight.sh`
+(warns on missing dated-retired historical Python pins while verifying all
+remaining pinned files), `scripts/gate_contract.sh`, and the shell-only
+`scripts/run_gated.sh` (reduced coverage: pins, stage/manifest/bytes,
+`next_order` absence, and gated log contracts; model/oracle/identity/invariant/
+publication/negative-control/unit/relocation/privacy tools are retired).
 
 ## Sanitization and privacy
 

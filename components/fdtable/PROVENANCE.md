@@ -10,21 +10,30 @@ names, raw numeric scope identifiers, binaries, bytecode, or symlinks.
 lane against exact tested sources/stage and pinned warm toolchain; standalone
 ELF hash matches. **Independent review pending.**
 
-## Python retirement (in progress)
+## Python retirement (2026-12-27, complete)
 
 Active Python host tools formerly under `components/fdtable/scripts/*.py` and
 `tests/test_fdtable.py` (25 files) were removed from the active lane tree and
 archived/available in Git history; local copies were preserved under ignored
-`.bloodos/work/python-retired/fdtable/`. No active Python files remain outside
-frozen historical copies under `evidence/` and `provenance/` (11 untouched
-frozen `.py` files: `evidence/pre_correction/fd_model_baseline.py`,
+`.bloodos/work/python-retired/fdtable/`. On 2026-12-27 the remaining 11 frozen
+historical `.py` copies formerly under `evidence/` and `provenance/`
+(`evidence/pre_correction/fd_model_baseline.py`,
 `provenance/pre-propagation/scripts/compile_conventions.py`, the reviewed-lane
 scripts/tests copies under `provenance/reviewed-lane/`, and the reviewed-lane
-baseline copy). Those frozen copies and all historical evidence/provenance
-bytes are preserved unchanged. Active verification is the Blood-only shell flow
-in `test.sh` with shell static/pin checks and no Python invocation. The former
-Python tools described below are historical provenance only, archived in Git
-history.
+baseline copy) were removed from the lane tree and preserved byte-exact under
+ignored `.bloodos/work/python-retired/frozen/` plus Git history. No `.py` file
+remains anywhere under `components/fdtable/`.
+
+Historical evidence/provenance files (including all frozen logs, `pins.json`,
+`evidence/ready.json`, `provenance/manifests/*.sha256`,
+`provenance/public-manifests/*.sha256`, and carried heavy manifests) retain
+their pre-retirement hashes and bytes unchanged; they were not rewritten and
+their entries for retired `.py` files are historical provenance only. Active
+verification is the Blood-only shell flow in `test.sh` with shell static/pin
+checks, no Python invocation, and a no-`.py` guard; it verifies all remaining
+pinned active files and does not require the removed frozen `.py` hashes. The
+former Python tools and frozen copies described below are historical provenance
+only, archived in Git history / `.bloodos/work/python-retired/frozen/`.
 
 ## Verified source and stage identities
 
@@ -54,8 +63,8 @@ are preserved unchanged under `provenance/manifests/`:
 | `FAILED-TESTED.sha256` | `a607ed8167f92ac82b6b767654a8ec6fd233bd70433d5ee033868a46198beca5` |
 | `REPRO-PRESERVED-ORIGINAL.sha256` | `65093f8e467b3ab8e791a2e05c8604b0b6b5e0a701a67b7e96db6040934bc95b` |
 
-Sanitized public snapshot trees under `provenance/` are verified against
-`provenance/public-manifests/` produced historically by the retired Python
+Sanitized public snapshot trees under `provenance/` were historically verified
+against `provenance/public-manifests/` produced by the retired Python
 snapshot-manifest tool (archived in Git history)
 (`REVIEWED-LANE`/`REVIEWED-INPUTS`/`PRE-PROPAGATION` unchanged hashes;
 `RUNTIME` `484b585e3cdc7822027179af810fa21cfc7e3e00f2ae1be8f743aec9f95e3a9d`
@@ -63,6 +72,9 @@ and `FAILED-TESTED`
 `b2ac8623317abcb46afb0bd8d5d2235ba6deabcc8d8752c266be81a2d19650c5` differ
 only in the sanitized preflight uid/scope and failed-tested heavy-result
 research path prefixes recorded in `provenance/failed-evidence/README.md`).
+Those manifests retain pre-retirement hashes for the retired frozen `.py`
+entries and are preserved read-only history, not rewritten; active shell checks
+verify all remaining pinned non-Python files.
 
 ## Failure progression and preserved evidence
 
@@ -116,6 +128,7 @@ Python scripts used upward `PROJECT.md` root discovery). Full raw historical
 snapshots and raw preflight scope logs are not copied; exact manifests preserve
 their identities. Former Python whole-tree privacy/script-path checks are
 retired and archived in Git history; active `test.sh` shell checks verify
-pinned hashes and reject active `.py` files outside frozen historical
-evidence/provenance. Warm-only host independent reproduction is integrated;
-independent review pending.
+pinned hashes and reject any `.py` file in the lane (retired 2026-12-27;
+removed frozen copies preserved under `.bloodos/work/python-retired/frozen/`,
+with historical manifests retaining pre-retirement hashes). Warm-only host
+independent reproduction is integrated; independent review pending.

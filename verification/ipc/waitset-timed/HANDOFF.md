@@ -46,13 +46,19 @@ publication only after that review.
   passed including clean relocation to `<root>/verification/ipc/waitset-timed/`
   (`evidence/relocation.txt`) and full-package privacy scan clean
   (`evidence/candidate_privacy.txt`) with precise historical exceptions.
-- **Python retirement (2026-12-27):** active lane Python scripts/tests were
-  removed; frozen `vendor/*.py` reference models remain for provenance. Shell
-  replacements: `scripts/static_preflight.sh`, `scripts/gate_contract.sh`, and
-  `scripts/run_gated.sh` (no Python invoked). Baseline/corrected identity and
-  contract audits, invariant/model/trace reviews, publication check, negative
-  controls, unit tests, relocation/privacy scan, and `verify.py` are retired
-  with historical evidence retained unchanged (reduced coverage).
+- **Python retirement (2026-12-27, complete):** active lane Python
+  scripts/tests and the three frozen historical `vendor/*.py` reference models
+  were removed; copies are preserved under
+  `.bloodos/work/python-retired/frozen/verification/ipc/waitset-timed/vendor/`
+  and Git history. Historical `pins.json`/baseline fixture/stage provenance and
+  historical logs retain pre-retirement hashes unchanged and were not rewritten.
+  Shell replacements: `scripts/static_preflight.sh` (warns on missing
+  dated-retired historical Python pins while verifying all remaining pinned
+  files), `scripts/gate_contract.sh`, and `scripts/run_gated.sh` (no Python
+  invoked). Baseline/corrected identity and contract audits,
+  invariant/model/trace reviews, publication check, negative controls, unit
+  tests, relocation/privacy scan, and `verify.py` are retired with historical
+  evidence retained unchanged (reduced coverage).
 
 ## Earliest failures preserved and classified
 
@@ -131,7 +137,8 @@ publication only after that review.
 - Re-run lightweight shell verification from the final destination
   (`scripts/static_preflight.sh`, which verifies pins, stage/manifest/bytes,
   test declaration count, and `next_order` absence with reduced coverage; warns
-  on externally retired historical Python pins). Historical publication check,
+  on missing dated-retired historical Python pins/vendor inputs while verifying
+  all remaining pinned files). Historical publication check,
   full-package privacy/relocation, and mapping checks are retired Python steps;
   consult preserved evidence and perform scoped review.
 - Separate independent review is pending before any Git staging/commit/push.

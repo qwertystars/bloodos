@@ -270,9 +270,9 @@ if [ -f "$BLOODOS_CHECKOUT_ROOT/components/vfs/vfs.blood" ]; then
         exit 1
     fi
 fi
-if find "$ROOT" \( -path "$ROOT/evidence" -o -path "$ROOT/provenance" \) -prune -o -type f -name '*.py' -print | grep -q .; then
-    echo "fdtable/test: active .py files remain outside frozen evidence/provenance:" >&2
-    find "$ROOT" \( -path "$ROOT/evidence" -o -path "$ROOT/provenance" \) -prune -o -type f -name '*.py' -print >&2
+if find "$ROOT" -type f -name '*.py' -print | grep -q .; then
+    echo "fdtable/test: .py files remain in this retired Python lane (retired 2026-12-27; preserved under .bloodos/work/python-retired/frozen/):" >&2
+    find "$ROOT" -type f -name '*.py' -print >&2
     exit 1
 fi
 echo "PASS shell static/pin checks"
