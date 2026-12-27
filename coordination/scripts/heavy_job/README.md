@@ -1,10 +1,11 @@
 # Pure Blood heavy-job policy model
 
 This directory contains pure Blood modules replacing policy portions of the
-retired host Python heavy-job gate: admission policy and runtime PSI fast-stall
-delta/counter-regression decisions. It is a deterministic, side-effect-free
-policy library (`package.blood` declares `caps: []` and empty FFI), not a
-runnable gate and not an enforcement boundary.
+retired host Python heavy-job gate: admission policy, runtime PSI fast-stall
+delta/counter-regression decisions, and readiness handshake validation/state
+transitions with fail-closed refusal gates. It is a deterministic,
+side-effect-free policy library (`package.blood` declares `caps: []` and empty
+FFI), not a runnable gate and not an enforcement boundary.
 
 ## Historical traceability
 
@@ -35,6 +36,12 @@ The policy functions map to the retired gate as follows:
 | `scope_unit_name` | `scope_unit_name` prefix validation and fixed per-user scope name |
 | `parse_caller_layout`, `validate_caller_uid_slice_record` | `_caller_uid_slice_record` real systemd user slice/service/scope layout checks |
 | `verify_child_scope_limits` | `verify_child_limits` expected scope/limits checks |
+| `HANDSHAKE_SCHEMA`, `HANDSHAKE_NONCE_HEX_LENGTH`, `HEAVY_JOB_HANDSHAKE_MAX_BYTES`, `HEAVY_JOB_READY_TIMEOUT_SECONDS`, `HEAVY_JOB_RELEASE_WAIT_SECONDS`, `HEAVY_JOB_RELEASE_WRITE_TIMEOUT_SECONDS`, `EXIT_SCOPE_UNAVAILABLE` | Readiness handshake schema/type/nonce/frame/timeout boundaries and `ScopeUnavailableError` exit code |
+| `validate_handshake_nonce`, `validate_handshake_payload_size`, `validate_scope_handshake_fds` | Nonce regex `[0-9a-f]{32}`, 1024-byte frame bound, and child fd presence/distinctness checks |
+| `validate_scope_ready_message`, `validate_scope_release_message`, `build_scope_ready_message`, `build_scope_release_message` | `_await_scope_ready`/`_await_scope_release` payload token checks and `_send_scope_ready`/`_send_scope_release` payload fields (without JSON serialization) |
+| `child_exit_refusal_code` | `ScopeChildExitError` safe exit-code preservation: observed `1..=255` preserved, otherwise `77` |
+| `advance_parent_handshake`, `parent_release_message` | Ordered parent gates from `run_heavy_job` and `_verify_pinned_scope_limits`: ready -> pin -> limits/identity -> monitor attach with observed PIDs -> pre-release identity -> release; release action exists only at `ReadyToRelease` |
+| `advance_child_handshake` | `_run_inside_scope` child gates: ready write -> await release -> exact release nonce/cgroup validation -> payload exec permission; parent loss, timeout, mismatch, malformed paths, and early exec fail closed |
 
 Boundary regressions in `admission_tests.blood` mirror historical test cases:
 5 GiB reserve and 9 GiB admission exact/one-byte-short host and ancestor
@@ -53,6 +60,20 @@ independent some/full reasons and max-delta percent, one-microsecond total
 counter regression fail-closed on some/full and positive/non-positive
 intervals, preserved source labels, and non-finite elapsed refusals.
 
+Boundary regressions in `handshake_tests.blood` cover the pure readiness
+handshake policy: schema/nonce/frame/fd/exit-code constants and strict
+boundaries; parent ready -> pin -> limits -> monitor attach (including observed
+child PIDs) -> pre-release identity -> release ordering with early release
+refused at every earlier or completed stage; parent ready timeout, peer close
+with safe child exit status (including preserved `rc=78` and fallback `77`),
+stale nonce, wrong schema/type, malformed paths, pin failure/mismatch, limits
+failure, identity replacement at each gate, monitor attach failure, zero
+observed child PIDs, and release-write timeout/size refusals; child parent-loss
+EOF before release, ready/release wait timeouts, nonce/schema/type/cgroup
+mismatch, malformed release paths, frame bounds, and early exec refusals before
+exact release validation; canonical cgroup round-trip and message builder/
+validator agreement.
+
 Historical test anchors:
 
 - `HeavyJobPreflightTests.test_admission_requires_5gib_after_4gib_budget_on_host_and_ancestors`
@@ -69,6 +90,15 @@ Historical test anchors:
   (host/cgroup counter-regression decisions covered as pure policy)
 - `AggregatePressureTests.test_identity_replacement_outside_uid_slice_and_invalid_layout_fail_closed`
   (caller layout/UID checks only)
+- `AggregatePressureTests.test_scope_exec_handshake_blocks_exec_on_parent_loss_stale_and_timeout`
+  (child parent-loss, stale release, wrong cgroup, and release timeout decisions)
+- `AggregatePressureTests.test_parent_launch_failures_never_release_or_signal_unverified_pid`
+  (parent pin/limits/monitor attach, stale/wrong ready, ready timeout, early
+  child exit `rc=78`, and ordered release gate decisions; signaling/reaping is
+  outside the pure model)
+- `AggregatePressureTests.test_real_verify_limits_format_canonical_handshake_and_malformed_refusal`
+  (canonical ready/release/cgroup path checks; host limit I/O is covered by the
+  pure child-scope limit model)
 
 ## Clear limitations
 
@@ -82,10 +112,21 @@ Historical test anchors:
   attribution, monitor loop/stop reasons, teardown, and bounded diagnostics
   remain out of scope. `evaluate_psi_delta` covers only the pure elapsed/delta
   and counter-regression decision, not sample collection or stopping.
-- **No launch/environment policy.** Scope launch flags, handshake timeouts,
-  abstract-lock naming/ownership, serial environment mutation, child env
-  defaults/stripping, private runtime directory creation, and path filesystem
-  defenses (`O_NOFOLLOW`, symlink/ownership checks) are not ported here.
+- **No launch/environment policy.** Scope launch flags, abstract-lock
+  naming/ownership, serial environment mutation, child env defaults/stripping,
+  private runtime directory creation, and path filesystem defenses
+  (`O_NOFOLLOW`, symlink/ownership checks) are not ported here.
+- **Handshake model only, no pipe/process enforcement.** The handshake module
+  models decoded payload validation and pure parent/child state transitions;
+  callers must still perform and pass in pipe/fd creation and closing,
+  `select`/partial-write/full-frame I/O, newline/trailing-data framing, JSON
+  encode/decode and object shape checks, monotonic timeout measurements,
+  child-exit observation/reaping, actual cgroup pinning, kernel limit reads,
+  monitor attachment/PID observation, pinned-scope identity checks, and payload
+  execution. Parent loss is an explicit event mapped to a fail-closed refusal
+  before release, not a kernel EOF observer. The model emits no signal, closes
+  no fd, reaps no process, and refuses empty (`0`-byte) frames as malformed;
+  it does not claim timing, isolation, or enforcement behavior.
 - **Strict parsing differences.** Cgroup limit/current parsing accepts only
   trimmed unsigned decimal integers (or literal `max` for limits) and refuses
   negative values (including `-0`, unlike Python `int`); unsupported Python
@@ -101,7 +142,7 @@ Historical test anchors:
   shape; it does not resolve symlinks or prove host filesystem containment.
   Future I/O code must retain dirfd/`O_NOFOLLOW`/`lstat` and containment
   defenses.
-- **No compiler or runtime verification yet.** The authoring pass ran only
+- **No compiler or runtime verification yet.** The authoring passes ran only
   lightweight static checks (no compiler, lint, VM test, heavy command,
   Python, Git write, or delegation). Native test execution is deferred to the
   publisher/a future authorized Blood-native gate; these tests do not claim

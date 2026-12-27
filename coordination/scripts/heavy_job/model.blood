@@ -1,5 +1,6 @@
 /// Shared constants, typed refusals, and input/result records for the pure
-/// heavy-job policy model (admission and runtime PSI delta/counter checks).
+/// heavy-job policy model (admission, runtime PSI delta/counter checks, and
+/// readiness handshake transitions).
 ///
 /// Historical source: `coordination/scripts/heavy_job.py` at `fc74318^`.
 /// Requested resource and safety thresholds are intentionally kept equal to
@@ -40,6 +41,16 @@ pub const PSI_CALLER_CHAIN_SUM_AVG10_PERCENT: f64 = 10.0;
 pub const PSI_FAST_STALL_DELTA_PERCENT: f64 = 10.0;
 /// Minimum total counter increase (microseconds) before a fast-stall delta can trigger.
 pub const PSI_FAST_STALL_MIN_DELTA_US: u64 = 100_000u64;
+
+/// Readiness handshake protocol boundaries from the retired gate.
+pub const HANDSHAKE_SCHEMA: u64 = 1u64;
+pub const HANDSHAKE_NONCE_HEX_LENGTH: u64 = 32u64;
+pub const HEAVY_JOB_HANDSHAKE_MAX_BYTES: u64 = 1024u64;
+pub const HEAVY_JOB_READY_TIMEOUT_SECONDS: f64 = 15.0;
+pub const HEAVY_JOB_RELEASE_WAIT_SECONDS: f64 = 30.0;
+pub const HEAVY_JOB_RELEASE_WRITE_TIMEOUT_SECONDS: f64 = 5.0;
+/// Historical `ScopeUnavailableError` exit code when no safe child rc exists.
+pub const EXIT_SCOPE_UNAVAILABLE: i64 = 77i64;
 
 priv const U64_MAX: u64 = 0xffffffffffffffffu64;
 
@@ -396,4 +407,187 @@ pub struct ChildLimitsVerified {
     pub cgroup: str,
     pub scope: str,
     pub memory_current: CurrentObservation,
+}
+
+/// Handshake message type labels mapped to historical JSON `"type"` strings.
+@derive(Eq, Show, Copy)
+pub enum HandshakeMessageKind {
+    ScopeReady,
+    ScopeRelease,
+}
+
+/// Decoded handshake payload supplied by the caller after JSON parsing.
+pub struct HandshakeMessage {
+    pub schema: u64,
+    pub kind: HandshakeMessageKind,
+    pub nonce: str,
+    pub cgroup: str,
+}
+
+/// Cgroup path field context for handshake path refusals.
+@derive(Eq, Show, Copy)
+pub enum HandshakeCgroupField {
+    ChildReadyCgroup,
+    ExpectedReleaseCgroup,
+    ReleaseCgroup,
+    PinnedCgroup,
+}
+
+/// Compared handshake cgroup identities.
+@derive(Eq, Show, Copy)
+pub enum HandshakeCgroupRelation {
+    PinnedVsReady,
+    ReleaseVsExpected,
+}
+
+/// Pinned-scope identity check gates.
+@derive(Eq, Show, Copy)
+pub enum HandshakeIdentityGate {
+    BeforeLimits,
+    BeforeMonitorAttach,
+    BeforeRelease,
+}
+
+/// Bounded handshake wait/write stages.
+@derive(Eq, Show, Copy)
+pub enum HandshakeTimeoutStage {
+    ReadyWait,
+    ReadyWrite,
+    ReleaseWait,
+    ReleaseWrite,
+}
+
+/// Parent-side readiness/release gate stages.
+@derive(Eq, Show, Copy)
+pub enum ParentHandshakeStage {
+    AwaitingReady,
+    ReadyReceived,
+    Pinned,
+    LimitsVerified,
+    MonitorAttached,
+    ReadyToRelease,
+    Released,
+}
+
+/// Child-side readiness/release gate stages.
+@derive(Eq, Show, Copy)
+pub enum ChildHandshakeStage {
+    ReadyToSend,
+    AwaitingRelease,
+    ReleaseVerified,
+    ExecAllowed,
+}
+
+/// Pure parent handshake state. `child_cgroup` is empty until `ReadyReceived`
+/// and then stores the canonical ready cgroup.
+pub struct ParentHandshakeState {
+    pub stage: ParentHandshakeStage,
+    pub nonce: str,
+    pub child_cgroup: str,
+}
+
+/// Pure child handshake state after local child cgroup/nonce validation.
+pub struct ChildHandshakeState {
+    pub stage: ChildHandshakeStage,
+    pub nonce: str,
+    pub cgroup: str,
+}
+
+/// Typed handshake/fail-closed refusals. Any failure refuses release/exec.
+@derive(Eq, Show, Copy)
+pub enum HandshakeError {
+    InvalidNonce,
+    EmptyHandshakeFrame,
+    HandshakePayloadTooLarge {
+        size_bytes: u64,
+        max_bytes: u64,
+    },
+    SchemaMismatch,
+    WrongMessageType {
+        expected: HandshakeMessageKind,
+        observed: HandshakeMessageKind,
+    },
+    NonceMismatch,
+    MalformedCgroupPath {
+        field: HandshakeCgroupField,
+        reason: PathError,
+    },
+    CgroupMismatch {
+        relation: HandshakeCgroupRelation,
+    },
+    InvalidFileDescriptors,
+    Timeout {
+        stage: HandshakeTimeoutStage,
+    },
+    ChildExitedBeforeReady {
+        child_exit_code: Option<i64>,
+    },
+    ParentLostBeforeRelease,
+    PinFailed,
+    LimitsFailed,
+    IdentityChanged {
+        gate: HandshakeIdentityGate,
+    },
+    MonitorAttachFailed,
+    NoObservedChildPids,
+    UnexpectedParentEvent {
+        stage: ParentHandshakeStage,
+    },
+    UnexpectedChildEvent {
+        stage: ChildHandshakeStage,
+    },
+    EarlyReleaseRefused {
+        stage: ParentHandshakeStage,
+    },
+    EarlyExecRefused {
+        stage: ChildHandshakeStage,
+    },
+    MissingChildCgroup,
+}
+
+/// Parent-side events observed/passed by the caller.
+pub enum ParentHandshakeEvent {
+    ReadyFrame {
+        frame_bytes: u64,
+        message: HandshakeMessage,
+    },
+    PeerClosed {
+        child_exit_code: Option<i64>,
+    },
+    ReadyTimedOut,
+    PinSucceeded {
+        pinned_cgroup: str,
+    },
+    PinFailed,
+    LimitsVerified {
+        identity_matches: bool,
+    },
+    LimitsFailed,
+    MonitorAttached {
+        pre_attach_identity_matches: bool,
+        observed_child_pids: u64,
+    },
+    MonitorAttachFailed,
+    PreReleaseIdentityChecked {
+        matches: bool,
+    },
+    ReleaseWritten {
+        frame_bytes: u64,
+    },
+    ReleaseWriteTimedOut,
+}
+
+/// Child-side events observed/passed by the caller.
+pub enum ChildHandshakeEvent {
+    ReadyWritten {
+        frame_bytes: u64,
+    },
+    ReadyWriteTimedOut,
+    ParentLost,
+    ReleaseFrame {
+        frame_bytes: u64,
+        message: HandshakeMessage,
+    },
+    ReleaseTimedOut,
+    PayloadExec,
 }

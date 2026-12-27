@@ -1,0 +1,440 @@
+/// Pure readiness handshake validation and state transitions ported from
+/// `_send_scope_handshake`, `_recv_scope_handshake`, `_send_scope_ready`,
+/// `_await_scope_ready`, `_send_scope_release`, `_await_scope_release`,
+/// `_run_inside_scope`, and the pre-release gates in `run_heavy_job` from
+/// `coordination/scripts/heavy_job.py` at commit `fc74318^`.
+///
+/// Scope boundary: this module accepts decoded handshake payloads, frame sizes,
+/// and observed gate outcomes and returns typed state/refusals. It opens no
+/// pipes, performs no select/read/write/JSON decode, reads no clocks or host
+/// state, launches or reaps no process, sends no signal, and executes no
+/// payload. Callers remain responsible for all host I/O and enforcement.
+namespace heavy_job;
+
+/// Port of the handshake nonce regex check `[0-9a-f]{32}` (lowercase hex only).
+pub fn validate_handshake_nonce(nonce: str) -> str fails { HandshakeError } {
+    if nonce.len() != HANDSHAKE_NONCE_HEX_LENGTH {
+        fail HandshakeError.InvalidNonce
+    }
+    let i: u64 = 0u64
+    while i < nonce.len() {
+        let b: u8 = nonce.byte(i)
+        let is_digit: bool = b >= 48u8 && b <= 57u8
+        let is_lower_hex: bool = b >= 97u8 && b <= 102u8
+        if !is_digit && !is_lower_hex {
+            fail HandshakeError.InvalidNonce
+        }
+        i += 1u64
+    }
+    nonce.clone()
+}
+
+/// Bounded handshake frame size: non-empty and at most 1024 bytes, matching
+/// the historical newline-terminated wire frame bound.
+pub fn validate_handshake_payload_size(size_bytes: u64) -> () fails { HandshakeError } {
+    if size_bytes == 0u64 {
+        fail HandshakeError.EmptyHandshakeFrame
+    }
+    if size_bytes > HEAVY_JOB_HANDSHAKE_MAX_BYTES {
+        fail HandshakeError.HandshakePayloadTooLarge {
+            size_bytes: size_bytes,
+            max_bytes: HEAVY_JOB_HANDSHAKE_MAX_BYTES,
+        }
+    }
+}
+
+/// Port of the child fd check in `_run_inside_scope`: both inherited fds must
+/// be present, >= 3, and distinct.
+pub fn validate_scope_handshake_fds(
+    ready_fd: Option<i64>,
+    release_fd: Option<i64>,
+) -> () fails { HandshakeError } {
+    let ready: i64 = match ready_fd {
+        .Some(value) => value,
+        .None => fail HandshakeError.InvalidFileDescriptors,
+    }
+    let release: i64 = match release_fd {
+        .Some(value) => value,
+        .None => fail HandshakeError.InvalidFileDescriptors,
+    }
+    if ready < 3i64 || release < 3i64 || ready == release {
+        fail HandshakeError.InvalidFileDescriptors
+    }
+}
+
+/// Port of the payload checks in `_await_scope_ready`: schema 1, ready type,
+/// matching nonce, and canonical ready cgroup path.
+pub fn validate_scope_ready_message(
+    expected_nonce: str,
+    message: HandshakeMessage,
+) -> str fails { HandshakeError } {
+    if message.schema != HANDSHAKE_SCHEMA {
+        fail HandshakeError.SchemaMismatch
+    }
+    if message.kind != HandshakeMessageKind.ScopeReady {
+        fail HandshakeError.WrongMessageType {
+            expected: HandshakeMessageKind.ScopeReady,
+            observed: message.kind,
+        }
+    }
+    if message.nonce != expected_nonce {
+        fail HandshakeError.NonceMismatch
+    }
+    match (try canonical_cgroup_rel(message.cgroup.clone())) {
+        .Ok(value) => value,
+        .Err(reason) => fail HandshakeError.MalformedCgroupPath {
+            field: HandshakeCgroupField.ChildReadyCgroup,
+            reason: reason,
+        },
+    }
+}
+
+/// Port of the payload checks in `_await_scope_release`: schema 1, release
+/// type, matching nonce, canonical expected/received cgroups, and exact cgroup
+/// equality before a payload may exec.
+pub fn validate_scope_release_message(
+    expected_nonce: str,
+    expected_cgroup: str,
+    message: HandshakeMessage,
+) -> str fails { HandshakeError } {
+    if message.schema != HANDSHAKE_SCHEMA {
+        fail HandshakeError.SchemaMismatch
+    }
+    if message.kind != HandshakeMessageKind.ScopeRelease {
+        fail HandshakeError.WrongMessageType {
+            expected: HandshakeMessageKind.ScopeRelease,
+            observed: message.kind,
+        }
+    }
+    if message.nonce != expected_nonce {
+        fail HandshakeError.NonceMismatch
+    }
+    let expected: str = match (try canonical_cgroup_rel(expected_cgroup.clone())) {
+        .Ok(value) => value,
+        .Err(reason) => fail HandshakeError.MalformedCgroupPath {
+            field: HandshakeCgroupField.ExpectedReleaseCgroup,
+            reason: reason,
+        },
+    }
+    let received: str = match (try canonical_cgroup_rel(message.cgroup.clone())) {
+        .Ok(value) => value,
+        .Err(reason) => fail HandshakeError.MalformedCgroupPath {
+            field: HandshakeCgroupField.ReleaseCgroup,
+            reason: reason,
+        },
+    }
+    if received != expected {
+        fail HandshakeError.CgroupMismatch {
+            relation: HandshakeCgroupRelation.ReleaseVsExpected,
+        }
+    }
+    received
+}
+
+/// Port of `_send_scope_ready` payload construction without serialization.
+pub fn build_scope_ready_message(
+    nonce: str,
+    cgroup: str,
+) -> HandshakeMessage fails { HandshakeError } {
+    let valid_nonce: str = validate_handshake_nonce(nonce)?
+    let canonical: str = match (try canonical_cgroup_rel(cgroup)) {
+        .Ok(value) => value,
+        .Err(reason) => fail HandshakeError.MalformedCgroupPath {
+            field: HandshakeCgroupField.ChildReadyCgroup,
+            reason: reason,
+        },
+    }
+    HandshakeMessage {
+        schema: HANDSHAKE_SCHEMA,
+        kind: HandshakeMessageKind.ScopeReady,
+        nonce: valid_nonce,
+        cgroup: canonical,
+    }
+}
+
+/// Port of `_send_scope_release` payload construction without serialization.
+pub fn build_scope_release_message(
+    nonce: str,
+    cgroup: str,
+) -> HandshakeMessage fails { HandshakeError } {
+    let valid_nonce: str = validate_handshake_nonce(nonce)?
+    let canonical: str = match (try canonical_cgroup_rel(cgroup)) {
+        .Ok(value) => value,
+        .Err(reason) => fail HandshakeError.MalformedCgroupPath {
+            field: HandshakeCgroupField.ReleaseCgroup,
+            reason: reason,
+        },
+    }
+    HandshakeMessage {
+        schema: HANDSHAKE_SCHEMA,
+        kind: HandshakeMessageKind.ScopeRelease,
+        nonce: valid_nonce,
+        cgroup: canonical,
+    }
+}
+
+/// Port of `ScopeChildExitError` safe exit-code policy: preserve observed child
+/// exit codes in 1..=255; otherwise use the historical scope failure code 77.
+pub fn child_exit_refusal_code(child_exit_code: Option<i64>) -> i64 {
+    match child_exit_code {
+        .Some(code) => {
+            if code >= 1i64 && code <= 255i64 {
+                code
+            } else {
+                EXIT_SCOPE_UNAVAILABLE
+            }
+        }
+        .None => EXIT_SCOPE_UNAVAILABLE,
+    }
+}
+
+/// Parent initial state before waiting for the child readiness frame.
+pub fn parent_handshake_start(nonce: str) -> ParentHandshakeState fails { HandshakeError } {
+    let valid_nonce: str = validate_handshake_nonce(nonce)?
+    ParentHandshakeState {
+        stage: ParentHandshakeStage.AwaitingReady,
+        nonce: valid_nonce,
+        child_cgroup: "".clone(),
+    }
+}
+
+/// Child initial state after local child cgroup/nonce validation; local fd and
+/// child-limit checks remain explicit caller gates.
+pub fn child_handshake_start(
+    nonce: str,
+    cgroup: str,
+) -> ChildHandshakeState fails { HandshakeError } {
+    let valid_nonce: str = validate_handshake_nonce(nonce)?
+    let canonical: str = match (try canonical_cgroup_rel(cgroup)) {
+        .Ok(value) => value,
+        .Err(reason) => fail HandshakeError.MalformedCgroupPath {
+            field: HandshakeCgroupField.ChildReadyCgroup,
+            reason: reason,
+        },
+    }
+    ChildHandshakeState {
+        stage: ChildHandshakeStage.ReadyToSend,
+        nonce: valid_nonce,
+        cgroup: canonical,
+    }
+}
+
+/// Pure parent transition gate: ready -> pin -> limits -> monitor attach with
+/// pids -> pre-release identity -> release write. Any failure refuses and returns
+/// no next state; no release action is available before `ReadyToRelease`.
+pub fn advance_parent_handshake(
+    state: ParentHandshakeState,
+    event: ParentHandshakeEvent,
+) -> ParentHandshakeState fails { HandshakeError } {
+    let stage: ParentHandshakeStage = state.stage
+    let nonce: str = state.nonce.clone()
+    let child_cgroup: str = state.child_cgroup.clone()
+    match stage {
+        .AwaitingReady => {
+            match event {
+                .ReadyFrame { frame_bytes, message } => {
+                    validate_handshake_payload_size(frame_bytes)?
+                    let child: str = validate_scope_ready_message(
+                        nonce.clone(),
+                        message,
+                    )?
+                    ParentHandshakeState {
+                        stage: ParentHandshakeStage.ReadyReceived,
+                        nonce: nonce.clone(),
+                        child_cgroup: child,
+                    }
+                }
+                .PeerClosed { child_exit_code } => fail HandshakeError.ChildExitedBeforeReady {
+                    child_exit_code: child_exit_code,
+                },
+                .ReadyTimedOut => fail HandshakeError.Timeout {
+                    stage: HandshakeTimeoutStage.ReadyWait,
+                },
+                _ => fail HandshakeError.UnexpectedParentEvent { stage: stage },
+            }
+        }
+        .ReadyReceived => {
+            match event {
+                .PinSucceeded { pinned_cgroup } => {
+                    let canonical_pinned: str = match (try canonical_cgroup_rel(pinned_cgroup)) {
+                        .Ok(value) => value,
+                        .Err(reason) => fail HandshakeError.MalformedCgroupPath {
+                            field: HandshakeCgroupField.PinnedCgroup,
+                            reason: reason,
+                        },
+                    }
+                    if canonical_pinned != child_cgroup {
+                        fail HandshakeError.CgroupMismatch {
+                            relation: HandshakeCgroupRelation.PinnedVsReady,
+                        }
+                    }
+                    ParentHandshakeState {
+                        stage: ParentHandshakeStage.Pinned,
+                        nonce: nonce.clone(),
+                        child_cgroup: child_cgroup.clone(),
+                    }
+                }
+                .PinFailed => fail HandshakeError.PinFailed,
+                _ => fail HandshakeError.UnexpectedParentEvent { stage: stage },
+            }
+        }
+        .Pinned => {
+            match event {
+                .LimitsVerified { identity_matches } => {
+                    if !identity_matches {
+                        fail HandshakeError.IdentityChanged {
+                            gate: HandshakeIdentityGate.BeforeLimits,
+                        }
+                    }
+                    ParentHandshakeState {
+                        stage: ParentHandshakeStage.LimitsVerified,
+                        nonce: nonce.clone(),
+                        child_cgroup: child_cgroup.clone(),
+                    }
+                }
+                .LimitsFailed => fail HandshakeError.LimitsFailed,
+                _ => fail HandshakeError.UnexpectedParentEvent { stage: stage },
+            }
+        }
+        .LimitsVerified => {
+            match event {
+                .MonitorAttached {
+                    pre_attach_identity_matches,
+                    observed_child_pids,
+                } => {
+                    if !pre_attach_identity_matches {
+                        fail HandshakeError.IdentityChanged {
+                            gate: HandshakeIdentityGate.BeforeMonitorAttach,
+                        }
+                    }
+                    if observed_child_pids == 0u64 {
+                        fail HandshakeError.NoObservedChildPids
+                    }
+                    ParentHandshakeState {
+                        stage: ParentHandshakeStage.MonitorAttached,
+                        nonce: nonce.clone(),
+                        child_cgroup: child_cgroup.clone(),
+                    }
+                }
+                .MonitorAttachFailed => fail HandshakeError.MonitorAttachFailed,
+                _ => fail HandshakeError.UnexpectedParentEvent { stage: stage },
+            }
+        }
+        .MonitorAttached => {
+            match event {
+                .PreReleaseIdentityChecked { matches } => {
+                    if !matches {
+                        fail HandshakeError.IdentityChanged {
+                            gate: HandshakeIdentityGate.BeforeRelease,
+                        }
+                    }
+                    ParentHandshakeState {
+                        stage: ParentHandshakeStage.ReadyToRelease,
+                        nonce: nonce.clone(),
+                        child_cgroup: child_cgroup.clone(),
+                    }
+                }
+                _ => fail HandshakeError.UnexpectedParentEvent { stage: stage },
+            }
+        }
+        .ReadyToRelease => {
+            match event {
+                .ReleaseWritten { frame_bytes } => {
+                    validate_handshake_payload_size(frame_bytes)?
+                    ParentHandshakeState {
+                        stage: ParentHandshakeStage.Released,
+                        nonce: nonce.clone(),
+                        child_cgroup: child_cgroup.clone(),
+                    }
+                }
+                .ReleaseWriteTimedOut => fail HandshakeError.Timeout {
+                    stage: HandshakeTimeoutStage.ReleaseWrite,
+                },
+                _ => fail HandshakeError.UnexpectedParentEvent { stage: stage },
+            }
+        }
+        .Released => fail HandshakeError.UnexpectedParentEvent { stage: stage },
+    }
+}
+
+/// Parent release action available only after every pre-release gate passed.
+/// Calling this in any earlier/later stage refuses without producing a message.
+pub fn parent_release_message(
+    state: ParentHandshakeState,
+) -> HandshakeMessage fails { HandshakeError } {
+    let stage: ParentHandshakeStage = state.stage
+    match stage {
+        .ReadyToRelease => {}
+        _ => fail HandshakeError.EarlyReleaseRefused { stage: stage },
+    }
+    if state.child_cgroup.len() == 0u64 {
+        fail HandshakeError.MissingChildCgroup
+    }
+    build_scope_release_message(state.nonce.clone(), state.child_cgroup.clone())?
+}
+
+/// Pure child transition gate: ready write -> await release -> exact release
+/// validation -> payload exec permission. Parent loss, timeout, nonce/cgroup
+/// mismatch, or early exec all fail closed without exec permission.
+pub fn advance_child_handshake(
+    state: ChildHandshakeState,
+    event: ChildHandshakeEvent,
+) -> ChildHandshakeState fails { HandshakeError } {
+    let stage: ChildHandshakeStage = state.stage
+    let nonce: str = state.nonce.clone()
+    let cgroup: str = state.cgroup.clone()
+    match stage {
+        .ReadyToSend => {
+            match event {
+                .ReadyWritten { frame_bytes } => {
+                    validate_handshake_payload_size(frame_bytes)?
+                    ChildHandshakeState {
+                        stage: ChildHandshakeStage.AwaitingRelease,
+                        nonce: nonce.clone(),
+                        cgroup: cgroup.clone(),
+                    }
+                }
+                .ReadyWriteTimedOut => fail HandshakeError.Timeout {
+                    stage: HandshakeTimeoutStage.ReadyWrite,
+                },
+                .ParentLost => fail HandshakeError.ParentLostBeforeRelease,
+                .PayloadExec => fail HandshakeError.EarlyExecRefused { stage: stage },
+                _ => fail HandshakeError.UnexpectedChildEvent { stage: stage },
+            }
+        }
+        .AwaitingRelease => {
+            match event {
+                .ReleaseFrame { frame_bytes, message } => {
+                    validate_handshake_payload_size(frame_bytes)?
+                    let verified: str = validate_scope_release_message(
+                        nonce.clone(),
+                        cgroup.clone(),
+                        message,
+                    )?
+                    ChildHandshakeState {
+                        stage: ChildHandshakeStage.ReleaseVerified,
+                        nonce: nonce.clone(),
+                        cgroup: verified,
+                    }
+                }
+                .ParentLost => fail HandshakeError.ParentLostBeforeRelease,
+                .ReleaseTimedOut => fail HandshakeError.Timeout {
+                    stage: HandshakeTimeoutStage.ReleaseWait,
+                },
+                .PayloadExec => fail HandshakeError.EarlyExecRefused { stage: stage },
+                _ => fail HandshakeError.UnexpectedChildEvent { stage: stage },
+            }
+        }
+        .ReleaseVerified => {
+            match event {
+                .PayloadExec => ChildHandshakeState {
+                    stage: ChildHandshakeStage.ExecAllowed,
+                    nonce: nonce.clone(),
+                    cgroup: cgroup.clone(),
+                },
+                _ => fail HandshakeError.UnexpectedChildEvent { stage: stage },
+            }
+        }
+        .ExecAllowed => fail HandshakeError.UnexpectedChildEvent { stage: stage },
+    }
+}

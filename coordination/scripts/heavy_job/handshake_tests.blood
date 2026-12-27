@@ -1,0 +1,846 @@
+/// Boundary regressions for the pure readiness handshake policy.
+///
+/// These tests are deterministic policy tests only: no pipes, selects, clocks,
+/// JSON decode, host files, scopes, locks, processes, signals, or execs are
+/// touched, and no compiler, booted-OS, or enforcement claim is made.
+namespace heavy_job.handshake_tests;
+
+priv fn nonce_a() -> str {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
+
+priv fn nonce_b() -> str {
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}
+
+priv fn scope_rel() -> str {
+    "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope"
+}
+
+priv fn scope_abs_rel() -> str {
+    "/user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope"
+}
+
+priv fn raw_message(
+    schema: u64,
+    kind: heavy_job.HandshakeMessageKind,
+    nonce: str,
+    cgroup: str,
+) -> heavy_job.HandshakeMessage {
+    heavy_job.HandshakeMessage {
+        schema: schema,
+        kind: kind,
+        nonce: nonce.clone(),
+        cgroup: cgroup.clone(),
+    }
+}
+
+priv fn raw_ready(
+    schema: u64,
+    nonce: str,
+    cgroup: str,
+) -> heavy_job.HandshakeMessage {
+    raw_message(schema, heavy_job.HandshakeMessageKind.ScopeReady, nonce, cgroup)
+}
+
+priv fn raw_release(
+    schema: u64,
+    nonce: str,
+    cgroup: str,
+) -> heavy_job.HandshakeMessage {
+    raw_message(schema, heavy_job.HandshakeMessageKind.ScopeRelease, nonce, cgroup)
+}
+
+priv fn parent_error_matches(
+    state: heavy_job.ParentHandshakeState,
+    event: heavy_job.ParentHandshakeEvent,
+    want: heavy_job.HandshakeError,
+) -> bool {
+    match (try heavy_job.advance_parent_handshake(state, event)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn child_error_matches(
+    state: heavy_job.ChildHandshakeState,
+    event: heavy_job.ChildHandshakeEvent,
+    want: heavy_job.HandshakeError,
+) -> bool {
+    match (try heavy_job.advance_child_handshake(state, event)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn size_error_matches(size_bytes: u64, want: heavy_job.HandshakeError) -> bool {
+    match (try heavy_job.validate_handshake_payload_size(size_bytes)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn ready_error_matches(
+    expected_nonce: str,
+    message: heavy_job.HandshakeMessage,
+    want: heavy_job.HandshakeError,
+) -> bool {
+    match (try heavy_job.validate_scope_ready_message(expected_nonce, message)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn release_error_matches(
+    expected_nonce: str,
+    expected_cgroup: str,
+    message: heavy_job.HandshakeMessage,
+    want: heavy_job.HandshakeError,
+) -> bool {
+    match (try heavy_job.validate_scope_release_message(
+        expected_nonce,
+        expected_cgroup,
+        message,
+    )) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn release_action_error_matches(
+    state: heavy_job.ParentHandshakeState,
+    want: heavy_job.HandshakeError,
+) -> bool {
+    match (try heavy_job.parent_release_message(state)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn parent_ready_received(
+    nonce: str,
+) -> heavy_job.ParentHandshakeState fails { heavy_job.HandshakeError } {
+    let start = heavy_job.parent_handshake_start(nonce.clone())?
+    let ready = heavy_job.build_scope_ready_message(nonce.clone(), scope_rel())?
+    heavy_job.advance_parent_handshake(
+        start,
+        heavy_job.ParentHandshakeEvent.ReadyFrame {
+            frame_bytes: 128u64,
+            message: ready,
+        },
+    )?
+}
+
+priv fn parent_pinned(
+    nonce: str,
+) -> heavy_job.ParentHandshakeState fails { heavy_job.HandshakeError } {
+    let ready = parent_ready_received(nonce)?
+    heavy_job.advance_parent_handshake(
+        ready,
+        heavy_job.ParentHandshakeEvent.PinSucceeded {
+            pinned_cgroup: scope_rel(),
+        },
+    )?
+}
+
+priv fn parent_limits_verified(
+    nonce: str,
+) -> heavy_job.ParentHandshakeState fails { heavy_job.HandshakeError } {
+    let pinned = parent_pinned(nonce)?
+    heavy_job.advance_parent_handshake(
+        pinned,
+        heavy_job.ParentHandshakeEvent.LimitsVerified { identity_matches: true },
+    )?
+}
+
+priv fn parent_monitor_attached(
+    nonce: str,
+) -> heavy_job.ParentHandshakeState fails { heavy_job.HandshakeError } {
+    let limits = parent_limits_verified(nonce)?
+    heavy_job.advance_parent_handshake(
+        limits,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: true,
+            observed_child_pids: 2u64,
+        },
+    )?
+}
+
+priv fn parent_ready_to_release(
+    nonce: str,
+) -> heavy_job.ParentHandshakeState fails { heavy_job.HandshakeError } {
+    let attached = parent_monitor_attached(nonce)?
+    heavy_job.advance_parent_handshake(
+        attached,
+        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked { matches: true },
+    )?
+}
+
+priv fn child_awaiting_release(
+    nonce: str,
+) -> heavy_job.ChildHandshakeState fails { heavy_job.HandshakeError } {
+    let start = heavy_job.child_handshake_start(nonce.clone(), scope_rel())?
+    heavy_job.advance_child_handshake(
+        start,
+        heavy_job.ChildHandshakeEvent.ReadyWritten { frame_bytes: 128u64 },
+    )?
+}
+
+test "handshake constants, frame bounds, fds, nonce, and safe child exit codes match policy" {
+    assert heavy_job.HANDSHAKE_SCHEMA == 1u64
+    assert heavy_job.HANDSHAKE_NONCE_HEX_LENGTH == 32u64
+    assert heavy_job.HEAVY_JOB_HANDSHAKE_MAX_BYTES == 1024u64
+    assert heavy_job.HEAVY_JOB_READY_TIMEOUT_SECONDS == 15.0
+    assert heavy_job.HEAVY_JOB_RELEASE_WAIT_SECONDS == 30.0
+    assert heavy_job.HEAVY_JOB_RELEASE_WRITE_TIMEOUT_SECONDS == 5.0
+    assert heavy_job.EXIT_SCOPE_UNAVAILABLE == 77i64
+
+    assert heavy_job.validate_handshake_nonce(nonce_a())? == nonce_a()
+    assert heavy_job.validate_handshake_nonce("0123456789abcdef0123456789abcdef")?
+        == "0123456789abcdef0123456789abcdef"
+    assert (try heavy_job.validate_handshake_nonce("")) is .Err(heavy_job.HandshakeError.InvalidNonce)
+    assert (try heavy_job.validate_handshake_nonce("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+        is .Err(heavy_job.HandshakeError.InvalidNonce)
+    assert (try heavy_job.validate_handshake_nonce("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+        is .Err(heavy_job.HandshakeError.InvalidNonce)
+    assert (try heavy_job.validate_handshake_nonce("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
+        is .Err(heavy_job.HandshakeError.InvalidNonce)
+    assert (try heavy_job.validate_handshake_nonce("gggggggggggggggggggggggggggggggg"))
+        is .Err(heavy_job.HandshakeError.InvalidNonce)
+    assert (try heavy_job.validate_handshake_nonce("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa a"))
+        is .Err(heavy_job.HandshakeError.InvalidNonce)
+
+    heavy_job.validate_handshake_payload_size(1u64)?
+    heavy_job.validate_handshake_payload_size(1024u64)?
+    assert size_error_matches(0u64, heavy_job.HandshakeError.EmptyHandshakeFrame)
+    assert size_error_matches(
+        1025u64,
+        heavy_job.HandshakeError.HandshakePayloadTooLarge {
+            size_bytes: 1025u64,
+            max_bytes: 1024u64,
+        },
+    )
+
+    heavy_job.validate_scope_handshake_fds(Option.Some(3i64), Option.Some(4i64))?
+    assert (try heavy_job.validate_scope_handshake_fds(Option.None, Option.Some(4i64)))
+        is .Err(heavy_job.HandshakeError.InvalidFileDescriptors)
+    assert (try heavy_job.validate_scope_handshake_fds(Option.Some(3i64), Option.None))
+        is .Err(heavy_job.HandshakeError.InvalidFileDescriptors)
+    assert (try heavy_job.validate_scope_handshake_fds(Option.Some(2i64), Option.Some(4i64)))
+        is .Err(heavy_job.HandshakeError.InvalidFileDescriptors)
+    assert (try heavy_job.validate_scope_handshake_fds(Option.Some(3i64), Option.Some(3i64)))
+        is .Err(heavy_job.HandshakeError.InvalidFileDescriptors)
+
+    assert heavy_job.child_exit_refusal_code(Option.Some(1i64)) == 1i64
+    assert heavy_job.child_exit_refusal_code(Option.Some(78i64)) == 78i64
+    assert heavy_job.child_exit_refusal_code(Option.Some(255i64)) == 255i64
+    assert heavy_job.child_exit_refusal_code(Option.Some(0i64)) == 77i64
+    assert heavy_job.child_exit_refusal_code(Option.Some(-9i64)) == 77i64
+    assert heavy_job.child_exit_refusal_code(Option.Some(256i64)) == 77i64
+    assert heavy_job.child_exit_refusal_code(Option.None) == 77i64
+}
+
+test "parent readiness handshake orders pin limits monitor attach before release" {
+    let nonce = nonce_a()
+    let start = heavy_job.parent_handshake_start(nonce.clone())?
+    assert start.stage == heavy_job.ParentHandshakeStage.AwaitingReady
+    assert start.child_cgroup.len() == 0u64
+    assert release_action_error_matches(
+        start,
+        heavy_job.HandshakeError.EarlyReleaseRefused {
+            stage: heavy_job.ParentHandshakeStage.AwaitingReady,
+        },
+    )
+
+    let ready = parent_ready_received(nonce.clone())?
+    assert ready.stage == heavy_job.ParentHandshakeStage.ReadyReceived
+    assert ready.child_cgroup == scope_rel()
+    assert release_action_error_matches(
+        ready,
+        heavy_job.HandshakeError.EarlyReleaseRefused {
+            stage: heavy_job.ParentHandshakeStage.ReadyReceived,
+        },
+    )
+
+    let pinned = parent_pinned(nonce.clone())?
+    assert pinned.stage == heavy_job.ParentHandshakeStage.Pinned
+    assert release_action_error_matches(
+        pinned,
+        heavy_job.HandshakeError.EarlyReleaseRefused {
+            stage: heavy_job.ParentHandshakeStage.Pinned,
+        },
+    )
+
+    let limits = parent_limits_verified(nonce.clone())?
+    assert limits.stage == heavy_job.ParentHandshakeStage.LimitsVerified
+    assert release_action_error_matches(
+        limits,
+        heavy_job.HandshakeError.EarlyReleaseRefused {
+            stage: heavy_job.ParentHandshakeStage.LimitsVerified,
+        },
+    )
+
+    let attached = parent_monitor_attached(nonce.clone())?
+    assert attached.stage == heavy_job.ParentHandshakeStage.MonitorAttached
+    assert release_action_error_matches(
+        attached,
+        heavy_job.HandshakeError.EarlyReleaseRefused {
+            stage: heavy_job.ParentHandshakeStage.MonitorAttached,
+        },
+    )
+
+    let ready_to_release = parent_ready_to_release(nonce.clone())?
+    assert ready_to_release.stage == heavy_job.ParentHandshakeStage.ReadyToRelease
+    let release_message = heavy_job.parent_release_message(ready_to_release)?
+    assert release_message.schema == heavy_job.HANDSHAKE_SCHEMA
+    assert release_message.kind == heavy_job.HandshakeMessageKind.ScopeRelease
+    assert release_message.nonce == nonce
+    assert release_message.cgroup == scope_rel()
+
+    let released = heavy_job.advance_parent_handshake(
+        parent_ready_to_release(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReleaseWritten { frame_bytes: 1024u64 },
+    )?
+    assert released.stage == heavy_job.ParentHandshakeStage.Released
+    assert release_action_error_matches(
+        released,
+        heavy_job.HandshakeError.EarlyReleaseRefused {
+            stage: heavy_job.ParentHandshakeStage.Released,
+        },
+    )
+
+    // Release must not happen before every ordered gate, including each identity check.
+    let base = heavy_job.parent_handshake_start(nonce.clone())?
+    assert parent_error_matches(
+        base,
+        heavy_job.ParentHandshakeEvent.PinSucceeded {
+            pinned_cgroup: scope_rel(),
+        },
+        heavy_job.HandshakeError.UnexpectedParentEvent {
+            stage: heavy_job.ParentHandshakeStage.AwaitingReady,
+        },
+    )
+    assert parent_error_matches(
+        parent_ready_received(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.LimitsVerified { identity_matches: true },
+        heavy_job.HandshakeError.UnexpectedParentEvent {
+            stage: heavy_job.ParentHandshakeStage.ReadyReceived,
+        },
+    )
+    assert parent_error_matches(
+        parent_pinned(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: true,
+            observed_child_pids: 1u64,
+        },
+        heavy_job.HandshakeError.UnexpectedParentEvent {
+            stage: heavy_job.ParentHandshakeStage.Pinned,
+        },
+    )
+    assert parent_error_matches(
+        parent_limits_verified(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked { matches: true },
+        heavy_job.HandshakeError.UnexpectedParentEvent {
+            stage: heavy_job.ParentHandshakeStage.LimitsVerified,
+        },
+    )
+    assert parent_error_matches(
+        parent_monitor_attached(nonce)?,
+        heavy_job.ParentHandshakeEvent.ReleaseWritten { frame_bytes: 128u64 },
+        heavy_job.HandshakeError.UnexpectedParentEvent {
+            stage: heavy_job.ParentHandshakeStage.MonitorAttached,
+        },
+    )
+}
+
+test "parent handshake refuses timeout peer close nonce malformed paths and failed gates" {
+    let nonce = nonce_a()
+    let start = heavy_job.parent_handshake_start(nonce.clone())?
+
+    assert parent_error_matches(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReadyTimedOut,
+        heavy_job.HandshakeError.Timeout {
+            stage: heavy_job.HandshakeTimeoutStage.ReadyWait,
+        },
+    )
+    assert parent_error_matches(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.PeerClosed {
+            child_exit_code: Option.Some(78i64),
+        },
+        heavy_job.HandshakeError.ChildExitedBeforeReady {
+            child_exit_code: Option.Some(78i64),
+        },
+    )
+    assert parent_error_matches(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.PeerClosed {
+            child_exit_code: Option.None,
+        },
+        heavy_job.HandshakeError.ChildExitedBeforeReady {
+            child_exit_code: Option.None,
+        },
+    )
+
+    // Stale nonce fails before pin/limits/monitor/release.
+    assert parent_error_matches(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReadyFrame {
+            frame_bytes: 128u64,
+            message: heavy_job.build_scope_ready_message(nonce_b(), scope_rel())?,
+        },
+        heavy_job.HandshakeError.NonceMismatch,
+    )
+    assert parent_error_matches(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReadyFrame {
+            frame_bytes: 128u64,
+            message: raw_ready(2u64, nonce.clone(), scope_rel()),
+        },
+        heavy_job.HandshakeError.SchemaMismatch,
+    )
+    assert parent_error_matches(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReadyFrame {
+            frame_bytes: 128u64,
+            message: raw_message(
+                heavy_job.HANDSHAKE_SCHEMA,
+                heavy_job.HandshakeMessageKind.ScopeRelease,
+                nonce.clone(),
+                scope_rel(),
+            ),
+        },
+        heavy_job.HandshakeError.WrongMessageType {
+            expected: heavy_job.HandshakeMessageKind.ScopeReady,
+            observed: heavy_job.HandshakeMessageKind.ScopeRelease,
+        },
+    )
+    assert parent_error_matches(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReadyFrame {
+            frame_bytes: 128u64,
+            message: raw_ready(
+                heavy_job.HANDSHAKE_SCHEMA,
+                nonce.clone(),
+                "user.slice//bad.scope",
+            ),
+        },
+        heavy_job.HandshakeError.MalformedCgroupPath {
+            field: heavy_job.HandshakeCgroupField.ChildReadyCgroup,
+            reason: heavy_job.PathError.NotCanonical,
+        },
+    )
+    assert parent_error_matches(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReadyFrame {
+            frame_bytes: 0u64,
+            message: raw_ready(heavy_job.HANDSHAKE_SCHEMA, nonce.clone(), scope_rel()),
+        },
+        heavy_job.HandshakeError.EmptyHandshakeFrame,
+    )
+    assert parent_error_matches(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReadyFrame {
+            frame_bytes: 1025u64,
+            message: raw_ready(heavy_job.HANDSHAKE_SCHEMA, nonce.clone(), scope_rel()),
+        },
+        heavy_job.HandshakeError.HandshakePayloadTooLarge {
+            size_bytes: 1025u64,
+            max_bytes: 1024u64,
+        },
+    )
+
+    // Pin gate failures and identity checks refuse before any later gate.
+    assert parent_error_matches(
+        parent_ready_received(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.PinFailed,
+        heavy_job.HandshakeError.PinFailed,
+    )
+    assert parent_error_matches(
+        parent_ready_received(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.PinSucceeded {
+            pinned_cgroup: "user.slice//bad.scope",
+        },
+        heavy_job.HandshakeError.MalformedCgroupPath {
+            field: heavy_job.HandshakeCgroupField.PinnedCgroup,
+            reason: heavy_job.PathError.NotCanonical,
+        },
+    )
+    assert parent_error_matches(
+        parent_ready_received(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.PinSucceeded {
+            pinned_cgroup: "user.slice/user-1000.slice/user@1000.service/other.scope",
+        },
+        heavy_job.HandshakeError.CgroupMismatch {
+            relation: heavy_job.HandshakeCgroupRelation.PinnedVsReady,
+        },
+    )
+    assert parent_error_matches(
+        parent_pinned(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.LimitsFailed,
+        heavy_job.HandshakeError.LimitsFailed,
+    )
+    assert parent_error_matches(
+        parent_pinned(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.LimitsVerified { identity_matches: false },
+        heavy_job.HandshakeError.IdentityChanged {
+            gate: heavy_job.HandshakeIdentityGate.BeforeLimits,
+        },
+    )
+    assert parent_error_matches(
+        parent_limits_verified(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.MonitorAttachFailed,
+        heavy_job.HandshakeError.MonitorAttachFailed,
+    )
+    assert parent_error_matches(
+        parent_limits_verified(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: false,
+            observed_child_pids: 1u64,
+        },
+        heavy_job.HandshakeError.IdentityChanged {
+            gate: heavy_job.HandshakeIdentityGate.BeforeMonitorAttach,
+        },
+    )
+    assert parent_error_matches(
+        parent_limits_verified(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: true,
+            observed_child_pids: 0u64,
+        },
+        heavy_job.HandshakeError.NoObservedChildPids,
+    )
+    assert parent_error_matches(
+        parent_monitor_attached(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked { matches: false },
+        heavy_job.HandshakeError.IdentityChanged {
+            gate: heavy_job.HandshakeIdentityGate.BeforeRelease,
+        },
+    )
+    assert parent_error_matches(
+        parent_ready_to_release(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReleaseWriteTimedOut,
+        heavy_job.HandshakeError.Timeout {
+            stage: heavy_job.HandshakeTimeoutStage.ReleaseWrite,
+        },
+    )
+    assert parent_error_matches(
+        parent_ready_to_release(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReleaseWritten { frame_bytes: 0u64 },
+        heavy_job.HandshakeError.EmptyHandshakeFrame,
+    )
+    assert parent_error_matches(
+        parent_ready_to_release(nonce)?,
+        heavy_job.ParentHandshakeEvent.ReleaseWritten { frame_bytes: 1025u64 },
+        heavy_job.HandshakeError.HandshakePayloadTooLarge {
+            size_bytes: 1025u64,
+            max_bytes: 1024u64,
+        },
+    )
+
+    // The initial start state is never mutated by refusal paths.
+    assert start.stage == heavy_job.ParentHandshakeStage.AwaitingReady
+}
+
+test "child handshake blocks exec on parent loss timeout mismatch malformed paths and early exec" {
+    let nonce = nonce_a()
+    let start = heavy_job.child_handshake_start(nonce.clone(), scope_rel())?
+    assert start.stage == heavy_job.ChildHandshakeStage.ReadyToSend
+    assert start.cgroup == scope_rel()
+    assert child_error_matches(
+        heavy_job.child_handshake_start(nonce.clone(), scope_rel())?,
+        heavy_job.ChildHandshakeEvent.PayloadExec,
+        heavy_job.HandshakeError.EarlyExecRefused {
+            stage: heavy_job.ChildHandshakeStage.ReadyToSend,
+        },
+    )
+    assert child_error_matches(
+        start,
+        heavy_job.ChildHandshakeEvent.ReadyWriteTimedOut,
+        heavy_job.HandshakeError.Timeout {
+            stage: heavy_job.HandshakeTimeoutStage.ReadyWrite,
+        },
+    )
+    assert child_error_matches(
+        heavy_job.child_handshake_start(nonce.clone(), scope_rel())?,
+        heavy_job.ChildHandshakeEvent.ParentLost,
+        heavy_job.HandshakeError.ParentLostBeforeRelease,
+    )
+    assert child_error_matches(
+        heavy_job.child_handshake_start(nonce.clone(), scope_rel())?,
+        heavy_job.ChildHandshakeEvent.ReadyWritten { frame_bytes: 0u64 },
+        heavy_job.HandshakeError.EmptyHandshakeFrame,
+    )
+    assert child_error_matches(
+        heavy_job.child_handshake_start(nonce.clone(), scope_rel())?,
+        heavy_job.ChildHandshakeEvent.ReadyWritten { frame_bytes: 1025u64 },
+        heavy_job.HandshakeError.HandshakePayloadTooLarge {
+            size_bytes: 1025u64,
+            max_bytes: 1024u64,
+        },
+    )
+
+    let awaiting = child_awaiting_release(nonce.clone())?
+    assert awaiting.stage == heavy_job.ChildHandshakeStage.AwaitingRelease
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.PayloadExec,
+        heavy_job.HandshakeError.EarlyExecRefused {
+            stage: heavy_job.ChildHandshakeStage.AwaitingRelease,
+        },
+    )
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.ParentLost,
+        heavy_job.HandshakeError.ParentLostBeforeRelease,
+    )
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.ReleaseTimedOut,
+        heavy_job.HandshakeError.Timeout {
+            stage: heavy_job.HandshakeTimeoutStage.ReleaseWait,
+        },
+    )
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.ReleaseFrame {
+            frame_bytes: 128u64,
+            message: heavy_job.build_scope_release_message(nonce_b(), scope_rel())?,
+        },
+        heavy_job.HandshakeError.NonceMismatch,
+    )
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.ReleaseFrame {
+            frame_bytes: 128u64,
+            message: heavy_job.build_scope_release_message(
+                nonce.clone(),
+                "user.slice/user-1000.slice/user@1000.service/other.scope",
+            )?,
+        },
+        heavy_job.HandshakeError.CgroupMismatch {
+            relation: heavy_job.HandshakeCgroupRelation.ReleaseVsExpected,
+        },
+    )
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.ReleaseFrame {
+            frame_bytes: 128u64,
+            message: raw_release(
+                heavy_job.HANDSHAKE_SCHEMA,
+                nonce.clone(),
+                "//bad.scope",
+            ),
+        },
+        heavy_job.HandshakeError.MalformedCgroupPath {
+            field: heavy_job.HandshakeCgroupField.ReleaseCgroup,
+            reason: heavy_job.PathError.NotCanonical,
+        },
+    )
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.ReleaseFrame {
+            frame_bytes: 128u64,
+            message: raw_release(2u64, nonce.clone(), scope_rel()),
+        },
+        heavy_job.HandshakeError.SchemaMismatch,
+    )
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.ReleaseFrame {
+            frame_bytes: 128u64,
+            message: raw_message(
+                heavy_job.HANDSHAKE_SCHEMA,
+                heavy_job.HandshakeMessageKind.ScopeReady,
+                nonce.clone(),
+                scope_rel(),
+            ),
+        },
+        heavy_job.HandshakeError.WrongMessageType {
+            expected: heavy_job.HandshakeMessageKind.ScopeRelease,
+            observed: heavy_job.HandshakeMessageKind.ScopeReady,
+        },
+    )
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.ReleaseFrame {
+            frame_bytes: 0u64,
+            message: raw_release(
+                heavy_job.HANDSHAKE_SCHEMA,
+                nonce.clone(),
+                scope_rel(),
+            ),
+        },
+        heavy_job.HandshakeError.EmptyHandshakeFrame,
+    )
+    assert child_error_matches(
+        child_awaiting_release(nonce.clone())?,
+        heavy_job.ChildHandshakeEvent.ReleaseFrame {
+            frame_bytes: 1025u64,
+            message: raw_release(
+                heavy_job.HANDSHAKE_SCHEMA,
+                nonce.clone(),
+                scope_rel(),
+            ),
+        },
+        heavy_job.HandshakeError.HandshakePayloadTooLarge {
+            size_bytes: 1025u64,
+            max_bytes: 1024u64,
+        },
+    )
+
+    // Exact matching release is the only path to exec permission.
+    let release_message = heavy_job.build_scope_release_message(
+        nonce.clone(),
+        scope_rel(),
+    )?
+    let verified = heavy_job.advance_child_handshake(
+        awaiting,
+        heavy_job.ChildHandshakeEvent.ReleaseFrame {
+            frame_bytes: 128u64,
+            message: release_message,
+        },
+    )?
+    assert verified.stage == heavy_job.ChildHandshakeStage.ReleaseVerified
+    assert verified.cgroup == scope_rel()
+    let allowed = heavy_job.advance_child_handshake(
+        verified,
+        heavy_job.ChildHandshakeEvent.PayloadExec,
+    )?
+    assert allowed.stage == heavy_job.ChildHandshakeStage.ExecAllowed
+    assert child_error_matches(
+        allowed,
+        heavy_job.ChildHandshakeEvent.PayloadExec,
+        heavy_job.HandshakeError.UnexpectedChildEvent {
+            stage: heavy_job.ChildHandshakeStage.ExecAllowed,
+        },
+    )
+}
+
+test "handshake message validation enforces schema type nonce canonical paths and round trip" {
+    let nonce = nonce_a()
+    let ready = heavy_job.build_scope_ready_message(nonce.clone(), scope_abs_rel())?
+    assert ready.schema == heavy_job.HANDSHAKE_SCHEMA
+    assert ready.kind == heavy_job.HandshakeMessageKind.ScopeReady
+    assert ready.nonce == nonce
+    assert ready.cgroup == scope_rel()
+    assert heavy_job.validate_scope_ready_message(nonce.clone(), raw_ready(
+        heavy_job.HANDSHAKE_SCHEMA,
+        nonce.clone(),
+        scope_abs_rel(),
+    ))? == scope_rel()
+
+    assert ready_error_matches(
+        nonce.clone(),
+        raw_ready(2u64, nonce.clone(), scope_rel()),
+        heavy_job.HandshakeError.SchemaMismatch,
+    )
+    assert ready_error_matches(
+        nonce.clone(),
+        raw_ready(heavy_job.HANDSHAKE_SCHEMA, nonce_b(), scope_rel()),
+        heavy_job.HandshakeError.NonceMismatch,
+    )
+    assert ready_error_matches(
+        nonce.clone(),
+        raw_release(heavy_job.HANDSHAKE_SCHEMA, nonce.clone(), scope_rel()),
+        heavy_job.HandshakeError.WrongMessageType {
+            expected: heavy_job.HandshakeMessageKind.ScopeReady,
+            observed: heavy_job.HandshakeMessageKind.ScopeRelease,
+        },
+    )
+    assert ready_error_matches(
+        nonce.clone(),
+        raw_ready(heavy_job.HANDSHAKE_SCHEMA, nonce.clone(), "//bad"),
+        heavy_job.HandshakeError.MalformedCgroupPath {
+            field: heavy_job.HandshakeCgroupField.ChildReadyCgroup,
+            reason: heavy_job.PathError.NotCanonical,
+        },
+    )
+    assert ready_error_matches(
+        nonce.clone(),
+        raw_ready(heavy_job.HANDSHAKE_SCHEMA, nonce.clone(), "x y"),
+        heavy_job.HandshakeError.MalformedCgroupPath {
+            field: heavy_job.HandshakeCgroupField.ChildReadyCgroup,
+            reason: heavy_job.PathError.ControlOrWhitespace,
+        },
+    )
+
+    let release = heavy_job.build_scope_release_message(nonce.clone(), scope_abs_rel())?
+    assert release.kind == heavy_job.HandshakeMessageKind.ScopeRelease
+    assert release.cgroup == scope_rel()
+    assert heavy_job.validate_scope_release_message(
+        nonce.clone(),
+        scope_abs_rel(),
+        release,
+    )? == scope_rel()
+    assert release_error_matches(
+        nonce.clone(),
+        scope_rel(),
+        raw_release(heavy_job.HANDSHAKE_SCHEMA, nonce_b(), scope_rel()),
+        heavy_job.HandshakeError.NonceMismatch,
+    )
+    assert release_error_matches(
+        nonce.clone(),
+        "//bad",
+        raw_release(heavy_job.HANDSHAKE_SCHEMA, nonce.clone(), scope_rel()),
+        heavy_job.HandshakeError.MalformedCgroupPath {
+            field: heavy_job.HandshakeCgroupField.ExpectedReleaseCgroup,
+            reason: heavy_job.PathError.NotCanonical,
+        },
+    )
+    assert release_error_matches(
+        nonce.clone(),
+        scope_rel(),
+        raw_release(heavy_job.HANDSHAKE_SCHEMA, nonce.clone(), "x//y"),
+        heavy_job.HandshakeError.MalformedCgroupPath {
+            field: heavy_job.HandshakeCgroupField.ReleaseCgroup,
+            reason: heavy_job.PathError.NotCanonical,
+        },
+    )
+    assert release_error_matches(
+        nonce.clone(),
+        scope_rel(),
+        raw_release(
+            heavy_job.HANDSHAKE_SCHEMA,
+            nonce.clone(),
+            "user.slice/user-1000.slice/user@1000.service/other.scope",
+        ),
+        heavy_job.HandshakeError.CgroupMismatch {
+            relation: heavy_job.HandshakeCgroupRelation.ReleaseVsExpected,
+        },
+    )
+
+    // Round-trip builder/validator/state path for ready then release.
+    let parent = heavy_job.advance_parent_handshake(
+        heavy_job.parent_handshake_start(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReadyFrame {
+            frame_bytes: 128u64,
+            message: heavy_job.build_scope_ready_message(nonce.clone(), scope_rel())?,
+        },
+    )?
+    assert parent.stage == heavy_job.ParentHandshakeStage.ReadyReceived
+    assert parent.child_cgroup == scope_rel()
+    let child = child_awaiting_release(nonce.clone())?
+    let child_release = heavy_job.build_scope_release_message(nonce.clone(), scope_rel())?
+    let verified = heavy_job.advance_child_handshake(
+        child,
+        heavy_job.ChildHandshakeEvent.ReleaseFrame {
+            frame_bytes: 128u64,
+            message: child_release,
+        },
+    )?
+    assert verified.stage == heavy_job.ChildHandshakeStage.ReleaseVerified
+
+    // State constructors enforce nonce and canonical cgroup on both sides.
+    assert (try heavy_job.parent_handshake_start("bad")) is .Err(heavy_job.HandshakeError.InvalidNonce)
+    assert (try heavy_job.child_handshake_start("bad", scope_rel()))
+        is .Err(heavy_job.HandshakeError.InvalidNonce)
+    match (try heavy_job.child_handshake_start(nonce, "//bad")) {
+        .Ok(_) => assert false,
+        .Err(err) => assert err == heavy_job.HandshakeError.MalformedCgroupPath {
+            field: heavy_job.HandshakeCgroupField.ChildReadyCgroup,
+            reason: heavy_job.PathError.NotCanonical,
+        },
+    }
+}
