@@ -26,24 +26,29 @@ release result.
   direct-x64 build/run exit 0, standalone ELF SHA-256
   `17df51990ce71e5b0309e196dbd1c14112dc35869492508463bae55322002a31` equal to
   original. Sanitized evidence and exact identities are under
-  `evidence/independent-repro/`; `scripts/repro_check.py` validates them.
+  `evidence/independent-repro/`; shell pin checks in `test.sh` validate the
+  exact recorded hashes in `pins.json`.
 - **Runner difference** is explicit: the original lane ran static-audit and
   labeled `pipe/test` without `blood test --list`; the reproduction lane ran
   `repro-ready` precheck, added `blood test --list .`, and labeled `repro/test`.
-  Shared normalized outcomes have zero diffs; mixed-run evidence is rejected.
+  Shared normalized outcomes have zero diffs; mixed-run evidence was rejected
+  by the retired historical negative controls (preserved outside the lane).
 - **Independent review pending.** Blood `check`/`lint`/VM tests and standalone
-  build are not rerun by lightweight scripts; any future rerun must use the
-  mandatory serial `coordination/scripts/heavy_job.py` heavy gate, warm pinned
-  toolchain only, private checkout `.bloodos` `tmp`/`cache`, stop at the first
-  failure, and never weaken gates.
+  build are not rerun by the shell static/pin checks; any future rerun must use
+  the mandatory serial `coordination/scripts/heavy_job.py` heavy gate, warm
+  pinned toolchain only, private checkout `.bloodos` `tmp`/`cache`, stop at the
+  first failure, and never weaken gates.
 - This is **warm-only** host evidence, not cold build/provisioning evidence. It
   is **not booted-OS**, kernel enforcement, syscall ABI, signal delivery,
   blocking/scheduling, real concurrency/preemption, QEMU/guest, hardware,
   security, performance, compatibility, or release evidence.
-- The host model, clean-room oracle, traces, and negative controls are
-  lightweight Python/static checks; they do not replace independent review,
-  native regression execution, or kernel enforcement. Controls reject mixed
-  runs, binary/ELF-hash tampering, and summary tampering.
+- The former lightweight host model, clean-room oracle, traces, and negative
+  controls were Python checks; those active lane scripts/tests are retired and
+  preserved outside the lane under `.bloodos/work/python-retired/pipe/`, and
+  their recorded outputs remain historical evidence unchanged. Active
+  lightweight verification is shell static/pin checking in `test.sh`; it does
+  not replace independent review, compiler check/lint, native VM tests,
+  standalone build/run, or kernel enforcement.
 
 ## Primary semantics
 
@@ -57,7 +62,7 @@ generation-qualified tombstone reclaim. See [`INVARIANTS.md`](INVARIANTS.md),
 [`REFERENCES.md`](REFERENCES.md), and [`UNREACHABLE.md`](UNREACHABLE.md) for the
 explicit **no test backdoor** public-API reachability boundary and `u64::MAX`
 unreachable cases. Compile-convention guards cover the expected
-`Option<ipc.HandleId>` annotation and all 38 call-site `mut <out>` markers.
+`Option<ipc.HandleId>` annotation and all 38 call-site mut `<out>` markers.
 
 ## Provenance and preserved failed evidence
 
@@ -78,35 +83,34 @@ scope identifiers, binaries, or bytecode are included.
 | Path | Role |
 |---|---|
 | `pipe.blood`, `pipe_tests.blood`, `demo.blood`, `package.blood`, `blood-lint.json` | Corrected no-heap Blood pipe source, 16 public-API native tests, standalone demo, pure package `caps: []`, scoped lint allowances (verified hashes pinned) |
+| `test.sh` | Shell static/pin checks, then gated Blood check/lint, VM tests, and standalone direct-x64 build/run with checkout `.bloodos` workspace/scratch/toolchain guards |
 | `stage/` | Clean portable stage: lane sources + pinned published `ipc.blood` + `MANIFEST.sha256` + `stage.json` |
 | `fixture/` | Pinned frozen close-lineage fixture (current vs intended semantics) |
 | `references/compiler_language_reconciliation.json` | Sanitized public path labels with preserved pinned source hashes/excerpts |
-| `scripts/` | Owning pins/stage/static/model/oracle/trace/reproduction/negative-control/privacy/script-path/verify scripts with upward `PROJECT.md` root discovery |
-| `tests/test_pipe.py` | Lightweight model, scenario, pin, provenance, privacy, path, and static tests |
 | `provenance/` | Exact historical manifests, frozen reviewed model, key failed evidence, and provenance narrative |
-| `evidence/` | Command-produced lightweight evidence, whole-tree privacy/script-path results, sanitized original warm-only host evidence, and sanitized independently reproduced evidence with identity/comparison/runner-difference records |
-| `pins.json` | Generated verified pins for sources, dependency, fixture, reference, frozen model, provenance, warm evidence, model and tests |
+| `evidence/` | Preserved historical lightweight evidence, whole-tree privacy/script-path results, sanitized original warm-only host evidence, and sanitized independently reproduced evidence with identity/comparison/runner-difference records |
+| `pins.json` | Verified pins for sources, dependency, fixture, reference, frozen model, provenance, warm evidence, and independent-repro evidence; no retired model/test Python entries |
+
+The former active Python model/static/trace/verify scripts and test module were
+retired out of the lane and preserved under
+`.bloodos/work/python-retired/pipe/`; historical evidence and provenance bytes
+stay unchanged and are not rewritten by the shell checks.
 
 ## Reproduce lightweight checks (no compiler)
 
 From this package directory:
 
 ```sh
-python3 -B scripts/verify.py
+BLOODOS_PIPE_STATIC_ONLY=1 ./test.sh
 ```
 
-`verify.py` pins `TMPDIR`/`TMP`/`TEMP`/`XDG_CACHE_HOME` under a validated
-checkout `.bloodos` scratch root and cleans it. It runs pins, stage, static
-audit, independent-repro evidence binding checks, compile conventions, unused
-bindings, demo contract, shell syntax, reproduction, earliest failures,
-independent oracle/fixture checks, source traces, negative controls (including
-mixed-run, binary/ELF-hash, summary, and privacy tamper controls), unit tests,
-privacy scan, script-path checks, and portable relocation to both
-`components/pipe` and a path with spaces (with only `PROJECT.md` and
-`components/ipc/ipc.blood` as the minimal dependency set).
-
-Static-only component entry: `BLOODOS_PIPE_STATIC_ONLY=1 ./test.sh`. Full
-`./test.sh` requires an authorized serial heavy slot and was not rerun by this
-public candidate; carried original and independently reproduced warm-only host
-results are recorded above and under `evidence/warm-only/` and
-`evidence/independent-repro/`.
+`test.sh` pins `TMPDIR`/`WORK`/`CACHE` under a validated checkout `.bloodos`
+scratch root and cleans them. The shell static/pin phase validates required files,
+`pins.json` hashes, the clean portable `stage/` bytes/manifest, source hygiene
+and delimiter balance without a compiler, compile conventions (Option
+annotation, read signature, 38 call-site `mut` markers), the demo root-Send
+contract, privacy/clutter boundaries, historical evidence hashes, and docs
+boundaries. Full `./test.sh` requires an authorized serial heavy slot and was
+not rerun by this public candidate; carried original and independently
+reproduced warm-only host results are recorded above and under
+`evidence/warm-only/` and `evidence/independent-repro/`.

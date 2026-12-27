@@ -21,12 +21,13 @@ by this lane.**
   candidate lane. This is **not cold/QEMU**, booted-OS, kernel enforcement,
   syscall ABI, signal delivery, blocking/concurrency, hardware, security,
   performance, compatibility, or release evidence.
-- Host-static/model evidence: pins, stage, static audit, independent-repro
-  evidence check, compile conventions, unused bindings, demo contract,
-  reproduction, earliest failures, independent oracle/fixture checks, 16
-  source-linked traces, negative controls (including mixed-run, binary/ELF
-  hash, summary, and privacy tampering), unit tests, privacy scan, script-path
-  checks, and portable relocation.
+- Active host-static verification is shell-only in `test.sh`: pins, stage
+  bytes/manifest, source hygiene/delimiters, compile conventions, demo
+  root-Send contract, privacy/clutter/docs boundaries, and no active Python
+  files other than the frozen provenance model. The former host-model/oracle/
+  trace/negative-control/unit-test Python scripts and tests are retired and
+  preserved under `.bloodos/work/python-retired/pipe/`; their recorded outputs
+  under `evidence/` remain unchanged historical evidence, not rerun results.
 
 ## Provenance and preservation
 

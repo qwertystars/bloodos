@@ -44,9 +44,11 @@ snapshot (commit `b04a14cdc212cd0dbddd5e9a0d8d049616ec381d`, compiler
 `blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)`). Internal research
 snapshot path prefixes were removed in this public copy; original reference
 file sha256 was `9c122fdaed93d805ba3eaf4618a56ae3d9fa1e0e1fdd8b5177bd18347314a44b`.
-`scripts/compile_conventions.py` validates the Option annotation, read
-signature, all 38 call-site `mut` markers, local mutable-let callers, and the
-recorded metadata.
+`pins.json` and the shell pin check in `test.sh` pin this reference file, and
+the shell compile-convention check validates the Option annotation, read
+signature, all 38 call-site `mut` markers, and local mutable-let callers. The
+former Python validator is retired and preserved under
+`.bloodos/work/python-retired/pipe/`.
 
 ## Historical and failed evidence
 

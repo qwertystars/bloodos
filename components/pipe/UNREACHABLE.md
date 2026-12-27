@@ -4,8 +4,9 @@ This candidate adds native Blood regressions only through the public `pipe`
 API (`Pipe.new/open/init/grant/revoke/close/write/read/audit/status/endpoint`,
 `Pipe.handle_count/live_*_handles/...`, and public `ipc` constructors). No
 native test mutates private `Pipe` fields or resets generation state; no test
-backdoor is permitted. `scripts/static_check.py` rejects private-state access
-tokens in `pipe_tests.blood` and the negative controls include a deliberate
+backdoor is permitted. Shell static checks in `test.sh` reject private-state
+access tokens in `pipe_tests.blood`; the retired historical negative controls
+preserved under `.bloodos/work/python-retired/pipe/` include a deliberate
 private backdoor rejection.
 
 ## Explicitly unreachable through finite public API

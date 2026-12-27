@@ -5,13 +5,17 @@
 - Public-safe candidate tree for destination `components/pipe/` is this
   candidate directory; lane-level evidence and review report live alongside it
   in the publication lane (not published).
-- Candidate is self-contained and path-relocatable: scripts locate the checkout
-  root upward to `PROJECT.md`; the minimal relocation dependency set is
+- Candidate is self-contained and path-relocatable: `test.sh` locates the
+  checkout root upward by `.bloodos`; the minimal relocation dependency set is
   `PROJECT.md` plus `components/ipc/ipc.blood` (pinned
   `a36f1a1c...`). Staged dependency is bundled in `stage/ipc.blood`.
-- No tracked files, Git metadata, source lanes, or sibling scratch lanes were
-  modified; no compiler, heavy gate, preflight, scope, QEMU, build, or
-  delegation was run by this publication lane.
+- The former active lane Python scripts/tests (model, pins/stage, static,
+  oracle, trace, negative-control, reproduction, privacy, verify, unit tests)
+  were retired out of the lane and preserved under
+  `.bloodos/work/python-retired/pipe/`; `stage/` stays byte-identical and
+  historical evidence/provenance bytes remain unchanged. No compiler, heavy
+  gate, preflight, scope, QEMU, build, or delegation was run by this
+  publication/migration lane.
 
 ## Verified candidate identities
 
@@ -20,8 +24,11 @@
 - `demo.blood`: `710a06528a445e9e0ec9ebacc969459aa01d71acc2bf77ae0d961f12afe29896`
 - `package.blood`: `90531cfb577f54f145f02b520700adf7075b719e68858721bd1606993427addb`
 - `blood-lint.json`: `8238e13a2e7a6e25349eea29bbc67d07847957bf47a423a9429fe913eb364d1e`
-- `stage/MANIFEST.sha256` and `stage/stage.json`: regenerated only by
-  `scripts/stage.py`; `pins.json`: generated only by `scripts/make_pins.py`.
+- `stage/MANIFEST.sha256` and `stage/stage.json`: retained intact with the
+  clean portable stage; shell pin checks in `test.sh` verify byte identity,
+  manifest, and hashes. `pins.json`: retains verified lane/dependency/fixture/
+  reference/frozen/provenance/historical-evidence pins (no retired Python
+  model/test entries) and is verified by the same shell checks.
 - Key provenance/evidence hashes are listed in `PROVENANCE.md`,
   `provenance/failed-evidence/README.md`, and `evidence/warm-only/README.md`.
 
@@ -37,9 +44,10 @@
   scope identifiers are omitted. **Independent review pending.**
 - Runner differences are explicit: original `static-audit`/`pipe/test`/no
   `--list` vs independent `repro-ready`/`repro/test`/`blood test --list .`;
-  normalized comparison has zero diffs. `scripts/repro_check.py` and negative
-  controls reject mixed runs, binary/ELF-hash tampering, summary tampering,
-  and runner-marker mixing.
+  normalized comparison has zero diffs. Shell pin checks in `test.sh` verify
+  the recorded hashes; mixed runs, binary/ELF-hash tampering, summary tampering,
+  and runner-marker mixing were rejected by the retired historical negative
+  controls preserved under `.bloodos/work/python-retired/pipe/`.
 - This is **not cold/QEMU**, booted-OS, kernel enforcement, syscall ABI,
   signal delivery, blocking/concurrency, hardware, security, performance,
   compatibility, or release evidence.
@@ -52,16 +60,15 @@
 From the candidate directory (or after relocation to `components/pipe/`):
 
 ```sh
-python3 -B scripts/verify.py
+BLOODOS_PIPE_STATIC_ONLY=1 ./test.sh
 ```
 
-`verify.py` runs pins, stage, static audit, independent-repro evidence check,
-compile conventions, unused bindings, demo contract, shell syntax, reproduction,
-earliest failures, independent oracle/fixture checks, 16 traces, negative
-controls (including mixed-run, binary/ELF-hash, summary, and privacy tampering),
-unit tests, privacy scan, script-path checks, and portable relocation to
-`components/pipe` and to a path with spaces using only `PROJECT.md` +
-`components/ipc/ipc.blood`.
+The shell static/pin phase validates pins, stage bytes/manifest, source hygiene
+and delimiter balance, compile conventions, the demo root-Send contract,
+historical evidence/provenance hashes, privacy/clutter boundaries, and active
+docs/commands without a compiler or Python invocation. Full `./test.sh` then
+runs Blood `check`/`lint`, VM tests, and the standalone direct-x64 build/run
+under the serial heavy gate with checkout `.bloodos` scratch containment.
 
 ## Deferred
 

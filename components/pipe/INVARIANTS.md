@@ -148,21 +148,22 @@ ends with a clean audit.
   and all 38 `.read` call sites (7 demo, 31 tests) pass `mut <local-let>` with
   no caller array/mut parameters needing signature propagation. The reviewed
   dead private helper `find_live_handle` was removed after unused-binding
-  review; no unused locals remain. `scripts/compile_conventions.py` and
-  `scripts/unused_bindings_check.py` are permanent regression guards; static
-  audit and negative controls cover Option annotation, call-site mut, unused
-  helpers, and private-state backdoors.
+  review; no unused locals remain. The shell compile-convention and
+  private-helper checks in `test.sh` plus Blood lint/VM tests are the active
+  guards; the retired Python convention/unused-binding guards and their
+  recorded negative-control/static outputs are preserved outside the lane
+  under `.bloodos/work/python-retired/pipe/` and `evidence/`.
 - **Demo root-Send semantics:** `Pipe.new` returns a live all-rights root, so
   the demo closes the creator root immediately after granting `read_b` and
   `write_c` (`p.close(alice, root)?`) and never uses it again. Closing only the
   root preserves both live children through the closed root tombstone; live
   read/write handle counts are then one each, closing `write_c` is the last
   write close and yields drain/EOF, and later closing `read_b` drops the buffer
-  and records clean audits. `scripts/demo_contract.py` permanently verifies the
-  pre-fix model failure at `write_closed_after_write_c_close`, all fixed demo
-  sections, root-close ordering/non-use, child usability, intended invariant
-  tokens, and 7 call-site `mut` markers; static audit and negative controls
-  reject missing root close or root reuse after close.
+  and records clean audits. The shell demo-contract check in `test.sh`
+  permanently verifies root-close ordering/non-use, child usability, intended
+  invariant tokens, and 7 call-site `mut` markers; the retired Python contract
+  check and its pre-fix model/negative-control evidence are preserved outside
+  the lane under `.bloodos/work/python-retired/pipe/` and `evidence/`.
 - Tests use public `pipe` operations and public `ipc` value constructors only;
   no native test mutates private `Pipe` state. The static gate rejects
   private-state tokens in `pipe_tests.blood`, with negative-control coverage.
