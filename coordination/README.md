@@ -26,8 +26,12 @@ The pure Blood policy package under
 portions of the retired gate from its historical source at `fc74318^` (see the
 package README for pinned historical source/test SHA-256 values, symbol mapping,
 and clear limitations): admission decisions (invalid/layout/limit checks and
-strict parsers, host/ancestor headroom, initial absolute PSI and caller-chain
-sum) and runtime PSI fast-stall delta/counter-regression decisions.
+strict parsers, canonical continuous caller-to-root memory ancestor chains with
+path-derived root, host/ancestor headroom, initial absolute PSI and caller-chain
+sum, exact trimmed child limit strings), runtime PSI fast-stall
+delta/counter-regression decisions, and readiness handshake validation/state
+transitions whose state structs keep private fields under pinned Blood
+visibility rules.
 `package.blood` declares `caps: []` and empty FFI: the package performs no host
 filesystem, environment, process, clock, lock, scope, monitor-loop, stop, or
 signal I/O. It is a policy model only, not a runnable gate or enforcement

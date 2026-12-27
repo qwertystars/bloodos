@@ -3,6 +3,11 @@
 /// These tests are deterministic policy tests only: no pipes, selects, clocks,
 /// JSON decode, host files, scopes, locks, processes, signals, or execs are
 /// touched, and no compiler, booted-OS, or enforcement claim is made.
+///
+/// `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
+/// pinned Blood visibility rule: this same-package test namespace may read
+/// fields for assertions but cannot build, update, or destructure state, so
+/// every state under test comes from the public constructors and transitions.
 namespace heavy_job.handshake_tests;
 
 priv fn nonce_a() -> str {

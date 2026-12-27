@@ -19,6 +19,15 @@ pub const SCOPE_MEMORY_HIGH_BYTES: u64 = 3u64 * GIB;
 pub const SCOPE_MEMORY_MAX_BYTES: u64 = 4u64 * GIB;
 pub const SCOPE_TASKS_MAX: u64 = 256u64;
 
+/// Exact trimmed child-scope limit file strings checked by
+/// `verify_child_scope_limits`. Historical `verify_child_limits` compared
+/// stripped text, not parsed integers, so leading zeros and alternate integer
+/// spellings are rejected.
+pub const SCOPE_MEMORY_MAX_TEXT: str = "4294967296";
+pub const SCOPE_MEMORY_HIGH_TEXT: str = "3221225472";
+pub const SCOPE_MEMORY_SWAP_MAX_TEXT: str = "0";
+pub const SCOPE_TASKS_MAX_TEXT: str = "256";
+
 /// Admission requirement at the default 5 GiB reserve: 4 GiB budget + reserve.
 pub const ADMISSION_REQUIRED_BYTES: u64 = MIN_RESERVE_BYTES + SCOPE_MEMORY_MAX_BYTES;
 
@@ -145,16 +154,17 @@ pub enum ChildLimitField {
     PidsMax,
 }
 
-/// Child-scope verification refusals.
-@derive(Eq, Show, Copy)
+/// Child-scope verification refusals. Limit mismatch evidence keeps the exact
+/// trimmed expected/observed decimal strings.
+@derive(Eq, Show)
 pub enum ChildLimitError {
     MalformedCgroupPath { reason: PathError },
     WrongScope,
     MissingLimit { field: ChildLimitField },
     LimitMismatch {
         field: ChildLimitField,
-        expected: u64,
-        observed: ControlObservation,
+        expected: str,
+        observed: str,
     },
 }
 
@@ -189,6 +199,18 @@ pub enum MemoryAdmissionError {
         minimum_bytes: u64,
     },
     AdmissionArithmeticOverflow,
+    InvalidCallerPath {
+        reason: PathError,
+    },
+    EmptyAncestorChain,
+    MalformedAncestorPath {
+        ancestor_index: u64,
+        reason: PathError,
+    },
+    MislabeledAncestorPath {
+        ancestor_index: u64,
+    },
+    RootlessAncestorChain,
     HostMemAvailableInsufficient {
         available_bytes: u64,
         required_bytes: u64,
@@ -273,10 +295,13 @@ pub struct HostMeminfo {
     pub swap_free_bytes: u64,
 }
 
-/// One parsed ancestor snapshot passed to memory admission.
-@derive(Eq, Show, Copy)
+/// One parsed ancestor snapshot passed to memory admission. The chain is ordered
+/// from the validated caller cgroup up to the root cgroup; non-root `path` values
+/// are canonical relative paths and root is exactly `"."`. Root-ness is derived
+/// from `path`, so callers cannot mislabel an ancestor as root.
+@derive(Eq, Show)
 pub struct AncestorObservation {
-    pub is_root: bool,
+    pub path: str,
     pub memory_max: ControlObservation,
     pub memory_high: ControlObservation,
     pub memory_swap_max: ControlObservation,
@@ -327,14 +352,14 @@ pub struct PressureAssessment {
 }
 
 /// PSI section whose total counter is checked for runtime regression.
-#[derive(Eq, Show, Copy)]
+@derive(Eq, Show, Copy)
 pub enum PsiSection {
     Some,
     Full,
 }
 
 /// Runtime PSI delta source label.
-#[derive(Eq, Show, Copy)]
+@derive(Eq, Show, Copy)
 pub enum PsiDeltaSource {
     Host,
     CallerCgroup { index: u64 },
@@ -342,7 +367,7 @@ pub enum PsiDeltaSource {
 }
 
 /// Runtime PSI delta decision reason kind.
-#[derive(Eq, Show, Copy)]
+@derive(Eq, Show, Copy)
 pub enum PsiDeltaMetric {
     NonPositiveInterval,
     SomeStall,
@@ -350,14 +375,14 @@ pub enum PsiDeltaMetric {
 }
 
 /// One typed runtime PSI delta reason.
-#[derive(Eq, Show, Copy)]
+@derive(Eq, Show, Copy)
 pub struct PsiDeltaReason {
     pub source: PsiDeltaSource,
     pub metric: PsiDeltaMetric,
 }
 
 /// Runtime PSI delta/counter failures; both fail closed.
-#[derive(Eq, Show, Copy)]
+@derive(Eq, Show, Copy)
 pub enum PsiDeltaError {
     CounterRegression {
         source: PsiDeltaSource,
@@ -392,13 +417,15 @@ pub struct CallerLayout {
     pub scope_name: str,
 }
 
-/// Observed child-scope limits passed to `verify_child_scope_limits`.
-@derive(Eq, Show, Copy)
+/// Observed raw child-scope limit texts passed to `verify_child_scope_limits`.
+/// `None` means the limit file was missing; `Some(raw)` is trimmed and compared
+/// byte-for-byte with the expected decimal string, so leading zeros and alternate
+/// integer spellings fail closed.
 pub struct ChildScopeObservation {
-    pub memory_max: ControlObservation,
-    pub memory_high: ControlObservation,
-    pub memory_swap_max: ControlObservation,
-    pub pids_max: ControlObservation,
+    pub memory_max: Option<str>,
+    pub memory_high: Option<str>,
+    pub memory_swap_max: Option<str>,
+    pub pids_max: Option<str>,
     pub memory_current: CurrentObservation,
 }
 
@@ -479,18 +506,23 @@ pub enum ChildHandshakeStage {
 }
 
 /// Pure parent handshake state. `child_cgroup` is empty until `ReadyReceived`
-/// and then stores the canonical ready cgroup.
+/// and then stores the canonical ready cgroup. Fields are `priv` under the
+/// pinned Blood visibility rule (source snapshot `b04a14cdc212cd0dbddd5e9a0d8d049616ec381d`,
+/// `docs/guide/language.md`): only `namespace heavy_job` may build, update, or
+/// destructure this struct, so external callers cannot forge a release-ready
+/// state. Same-package tests may read fields for assertions.
 pub struct ParentHandshakeState {
-    pub stage: ParentHandshakeStage,
-    pub nonce: str,
-    pub child_cgroup: str,
+    priv stage: ParentHandshakeStage,
+    priv nonce: str,
+    priv child_cgroup: str,
 }
 
 /// Pure child handshake state after local child cgroup/nonce validation.
+/// Fields are `priv` for the same forgery prevention as `ParentHandshakeState`.
 pub struct ChildHandshakeState {
-    pub stage: ChildHandshakeStage,
-    pub nonce: str,
-    pub cgroup: str,
+    priv stage: ChildHandshakeStage,
+    priv nonce: str,
+    priv cgroup: str,
 }
 
 /// Typed handshake/fail-closed refusals. Any failure refuses release/exec.

@@ -25,32 +25,36 @@ The policy functions map to the retired gate as follows:
 | Pure Blood symbol | Historical source symbol/policy |
 |---|---|
 | `MIN_RESERVE_GIB`, `MIN_RESERVE_BYTES`, `SCOPE_MEMORY_HIGH_BYTES`, `SCOPE_MEMORY_MAX_BYTES`, `SCOPE_TASKS_MAX`, `ADMISSION_REQUIRED_BYTES`, `PSI_*` constants | Module constants and `SERIAL_ENV`-adjacent limits in `coordination/scripts/heavy_job.py`; 5 GiB reserve after the 4 GiB budget means 9 GiB admission; `PSI_FAST_STALL_DELTA_PERCENT`/`PSI_FAST_STALL_MIN_DELTA_US` mirror the runtime fast-stall limits |
+| `SCOPE_MEMORY_MAX_TEXT`, `SCOPE_MEMORY_HIGH_TEXT`, `SCOPE_MEMORY_SWAP_MAX_TEXT`, `SCOPE_TASKS_MAX_TEXT` | Exact trimmed child-scope limit strings used by historical `verify_child_limits` (`str(SCOPE_MEMORY_MAX_BYTES)`, etc.) |
 | `parse_cgroup_limit`, `parse_cgroup_current` | `_parse_cgroup_limit`, `_parse_cgroup_current` |
 | `parse_mem_available_bytes`, `parse_host_meminfo` | `_host_mem_available_bytes`, `_host_meminfo` |
 | `parse_self_cgroup_v2` | `_proc_self_cgroup_v2` |
 | `parse_memory_pressure` | `_parse_pressure_text` |
 | `evaluate_psi_absolute`, `evaluate_initial_pressure` | `_psi_absolute_reasons`, `_caller_chain_psi_reasons`, `_initial_pressure_reasons` policy |
 | `evaluate_psi_delta` | `_source_psi_delta_reason` runtime fast-stall delta, immediate-stop signal, non-positive interval, and PSI total counter-regression fail-closed decisions |
-| `evaluate_memory_admission` | `preflight_memory` policy (reserve, host MemAvailable, non-root controls, finite ancestor headroom, root namespace exception) |
-| `canonical_cgroup_rel` | `_canonical_cgroup_rel` lexical checks |
+| `evaluate_memory_admission` | `preflight_memory` policy: validated canonical caller path, canonical continuous caller-to-root ancestor chain with path-derived `"."` root (empty/rootless/mislabeled/malformed chains refused), reserve, host MemAvailable, non-root controls, finite ancestor headroom, root namespace exception |
+| `canonical_cgroup_rel` | `_canonical_cgroup_rel` lexical checks, including ASCII controls/space and Unicode whitespace scalar refusal |
 | `scope_unit_name` | `scope_unit_name` prefix validation and fixed per-user scope name |
 | `parse_caller_layout`, `validate_caller_uid_slice_record` | `_caller_uid_slice_record` real systemd user slice/service/scope layout checks |
-| `verify_child_scope_limits` | `verify_child_limits` expected scope/limits checks |
+| `verify_child_scope_limits` | `verify_child_limits` expected scope and exact trimmed raw limit-string checks (leading zeros/alternate spellings refused) |
 | `HANDSHAKE_SCHEMA`, `HANDSHAKE_NONCE_HEX_LENGTH`, `HEAVY_JOB_HANDSHAKE_MAX_BYTES`, `HEAVY_JOB_READY_TIMEOUT_SECONDS`, `HEAVY_JOB_RELEASE_WAIT_SECONDS`, `HEAVY_JOB_RELEASE_WRITE_TIMEOUT_SECONDS`, `EXIT_SCOPE_UNAVAILABLE` | Readiness handshake schema/type/nonce/frame/timeout boundaries and `ScopeUnavailableError` exit code |
 | `validate_handshake_nonce`, `validate_handshake_payload_size`, `validate_scope_handshake_fds` | Nonce regex `[0-9a-f]{32}`, 1024-byte frame bound, and child fd presence/distinctness checks |
 | `validate_scope_ready_message`, `validate_scope_release_message`, `build_scope_ready_message`, `build_scope_release_message` | `_await_scope_ready`/`_await_scope_release` payload token checks and `_send_scope_ready`/`_send_scope_release` payload fields (without JSON serialization) |
 | `child_exit_refusal_code` | `ScopeChildExitError` safe exit-code preservation: observed `1..=255` preserved, otherwise `77` |
-| `advance_parent_handshake`, `parent_release_message` | Ordered parent gates from `run_heavy_job` and `_verify_pinned_scope_limits`: ready -> pin -> limits/identity -> monitor attach with observed PIDs -> pre-release identity -> release; release action exists only at `ReadyToRelease` |
-| `advance_child_handshake` | `_run_inside_scope` child gates: ready write -> await release -> exact release nonce/cgroup validation -> payload exec permission; parent loss, timeout, mismatch, malformed paths, and early exec fail closed |
+| `advance_parent_handshake`, `parent_release_message` | Ordered parent gates from `run_heavy_job` and `_verify_pinned_scope_limits`: ready -> pin -> limits/identity -> monitor attach with observed PIDs -> pre-release identity -> release; release action exists only at `ReadyToRelease`; state fields are `priv` so external callers cannot forge readiness/release state |
+| `advance_child_handshake` | `_run_inside_scope` child gates: ready write -> await release -> exact release nonce/cgroup validation -> payload exec permission; parent loss, timeout, mismatch, malformed paths, and early exec fail closed; state fields are `priv` so external callers cannot forge exec permission |
 
 Boundary regressions in `admission_tests.blood` mirror historical test cases:
 5 GiB reserve and 9 GiB admission exact/one-byte-short host and ancestor
 headroom, root omission exception, all five non-root controls required,
-negative/unparseable/overflowing values, PSI section/token/field/NaN/negative
-failures, exact PSI threshold equality as unsafe, caller-chain sum 10%
-boundary, missing pressure observability, real systemd layout UID/scope
-refusals, canonical cgroup path boundaries, and child limit normalization and
-exact limit checks.
+empty/rootless/mislabeled/malformed memory ancestor chain refusals with
+canonical caller path validation and path-derived root, negative/unparseable/
+overflowing values, PSI section/token/field/NaN/negative failures, exact PSI
+threshold equality as unsafe, caller-chain sum 10% boundary, missing pressure
+observability, real systemd layout UID/scope refusals, canonical cgroup path
+boundaries including Unicode whitespace rejection, and child limit trimming
+with exact decimal string checks (leading zeros, plus signs, `max`, missing
+files, and alternate spellings refused).
 
 Boundary regressions in `runtime_psi_tests.blood` cover the runtime PSI delta
 policy: 10% and 100,000 us constants, absent elapsed interval, zero/negative
@@ -117,8 +121,15 @@ Historical test anchors:
   private runtime directory creation, and path filesystem defenses
   (`O_NOFOLLOW`, symlink/ownership checks) are not ported here.
 - **Handshake model only, no pipe/process enforcement.** The handshake module
-  models decoded payload validation and pure parent/child state transitions;
-  callers must still perform and pass in pipe/fd creation and closing,
+  models decoded payload validation and pure parent/child state transitions.
+  `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
+  pinned Blood visibility rule (`research/blood/REPORT.md` source snapshot
+  `b04a14cdc212cd0dbddd5e9a0d8d049616ec381d`, `docs/guide/language.md`): only
+  `namespace heavy_job` may build, update, or destructure them, while
+  same-package tests may read fields; external callers cannot forge release or
+  exec-ready state. This privacy rule is compiler-enforced and is not
+  runtime-tested in the static-only authoring pass. Callers must still perform
+  and pass in pipe/fd creation and closing,
   `select`/partial-write/full-frame I/O, newline/trailing-data framing, JSON
   encode/decode and object shape checks, monotonic timeout measurements,
   child-exit observation/reaping, actual cgroup pinning, kernel limit reads,
@@ -131,6 +142,10 @@ Historical test anchors:
   trimmed unsigned decimal integers (or literal `max` for limits) and refuses
   negative values (including `-0`, unlike Python `int`); unsupported Python
   `int()` spellings and overflow fail closed instead of arbitrary precision.
+  Child-scope verification does not parse numeric values: it trims raw limit
+  text with ASCII `std.text.trim` and compares exact expected decimal strings,
+  so leading zeros, plus signs, `max`, and alternate spellings fail closed
+  (Unicode-whitespace wrappers also fail closed rather than being trimmed).
   Meminfo parsing requires the exact `<Field>:<whitespace><digits><whitespace>kB`
   line shape and refuses u64 overflow. PSI averages use pinned `std` f64
   parsing plus finite/non-negative checks, so NaN/Infinity fail closed.
@@ -139,9 +154,11 @@ Historical test anchors:
   missing elapsed returns no delta decision, matching the historical early
   return before counter comparison.
 - **Lexical path check only.** `canonical_cgroup_rel` validates bytes/lexical
-  shape; it does not resolve symlinks or prove host filesystem containment.
-  Future I/O code must retain dirfd/`O_NOFOLLOW`/`lstat` and containment
-  defenses.
+  shape, including ASCII controls/space and Unicode `White_Space` scalars
+  (U+0085, U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F,
+  U+3000); malformed UTF-8 fails closed as control-like input. It does not
+  resolve symlinks or prove host filesystem containment. Future I/O code must
+  retain dirfd/`O_NOFOLLOW`/`lstat` and containment defenses.
 - **No compiler or runtime verification yet.** The authoring passes ran only
   lightweight static checks (no compiler, lint, VM test, heavy command,
   Python, Git write, or delegation). Native test execution is deferred to the

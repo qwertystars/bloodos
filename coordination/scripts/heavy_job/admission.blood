@@ -35,6 +35,80 @@ priv fn is_ascii_alnum_byte(b: u8) -> bool {
         || (b >= 97u8 && b <= 122u8)
 }
 
+/// Unicode `White_Space` scalars accepted as whitespace by Python's
+/// `str.isspace()` in addition to ASCII controls/space (which are checked on
+/// the byte path). Includes U+0085, U+00A0, U+1680, U+2000..U+200A,
+/// U+2028, U+2029, U+202F, U+205F, and U+3000.
+priv fn is_unicode_whitespace_scalar(cp: u32) -> bool {
+    cp == 0x85u32
+        || cp == 0xa0u32
+        || cp == 0x1680u32
+        || (cp >= 0x2000u32 && cp <= 0x200au32)
+        || cp == 0x2028u32
+        || cp == 0x2029u32
+        || cp == 0x202fu32
+        || cp == 0x205fu32
+        || cp == 0x3000u32
+}
+
+/// Reject ASCII control/space and Unicode whitespace scalars; malformed UTF-8
+/// (unreachable for a valid `str`) also fails closed as control-like input.
+priv fn has_control_or_whitespace(value: str) -> bool {
+    let i: u64 = 0u64
+    while i < value.len() {
+        let b: u8 = value.byte(i)
+        if b < 0x80u8 {
+            if b < 0x20u8 || b == 0x7fu8 || b == 32u8 {
+                return true
+            }
+            i += 1u64
+        } else {
+            let cp: u32 = 0u32
+            let advance: u64 = 0u64
+            if b >= 0xc2u8 && b <= 0xdfu8 && i + 1u64 < value.len() {
+                let b1: u8 = value.byte(i + 1u64)
+                if (b1 & 0xc0u8) != 0x80u8 {
+                    return true
+                }
+                cp = ((b & 0x1fu8).to_u32() << 6u32) | (b1 & 0x3fu8).to_u32()
+                advance = 2u64
+            } else if b >= 0xe0u8 && b <= 0xefu8 && i + 2u64 < value.len() {
+                let b1: u8 = value.byte(i + 1u64)
+                let b2: u8 = value.byte(i + 2u64)
+                if (b1 & 0xc0u8) != 0x80u8 || (b2 & 0xc0u8) != 0x80u8 {
+                    return true
+                }
+                cp = ((b & 0x0fu8).to_u32() << 12u32)
+                    | ((b1 & 0x3fu8).to_u32() << 6u32)
+                    | (b2 & 0x3fu8).to_u32()
+                advance = 3u64
+            } else if b >= 0xf0u8 && b <= 0xf4u8 && i + 3u64 < value.len() {
+                let b1: u8 = value.byte(i + 1u64)
+                let b2: u8 = value.byte(i + 2u64)
+                let b3: u8 = value.byte(i + 3u64)
+                if (b1 & 0xc0u8) != 0x80u8
+                    || (b2 & 0xc0u8) != 0x80u8
+                    || (b3 & 0xc0u8) != 0x80u8
+                {
+                    return true
+                }
+                cp = ((b & 0x07u8).to_u32() << 18u32)
+                    | ((b1 & 0x3fu8).to_u32() << 12u32)
+                    | ((b2 & 0x3fu8).to_u32() << 6u32)
+                    | (b3 & 0x3fu8).to_u32()
+                advance = 4u64
+            } else {
+                return true
+            }
+            if is_unicode_whitespace_scalar(cp) {
+                return true
+            }
+            i += advance
+        }
+    }
+    false
+}
+
 priv fn parse_decimal_u64(s: str) -> DecimalParse {
     if s.len() == 0u64 {
         return DecimalParse.Malformed
@@ -365,19 +439,15 @@ pub fn parse_memory_pressure(text: str) -> PsiValues fails { ParseError } {
     }
 }
 
-/// Port of `_canonical_cgroup_rel`: lexical canonicalization/refusal only.
-/// I/O layers still must use dirfd/O_NOFOLLOW/lstat checks on the host.
+/// Port of `_canonical_cgroup_rel`: lexical canonicalization/refusal only,
+/// including ASCII controls/space and Unicode whitespace scalars. I/O layers
+/// still must use dirfd/O_NOFOLLOW/lstat checks on the host.
 pub fn canonical_cgroup_rel(value: str) -> str fails { PathError } {
     if value.len() == 0u64 || value.len() > MAX_CANONICAL_CGROUP_PATH_BYTES {
         fail PathError.EmptyOrTooLong
     }
-    let i: u64 = 0u64
-    while i < value.len() {
-        let b: u8 = value.byte(i)
-        if b < 0x20u8 || b == 0x7fu8 || b == 32u8 {
-            fail PathError.ControlOrWhitespace
-        }
-        i += 1u64
+    if has_control_or_whitespace(value) {
+        fail PathError.ControlOrWhitespace
     }
     let raw: str = if value.starts_with("/") {
         value[1u64..value.len()].clone()
@@ -634,13 +704,84 @@ pub fn evaluate_initial_pressure(
     }
 }
 
+priv fn parent_cgroup_rel(path: str) -> str {
+    let slash_index: u64 = 0u64
+    let found: bool = false
+    let i: u64 = 0u64
+    while i < path.len() {
+        if path.byte(i) == 47u8 {
+            slash_index = i
+            found = true
+        }
+        i += 1u64
+    }
+    if found {
+        path[0u64..slash_index].clone()
+    } else {
+        ".".clone()
+    }
+}
+
+/// Validate the caller cgroup and the ordered caller-to-root ancestor chain.
+/// Every non-root path must be canonical, each path must be the exact parent of
+/// the previous one, the chain must be non-empty, and it must terminate at the
+/// single root path `"."`. Root-ness is therefore derived from path continuity,
+/// never from a caller-supplied flag.
+priv fn validate_memory_ancestor_chain(
+    caller_rel: str,
+    ancestors: Vec<AncestorObservation>,
+) -> () fails { MemoryAdmissionError } {
+    let caller: str = match (try canonical_cgroup_rel(caller_rel)) {
+        .Ok(value) => value,
+        .Err(reason) => fail MemoryAdmissionError.InvalidCallerPath { reason: reason },
+    }
+    if ancestors.len() == 0u64 {
+        fail MemoryAdmissionError.EmptyAncestorChain
+    }
+    let expected: str = caller
+    let root_seen: bool = false
+    let i: u64 = 0u64
+    while i < ancestors.len() {
+        if root_seen {
+            fail MemoryAdmissionError.MislabeledAncestorPath { ancestor_index: i }
+        }
+        let ancestor_path: str = ancestors[i].path.clone()
+        if ancestor_path == "." {
+            if expected != "." {
+                fail MemoryAdmissionError.MislabeledAncestorPath { ancestor_index: i }
+            }
+            root_seen = true
+        } else {
+            let canonical_ancestor: str = match (try canonical_cgroup_rel(ancestor_path)) {
+                .Ok(value) => value,
+                .Err(reason) => fail MemoryAdmissionError.MalformedAncestorPath {
+                    ancestor_index: i,
+                    reason: reason,
+                },
+            }
+            if expected == "." || canonical_ancestor != expected {
+                fail MemoryAdmissionError.MislabeledAncestorPath { ancestor_index: i }
+            }
+            expected = parent_cgroup_rel(expected)
+        }
+        i += 1u64
+    }
+    if !root_seen {
+        fail MemoryAdmissionError.RootlessAncestorChain
+    }
+}
+
 /// Port of `preflight_memory` policy: reserve >= 5 GiB, host MemAvailable
 /// >= reserve + 4 GiB budget, and every finite `memory.max`/`memory.high`
-/// ancestor headroom >= admission requirement. Non-root ancestors require all
-/// five controls; the root cgroup may omit controls (namespace exception).
+/// ancestor headroom >= admission requirement. The caller path is validated and
+/// `ancestors` must be a canonical, continuous chain from that caller up to the
+/// `"."` root (empty/rootless/mislabeled chains fail closed). Non-root ancestors
+/// require all five controls; the root cgroup may omit controls (namespace
+/// exception), with root derived from the validated chain path.
 pub fn evaluate_memory_admission(
     reserve_bytes: u64,
     host_mem_available_bytes: u64,
+    caller_rel: str,
     ancestors: Vec<AncestorObservation>,
 ) -> MemoryAdmission fails { MemoryAdmissionError } {
     if reserve_bytes < MIN_RESERVE_BYTES {
@@ -659,45 +800,46 @@ pub fn evaluate_memory_admission(
             required_bytes: required,
         }
     }
+    validate_memory_ancestor_chain(caller_rel, ancestors)?
     let finite_checks: u64 = 0u64
     let i: u64 = 0u64
     while i < ancestors.len() {
-        let anc = ancestors[i]
-        if !anc.is_root {
-            if anc.memory_max is .Missing {
+        let is_root: bool = ancestors[i].path == "."
+        if !is_root {
+            if ancestors[i].memory_max is .Missing {
                 fail MemoryAdmissionError.MissingRequiredControl {
                     ancestor_index: i,
                     field: ControlField.MemoryMax,
                 }
             }
-            if anc.memory_current is .Missing {
+            if ancestors[i].memory_current is .Missing {
                 fail MemoryAdmissionError.MissingRequiredControl {
                     ancestor_index: i,
                     field: ControlField.MemoryCurrent,
                 }
             }
-            if anc.memory_high is .Missing {
+            if ancestors[i].memory_high is .Missing {
                 fail MemoryAdmissionError.MissingRequiredControl {
                     ancestor_index: i,
                     field: ControlField.MemoryHigh,
                 }
             }
-            if anc.memory_swap_max is .Missing {
+            if ancestors[i].memory_swap_max is .Missing {
                 fail MemoryAdmissionError.MissingRequiredControl {
                     ancestor_index: i,
                     field: ControlField.MemorySwapMax,
                 }
             }
-            if anc.pids_max is .Missing {
+            if ancestors[i].pids_max is .Missing {
                 fail MemoryAdmissionError.MissingRequiredControl {
                     ancestor_index: i,
                     field: ControlField.PidsMax,
                 }
             }
         }
-        match anc.memory_max {
+        match ancestors[i].memory_max {
             .Finite(limit) => {
-                match anc.memory_current {
+                match ancestors[i].memory_current {
                     .Missing => fail MemoryAdmissionError.MissingCurrentForFiniteLimit {
                         ancestor_index: i,
                         field: HeadroomField.MemoryMax,
@@ -727,9 +869,9 @@ pub fn evaluate_memory_admission(
             .Missing => {}
             .Unlimited => {}
         }
-        match anc.memory_high {
+        match ancestors[i].memory_high {
             .Finite(limit) => {
-                match anc.memory_current {
+                match ancestors[i].memory_current {
                     .Missing => fail MemoryAdmissionError.MissingCurrentForFiniteLimit {
                         ancestor_index: i,
                         field: HeadroomField.MemoryHigh,
@@ -783,33 +925,30 @@ priv fn path_basename(path: str) -> str {
     path[last..path.len()].clone()
 }
 
-priv fn check_child_limit(
+priv fn check_child_limit_text(
     field: ChildLimitField,
-    observed: ControlObservation,
-    expected: u64,
+    observed: Option<str>,
+    expected: str,
 ) -> () fails { ChildLimitError } {
-    match observed {
-        .Missing => fail ChildLimitError.MissingLimit { field: field },
-        .Finite(value) => {
-            if value != expected {
-                fail ChildLimitError.LimitMismatch {
-                    field: field,
-                    expected: expected,
-                    observed: observed,
-                }
+    if observed is .Some(raw) {
+        let trimmed: str = raw.trim()
+        if trimmed != expected {
+            fail ChildLimitError.LimitMismatch {
+                field: field,
+                expected: expected.clone(),
+                observed: trimmed,
             }
         }
-        .Unlimited => fail ChildLimitError.LimitMismatch {
-            field: field,
-            expected: expected,
-            observed: observed,
-        },
+    } else {
+        fail ChildLimitError.MissingLimit { field: field }
     }
 }
 
 /// Port of `verify_child_limits` policy (excluding host file reads): canonical
-/// child cgroup path, expected `.scope` basename, and exact kernel limits
-/// `memory.max=4 GiB`, `memory.high=3 GiB`, `memory.swap.max=0`, `pids.max=256`.
+/// child cgroup path, expected `.scope` basename, and exact trimmed kernel limit
+/// strings `memory.max=4294967296`, `memory.high=3221225472`,
+/// `memory.swap.max=0`, `pids.max=256`. Raw limit text is trimmed and compared
+/// exactly, so leading zeros, plus signs, and alternate spellings fail closed.
 pub fn verify_child_scope_limits(
     expected_scope: str,
     child_cgroup_rel: str,
@@ -827,25 +966,25 @@ pub fn verify_child_scope_limits(
     if path_basename(canonical) != expected {
         fail ChildLimitError.WrongScope
     }
-    check_child_limit(
+    check_child_limit_text(
         ChildLimitField.MemoryMax,
         observation.memory_max,
-        SCOPE_MEMORY_MAX_BYTES,
+        SCOPE_MEMORY_MAX_TEXT,
     )?
-    check_child_limit(
+    check_child_limit_text(
         ChildLimitField.MemoryHigh,
         observation.memory_high,
-        SCOPE_MEMORY_HIGH_BYTES,
+        SCOPE_MEMORY_HIGH_TEXT,
     )?
-    check_child_limit(
+    check_child_limit_text(
         ChildLimitField.MemorySwapMax,
         observation.memory_swap_max,
-        0u64,
+        SCOPE_MEMORY_SWAP_MAX_TEXT,
     )?
-    check_child_limit(
+    check_child_limit_text(
         ChildLimitField.PidsMax,
         observation.pids_max,
-        SCOPE_TASKS_MAX,
+        SCOPE_TASKS_MAX_TEXT,
     )?
     ChildLimitsVerified {
         cgroup: canonical,
