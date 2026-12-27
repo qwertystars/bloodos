@@ -4,17 +4,25 @@ This tracked, self-contained, public-safe overlay reconciles the
 `team-task-release` package with the frozen passing `team-task-runtime` gated
 run. It is **opt-in and additive**: no tracked v3/v2/legacy pin, artifact,
 `boot/test.sh`, `boot/README.md`, coordination register, or other shared file is
-modified or auto-applied. It reads only checked-out published inputs plus its
-own pinned overlay, tools, tests, and frozen sanitized runtime evidence.
+modified or auto-applied. It retains only checked-out published inputs, its
+Blood overlay sources/artifacts, frozen sanitized runtime evidence, and
+fail-closed retirement shell stubs.
 
 ## Status and non-claims
 
-- **Lightweight integration PASS; fresh runtime rerun not performed here.** The
-  reproducible runner performs host-static staging, independent model, ELF/audit,
-  static-stack, recorded-canary, frozen-evidence anchor/semantic, parity, and
-  tamper checks only. No compiler/emitter build, Blood VM execution, QEMU,
-  heavy scope, external scratch, Git writes, delegation, or waits occurred in
-  this integration pass.
+- **Python verification tooling retired.** All lane Python tools, helpers,
+  generators, tests, overlay Python copies, and generated `stage/` copies were
+  removed under the no-Python-files rule and preserved under
+  the task retirement archive. `run.sh` and
+  `overlay/boot/test.sh` now fail closed and invoke no interpreter or external
+  helper. Frozen pre-retirement evidence and provenance remain unchanged; a
+  Blood replacement verifier and gated runner are pending.
+- **Historical lightweight integration PASS; fresh runtime rerun not performed
+  here.** The removed reproducible runner performed host-static staging,
+  independent model, ELF/audit, static-stack, recorded-canary, frozen-evidence
+  anchor/semantic, parity, and tamper checks only. No compiler/emitter build,
+  Blood VM execution, QEMU, heavy scope, external scratch, Git writes,
+  delegation, or waits occurred in that integration pass.
 - **Frozen QEMU evidence is self-run, not independent review.** QEMU 10.2.1
   exit-status evidence comes from the frozen sanitized `team-task-runtime` gated
   passing run. It is not re-executed by this runner and does not become an
@@ -46,12 +54,13 @@ own pinned overlay, tools, tests, and frozen sanitized runtime evidence.
 ## Explicit separation: model, QEMU observables, and static stack
 
 - **50-event/78-assertion model is host-static, not a QEMU trace.** The
-  deterministic Python reference model runs over actual published sources and
-  overlay guest config, producing 50 events and 78 model-side assertions
-  (`scheduler_anchors=9`, `ipc_anchors=10`, `guest_anchors=20`, trace SHA-256
-  `b619c2aa…`). These numbers are model-generated checks (some assertion codes
-  are model success-branch codes) and are not observable from QEMU and not a
-  unique guest-code set.
+  historical deterministic reference model (Python source retired and preserved
+  under the task retirement archive) ran over actual published
+  sources and overlay guest config, producing 50 events and 78 model-side
+  assertions (`scheduler_anchors=9`, `ipc_anchors=10`, `guest_anchors=20`, trace
+  SHA-256 `b619c2aa…`). These numbers are model-generated checks (some assertion
+  codes are model success-branch codes) and are not observable from QEMU and not
+  a unique guest-code set.
 - **Actual QEMU observable output is exit status only.** Frozen QEMU 10.2.1
   reports `guest64a exit:179`, `guest64b exit:179`, `guest128 exit:179`, and
   `guard64 exit:135`, with empty stderr for all four runs. `exit:179` maps to
@@ -73,24 +82,25 @@ own pinned overlay, tools, tests, and frozen sanitized runtime evidence.
 
 | Path | Role |
 |---|---|
-| `pins.json` | Generated pins: 7 published inputs, 11 preserved v3/v2/legacy version files, 31 overlay files, 3 tools, 34 sanitized runtime evidence files, frozen expected anchors |
-| `overlay/` | External 31-file opt-in overlay: strict emitter/validation files, four ELF artifacts, recorded-only canary logs/results, integration patch, guest/guard sources, frozen 0001/0004/integrated patches, conservative stack layout |
+| `pins.json` | Frozen pre-retirement pins: 7 published inputs, 11 preserved v3/v2/legacy version files, 31 overlay files, 3 historical tools, 34 sanitized runtime evidence files, frozen expected anchors |
+| `overlay/` | External opt-in Blood/artifact overlay: strict emitter/validation files, four ELF artifacts, recorded-only canary logs/results, integration patch, guest/guard sources, frozen 0001/0004/integrated patches, conservative stack layout; Python evaluation copies were retired |
 | `evidence/runtime/` | Frozen sanitized gated JSON/log transcripts (`provenance`, `emitter-provenance`, `oracle`, `stack`, 30 logs) plus generated `MANIFEST.json`; no binaries copied (artifacts are byte-identical in `overlay/`) |
-| `tools/` | Vendored independent `blood_model.py`, `elf_audit.py`, `stackcheck.py` |
-| `task_lib.py` | Pins, preserved-version, runtime-evidence anchor/semantic validation, parity, strict-source, recorded-canary, staging, and stack-UNKNOWN helpers |
-| `make_pins.py` | Owning generator/checker for `pins.json` and `evidence/runtime/MANIFEST.json` |
-| `stage.py` | Owning clean staging builder/verifier into lane-local `stage/` |
-| `experiment.py` | Owning host-static experiment/parity/evidence generator (`evidence/experiment.json`) |
-| `verify_lightweight.py`, `run.sh` | Owning reproducible lightweight runner (`evidence/lightweight.txt`) |
-| `tests/test_task.py` | Clean-portability, parity, mutation, tamper, and provenance controls |
-| `stage/` | Generated 41-entry clean stage (`stage.json`, `MANIFEST.sha256`, `workspace/`) |
-| `evidence/experiment.json`, `evidence/lightweight.txt` | Generated experiment and runner transcripts |
+| `run.sh` | Fail-closed retirement stub for the removed lightweight runner |
+| `overlay/boot/test.sh` | Fail-closed retirement stub for the removed overlay acceptance script |
+| `evidence/experiment.json`, `evidence/lightweight.txt` | Frozen pre-retirement experiment and runner transcripts |
 | `STATUS.md` | Publication dependencies and explicit boundary handoff |
+
+Removed Python artifacts (all preserved under
+the task retirement archive): former lane tools/helpers,
+pin/provenance generator, staging builder and generated `stage/`, experiment
+generator, lightweight verifier, test suite, and the two overlay Python
+evaluation copies. Frozen `pins.json` and runtime `MANIFEST.json` retain their
+pre-retirement hashes until a Blood replacement generator exists.
 
 ## Preserved version pins
 
-`make_pins.py --check`, `stage.py`, `experiment.py`, and every test re-verify
-these untouched pins/artifacts:
+The removed Python checks historically re-verified these untouched pins/artifacts;
+the pins remain recorded in the frozen `pins.json` and evidence:
 
 - v3 pin manifest `boot/expected-sha256sums.v3` / `boot/out/v3/SHA256SUMS`
   file SHA-256 `321f39c9804e4aa9f41e1f9ce32a5cfac2c793468242b38b2f8d936f58355790`;
@@ -100,24 +110,24 @@ these untouched pins/artifacts:
 - preserved legacy-v1 manifest `256035da…`; `boot-image.elf` `7d0b9297…`,
   `kernel-payload.elf` `56c97a2e…`
 
-## Reproduce (lightweight, from checkout root)
+## Reproduce (retired, from checkout root)
 
 ```sh
-python3 -B boot/task-guest-v1/make_pins.py --check
-python3 -B boot/task-guest-v1/stage.py
-python3 -B boot/task-guest-v1/stage.py --verify-only
-python3 -B boot/task-guest-v1/experiment.py
-python3 -B -m unittest discover -s boot/task-guest-v1/tests -v
 ./boot/task-guest-v1/run.sh
 ```
 
-`run.sh` pins/checks, rebuilds and verifies clean staging, runs the experiment,
-runs the full unit/tamper suite, and writes `evidence/lightweight.txt` plus
-`evidence/experiment.json`. All mutable scratch is confined to checkout
-`.bloodos/work/team-task-integration/` and removed on exit; no build, QEMU,
-heavy scope, external scratch, or Git write occurs.
+The command exits 2 with a retirement diagnostic and invokes no interpreter,
+compiler, QEMU, or heavy gate. The historical runner pinned/checked, rebuilt and
+verified clean staging, ran the experiment, ran the full unit/tamper suite, and
+wrote `evidence/lightweight.txt` plus `evidence/experiment.json`. Its source,
+the generator, and the generated `stage/` are preserved under
+the task retirement archive. The frozen transcripts remain in
+`evidence/`; a Blood replacement verifier is pending.
 
-## Tamper and refusal controls
+## Tamper and refusal controls (historical, verifier retired)
+
+The removed verifier historically enforced these checks; no active lane command
+runs them until a Blood replacement exists:
 
 - Stale startup-tail `4u64`, stale canonical `0004` patch, missing exact
   `4u64 -> 3u64` patch counts, relaxed validation marker, old raw `0f05` byte

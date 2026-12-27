@@ -1,8 +1,9 @@
 #!/bin/bash
-# Reproducible portable lightweight runner for the opt-in boot/task-guest-v1
-# scheduler/IPC overlay. No compiler/emitter build, QEMU, heavy scope, network,
-# Git writes, or external scratch. Scratch stays under checkout
-# .bloodos/work/team-task-integration and is removed on exit.
+# Retired reproducible lightweight runner for boot/task-guest-v1.
+# The lane's Python verifier, generators, and tests were removed under the
+# no-Python-files rule. This script fails closed and invokes no interpreter.
+# Frozen pre-retirement evidence remains under evidence/; a Blood replacement
+# runner has not been written.
 set -euo pipefail
 
 BASE_REL="boot/task-guest-v1"
@@ -21,19 +22,5 @@ done
 case "$SCRATCH/" in
     "$ROOT/.bloodos/private/"*) echo "task-guest-v1: private scratch refused" >&2; exit 2;;
 esac
-
-mkdir -p "$SCRATCH"
-rm -rf "$SCRATCH/tmp" "$SCRATCH/cache"
-mkdir -p -m 0700 "$SCRATCH/tmp" "$SCRATCH/cache"
-export TMPDIR="$SCRATCH/tmp" TMP="$SCRATCH/tmp" TEMP="$SCRATCH/tmp"
-export XDG_CACHE_HOME="$SCRATCH/cache"
-export PYTHONDONTWRITEBYTECODE=1
-unset BLOOD_CACHE_DIR BLOOD_PKG_CACHE 2>/dev/null || true
-cleanup() {
-    rm -rf "$SCRATCH"
-    rm -rf "$BASE/__pycache__" "$BASE/tools/__pycache__" "$BASE/tests/__pycache__"
-}
-trap cleanup EXIT
-
-python3 -B "$BASE/verify_lightweight.py"
-echo "task-guest-v1: PASS evidence/lightweight.txt"
+echo "task-guest-v1: retired; Python verification tooling was removed and no active verifier exists" >&2
+exit 2

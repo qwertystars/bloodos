@@ -1,5 +1,13 @@
 # boot/ agent rules
 
+- **Serial overlay retirement notice:** the Python-backed verification helpers
+  were removed from this `boot/serial-guest-v1/` overlay under the
+  no-Python-files rule, and `boot/test.sh` is a fail-closed retirement stub that
+  invokes no interpreter, compiler, QEMU, or external helper. Do not reintroduce
+  Python files or commands; a Blood replacement gate is pending. References
+  below to primary verification controls describe the pre-retirement baseline or
+  historical overlay behavior, not active Python-invoking commands in this
+  overlay.
 - **Ownership:** only edit `boot/` (sources, tests, docs, evidence and generated `boot/out/`);
   use `toolchain/` for emitter/compiler support and private cache under
   `<checkout>/.bloodos/toolchains/bloodos-toolchain/`. Resolve the checkout root
@@ -9,11 +17,14 @@
   `.bloodos/` without symlink, traversal, or external paths. Keep scratch under
   `.bloodos/tmp/` and per-job caches under `.bloodos/cache/`. No system installs,
   commits or delegation.
-- **Supported entry point:** `./boot/test.sh` is the single verification gate. Direct
-  invocation re-execs itself through `coordination/scripts/heavy_job.py run --`; when already
-  inside the verified heavy-job scope it continues without nesting. It provisions the
-  hash-pinned patched compiler/std-store via `toolchain/scripts/provision_patched_toolchain.sh`;
-  never rely on an unverified compiler or substitute v1/legacy artifacts.
+- **Supported entry point:** in this overlay `./boot/test.sh` is a fail-closed
+  retirement stub and invokes no interpreter or heavy gate. The historical
+  baseline gate re-executed itself through the mandatory heavy-job gate and,
+  once inside verified scope, continued without nesting; it provisioned the
+  hash-pinned patched compiler/std-store via
+  `toolchain/scripts/provision_patched_toolchain.sh`. Never rely on an
+  unverified compiler, substitute v1/legacy artifacts, or reintroduce Python
+  tooling; a Blood replacement gate is pending.
 - **Guest purity:** current v3 guest code must be compiled from Blood source or emitted as
   boot bridge bytes by the Blood-written emitter; no C/assembly source, linker script,
   libc/dynamic linker, foreign OS code, or Linux syscall (`0f 05`) in current guest executable
@@ -44,10 +55,11 @@
   validation, offline synthetic early-map reference tests, emitted-WX static fixture check,
   and fixed synthetic WX/fault probes. v3 publication writes only `boot/out/v3/`; never
   overwrite preserved v2 files under `boot/out/` or `boot/expected-sha256sums`.
-- **Cheapest-first:** heavy build/test suites run through `heavy_job.py`; direct
-  `./boot/test.sh` re-execs through the gate and does not nest when already in the verified
-  scope. Keep `BLOOD_JOBS=1`/bounded scratch and clean private scratch
-  (`BLOODOS_BOOT_KEEP_WORK=0` default). Publication is staged, hash-verified and checked.
+- **Cheapest-first:** heavy build/test suites run only through the mandatory
+  heavy-job gate in the baseline; the serial overlay's retired `boot/test.sh`
+  invokes no gate and no Python. Keep `BLOOD_JOBS=1`/bounded scratch and clean
+  private scratch (`BLOODOS_BOOT_KEEP_WORK=0` default). Publication is staged,
+  hash-verified and checked.
 - **Timeout/cleanup:** QEMU tests use bounded `timeout 8` (`timeout 2` for `--hang`), `-m`
   capped at 128M in the suite, `-display none -serial none -no-reboot`; scratch under
   `.bloodos/tmp/boot-test-<pid>/run-<pid>` with per-job `TMPDIR`/cache is removed on exit.

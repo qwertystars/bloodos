@@ -1,5 +1,13 @@
 # Boot memory handoff (v3 hardening)
 
+**Serial overlay retirement notice:** the Python-backed verification helpers
+were removed from this `boot/serial-guest-v1/` overlay under the
+no-Python-files rule, and `boot/test.sh` is a fail-closed retirement stub that
+invokes no interpreter, compiler, QEMU, or external helper. References below to
+`boot/test.sh` verification or boot controls describe the pre-retirement
+baseline or historical overlay behavior; no active command in the overlay
+invokes Python, and a Blood replacement gate is pending.
+
 Historical v2 handoff documentation is preserved at
 `boot/evidence/v2-source/boot/MEMORY-HANDOFF.md`; v2 artifacts/pins remain at
 `boot/out/` and `boot/expected-sha256sums`.

@@ -14,6 +14,16 @@ compiler/std-store. The 2026-12-27 acceptance run was self-run, **not** independ
 physical hardware UART, baud/timing, IRQ/FIFO/DMA, booted OS, concurrency/preemption or cold
 toolchain-rebuild claim is made.
 
+**Python tooling retired.** All 15 lane Python files (scripts, overlay helpers,
+negative-fixture generator, and overlay verification copies) were removed under
+the no-Python-files rule and preserved under
+the task retirement archive. The shell entry points
+(`overlay/boot/test.sh`, `scripts/reproduce.sh`, `scripts/run_controls.sh`) are
+now fail-closed retirement stubs that invoke no interpreter or external helper.
+Frozen pre-retirement artifacts, evidence, generated provenance manifests, and
+`PROVENANCE.json` remain unchanged; a Blood replacement staging/verification/
+reproduction path is pending.
+
 ## Contents
 
 | Path | Role |
@@ -22,22 +32,22 @@ toolchain-rebuild claim is made.
 | `PROVENANCE.json` | Generated public provenance record binding inputs, artifacts, pin, driver and preserved versions |
 | `expected-sha256sums.serial-guest-v1` | Accepted artifact pin; bytes identical to `artifacts/SHA256SUMS` |
 | `artifacts/boot-image.elf`, `artifacts/kernel-payload.elf`, `artifacts/SHA256SUMS` | Exact accepted `serial-guest-v1` ELF32 boot image, ELF64 Blood payload and manifest |
-| `overlay/` | 19-file source overlay applied only to an isolated staging copy (see below) |
+| `overlay/` | Source overlay applied only to an isolated staging copy; its Python verification copies were retired (see below) |
 | `fixtures/mailbox_abi.json` | Serial RPC mailbox ABI fixture retained from verified source inputs |
-| `negative-fixtures/` | Fixed synthetic serial boundary/exhaustion ELF generator plus ack/budget guest fixture packages |
-| `scripts/overlay_common.py` | Shared read-only integrity/scratch-containment helpers |
-| `scripts/stage_isolated.py` | Lightweight isolated staging: copies tracked inputs, applies overlay, installs artifacts/pin at intended namespace paths, verifies hashes |
-| `scripts/verify_overlay.py` | Lightweight strict static acceptance runner (no build/QEMU/heavy job) |
-| `scripts/check_source.py` | Source/fixture/published-driver/overlay mirror and 261-byte template model checker |
-| `scripts/verify_serial_v1_evidence.py` | Independent full 261-byte RPC loop, branch target, capture and Read/Write arm/driver/input-provenance verifier |
-| `scripts/cross_version_controls.py` | Namespace/pin substitution negative controls against `check_serial_v1_artifact.py` |
-| `scripts/extract_mailbox_arms.py` | Arm disassembly extractor used by reproduction |
-| `scripts/run_controls.sh`, `scripts/reproduce.sh` | Full heavy-gated QEMU control/reproduction commands (deferred; see below) |
-| `scripts/generate_manifests.py` | Owning generator for `provenance/*.sha256` and `PROVENANCE.json` |
-| `provenance/overlay-files.sha256`, `provenance/inputs.sha256` | Generated overlay tree and checkout-relative input hash manifests |
+| `negative-fixtures/` | Fixed synthetic serial boundary/exhaustion ELF generator source (retired Python copy removed) plus ack/budget guest fixture packages |
+| `scripts/run_controls.sh`, `scripts/reproduce.sh` | Fail-closed retirement stubs for the removed heavy-gated QEMU control/reproduction paths |
+| `provenance/overlay-files.sha256`, `provenance/inputs.sha256` | Frozen pre-retirement generated overlay tree and checkout-relative input hash manifests (generator retired) |
 | `evidence/SUMMARY.md` | Public-safe summary of frozen self-run acceptance and limits |
 | `evidence/com1-capture.log` | Exact 146-byte CRLF COM1 capture from accepted image |
 | `evidence/mailbox-read-arm-disasm.txt`, `evidence/mailbox-write-arm-disasm.txt` | Independently extracted Read/Write mailbox publication arm disassemblies (re-entry, store order, return) |
+
+Removed Python helpers (preserved under
+the task retirement archive): overlay integrity/staging/
+verification, source/evidence/cross-version/arm-extraction checks, manifest/
+provenance generation, the negative-fixture generator, and the staged
+`overlay/` verification/hardening/serial-readiness/namespace-checker copies.
+Frozen manifests and `PROVENANCE.json` retain their pre-retirement references
+until a Blood replacement generator exists.
 
 ## Published driver and overlay source
 
@@ -71,7 +81,8 @@ file SHA-256 `54a5a3a2c1ef531d4c00c07b03077900e2b76d1989e3659d36fc0e3f8807e621`)
 - `kernel-payload.elf` SHA-256
   `193c2a4bb84fbf9a23878664846d8d88a004994fbede4973c237a315cb1ccd1d`
 
-Preserved versions verified byte-exact by `scripts/overlay_common.py` and never modified here:
+Preserved versions (verified byte-exact by the retired overlay helper and never
+modified here; no active lane command now checks them):
 
 - v3 pin/manifest `321f39c9...`; artifacts `bd5be4d7...`, `67550f54...` at `boot/out/v3/`
 - v2 pin/manifest `101e3b3b...`; artifacts `809ddf3f...`, `fa6144fd...` at `boot/out/`
@@ -82,54 +93,53 @@ Preserved versions verified byte-exact by `scripts/overlay_common.py` and never 
 Run from the checkout root. Scratch paths must stay inside checkout `.bloodos` (never the
 private subtree, symlinks or external paths).
 
-### Lightweight isolated staging (no build/QEMU)
+### Lightweight isolated staging (retired)
+
+The former staging script was removed with the other lane Python tooling and
+preserved under the task retirement archive. It historically
+verified overlay/input manifests, artifacts/pin, preserved versions, and
+published-driver mirrors; copied tracked `boot/`, `toolchain/`,
+`components/memory/`, `components/serial/`, and the retired v3 static-verifier
+copy into a fresh scratch stage; applied `overlay/`; installed artifacts/pin at
+intended isolated paths `boot/out/serial-guest-v1/` and
+`boot/expected-sha256sums.serial-guest-v1`; and re-verified the staged tree and
+preserved versions. No active staging command remains; a Blood replacement is
+pending.
+
+### Lightweight strict verification (retired)
+
+The former strict static verification runner and its Python helpers were removed
+and preserved under the task retirement archive. They
+historically created a fresh scratch stage under `.bloodos/tmp` and ran manifest/
+public-safety/symlink checks; artifact, pin, driver-mirror, and preserved-version
+hash checks; source/template model checks; independent artifact/evidence checks
+(exact 146-byte capture, full 261-byte RPC loop and branches, Read/Write arms,
+input provenance); static fixture validation, offline early-map reference cases,
+emitted W^X/page-table/handoff checks, QEMU status regression, synthetic
+negative-control generation, strict namespace guards, cross-version substitution
+negatives, syntax checks, and post-run checkout-unchanged proof. No active lane
+verification command remains; frozen evidence is historical only.
+
+### Full gated reproduction (retired heavy path; not run by this authoring task)
 
 ```sh
-python3 -B boot/serial-guest-v1/scripts/stage_isolated.py \
-  --stage-dir .bloodos/tmp/serial-guest-v1-stage
+./boot/serial-guest-v1/scripts/reproduce.sh
 ```
 
-Verifies overlay/input manifests, artifacts/pin, preserved versions and published-driver
-mirrors; copies tracked `boot/`, `toolchain/`, `components/memory/`, `components/serial/` and
-`verification/boot/v3/verify_static.py` into a fresh scratch stage; applies `overlay/`; installs
-artifacts/pin at intended isolated paths `boot/out/serial-guest-v1/` and
-`boot/expected-sha256sums.serial-guest-v1`; re-verifies the staged tree and preserved versions.
-It fails closed on existing unmarked stage directories (`--replace` is explicit for marked
-stages) and writes nothing outside the stage.
-
-### Lightweight strict verification (no build/QEMU/heavy job)
-
-```sh
-python3 -B boot/serial-guest-v1/scripts/verify_overlay.py
-```
-
-Creates a fresh scratch stage under `.bloodos/tmp` (removed on success), then runs: manifest/
-public-safety/symlink checks; artifact, pin, driver-mirror and preserved-version hash checks;
-the source/template model checker; the independent artifact/evidence verifier (exact 146-byte
-capture, full 261-byte RPC loop and branches, Read/Write arms, input provenance); static
-fixture validation, offline early-map reference cases, emitted W^X/page-table/handoff check on
-the published image, QEMU status wrapper regression and synthetic negative-control generation
-in the staged tree; strict namespace guard for `serial-guest-v1` and preserved `v3`; all
-cross-version substitution negatives; Python/bash syntax checks; and post-run proof that the
-tracked checkout was unchanged.
-
-### Full gated reproduction (deferred heavy path; not run by this authoring task)
-
-```sh
-boot/serial-guest-v1/scripts/reproduce.sh .bloodos/tmp/serial-guest-v1-repro
-```
-
-Self-gates through `coordination/scripts/heavy_job.py` with fresh preflight and runs a fresh
-isolated reproduction using only the exact pinned warm compiler/std-store (fails closed if the
-warm cache is missing; never cold-provisions). It stages fresh A/B/C copies, verifies A/B
-builds against the preserved v3 namespace fail only on the expected v3 namespace/pin mismatch
-and match each other and the published artifacts byte-for-byte, runs strict
-`BLOODOS_BOOT_ARTIFACT_VERSION=serial-guest-v1` acceptance expecting `91 passed, 0 failed`,
-captures the exact COM1 line, extracts both arms, runs all 21 boundary/exhaustion/fatal
-controls and independent verifiers, and writes only to the scratch output directory. This
-script was **not executed** in the authoring task (builds/QEMU/heavy jobs prohibited); its
-syntax and static staging paths are checked, and the frozen 2026-12-27 publication records the
-analogous gated run.
+This command exits 2 with a retirement diagnostic and invokes no interpreter,
+compiler, QEMU, or heavy gate. The former reproduction path self-gated through
+the mandatory heavy-job gate and ran a fresh isolated reproduction using only the
+exact pinned warm compiler/std-store (fails closed if the warm cache was missing;
+never cold-provisions). It staged fresh A/B/C copies, verified A/B builds against
+the preserved v3 namespace failed only on the expected v3 namespace/pin mismatch
+and matched each other and the published artifacts byte-for-byte, ran strict
+`BLOODOS_BOOT_ARTIFACT_VERSION=serial-guest-v1` acceptance expecting
+`91 passed, 0 failed`, captured the exact COM1 line, extracted both arms, ran all
+21 boundary/exhaustion/fatal controls and independent verifiers, and wrote only
+to the scratch output directory. That historical script was **not executed** in
+the authoring task and is preserved under
+the task retirement archive; a Blood replacement reproduction
+path is pending.
 
 ## Verification status
 
@@ -138,11 +148,12 @@ analogous gated run.
   `91 passed, 0 failed`; 21/21 serial/QEMU controls; exact 146-byte capture; full loop/arm
   checks; preserved v3 pins/artifacts unchanged. Public-safe summary and evidence are in
   `evidence/`. This is self-run evidence, not independent review.
-- Authoring-task lightweight check 2026-12-27: `scripts/verify_overlay.py` passed all static
-  integrity, staging, namespace/cross-version, evidence and public-portability checks without
-  builds/QEMU/heavy jobs; a copied clean minimal checkout under scratch passed the same
-  lightweight verification without access to the frozen scratch publication. Full gated
-  reproduction remains deferred.
+- Historical authoring-task lightweight check 2026-12-27 (verifier now retired): the removed
+  `scripts/verify_overlay` Python runner had passed all static integrity, staging, namespace/
+  cross-version, evidence and public-portability checks without builds/QEMU/heavy jobs; a
+  copied clean minimal checkout under scratch passed the same lightweight verification without
+  access to the frozen scratch publication. Full gated reproduction remains deferred; no
+  active lane command reruns that check until a Blood replacement exists.
 - Preserved tracked v3/v2/legacy-v1 artifacts/pins, docs, profiles and historical evidence
   were not modified; only `boot/serial-guest-v1/` is added.
 
@@ -159,20 +170,24 @@ analogous gated run.
 - The 100000-poll slow/stuck UART timeout path is source/static bounded; a live slow-LSR
   timeout QEMU run was not executed. Exhaustion controls cover both guest `rpc_limit` and
   emitter global caps (worst-case math `100011 + 256*100001 + 100000 = 25800267`).
-- `overlay/verification/boot/v3/verify_static.py` carries the frozen staged 7-segment/mailbox/
-  RPC-loop update, but its default paths/pin still target `boot/out/v3` and it was not logged
-  as a standalone serial-guest-v1 run in frozen evidence; authoritative full-loop checking is
-  `scripts/verify_serial_v1_evidence.py`.
+- The retired staged `overlay/` verification copy historically carried the frozen
+  7-segment/mailbox/RPC-loop update, but its default paths/pin targeted `boot/out/v3` and it was
+  not logged as a standalone serial-guest-v1 run in frozen evidence; the authoritative
+  pre-retirement full-loop checker was the historical serial evidence verifier. Both Python
+  files were removed and preserved under the task retirement archive.
 - `fixtures/mailbox_abi.json` `status` wording remains source-draft (`source-only-unbuilt`)
   for verified-input fidelity; artifacts are warm-toolchain QEMU verified, not hardware.
-- `scripts/reproduce.sh` and `scripts/run_controls.sh` full QEMU paths were not run here; only
-  syntax/static staging was verified. Overlay is not merged into tracked `boot/test.sh`,
-  `boot/out/`, or docs; future merge needs boot-owner action and coordination registration.
+- `scripts/reproduce.sh` and `scripts/run_controls.sh` are fail-closed retirement stubs; their
+  historical full QEMU paths were not run here and only syntax/static staging was verified
+  before retirement. Overlay is not merged into tracked `boot/test.sh`, `boot/out/`, or docs;
+  future merge needs boot-owner action, coordination registration, and a Blood replacement
+  verification path.
 
 ## Required coordination follow-ups (not applied here; outside owned path)
 
 - `coordination/manifest.json`: index `boot/serial-guest-v1/README.md`, `PROVENANCE.json`,
-  `evidence/SUMMARY.md`, accepted artifacts/pin and verification scripts with roles.
+  `evidence/SUMMARY.md`, accepted artifacts/pin, and the remaining Blood/evidence files (the
+  retired Python verification scripts no longer exist as active files).
 - `coordination/status.json`: update boot/serial status entries to record the additive
   standalone `serial-guest-v1` overlay and self-run warm-QEMU guest readiness evidence
   (preserving v3/v2, non-independent-review/non-hardware labels); update
