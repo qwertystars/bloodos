@@ -92,7 +92,8 @@ MEMORY_COMPONENT="$ROOT/components/memory/memory.blood"
 EXPECTED_MEMORY_SHA="8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125"
 # Direct invocation must run under the user-wide heavy-job gate. When already inside the
 # verified transient scope (runner set serial env and cgroup limits), continue without
-# nesting a second gate call.
+# nesting a second gate call. The coordination heavy_job.py gate is external/Python-owned
+# and is the sole Python entry invoked by this shell-native test script.
 heavy_gate_verified() {
     [ "${BLOODOS_HEAVY_SERIAL:-}" = "1" ] || return 1
     [ "${BLOODOS_BUILD_JOBS:-}" = "1" ] || return 1
@@ -160,32 +161,91 @@ expect_status() {
     fi
 }
 
+LE_VAL=0
+read_le_file() {
+    local file="$1" off="$2" n="$3" h rev="" j
+    h="$(xxd -p -s "$off" -l "$n" "$file" | tr -d '\n')"
+    if [ "${#h}" -ne $((n * 2)) ]; then
+        echo "boot/test: short read $file@$off ($n bytes)" >&2
+        return 1
+    fi
+    for ((j = n - 1; j >= 0; j--)); do
+        rev+="${h:$((j * 2)):2}"
+    done
+    LE_VAL=$((0x$rev))
+}
+
+patch_file_hex() {
+    local file="$1" off="$2" hex="$3"
+    printf '%s' "$hex" | xxd -r -p | dd of="$file" bs=1 seek="$off" conv=notrunc 2>/dev/null
+}
+
+file_hex_has_seq() {
+    local file="$1" off="$2" count="$3" seq="$4"
+    xxd -p -s "$off" -l "$count" "$file" | tr -d '\n' | sed 's/../& /g; s/^/ /' \
+        | grep -Fq " $seq "
+}
+
+check_guest_payload() {
+    local path="$1" want_trap="$2" phoff phent phnum i base
+    local p_type p_flags p_off p_fs
+    [ "$(xxd -p -s 0 -l 6 "$path" | tr -d '\n')" = "7f454c460201" ] || {
+        echo "guest payload $path is not ELF64 little-endian" >&2
+        return 1
+    }
+    read_le_file "$path" 16 2 || return 1
+    [ "$LE_VAL" -eq 2 ] || { echo "guest payload $path is not ET_EXEC" >&2; return 1; }
+    read_le_file "$path" 32 8 || return 1; phoff=$LE_VAL
+    read_le_file "$path" 54 2 || return 1; phent=$LE_VAL
+    read_le_file "$path" 56 2 || return 1; phnum=$LE_VAL
+    for ((i = 0; i < phnum; i++)); do
+        base=$((phoff + i * phent))
+        read_le_file "$path" "$base" 4 || return 1; p_type=$LE_VAL
+        [ "$p_type" -eq 1 ] || continue
+        read_le_file "$path" $((base + 4)) 4 || return 1; p_flags=$LE_VAL
+        read_le_file "$path" $((base + 8)) 8 || return 1; p_off=$LE_VAL
+        read_le_file "$path" $((base + 32)) 8 || return 1; p_fs=$LE_VAL
+        if ((p_flags & 1)); then
+            if file_hex_has_seq "$path" "$p_off" "$p_fs" "0f 05"; then
+                echo "Linux syscall opcode in executable segment of $path" >&2
+                return 1
+            fi
+        fi
+    done
+    if [ "$want_trap" = "1" ]; then
+        if ! file_hex_has_seq "$path" 0 "$(stat -c %s "$path")" "bf 01 00 00 00 0f 0b"; then
+            echo "missing freestanding integer_overflow trap stub in $path" >&2
+            return 1
+        fi
+    fi
+    return 0
+}
+
 run_qemu() {
     image="$1"; shift
-    python3 -B "$ROOT/boot/tests/hardening/qemu_status.py" 8 - "$QEMU" "$@" \
+    "$ROOT/boot/tests/hardening/qemu_status.sh" 8 - "$QEMU" "$@" \
         -kernel "$image" -display none -serial none \
         -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot
 }
 
 run_qemu_mem() {
     image="$1"; mem="$2"
-    python3 -B "$ROOT/boot/tests/hardening/qemu_status.py" 8 - "$QEMU" -m "$mem" \
+    "$ROOT/boot/tests/hardening/qemu_status.sh" 8 - "$QEMU" -m "$mem" \
         -kernel "$image" -display none -serial none \
         -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot
 }
 
-# Host-process controls use subprocess return codes where a signal is reported as a
-# negative status (never aliased to a QEMU/isa-debug-exit 0..255 exit code).
+# Host-process controls use raw statuses where a signal is reported as a negative
+# status (never aliased to a QEMU/isa-debug-exit 0..255 exit code).
 run_host_status() {
-    python3 - "$1" <<'HOSTPY'
-import subprocess, sys
-try:
-    result = subprocess.run([sys.argv[1]], timeout=8)
-except subprocess.TimeoutExpired:
-    print(124)
-else:
-    print(result.returncode)
-HOSTPY
+    local st
+    st="$("$ROOT/boot/tests/hardening/qemu_status.sh" 8 - "$1")" || return 1
+    case "$st" in
+        timeout) printf '124\n' ;;
+        signal:*) printf -- '-%s\n' "${st#signal:}" ;;
+        exit:*) printf '%s\n' "${st#exit:}" ;;
+        *) return 1 ;;
+    esac
 }
 
 if [ ! -x "$QEMU" ] && ! command -v "$QEMU" >/dev/null 2>&1; then
@@ -219,19 +279,14 @@ fi
 export BLOOD_STD_STORE="$PATCHED_STD_STORE"
 
 # 2b. Validate independent-of-live-inputs hardening fixtures statically.
-if python3 -B "$ROOT/boot/hardening-fixtures/validate_fixtures.py" >"$S/fixtures.log" 2>&1; then
-    ok "hardening fixtures static validation"
+if "$ROOT/boot/hardening-fixtures/validate_fixtures.sh" >"$S/fixtures.log" 2>&1; then
+    ok "hardening fixtures static validation (WX/fault/early-map fixture contract)"
 else
     bad "hardening fixtures static validation"
     cat "$S/fixtures.log" >&2
 fi
-if python3 -B "$ROOT/boot/tests/hardening/early_map_fixture_tests.py" "$ROOT/boot/hardening-fixtures" >"$S/early-fixtures.log" 2>&1; then
-    ok "early-map offline synthetic reference cases (fixed maps/bytes; not booted guest)"
-else
-    bad "early-map offline synthetic reference cases"
-    cat "$S/early-fixtures.log" >&2
-fi
-if ( cd "$S/tmp" && python3 -B "$ROOT/boot/tests/hardening/qemu_status_regression.py" >"$S/qemu-status-regression.log" 2>&1 ); then
+echo "NOTE boot/test: offline synthetic early-map reference model retired with Python removal; static early-map fixture contract checked above; guest QEMU early-map fixtures remain deferred"
+if "$ROOT/boot/tests/hardening/qemu_status_regression.sh" >"$S/qemu-status-regression.log" 2>&1; then
     ok "QEMU subprocess status regression (exit/signal/timeout distinct)"
 else
     bad "QEMU subprocess status regression"
@@ -282,26 +337,13 @@ if (
 ); then ok "build Blood image emitter"; else bad "build Blood image emitter"; fi
 
 # 6. Guest payload purity: ELF64 static, no Linux syscall opcodes, expected trap stub bytes.
-if python3 - "$S/kernel-payload.elf" "$S/negative-payload.elf" "$S/overflow-payload.elf" <<'PY'
-import struct, sys
-def check(path, want_trap):
-    b = open(path, 'rb').read()
-    assert b[:4] == b'\x7fELF' and b[4] == 2 and b[5] == 1
-    assert struct.unpack_from('<H', b, 16)[0] == 2
-    phoff = struct.unpack_from('<Q', b, 32)[0]
-    phent, phnum = struct.unpack_from('<HH', b, 54)
-    for i in range(phnum):
-        off = phoff + i * phent
-        p_type, p_flags, p_off, _, _, p_filesz = struct.unpack_from('<IIQQQQ', b, off)
-        if p_type == 1 and (p_flags & 1):
-            seg = b[p_off:p_off + p_filesz]
-            assert b'\x0f\x05' not in seg, f'Linux syscall opcode in executable segment of {path}'
-    if want_trap:
-        assert b'\xbf\x01\x00\x00\x00\x0f\x0b' in b, 'missing freestanding integer_overflow trap stub'
-for arg in sys.argv[1:]:
-    check(arg, 'overflow' in arg)
-PY
-then ok "guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present"; else bad "guest payload purity/trap-stub check"; fi
+if check_guest_payload "$S/kernel-payload.elf" 0 \
+    && check_guest_payload "$S/negative-payload.elf" 0 \
+    && check_guest_payload "$S/overflow-payload.elf" 1; then
+    ok "guest payloads are ELF64 static with no syscall opcodes; overflow trap stub present"
+else
+    bad "guest payload purity/trap-stub check"
+fi
 if readelf -d "$S/kernel-payload.elf" 2>&1 | grep -qi 'no dynamic section'; then ok "guest payload has no dynamic section"; else bad "guest payload has dynamic section"; fi
 if ! strings -a "$S/kernel-payload.elf" | grep -Eiq 'libc\.so|ld-linux|glibc'; then ok "guest payload has no foreign libc strings"; else bad "guest payload contains foreign libc strings"; fi
 
@@ -344,7 +386,7 @@ fi
 
 # 8b. Fixed synthetic payload static W^X/page-table/GDT-TSS-IDT/handoff check.
 if "$S/boot-emit" "$ROOT/boot/hardening-fixtures/synthetic_payload.elf" "$S/wx-fixture-image.elf" >"$S/wx-fixture-emit.log" 2>&1 \
-    && python3 -B "$ROOT/boot/tests/hardening/check_emitted_wx.py" "$S/wx-fixture-image.elf" --fixture-payload >"$S/wx-fixture-check.log" 2>&1; then
+    && "$ROOT/boot/tests/hardening/check_emitted_wx.sh" "$S/wx-fixture-image.elf" --fixture-payload >"$S/wx-fixture-check.log" 2>&1; then
     ok "static full-W^X/page-table/GDT-TSS-IDT/handoff fixture check"
 else
     bad "static full-W^X/table/handoff fixture check"
@@ -359,7 +401,7 @@ rc=$?
 expect_eq "emitter rejects short non-ELF input" "$rc" 1
 if [ ! -e "$S/bad-short.elf" ]; then ok "short rejected input creates no image"; else bad "short rejected input left an image"; fi
 
-python3 -c "open('$S/bad-long.bin','wb').write(b'X'*128)"
+head -c 128 /dev/zero | tr '\0' 'X' > "$S/bad-long.bin"
 rm -f "$S/bad-long.elf"
 "$S/boot-emit" "$S/bad-long.bin" "$S/bad-long.elf" >"$S/bad-long.out" 2>&1
 rc=$?
@@ -388,40 +430,43 @@ rc=$?
 expect_eq "emitter rejects unknown option" "$rc" 2
 
 # Crafted malformed ELF64 payloads that pass length/magic but fail targeted validation.
-python3 - "$S/kernel-payload.elf" "$S" <<'PY'
-import struct, sys, pathlib
-src = pathlib.Path(sys.argv[1]).read_bytes()
-out = pathlib.Path(sys.argv[2])
-phoff = struct.unpack_from('<Q', src, 32)[0]
-phent, phnum = struct.unpack_from('<HH', src, 54)
-entry = struct.unpack_from('<Q', src, 24)[0]
-loads = []
-for i in range(phnum):
-    off = phoff + i * phent
-    vals = struct.unpack_from('<IIQQQQQQ', src, off)
-    p_type, p_flags, p_off, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = vals
-    if p_type == 1:
-        loads.append((off, p_flags, p_off, p_vaddr, p_filesz))
-# ET_DYN
-b = bytearray(src); struct.pack_into('<H', b, 16, 3); (out / 'bad-dyn.elf').write_bytes(b)
-# Writable PT_LOAD flags
-b = bytearray(src); struct.pack_into('<I', b, loads[0][0] + 4, 6); (out / 'bad-writable.elf').write_bytes(b)
-# Linux syscall opcode inside executable segment
-exec_seg = next(x for x in loads if x[1] & 1)
-b = bytearray(src)
-at = exec_seg[2] + exec_seg[4] - 2
-b[at:at+2] = b'\x0f\x05'
-(out / 'bad-syscall.elf').write_bytes(b)
-# Non-freestanding startup tail byte
-stub_off = None
-for _, _, p_off, p_vaddr, p_filesz in loads:
-    if p_vaddr <= entry < p_vaddr + p_filesz:
-        stub_off = p_off + (entry - p_vaddr)
-        break
-assert stub_off is not None
-b = bytearray(src); b[stub_off + 11] = 0x90
-(out / 'bad-tail.elf').write_bytes(b)
-PY
+cp "$S/kernel-payload.elf" "$S/bad-dyn.elf"
+patch_file_hex "$S/bad-dyn.elf" 16 "0300"
+cp "$S/kernel-payload.elf" "$S/bad-writable.elf"
+cp "$S/kernel-payload.elf" "$S/bad-syscall.elf"
+cp "$S/kernel-payload.elf" "$S/bad-tail.elf"
+read_le_file "$S/kernel-payload.elf" 32 8; m_phoff=$LE_VAL
+read_le_file "$S/kernel-payload.elf" 54 2; m_phent=$LE_VAL
+read_le_file "$S/kernel-payload.elf" 56 2; m_phnum=$LE_VAL
+read_le_file "$S/kernel-payload.elf" 24 8; m_entry=$LE_VAL
+m_first_load=""
+m_exec_off=""
+m_exec_fs=""
+m_tail_stub=""
+for ((i = 0; i < m_phnum; i++)); do
+    base=$((m_phoff + i * m_phent))
+    read_le_file "$S/kernel-payload.elf" "$base" 4; m_type=$LE_VAL
+    [ "$m_type" -eq 1 ] || continue
+    read_le_file "$S/kernel-payload.elf" $((base + 4)) 4; m_flags=$LE_VAL
+    read_le_file "$S/kernel-payload.elf" $((base + 8)) 8; m_off=$LE_VAL
+    read_le_file "$S/kernel-payload.elf" $((base + 16)) 8; m_va=$LE_VAL
+    read_le_file "$S/kernel-payload.elf" $((base + 32)) 8; m_fs=$LE_VAL
+    if [ -z "$m_first_load" ]; then m_first_load=$base; fi
+    if [ -z "$m_exec_off" ] && ((m_flags & 1)); then
+        m_exec_off=$m_off
+        m_exec_fs=$m_fs
+    fi
+    if ((m_va <= m_entry && m_entry < m_va + m_fs)); then
+        m_tail_stub=$((m_off + m_entry - m_va))
+    fi
+done
+if [ -z "$m_first_load" ] || [ -z "$m_exec_off" ] || [ -z "$m_tail_stub" ]; then
+    bad "locate crafted malformed ELF64 patch offsets"
+else
+    patch_file_hex "$S/bad-writable.elf" $((m_first_load + 4)) "06000000"
+    patch_file_hex "$S/bad-syscall.elf" $((m_exec_off + m_exec_fs - 2)) "0f05"
+    patch_file_hex "$S/bad-tail.elf" $((m_tail_stub + 11)) "90"
+fi
 for m in dyn writable syscall tail; do
     rm -f "$S/bad-$m-out.elf"
     "$S/boot-emit" "$S/bad-$m.elf" "$S/bad-$m-out.elf" >"$S/bad-$m.out" 2>&1
@@ -448,7 +493,7 @@ expect_status "skip-call control QEMU boot" "$got" 1
 # 10b. Fixed synthetic W^X and safe-fault controls (independent of compiler/live inputs).
 PROBES="$S/probes"
 mkdir -p "$PROBES"
-if python3 -B "$ROOT/boot/tests/hardening/make_probe_fixtures.py" "$ROOT/boot/hardening-fixtures" "$PROBES" >"$S/probes.log" 2>&1; then
+if "$ROOT/boot/tests/hardening/make_probe_fixtures.sh" "$ROOT/boot/hardening-fixtures" "$PROBES" >"$S/probes.log" 2>&1; then
     ok "generated fixed hardening probe payloads"
     while IFS=$'\t' read -r probe_id expected_exit probe_opt; do
         [ -n "$probe_id" ] || continue
@@ -469,7 +514,7 @@ else
     bad "generate fixed hardening probe payloads"
     cat "$S/probes.log" >&2
 fi
-hang_status="$(python3 -B "$ROOT/boot/tests/hardening/qemu_status.py" 2 - "$QEMU" \
+hang_status="$("$ROOT/boot/tests/hardening/qemu_status.sh" 2 - "$QEMU" \
     -kernel "$S/hang-image.elf" -display none -serial none \
     -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot)"
 if [ "$hang_status" = "timeout" ]; then
@@ -479,7 +524,7 @@ else
 fi
 
 # 11. QEMU rejects raw ELF64 payload with exact status 1 and diagnostic.
-raw_status="$(python3 -B "$ROOT/boot/tests/hardening/qemu_status.py" 8 "$S/raw-qemu.err" \
+raw_status="$("$ROOT/boot/tests/hardening/qemu_status.sh" 8 "$S/raw-qemu.err" \
     "$QEMU" -kernel "$S/kernel-payload.elf" -display none -serial none \
     -device isa-debug-exit,iobase=0x501,iosize=0x04 -no-reboot)"
 expect_status "QEMU rejects raw ELF64 payload" "$raw_status" 1
@@ -490,45 +535,104 @@ else
 fi
 
 # 12. Image structure/purity and payload byte-copy assertions.
-if python3 - "$S/boot-image.elf" "$S/kernel-payload.elf" <<'PY'
-import struct, sys
-img = open(sys.argv[1], 'rb').read()
-pay = open(sys.argv[2], 'rb').read()
-# ELF32 multiboot image header
-assert img[:4] == b'\x7fELF' and img[4] == 1 and img[5] == 1
-e_phoff, = struct.unpack_from('<I', img, 28)
-e_phent, e_phnum = struct.unpack_from('<HH', img, 42)
-segments = []
-for i in range(e_phnum):
-    off = e_phoff + i * e_phent
-    p_type, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_flags, p_align = struct.unpack_from('<IIIIIIII', img, off)
-    assert p_type == 1 and p_offset % 4096 == 0 and p_filesz == p_memsz and p_vaddr == p_paddr
-    segments.append((p_offset, p_vaddr, p_filesz, p_flags))
-# multiboot1 header lives at first segment start (file offset 0x1000) with memory-info flag.
-boot_off = segments[0][0]
-assert boot_off == 0x1000
-magic, flags, checksum = struct.unpack_from('<III', img, boot_off)
-assert magic == 0x1badb002 and flags == 2 and ((magic + flags + checksum) & 0xffffffff) == 0
-assert segments[0][3] == 5
-# Payload PT_LOAD bytes must be copied verbatim into the image at the same vaddr/flags.
-p_phoff = struct.unpack_from('<Q', pay, 32)[0]
-p_phent, p_phnum = struct.unpack_from('<HH', pay, 54)
-by_va = {va: (off, size, flags) for (off, va, size, flags) in segments}
-count = 0
-for i in range(p_phnum):
-    off = p_phoff + i * p_phent
-    p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = struct.unpack_from('<IIQQQQQQ', pay, off)
-    if p_type != 1:
-        continue
-    assert p_vaddr == p_paddr and p_filesz == p_memsz and p_align == 4096
-    assert p_vaddr in by_va
-    img_off, img_size, img_flags = by_va[p_vaddr]
-    assert img_size == p_filesz and img_flags == p_flags
-    assert img[img_off:img_off + img_size] == pay[p_offset:p_offset + p_filesz]
-    count += 1
-assert count >= 2
-PY
-then ok "image multiboot header/checksum, PT_LOAD alignment and payload byte-copy verified"; else bad "image structure/payload byte-copy check"; fi
+check_image_payload_layout() {
+    local image="$1" payload="$2"
+    local i base p_type p_off p_va p_pa p_fs p_ms p_fl p_al
+    local phoff phent phnum boot_off magic flags checksum
+    local p_phoff p_phent p_phnum count j found
+    local -a seg_off=() seg_va=() seg_fs=() seg_fl=()
+    [ "$(xxd -p -s 0 -l 6 "$image" | tr -d '\n')" = "7f454c460101" ] || {
+        echo "image is not ELF32 little-endian" >&2
+        return 1
+    }
+    read_le_file "$image" 28 4 || return 1; phoff=$LE_VAL
+    read_le_file "$image" 42 2 || return 1; phent=$LE_VAL
+    read_le_file "$image" 44 2 || return 1; phnum=$LE_VAL
+    for ((i = 0; i < phnum; i++)); do
+        base=$((phoff + i * phent))
+        read_le_file "$image" "$base" 4 || return 1; p_type=$LE_VAL
+        read_le_file "$image" $((base + 4)) 4 || return 1; p_off=$LE_VAL
+        read_le_file "$image" $((base + 8)) 4 || return 1; p_va=$LE_VAL
+        read_le_file "$image" $((base + 12)) 4 || return 1; p_pa=$LE_VAL
+        read_le_file "$image" $((base + 16)) 4 || return 1; p_fs=$LE_VAL
+        read_le_file "$image" $((base + 20)) 4 || return 1; p_ms=$LE_VAL
+        read_le_file "$image" $((base + 24)) 4 || return 1; p_fl=$LE_VAL
+        if [ "$p_type" -ne 1 ] || [ $((p_off % 4096)) -ne 0 ] \
+            || [ "$p_fs" -ne "$p_ms" ] || [ "$p_va" -ne "$p_pa" ]; then
+            echo "image PT_LOAD $i contract mismatch" >&2
+            return 1
+        fi
+        seg_off+=("$p_off")
+        seg_va+=("$p_va")
+        seg_fs+=("$p_fs")
+        seg_fl+=("$p_fl")
+    done
+    [ "${#seg_off[@]}" -ge 2 ] || { echo "image has fewer than two PT_LOADs" >&2; return 1; }
+    boot_off=${seg_off[0]}
+    [ "$boot_off" -eq $((0x1000)) ] || { echo "image first segment offset != 0x1000" >&2; return 1; }
+    read_le_file "$image" "$boot_off" 4 || return 1; magic=$LE_VAL
+    read_le_file "$image" $((boot_off + 4)) 4 || return 1; flags=$LE_VAL
+    read_le_file "$image" $((boot_off + 8)) 4 || return 1; checksum=$LE_VAL
+    if [ "$magic" -ne $((0x1badb002)) ] || [ "$flags" -ne 2 ] \
+        || [ $(((magic + flags + checksum) & 0xffffffff)) -ne 0 ]; then
+        echo "image multiboot header/checksum mismatch" >&2
+        return 1
+    fi
+    [ "${seg_fl[0]}" -eq 5 ] || { echo "image first segment flags != RX" >&2; return 1; }
+
+    [ "$(xxd -p -s 0 -l 6 "$payload" | tr -d '\n')" = "7f454c460201" ] || {
+        echo "payload is not ELF64 little-endian" >&2
+        return 1
+    }
+    read_le_file "$payload" 32 8 || return 1; p_phoff=$LE_VAL
+    read_le_file "$payload" 54 2 || return 1; p_phent=$LE_VAL
+    read_le_file "$payload" 56 2 || return 1; p_phnum=$LE_VAL
+    count=0
+    for ((i = 0; i < p_phnum; i++)); do
+        base=$((p_phoff + i * p_phent))
+        read_le_file "$payload" "$base" 4 || return 1; p_type=$LE_VAL
+        [ "$p_type" -eq 1 ] || continue
+        read_le_file "$payload" $((base + 4)) 4 || return 1; p_fl=$LE_VAL
+        read_le_file "$payload" $((base + 8)) 8 || return 1; p_off=$LE_VAL
+        read_le_file "$payload" $((base + 16)) 8 || return 1; p_va=$LE_VAL
+        read_le_file "$payload" $((base + 24)) 8 || return 1; p_pa=$LE_VAL
+        read_le_file "$payload" $((base + 32)) 8 || return 1; p_fs=$LE_VAL
+        read_le_file "$payload" $((base + 40)) 8 || return 1; p_ms=$LE_VAL
+        read_le_file "$payload" $((base + 48)) 8 || return 1; p_al=$LE_VAL
+        if [ "$p_va" -ne "$p_pa" ] || [ "$p_fs" -ne "$p_ms" ] || [ "$p_al" -ne 4096 ]; then
+            echo "payload PT_LOAD $i alignment/address mismatch" >&2
+            return 1
+        fi
+        found=-1
+        for ((j = 0; j < ${#seg_va[@]}; j++)); do
+            if [ "${seg_va[$j]}" -eq "$p_va" ]; then
+                found=$j
+                break
+            fi
+        done
+        [ "$found" -ge 0 ] || {
+            echo "payload segment vaddr $(printf '0x%x' "$p_va") missing from image" >&2
+            return 1
+        }
+        if [ "${seg_fs[$found]}" -ne "$p_fs" ] || [ "${seg_fl[$found]}" -ne "$p_fl" ]; then
+            echo "payload segment size/flags mismatch at $(printf '0x%x' "$p_va")" >&2
+            return 1
+        fi
+        if ! cmp -s <(dd if="$image" bs=1 skip="${seg_off[$found]}" count="$p_fs" 2>/dev/null) \
+                    <(dd if="$payload" bs=1 skip="$p_off" count="$p_fs" 2>/dev/null); then
+            echo "payload segment bytes not copied verbatim at $(printf '0x%x' "$p_va")" >&2
+            return 1
+        fi
+        count=$((count + 1))
+    done
+    [ "$count" -ge 2 ] || { echo "payload has fewer than two PT_LOAD segments" >&2; return 1; }
+    return 0
+}
+if check_image_payload_layout "$S/boot-image.elf" "$S/kernel-payload.elf"; then
+    ok "image multiboot header/checksum, PT_LOAD alignment and payload byte-copy verified"
+else
+    bad "image structure/payload byte-copy check"
+fi
 if readelf -h "$S/boot-image.elf" 2>/dev/null | grep -q 'Class:.*ELF32'; then ok "image is ELF32"; else bad "image is not ELF32"; fi
 if readelf -d "$S/boot-image.elf" 2>&1 | grep -qi 'no dynamic section'; then ok "image has no dynamic section"; else bad "image has unexpected dynamic section"; fi
 if ! strings -a "$S/boot-image.elf" 2>/dev/null | grep -Eiq 'libc\.so|ld-linux|glibc'; then ok "image has no foreign libc strings"; else bad "image contains foreign libc strings"; fi

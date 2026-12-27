@@ -77,17 +77,25 @@ integrated.
   `verification/boot/V2-STATIC-REVIEW.md` (v2 scope). No independent v3 review is claimed;
   independent v2 review predates v3 source and monotonic v2 artifacts/evidence remain
   available as above.
-- **Offline synthetic early-map tests:** `boot/hardening-fixtures/early_map_cases.json` and
-  `boot/tests/hardening/early_map_fixture_tests.py` are an offline synthetic reference
-  harness (15/15), **not** booted guest fixtures. The real compiled guest positive boot
-  exercises live early-map acceptance at `-m 64M/96M/128M`; a guest QEMU early-map rejection
-  harness remains deferred.
+- **Offline synthetic early-map tests (historical, pre-Python-retirement):**
+  `boot/hardening-fixtures/early_map_cases.json` and the retired
+  `boot/tests/hardening/early_map_fixture_tests.py` were an offline synthetic reference
+  harness (15/15), **not** booted guest fixtures. The Python reference model is retired
+  (preserved under ignored `.bloodos/work/python-retired/boot-root-hardening/`); the shell
+  validator now checks the fixed early-map fixture contract only (see the Python retirement
+  section below). The real compiled guest positive boot exercises live early-map acceptance
+  at `-m 64M/96M/128M`; a guest QEMU early-map rejection harness remains deferred.
 - **Synthetic guest probes vs real compiled guest:** the 30 fixed ELF64 W^X/fault probe
   payloads are synthetic guest fixtures booted in real QEMU (plus GDB handler checks);
   positive/negative/overflow compiled Blood payloads and GDB positive-state checks are the
   real compiled guest controls.
 
 ## Static correction pass after independent v3 review (no heavy rerun)
+
+Historical record: the Python helpers named below were retired in the later Python
+retirement pass (see the section at the end of this file); their preserved copies live
+under ignored `.bloodos/work/python-retired/boot-root-hardening/`, and current shell
+replacements are listed below.
 
 Independent static review findings in `verification/boot/v3/REPORT.md` were addressed
 with static-only edits; no compiler, QEMU, heavy/gated job, or Git write was performed,
@@ -111,7 +119,8 @@ deferred and independent v3 review remains pending):
   synthetic fixture, and separates intentional GDT/TSS/page-table RW+NX from IDT R+NX and
   boot RX failure rules.
 
-Updated static correction hashes (v3 artifact pins above are unchanged):
+Historical static correction hashes (pre-Python-retirement; v3 artifact pins above are
+unchanged):
 
 | Path | SHA-256 |
 |---|---|
@@ -122,6 +131,48 @@ Updated static correction hashes (v3 artifact pins above are unchanged):
 | `boot/hardening-specs/01-full-wx-page-permissions.md` | `a03d9d2f71f28d862b3b2e99a0a3524ad93ccf8c2d64602591bc575afe7d2eab` |
 | `boot/evidence/v3-acceptance/SUMMARY.md` (preserved prior evidence) | `4499245a29347e2ee6169a8b09f446d1fb69ddb9e89ba6b5c932d9a15fff26f2` |
 
-Static correction checks run in this pass: `bash -n boot/test.sh`, Python syntax compile,
-`qemu_status_regression.py`, `check_emitted_wx.py boot/out/v3/boot-image.elf`,
-`validate_fixtures.py`, and offline `early_map_fixture_tests.py` (15/15).
+Historical static correction checks run in that pass: `bash -n boot/test.sh`, Python
+syntax compile, `qemu_status_regression.py`, `check_emitted_wx.py boot/out/v3/boot-image.elf`,
+`validate_fixtures.py`, and offline `early_map_fixture_tests.py` (15/15). All Python files
+named in that historical record are now retired from tracked paths.
+
+## Python retirement and shell-only boot hardening helpers (static-only pass)
+
+A later static-only pass removed every tracked Python file under `boot/tests/` and
+`boot/hardening-fixtures/` after copying them to ignored scratch
+`.bloodos/work/python-retired/boot-root-hardening/` with a `SHA256SUMS` manifest. No
+compiler, heavy/preflight/scope job, QEMU, Git write, or delegation ran in this pass.
+
+Retired files (no longer under tracked paths):
+
+- `boot/hardening-fixtures/validate_fixtures.py`
+- `boot/tests/hardening/check_emitted_wx.py`
+- `boot/tests/hardening/early_map_fixture_tests.py`
+- `boot/tests/hardening/make_probe_fixtures.py`
+- `boot/tests/hardening/qemu_status.py`
+- `boot/tests/hardening/qemu_status_regression.py`
+
+Shell replacements/current helpers:
+
+- `boot/hardening-fixtures/validate_fixtures.sh`: static fixture hash/ELF/W^X/fault/early-map
+  schema checks (including the 15-case early-map fixture contract). It does **not** execute
+  the retired offline early-map reference model; that is reduced coverage.
+- `boot/tests/hardening/check_emitted_wx.sh`: shell port of the emitted-image effective
+  permission/page-table/GDT/TSS/IDT/handoff v2 checker (static-validated against
+  `boot/out/v3/boot-image.elf` in non-fixture mode).
+- `boot/tests/hardening/make_probe_fixtures.sh`: fixed synthetic ELF64 probe generator
+  (30 controls, byte-identical fixed base/header layout).
+- `boot/tests/hardening/qemu_status.sh` and `qemu_status_regression.sh`: bounded
+  timeout/signal-safe status wrapper and static regression (raw wait status via a Perl
+  waitpid helper; `exit:<N>`, `signal:<N>`, `timeout` remain distinct, including exit 137
+  vs SIGKILL 9).
+- `boot/test.sh`: removes all inline Python and boot-owned Python invocations; keeps
+  artifact/pin/hash controls, staged publication, scratch cleanup, heavy-gate re-exec
+  (the external coordination `coordination/scripts/heavy_job.py` remains Python-owned and
+  is the sole Python gate invocation), QEMU bounds/controls, ELF/W^X/no-syscall/image/
+  payload byte-copy checks in shell. The offline early-map reference-model control is
+  replaced by static fixture-contract validation and a visible NOTE about reduced coverage.
+
+Preserved frozen evidence/provenance (`boot/evidence/v3-acceptance/`, v2 frozen source,
+pins/artifacts) is unchanged; historical 87/0 and 88/0 logs predate this shell-only pass
+and are not rerun here. A gated heavy rerun of the retooled suite remains deferred.
