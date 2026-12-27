@@ -1,0 +1,58 @@
+/// Standalone no-heap smoke path for the conversion-to-scheduler adapter.
+namespace clock_samples.demo;
+
+priv fn need(ok: bool) -> () fails { clock_samples.AdapterError } {
+    if !ok {
+        fail clock_samples.AdapterError.InvalidConfig
+    }
+}
+
+priv fn run() -> () fails { clock_samples.AdapterError, timeconv.TimeError, scheduler.SchedulerError } {
+    let a = clock_samples.ClockAdapter.new(timeconv.Config {
+        counter_bits: 8u64,
+        mult: 3u64,
+        shift: 1u64,
+    }, scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 100u64,
+        wakeup_credit: 0u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 2u64,
+        ns_per_tick: 1u64,
+    }, 250u64, 1000u64)?
+    let due = a.schedule_after(12u64, 5u64)?
+    let wrapped = a.sample(2u64)?
+    need(wrapped.step.now_ns == 1012u64)?
+    need(wrapped.step.advanced_ns == 12u64)?
+    need(wrapped.deadline_count == 0u64)?
+    match a.deadline(due) {
+        .None => {}
+        .Some(_) => need(false)?,
+    }
+    let back = a.sample(1u64)?
+    need(back.step.resynced && back.step.advanced_ns == 0u64)?
+    need(a.now_ns() == a.scheduler_now_ns() && a.audit_ok())?
+    ()
+}
+
+pub fn main() -> u8 {
+    try {
+        run()?
+        0u8
+    } catch {
+        clock_samples.AdapterError.InvalidConfig
+        | timeconv.TimeError.InvalidConfig
+        | timeconv.TimeError.ScaleOverflow
+        | timeconv.TimeError.ClockOverflow
+        | scheduler.SchedulerError.InvalidConfig
+        | scheduler.SchedulerError.InvalidNice
+        | scheduler.SchedulerError.CapacityExhausted
+        | scheduler.SchedulerError.StaleHandle
+        | scheduler.SchedulerError.Busy
+        | scheduler.SchedulerError.NoRunningTask
+        | scheduler.SchedulerError.ClockOverflow
+        | scheduler.SchedulerError.DeadlineOverflow
+        | scheduler.SchedulerError.AccountingOverflow
+        | scheduler.SchedulerError.CounterOverflow => 1u8,
+    }
+}

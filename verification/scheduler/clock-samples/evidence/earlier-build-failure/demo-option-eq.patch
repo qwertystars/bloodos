@@ -1,0 +1,12 @@
+--- a/source/demo.blood
++++ b/source/demo.blood
+@@ -26,5 +26,8 @@
+     need(wrapped.step.advanced_ns == 12u64)?
+     need(wrapped.deadline_count == 0u64)?
+-    need(a.deadline(due) == Option.None)?
++    match a.deadline(due) {
++        .None => {}
++        .Some(_) => need(false)?,
++    }
+     let back = a.sample(1u64)?
+     need(back.step.resynced && back.step.advanced_ns == 0u64)?

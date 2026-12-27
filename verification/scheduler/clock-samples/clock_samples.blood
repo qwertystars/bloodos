@@ -1,0 +1,233 @@
+/// Isolated bounded conversion-to-scheduler adapter over the frozen
+/// `timeconv.CounterConverter` and published scheduler/clock deadline sources.
+///
+/// Contract:
+/// - Scheduler `ns_per_tick` must be `1`; one scheduler tick is one nanosecond.
+///   The constructor advances the empty scheduler monotonically to `start_ns`,
+///   so `scheduler.now_ns() == scheduler.now() == converter.now_ns()` after
+///   construction.
+/// - `sample` is one atomic transaction: a value clone of the converter runs
+///   first, then a value clone of the scheduler ticks by exactly
+///   `step.advanced_ns`. Only after both succeed are both clones committed.
+///   Refused conversion or refused scheduler tick leaves converter residual,
+///   cycle_last, monotonic clock, tasks, and deadlines unchanged for retry.
+/// - No heap, `Vec`/`Box`, `std` service, libc/FFI, writable static, wall clock,
+///   RNG, or host syscall is used; `.clone()` copies fixed value structs only.
+namespace clock_samples;
+
+/// Adapter-only configuration refusal.
+@derive(Eq, Show, Copy)
+pub enum AdapterError {
+    InvalidConfig,
+}
+
+/// One committed sample transaction.
+@derive(Eq, Show, Copy)
+pub struct SampleResult {
+    /// Frozen converter step committed by this sample.
+    pub step: timeconv.Step,
+    /// Scheduler tick outcome after advancing by `step.advanced_ns`.
+    pub tick: scheduler.TickResult,
+    /// Live deadlines remaining after the tick-ordered expiry pass.
+    pub deadline_count: u64,
+    /// Fractional shifted-nanosecond residual after commit.
+    pub frac_units: u64,
+}
+
+/// Caller-owned bounded adapter state. No hidden global state exists.
+pub struct ClockAdapter {
+    priv conv: timeconv.CounterConverter,
+    priv sched: scheduler.Scheduler,
+}
+
+/// Creates an aligned adapter. Refuses non-unit tick scale, invalid converter
+/// or scheduler configuration, and start instant overflow before returning.
+pub fn ClockAdapter.new(
+    conv_config: timeconv.Config,
+    sched_config: scheduler.Config,
+    initial_sample: u64,
+    start_ns: u64,
+) -> ClockAdapter fails { AdapterError, timeconv.TimeError, scheduler.SchedulerError } {
+    if sched_config.ns_per_tick != 1u64 {
+        fail AdapterError.InvalidConfig
+    }
+    let conv = match (try timeconv.CounterConverter.new(conv_config, initial_sample, start_ns)) {
+        .Ok(value) => value,
+        .Err(err) => fail err,
+    }
+    let sched = match (try scheduler.Scheduler.new(sched_config)) {
+        .Ok(value) => value,
+        .Err(err) => fail err,
+    }
+    let _ = sched.tick(start_ns)?
+    ClockAdapter { conv: conv, sched: sched }
+}
+
+/// Converts one synthetic counter sample and advances the scheduler atomically.
+/// Conversion failures take precedence and never tick the scheduler; scheduler
+/// tick refusals (AccountingOverflow/ClockOverflow/CounterOverflow) never mutate
+/// converter state or residual, so an identical or smaller retry sees the exact
+/// pre-refusal state.
+pub fn ClockAdapter.sample(mut a: ClockAdapter, sample: u64) -> SampleResult fails { timeconv.TimeError, scheduler.SchedulerError } {
+    let conv_trial = a.conv.clone()
+    let step = conv_trial.convert(sample)?
+    let sched_trial = a.sched.clone()
+    let tick = sched_trial.tick(step.advanced_ns)?
+    a.conv = conv_trial
+    a.sched = sched_trial
+    SampleResult {
+        step: step,
+        tick: tick,
+        deadline_count: a.sched.deadline_count(),
+        frac_units: a.conv.frac_units(),
+    }
+}
+
+/// Active conversion configuration.
+pub fn ClockAdapter.config(a: ClockAdapter) -> timeconv.Config {
+    a.conv.config()
+}
+
+/// Derived conversion limits.
+pub fn ClockAdapter.limits(a: ClockAdapter) -> timeconv.Limits {
+    a.conv.limits()
+}
+
+/// Converter monotonic nanoseconds (equals scheduler monotonic clock).
+pub fn ClockAdapter.now_ns(a: ClockAdapter) -> u64 {
+    a.conv.now_ns()
+}
+
+/// Scheduler monotonic nanoseconds.
+pub fn ClockAdapter.scheduler_now_ns(a: ClockAdapter) -> u64 {
+    a.sched.now_ns()
+}
+
+/// Logical scheduler ticks (equal to nanoseconds at unit scale).
+pub fn ClockAdapter.now(a: ClockAdapter) -> u64 {
+    a.sched.now()
+}
+
+/// Masked last counter sample.
+pub fn ClockAdapter.cycle_last(a: ClockAdapter) -> u64 {
+    a.conv.cycle_last()
+}
+
+/// Fractional shifted-nanosecond residual.
+pub fn ClockAdapter.frac_units(a: ClockAdapter) -> u64 {
+    a.conv.frac_units()
+}
+
+/// Residual unit mask for the configured shift.
+pub fn ClockAdapter.residual_mask(a: ClockAdapter) -> u64 {
+    a.conv.residual_mask()
+}
+
+/// True when scheduler audit, converter/scheduler clock alignment, and frozen
+/// conversion bounds all hold.
+pub fn ClockAdapter.audit_ok(a: ClockAdapter) -> bool {
+    a.sched.audit_ok()
+        && a.sched.now_ns() == a.conv.now_ns()
+        && a.sched.now() == a.conv.now_ns()
+        && a.conv.frac_units() <= a.conv.residual_mask()
+}
+
+/// Arms an absolute scheduler deadline and returns its generation handle.
+pub fn ClockAdapter.schedule_deadline(mut a: ClockAdapter, deadline_ns: u64, tag: u64) -> clock.DeadlineId fails { scheduler.SchedulerError } {
+    match (try scheduler.Scheduler.schedule_deadline(mut a.sched, deadline_ns, tag)) {
+        .Ok(id) => id,
+        .Err(err) => fail err,
+    }
+}
+
+/// Arms a deadline relative to the aligned monotonic clock with checked add.
+pub fn ClockAdapter.schedule_after(mut a: ClockAdapter, delay_ns: u64, tag: u64) -> clock.DeadlineId fails { scheduler.SchedulerError } {
+    match (try scheduler.Scheduler.schedule_after(mut a.sched, delay_ns, tag)) {
+        .Ok(id) => id,
+        .Err(err) => fail err,
+    }
+}
+
+/// Cancels a live deadline handle atomically.
+pub fn ClockAdapter.cancel_deadline(mut a: ClockAdapter, id: clock.DeadlineId) -> () fails { scheduler.SchedulerError } {
+    match (try scheduler.Scheduler.cancel_deadline(mut a.sched, id)) {
+        .Ok(_) => {}
+        .Err(err) => fail err,
+    }
+    ()
+}
+
+/// Live deadline snapshot or `.None`.
+pub fn ClockAdapter.deadline(a: ClockAdapter, id: clock.DeadlineId) -> Option<clock.DeadlineInfo> {
+    a.sched.deadline(id)
+}
+
+/// Number of live deadlines.
+pub fn ClockAdapter.deadline_count(a: ClockAdapter) -> u64 {
+    a.sched.deadline_count()
+}
+
+/// Earliest armed deadline timestamp or `.None`.
+pub fn ClockAdapter.next_deadline_ns(a: ClockAdapter) -> Option<u64> {
+    a.sched.next_deadline_ns()
+}
+
+/// Earliest due deadline snapshot at current aligned clock or `.None`.
+pub fn ClockAdapter.peek_due_deadline(a: ClockAdapter) -> Option<clock.DeadlineInfo> {
+    a.sched.peek_due_deadline()
+}
+
+/// Spawns one bounded scheduler task.
+pub fn ClockAdapter.spawn(mut a: ClockAdapter, nice: i64) -> scheduler.TaskId fails { scheduler.SchedulerError } {
+    match (try scheduler.Scheduler.spawn(mut a.sched, nice)) {
+        .Ok(id) => id,
+        .Err(err) => fail err,
+    }
+}
+
+/// Selects the next runnable task.
+pub fn ClockAdapter.pick_next(mut a: ClockAdapter) -> Option<scheduler.TaskId> fails { scheduler.SchedulerError } {
+    match (try scheduler.Scheduler.pick_next(mut a.sched)) {
+        .Ok(id) => id,
+        .Err(err) => fail err,
+    }
+}
+
+/// Blocks the running task until an absolute monotonic deadline.
+pub fn ClockAdapter.block_current_until(mut a: ClockAdapter, wait_key: u64, deadline_ns: u64) -> scheduler.TaskId fails { scheduler.SchedulerError } {
+    match (try scheduler.Scheduler.block_current_until(mut a.sched, wait_key, deadline_ns)) {
+        .Ok(id) => id,
+        .Err(err) => fail err,
+    }
+}
+
+/// Blocks the running task for a relative delay with checked deadline add.
+pub fn ClockAdapter.block_current_for(mut a: ClockAdapter, wait_key: u64, delay_ns: u64) -> scheduler.TaskId fails { scheduler.SchedulerError } {
+    match (try scheduler.Scheduler.block_current_for(mut a.sched, wait_key, delay_ns)) {
+        .Ok(id) => id,
+        .Err(err) => fail err,
+    }
+}
+
+/// Wakes the oldest blocked task for `wait_key`, if any.
+pub fn ClockAdapter.wake_one(mut a: ClockAdapter, wait_key: u64) -> Option<scheduler.TaskId> fails { scheduler.SchedulerError } {
+    match (try scheduler.Scheduler.wake_one(mut a.sched, wait_key)) {
+        .Ok(id) => id,
+        .Err(err) => fail err,
+    }
+}
+
+/// Task state snapshot or `.None`.
+pub fn ClockAdapter.task_state(a: ClockAdapter, id: scheduler.TaskId) -> Option<scheduler.TaskState> {
+    a.sched.task_state(id)
+}
+
+/// Read-only task snapshot or `.None`.
+pub fn ClockAdapter.task(a: ClockAdapter, id: scheduler.TaskId) -> Option<scheduler.TaskInfo> {
+    a.sched.task(id)
+}
+
+/// Currently running task handle or `.None`.
+pub fn ClockAdapter.current(a: ClockAdapter) -> Option<scheduler.TaskId> {
+    a.sched.current()
+}

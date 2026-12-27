@@ -1,0 +1,227 @@
+/// Bounded, no-heap, pure Blood hardware-counter to monotonic-nanosecond conversion.
+///
+/// This is a deterministic conversion policy state, not a hardware driver, clocksource
+/// watchdog, timer interrupt owner, or kernel clock. A caller supplies synthetic/real
+/// counter samples and owns the 64-bit nanosecond epoch fed to the scheduler. Wrap and
+/// negative-motion handling, Linux-derived max_cycles/max_raw_delta bounds, checked
+/// multiply/add scaling, and fractional-nanosecond residual accumulation are explicit.
+/// No heap, `Vec`/`Box`, `std` service, libc/FFI, writable static data, wall clock, RNG,
+/// or host syscall is used.
+namespace timeconv;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// Largest representable multiplier, matching Linux `struct clocksource::mult` (u32).
+pub const MAX_MULT: u64 = 0xffffffffu64;
+
+/// Highest supported right-shift for fixed-point scaling.
+pub const MAX_SHIFT: u64 = 63u64;
+
+/// Typed, atomic conversion refusals. Mutating failures leave converter state unchanged.
+@derive(Eq, Show, Copy)
+pub enum TimeError {
+    InvalidConfig,
+    ScaleOverflow,
+    ClockOverflow,
+}
+
+/// Caller-supplied bounded hardware-counter scaling parameters.
+@derive(Eq, Show, Copy)
+pub struct Config {
+    /// Counter width in bits, `1..=64`; defines the wrap mask `2^bits - 1`.
+    pub counter_bits: u64 = 64u64,
+    /// Cycle-to-nanosecond fixed-point multiplier, `1..=MAX_MULT`.
+    pub mult: u64 = 1u64,
+    /// Cycle-to-nanosecond right shift, `0..=MAX_SHIFT`.
+    pub shift: u64 = 0u64,
+}
+
+/// Derived finite conversion limits (Linux clocksource/timekeeping bounds).
+@derive(Eq, Show, Copy)
+pub struct Limits {
+    /// Wrap/subtraction mask for the configured counter width.
+    pub mask: u64,
+    /// Maximum adjustment ~11% of mult (Linux `clocksource_max_adjustment`).
+    pub max_adjust: u64,
+    /// Maximum delta accepted by scaling (min of mask and exact-u64 overflow limit).
+    /// Blood evaluates `mult + max_adjust` in u64; literal pinned C evaluates the
+    /// u32 sum (wrapping at mult=3869339907), so high-mult limits are a deliberate
+    /// safe divergence from literal C, not literal parity.
+    pub max_cycles: u64,
+    /// 50%-safety-margin maximum convertible idle span in nanoseconds.
+    pub max_idle_ns: u64,
+    /// Maximum raw delta treated as forward motion: `(mask>>1)+(mask>>2)+(mask>>3)`
+    /// (Linux `clocksource_update_max_deferment`). This is not `floor(7*mask/8)`
+    /// for finite widths (diff -1 at 2 bits, -2 for >=3 bits; 8-bit is 221, not 223).
+    pub max_raw_delta: u64,
+}
+
+/// One atomic sample-conversion observation.
+@derive(Eq, Show, Copy)
+pub struct Step {
+    /// Monotonic scheduler nanoseconds after this observation.
+    pub now_ns: u64,
+    /// Whole nanoseconds contributed by this observation.
+    pub advanced_ns: u64,
+    /// Accepted counter delta (`0` on resync or zero delta).
+    pub delta_cycles: u64,
+    /// True when the sample was treated as negative motion and resynchronized.
+    pub resynced: bool,
+}
+
+/// Caller-owned bounded converter state; no hidden global state exists.
+pub struct CounterConverter {
+    priv config: Config,
+    priv limits: Limits,
+    priv cycle_last: u64,
+    priv now_ns: u64,
+    priv frac_units: u64,
+}
+
+priv fn counter_mask(bits: u64) -> u64 {
+    if bits == 64u64 {
+        U64_MAX
+    } else {
+        (1u64 << bits) - 1u64
+    }
+}
+
+priv fn max_adjustment(mult: u64) -> u64 {
+    (mult * 11u64) / 100u64
+}
+
+priv fn residual_mask(shift: u64) -> u64 {
+    if shift == 0u64 {
+        0u64
+    } else {
+        (1u64 << shift) - 1u64
+    }
+}
+
+priv fn mul_add_checked(cycles: u64, mult: u64, residue: u64) -> u64 fails { TimeError } {
+    if cycles > (U64_MAX - residue) / mult {
+        fail TimeError.ScaleOverflow
+    }
+    cycles * mult + residue
+}
+
+/// Derives and validates finite conversion limits for a counter configuration.
+/// Uses exact u64 arithmetic for `mult + max_adjust` (deliberate safe divergence
+/// from literal pinned C's u32 sum; see `Limits.max_cycles`).
+pub fn config_limits(config: Config) -> Limits fails { TimeError } {
+    if config.counter_bits == 0u64 || config.counter_bits > 64u64 {
+        fail TimeError.InvalidConfig
+    }
+    if config.mult == 0u64 || config.mult > MAX_MULT {
+        fail TimeError.InvalidConfig
+    }
+    if config.shift > MAX_SHIFT {
+        fail TimeError.InvalidConfig
+    }
+    let mask = counter_mask(config.counter_bits)
+    let max_adjust = max_adjustment(config.mult)
+    if config.mult > U64_MAX - max_adjust {
+        fail TimeError.InvalidConfig
+    }
+    let max_scale_cycles = U64_MAX / (config.mult + max_adjust)
+    let max_cycles = if max_scale_cycles < mask { max_scale_cycles } else { mask }
+    let max_scaled = mul_add_checked(max_cycles, config.mult - max_adjust, 0u64)?
+    let max_nsecs = max_scaled >> config.shift
+    let max_idle_ns = max_nsecs >> 1u64
+    let max_raw_delta = (mask >> 1u64) + (mask >> 2u64) + (mask >> 3u64)
+    Limits {
+        mask: mask,
+        max_adjust: max_adjust,
+        max_cycles: max_cycles,
+        max_idle_ns: max_idle_ns,
+        max_raw_delta: max_raw_delta,
+    }
+}
+
+/// Creates a converter synchronized at `initial_sample` with monotonic value `start_ns`.
+pub fn CounterConverter.new(config: Config, initial_sample: u64, start_ns: u64) -> CounterConverter fails { TimeError } {
+    let limits = config_limits(config)?
+    CounterConverter {
+        config: config,
+        limits: limits,
+        cycle_last: initial_sample & limits.mask,
+        now_ns: start_ns,
+        frac_units: 0u64,
+    }
+}
+
+/// Active configuration copy.
+pub fn CounterConverter.config(c: CounterConverter) -> Config {
+    c.config
+}
+
+/// Derived limits copy.
+pub fn CounterConverter.limits(c: CounterConverter) -> Limits {
+    c.limits
+}
+
+/// Current monotonic scheduler nanoseconds.
+pub fn CounterConverter.now_ns(c: CounterConverter) -> u64 {
+    c.now_ns
+}
+
+/// Masked last counter sample used as wrap base.
+pub fn CounterConverter.cycle_last(c: CounterConverter) -> u64 {
+    c.cycle_last
+}
+
+/// Fractional shifted-nanosecond residual in `0..=residual_mask(shift)`.
+pub fn CounterConverter.frac_units(c: CounterConverter) -> u64 {
+    c.frac_units
+}
+
+/// Residual unit mask for this converter's shift.
+pub fn CounterConverter.residual_mask(c: CounterConverter) -> u64 {
+    residual_mask(c.config.shift)
+}
+
+/// Converts one counter sample to monotonic nanoseconds, atomically on failure.
+pub fn CounterConverter.convert(mut c: CounterConverter, sample: u64) -> Step fails { TimeError } {
+    let s = sample & c.limits.mask
+    let delta = if s >= c.cycle_last {
+        s - c.cycle_last
+    } else {
+        (c.limits.mask - c.cycle_last) + s + 1u64
+    }
+    if delta > c.limits.max_raw_delta {
+        c.cycle_last = s
+        return Step {
+            now_ns: c.now_ns,
+            advanced_ns: 0u64,
+            delta_cycles: 0u64,
+            resynced: true,
+        }
+    }
+    if delta == 0u64 {
+        c.cycle_last = s
+        return Step {
+            now_ns: c.now_ns,
+            advanced_ns: 0u64,
+            delta_cycles: 0u64,
+            resynced: false,
+        }
+    }
+    if delta > c.limits.max_cycles {
+        fail TimeError.ScaleOverflow
+    }
+    let scaled = mul_add_checked(delta, c.config.mult, c.frac_units)?
+    let advanced = scaled >> c.config.shift
+    let new_frac = scaled & residual_mask(c.config.shift)
+    if advanced > U64_MAX - c.now_ns {
+        fail TimeError.ClockOverflow
+    }
+    c.cycle_last = s
+    c.now_ns = c.now_ns + advanced
+    c.frac_units = new_frac
+    Step {
+        now_ns: c.now_ns,
+        advanced_ns: advanced,
+        delta_cycles: delta,
+        resynced: false,
+    }
+}

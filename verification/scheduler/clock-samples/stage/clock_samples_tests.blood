@@ -1,0 +1,362 @@
+/// Deterministic native Blood regressions for the bounded conversion-to-scheduler
+/// adapter. Synthetic counter samples only; no hardware, wall clock, heap, threads,
+/// host timer, or QEMU behavior is used or claimed.
+namespace clock_samples.tests;
+
+priv fn pick_one(mut a: clock_samples.ClockAdapter) -> scheduler.TaskId fails { scheduler.SchedulerError } {
+    match a.pick_next()? {
+        .Some(id) => id,
+        .None => fail scheduler.SchedulerError.NoRunningTask,
+    }
+}
+
+priv fn new_error(conv: timeconv.Config, sched: scheduler.Config) -> bool {
+    try {
+        let _ = clock_samples.ClockAdapter.new(conv, sched, 0u64, 0u64)?
+        false
+    } catch {
+        clock_samples.AdapterError.InvalidConfig {} => true,
+        timeconv.TimeError.InvalidConfig {} => true,
+        timeconv.TimeError.ScaleOverflow {} => true,
+        timeconv.TimeError.ClockOverflow {} => true,
+        scheduler.SchedulerError.InvalidConfig {} => true,
+        scheduler.SchedulerError.InvalidNice {} => true,
+        scheduler.SchedulerError.CapacityExhausted {} => true,
+        scheduler.SchedulerError.StaleHandle {} => true,
+        scheduler.SchedulerError.Busy {} => true,
+        scheduler.SchedulerError.NoRunningTask {} => true,
+        scheduler.SchedulerError.ClockOverflow {} => true,
+        scheduler.SchedulerError.DeadlineOverflow {} => true,
+        scheduler.SchedulerError.AccountingOverflow {} => true,
+        scheduler.SchedulerError.CounterOverflow {} => true,
+    }
+}
+
+test "adapter constructs aligned clock and rejects non-unit tick scale" {
+    let unit = timeconv.Config { counter_bits: 8u64, mult: 3u64, shift: 1u64 }
+    let base = scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 100u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 4u64,
+        ns_per_tick: 1u64,
+    }
+    assert !new_error(unit, base)
+    assert new_error(unit, scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 100u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 4u64,
+        ns_per_tick: 2u64,
+    })
+    assert new_error(timeconv.Config { counter_bits: 0u64, mult: 1u64, shift: 0u64 }, base)
+    assert new_error(unit, scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 100u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 0u64,
+        ns_per_tick: 1u64,
+    })
+
+    let a = clock_samples.ClockAdapter.new(unit, base, 0x1234u64, 77u64)?
+    assert a.cycle_last() == 0x34u64
+    assert a.now_ns() == 77u64 && a.scheduler_now_ns() == 77u64 && a.now() == 77u64
+    assert a.frac_units() == 0u64 && a.residual_mask() == 1u64
+    assert a.limits().max_raw_delta == 221u64
+    assert a.audit_ok()
+}
+
+test "adapter wrap preserves residual and advances scheduler with deadlines" {
+    let a = clock_samples.ClockAdapter.new(timeconv.Config {
+        counter_bits: 8u64,
+        mult: 3u64,
+        shift: 1u64,
+    }, scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 100u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 4u64,
+        ns_per_tick: 1u64,
+    }, 250u64, 1000u64)?
+    let due = a.schedule_after(12u64, 5u64)?
+    let r1 = a.sample(251u64)?
+    assert r1.step.advanced_ns == 1u64 && r1.step.now_ns == 1001u64
+    assert r1.frac_units == 1u64 && r1.deadline_count == 1u64
+    assert a.scheduler_now_ns() == 1001u64 && a.now() == 1001u64
+    let r2 = a.sample(255u64)?
+    assert r2.step.advanced_ns == 6u64 && r2.step.now_ns == 1007u64
+    assert r2.frac_units == 1u64 && r2.deadline_count == 1u64
+    let r3 = a.sample(2u64)?
+    assert r3.step.delta_cycles == 3u64 && r3.step.advanced_ns == 5u64
+    assert r3.step.now_ns == 1012u64 && !r3.step.resynced
+    assert r3.frac_units == 0u64 && r3.deadline_count == 0u64
+    assert a.deadline(due) == Option.None && a.cycle_last() == 2u64
+    let same = a.sample(2u64)?
+    assert same.step.advanced_ns == 0u64 && same.step.now_ns == 1012u64
+    let r5 = a.sample(10u64)?
+    assert r5.step.delta_cycles == 8u64 && r5.step.advanced_ns == 12u64
+    assert r5.step.now_ns == 1024u64 && r5.frac_units == 0u64
+    assert a.now_ns() == a.scheduler_now_ns() && a.audit_ok()
+}
+
+test "adapter resync preserves residual and later forward retry advances" {
+    let a = clock_samples.ClockAdapter.new(timeconv.Config {
+        counter_bits: 8u64,
+        mult: 3u64,
+        shift: 1u64,
+    }, scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 100u64,
+        wakeup_credit: 1u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 4u64,
+        ns_per_tick: 1u64,
+    }, 10u64, 500u64)?
+    let due = a.schedule_after(100u64, 9u64)?
+    let back = a.sample(9u64)?
+    assert back.step.resynced && back.step.advanced_ns == 0u64
+    assert back.step.now_ns == 500u64 && back.frac_units == 0u64
+    assert a.cycle_last() == 9u64 && a.scheduler_now_ns() == 500u64
+    assert a.deadline(due) != Option.None && a.audit_ok()
+    let fwd = a.sample(12u64)?
+    assert fwd.step.delta_cycles == 3u64 && fwd.step.advanced_ns == 4u64
+    assert fwd.step.now_ns == 504u64 && fwd.frac_units == 1u64 && !fwd.step.resynced
+    let again = a.sample(0u64)?
+    assert again.step.resynced && again.step.advanced_ns == 0u64
+    assert again.frac_units == 1u64 && again.step.now_ns == 504u64
+    assert a.deadline(due) != Option.None
+    let retry = a.sample(1u64)?
+    assert retry.step.delta_cycles == 1u64 && retry.step.advanced_ns == 2u64
+    assert retry.frac_units == 0u64 && retry.step.now_ns == 506u64
+    let later = a.sample(100u64)?
+    assert later.step.now_ns == 654u64 && later.deadline_count == 0u64
+    assert a.deadline(due) == Option.None && a.audit_ok()
+}
+
+test "adapter repeated timestamps preserve state and expire tied deadlines stably" {
+    let a = clock_samples.ClockAdapter.new(timeconv.Config {
+        counter_bits: 64u64,
+        mult: 1u64,
+        shift: 0u64,
+    }, scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 100u64,
+        wakeup_credit: 0u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 4u64,
+        ns_per_tick: 1u64,
+    }, 0u64, 0u64)?
+    let t0 = a.spawn(0i64)?
+    let t1 = a.spawn(0i64)?
+    assert pick_one(mut a)? == t0
+    assert a.block_current_until(1u64, 10u64)? == t0
+    assert pick_one(mut a)? == t1
+    assert a.block_current_until(2u64, 10u64)? == t1
+    let g1 = a.schedule_deadline(10u64, 7u64)?
+    let g2 = a.schedule_deadline(10u64, 8u64)?
+    assert a.deadline_count() == 4u64
+    let r = a.sample(10u64)?
+    assert r.step.delta_cycles == 10u64 && r.step.advanced_ns == 10u64
+    assert r.step.now_ns == 10u64 && r.deadline_count == 0u64
+    assert a.deadline(g1) == Option.None && a.deadline(g2) == Option.None
+    assert a.task_state(t0) == Option.Some(scheduler.TaskState.Runnable)
+    assert a.task_state(t1) == Option.Some(scheduler.TaskState.Runnable)
+    assert pick_one(mut a)? == t0
+    assert a.task_state(t0) == Option.Some(scheduler.TaskState.Running)
+
+    // A deadline armed at the current timestamp expires on a repeated sample
+    // without moving either clock, while converter residual stays intact.
+    let tie = a.schedule_deadline(10u64, 9u64)?
+    // Recycled slot 0 preserves its generation history: 1 -> 2.
+    assert tie.slot == 0u64 && tie.generation == 2u64
+    let repeat = a.sample(10u64)?
+    assert repeat.step.delta_cycles == 0u64 && repeat.step.advanced_ns == 0u64
+    assert repeat.step.now_ns == 10u64 && repeat.frac_units == 0u64
+    assert repeat.deadline_count == 0u64 && a.deadline(tie) == Option.None
+    assert a.now_ns() == 10u64 && a.scheduler_now_ns() == 10u64 && a.audit_ok()
+}
+
+test "adapter accounting refusal leaves converter and scheduler atomic for retry" {
+    let a = clock_samples.ClockAdapter.new(timeconv.Config {
+        counter_bits: 64u64,
+        mult: 1u64,
+        shift: 0u64,
+    }, scheduler.Config {
+        max_tasks: 1u64,
+        base_slice: 1000000u64,
+        wakeup_credit: 0u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 2u64,
+        ns_per_tick: 1u64,
+    }, 0u64, 0u64)?
+    let t = a.spawn(0i64)?
+    assert pick_one(mut a)? == t
+    let due = a.schedule_deadline(100u64, 1u64)?
+    let huge = 20000000000000000u64
+    let accounting_rejected = try {
+        let _ = a.sample(huge)?
+        false
+    } catch {
+        scheduler.SchedulerError.AccountingOverflow {} => true,
+        _ => ?,
+    }
+    assert accounting_rejected
+    assert a.now_ns() == 0u64 && a.scheduler_now_ns() == 0u64 && a.now() == 0u64
+    assert a.cycle_last() == 0u64 && a.frac_units() == 0u64
+    assert a.task_state(t) == Option.Some(scheduler.TaskState.Running)
+    let before = match a.task(t) {
+        .Some(info) => info,
+        .None => fail scheduler.SchedulerError.StaleHandle,
+    }
+    assert before.vruntime == 0u64 && before.executed_ticks == 0u64
+    assert before.slice_remaining == 1000000u64
+    assert a.deadline(due) != Option.None && a.deadline_count() == 1u64
+    assert a.audit_ok()
+
+    let retry = a.sample(100u64)?
+    assert retry.step.delta_cycles == 100u64 && retry.step.advanced_ns == 100u64
+    assert retry.step.now_ns == 100u64 && retry.deadline_count == 0u64
+    assert retry.tick == scheduler.TickResult.Charged { id: t }
+    assert a.deadline(due) == Option.None && a.audit_ok()
+    let after = match a.task(t) {
+        .Some(info) => info,
+        .None => fail scheduler.SchedulerError.StaleHandle,
+    }
+    assert after.vruntime == 102400u64 && after.executed_ticks == 100u64
+    assert after.slice_remaining == 999900u64
+}
+
+test "adapter conversion scale and clock overflow are atomic and retryable" {
+    let scale = clock_samples.ClockAdapter.new(timeconv.Config {
+        counter_bits: 64u64,
+        mult: 4294967295u64,
+        shift: 0u64,
+    }, scheduler.Config {
+        max_tasks: 1u64,
+        base_slice: 100u64,
+        wakeup_credit: 0u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 1u64,
+        ns_per_tick: 1u64,
+    }, 0u64, 0u64)?
+    assert scale.limits().max_cycles == 3869339907u64
+    let scale_rejected = try {
+        let _ = scale.sample(3869339908u64)?
+        false
+    } catch {
+        timeconv.TimeError.ScaleOverflow {} => true,
+        _ => ?,
+    }
+    assert scale_rejected
+    assert scale.now_ns() == 0u64 && scale.scheduler_now_ns() == 0u64
+    assert scale.cycle_last() == 0u64 && scale.frac_units() == 0u64 && scale.audit_ok()
+    let retry = scale.sample(1u64)?
+    assert retry.step.delta_cycles == 1u64 && retry.step.advanced_ns == 4294967295u64
+    assert retry.step.now_ns == 4294967295u64 && scale.audit_ok()
+
+    let top = clock_samples.ClockAdapter.new(timeconv.Config {
+        counter_bits: 64u64,
+        mult: 1u64,
+        shift: 0u64,
+    }, scheduler.Config {
+        max_tasks: 1u64,
+        base_slice: 100u64,
+        wakeup_credit: 0u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 1u64,
+        ns_per_tick: 1u64,
+    }, 0u64, 0xfffffffffffffffau64)?
+    let due = top.schedule_deadline(0xfffffffffffffffeu64, 2u64)?
+    let clock_rejected = try {
+        let _ = top.sample(6u64)?
+        false
+    } catch {
+        timeconv.TimeError.ClockOverflow {} => true,
+        _ => ?,
+    }
+    assert clock_rejected
+    assert top.now_ns() == 0xfffffffffffffffau64
+    assert top.cycle_last() == 0u64 && top.frac_units() == 0u64
+    assert top.deadline(due) != Option.None && top.audit_ok()
+    let exact = top.sample(5u64)?
+    assert exact.step.now_ns == 0xffffffffffffffffu64
+    assert exact.step.advanced_ns == 5u64 && exact.deadline_count == 0u64
+    assert top.deadline(due) == Option.None && top.audit_ok()
+}
+
+test "adapter residual overflow refusal preserves fractional units and retries" {
+    let a = clock_samples.ClockAdapter.new(timeconv.Config {
+        counter_bits: 64u64,
+        mult: 2u64,
+        shift: 63u64,
+    }, scheduler.Config {
+        max_tasks: 1u64,
+        base_slice: 100u64,
+        wakeup_credit: 0u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 1u64,
+        ns_per_tick: 1u64,
+    }, 0u64, 0u64)?
+    let small = a.sample(1u64)?
+    assert small.step.delta_cycles == 1u64 && small.step.advanced_ns == 0u64
+    assert small.step.now_ns == 0u64 && small.frac_units == 2u64
+    assert a.cycle_last() == 1u64 && a.limits().max_cycles == 9223372036854775807u64
+    let residual_rejected = try {
+        let _ = a.sample(0x8000000000000000u64)?
+        false
+    } catch {
+        timeconv.TimeError.ScaleOverflow {} => true,
+        _ => ?,
+    }
+    assert residual_rejected
+    assert a.cycle_last() == 1u64 && a.frac_units() == 2u64 && a.now_ns() == 0u64
+    let retry = a.sample(2u64)?
+    assert retry.step.delta_cycles == 1u64 && retry.step.advanced_ns == 0u64
+    assert retry.frac_units == 4u64 && a.cycle_last() == 2u64 && a.audit_ok()
+}
+
+test "adapter deadline capacity and relative overflow refuse atomically" {
+    let a = clock_samples.ClockAdapter.new(timeconv.Config {
+        counter_bits: 64u64,
+        mult: 1u64,
+        shift: 0u64,
+    }, scheduler.Config {
+        max_tasks: 2u64,
+        base_slice: 100u64,
+        wakeup_credit: 0u64,
+        starvation_threshold: 100u64,
+        max_deadlines: 1u64,
+        ns_per_tick: 1u64,
+    }, 0u64, 0u64)?
+    let first = a.schedule_after(100u64, 7u64)?
+    assert a.deadline_count() == 1u64 && a.next_deadline_ns() == Option.Some(100u64)
+    match (try a.schedule_deadline(50u64, 9u64)) {
+        .Ok(_) => fail scheduler.SchedulerError.CapacityExhausted,
+        .Err(err) => assert err is scheduler.SchedulerError.CapacityExhausted,
+    }
+    // At now=0, delay u64::MAX is representable; the full queue refuses with
+    // CapacityExhausted before any mutation.
+    match (try a.schedule_after(0xffffffffffffffffu64, 8u64)) {
+        .Ok(_) => fail scheduler.SchedulerError.CapacityExhausted,
+        .Err(err) => assert err is scheduler.SchedulerError.CapacityExhausted,
+    }
+    assert a.deadline_count() == 1u64 && a.deadline(first) != Option.None && a.audit_ok()
+    let expired = a.sample(100u64)?
+    assert expired.deadline_count == 0u64 && a.deadline(first) == Option.None
+    // At now=100 with an empty queue, delay u64::MAX overflows checked add
+    // before queue mutation.
+    match (try a.schedule_after(0xffffffffffffffffu64, 8u64)) {
+        .Ok(_) => fail scheduler.SchedulerError.DeadlineOverflow,
+        .Err(err) => assert err is scheduler.SchedulerError.DeadlineOverflow,
+    }
+    assert a.deadline_count() == 0u64 && a.audit_ok()
+    let reused = a.schedule_after(5u64, 10u64)?
+    assert a.deadline_count() == 1u64 && a.next_deadline_ns() == Option.Some(105u64)
+    let later = a.sample(210u64)?
+    assert later.step.now_ns == 210u64 && later.deadline_count == 0u64
+    assert a.deadline(reused) == Option.None && a.audit_ok()
+}
