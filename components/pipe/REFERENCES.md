@@ -55,7 +55,7 @@ former Python validator is retired and preserved under
 - `provenance/manifests/` — exact manifests preserving reviewed, audit,
   reviewed-input, failed-candidate, runtime, and compile-fix snapshot
   identities.
-- `provenance/frozen/pipe_model.py` — pinned frozen reviewed host model
+- retired 2026-12-27 `provenance/frozen/pipe_model.py` — pinned frozen reviewed host model (preserved in Git history/archive)
   (`e29406ae...`) reproducing the close-detach pre-fix behavior.
 - `fixture/` — frozen close-lineage `input.json`, `expected-current.json`,
   `expected-intended.json`; `fixture/README.md` documents the non-attenuated

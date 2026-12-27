@@ -115,7 +115,6 @@ for f in \
     stage/ipc.blood stage/MANIFEST.sha256 stage/stage.json \
     fixture/input.json fixture/expected-current.json fixture/expected-intended.json fixture/README.md \
     references/compiler_language_reconciliation.json \
-    provenance/frozen/pipe_model.py \
     provenance/manifests/AUDIT-LANE.sha256 provenance/manifests/COMPILE-FIX.sha256 \
     provenance/manifests/FAILED-CANDIDATE.sha256 provenance/manifests/REVIEWED-INPUTS.sha256 \
     provenance/manifests/REVIEWED-LANE.sha256 provenance/manifests/RUNTIME.sha256 \
@@ -136,10 +135,9 @@ for f in \
     require_file "$f"
 done
 
-# Only the preserved frozen provenance model may remain as a .py file in the lane.
+# No Python files remain in the public lane (frozen model retired 2026-12-27).
 active_py="$(find . -type f -name '*.py' | sort | tr '\n' ' ' | sed 's/ $//')"
-[ "$active_py" = "./provenance/frozen/pipe_model.py" ] || \
-    static_fail "unexpected .py files (only provenance/frozen/pipe_model.py allowed): $active_py"
+[ -z "$active_py" ] || static_fail "unexpected .py files in retired lane: $active_py"
 
 command -v jq >/dev/null 2>&1 || static_fail "jq is required for shell JSON/pin checks"
 jq -e '.schema == 2' pins.json >/dev/null 2>&1 || static_fail "pins.json schema mismatch"
@@ -171,8 +169,7 @@ check_pin_set fixture_sources "fixture/README.md fixture/expected-current.json f
 check_pin_object fixture_sources
 check_pin_set reference_sources "references/compiler_language_reconciliation.json"
 check_pin_object reference_sources
-check_pin_set frozen_model "provenance/frozen/pipe_model.py"
-check_pin_object frozen_model
+jq -e 'has("frozen_model") | not' pins.json >/dev/null 2>&1 || static_fail "pins.json contains retired frozen_model"
 check_pin_set provenance_manifests "$(find provenance/manifests -maxdepth 1 -type f -printf '%p\n' | sort)"
 check_pin_object provenance_manifests
 check_pin_set provenance_failed_evidence "$(find provenance/failed-evidence -maxdepth 1 -type f -printf '%p\n' | sort)"

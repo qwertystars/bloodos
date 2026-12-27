@@ -70,7 +70,7 @@ unreachable cases. Compile-convention guards cover the expected
 runtime/compile-fix lineage with exact manifest hashes. The complete historical
 trees are not duplicated here; their exact manifests are preserved under
 `provenance/manifests/`, the frozen reviewed host model is pinned at
-`provenance/frozen/pipe_model.py`, and key failure evidence (runtime compiler
+the retired 2026-12-27 `provenance/frozen/pipe_model.py` archive, and key failure evidence (runtime compiler
 refusal log, compile-fix heavy log, fix/next-fix patches, regression result,
 and failure status/handoff records) is preserved under
 `provenance/failed-evidence/` with source and sanitized hashes documented.

@@ -39,7 +39,7 @@ by this lane.**
 - Exact historical manifests for reviewed, audit, reviewed-inputs,
   failed-candidate, runtime, and compile-fix snapshots are preserved under
   `provenance/manifests/`; frozen reviewed model under
-  `provenance/frozen/pipe_model.py`; key failed evidence (runtime refusal log,
+  the retired 2026-12-27 `provenance/frozen/pipe_model.py` archive; key failed evidence (runtime refusal log,
   compile-fix heavy log with only host checkout prefix replaced by `<checkout>`,
   fix/next-fix patches, regression, status/handoff records) under
   `provenance/failed-evidence/`.

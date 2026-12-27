@@ -45,7 +45,9 @@ evidence.
   tombstones but rejects revoked non-closed handles. Live descendants remain
   usable and a higher live `Manage` ancestor retains transitive revocation
   authority across one or multiple nested intermediate closes. This replaces
-  the frozen close-detach behavior preserved by `provenance/frozen/pipe_model.py`
+  the frozen close-detach behavior documented by the retired 2026-12-27
+  `provenance/frozen/pipe_model.py` archive (available in Git history and the
+  ignored retirement archive)
   (`e29406ae...`) and the frozen lineage fixture under `fixture/`.
 - **Bounded tombstone reuse without stale lineage:** a closed tombstone may be
   reclaimed only when no live handle's parent chain references it (or it is
