@@ -1,0 +1,852 @@
+/// Blood-native replacement for the retired components/vfs/scripts/static_check.py.
+///
+/// This is not a Blood compiler or type checker and does not run any Blood
+/// model code. It checks lane-owned static boundaries only: no heap/std/FFI/
+/// syscall tokens in the no-heap core and standalone demo, balanced
+/// delimiters, unique public functions, required model/test coverage markers,
+/// empty package capabilities, and docs/evidence presence. Compiler
+/// check/lint/VM tests/standalone build are run separately by test.sh through
+/// the serial heavy gate.
+namespace vfs_static_check;
+
+priv fn out_line(text: str) -> bool needs { std.sys.Stdio } {
+    let ok: bool = try {
+        std.sys.Stdio.write_out("$text\n")?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    ok
+}
+
+priv fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => return Option.None,
+        std.Malformed { .. } => return Option.None,
+    }
+    Option.Some(text)
+}
+
+priv fn resolve_path(path: str) -> str needs { std.sys.Fs } {
+    let resolved: str = try {
+        std.sys.Fs.resolve(path)?
+    } catch {
+        std.sys.IoError { .. } => return path.clone(),
+    }
+    resolved
+}
+
+priv fn path_exists(path: str) -> bool needs { std.sys.Fs } {
+    let found: bool = try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        std.sys.IoError { .. } => return false,
+    }
+    found
+}
+
+priv fn is_ws_byte(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn is_word_byte(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+        || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+priv fn is_name_byte(b: u8) -> bool {
+    is_word_byte(b) || b == 46u8
+}
+
+priv fn strip_code(text: str, strip_strings: bool) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(text.len())
+    let n: u64 = text.len()
+    let i: u64 = 0u64
+    let in_string: bool = false
+    let escaped: bool = false
+    while i < n {
+        let b: u8 = text.byte(i)
+        if in_string {
+            if escaped {
+                escaped = false
+                if b == 10u8 || b == 13u8 {
+                    out.push_byte(b)
+                } else {
+                    out.push_byte(32u8)
+                }
+                i = i + 1u64
+                continue
+            }
+            if b == 92u8 {
+                escaped = true
+                out.push_byte(32u8)
+                i = i + 1u64
+                continue
+            }
+            if b == 34u8 {
+                in_string = false
+                out.push_byte(32u8)
+                i = i + 1u64
+                continue
+            }
+            if b == 10u8 || b == 13u8 {
+                out.push_byte(b)
+            } else {
+                out.push_byte(32u8)
+            }
+            i = i + 1u64
+            continue
+        }
+        if b == 47u8 && i + 1u64 < n && text.byte(i + 1u64) == 47u8 {
+            while i < n && text.byte(i) != 10u8 && text.byte(i) != 13u8 {
+                out.push_byte(32u8)
+                i = i + 1u64
+            }
+            continue
+        }
+        if strip_strings && b == 34u8 {
+            in_string = true
+            escaped = false
+            out.push_byte(32u8)
+            i = i + 1u64
+            continue
+        }
+        out.push_byte(b)
+        i = i + 1u64
+    }
+    out.into_str_lossy()
+}
+
+priv fn check_delimiters(label: str, text: str, mut errors: Vec<str>) {
+    let clean: str = strip_code(text, true)
+    let stack: [u8; 4096] = [0u8; 4096]
+    let depth: u64 = 0u64
+    let line: u64 = 1u64
+    let stopped: bool = false
+    let i: u64 = 0u64
+    let n: u64 = clean.len()
+    while i < n {
+        let b: u8 = clean.byte(i)
+        if b == 10u8 {
+            line = line + 1u64
+        } else if b == 40u8 || b == 91u8 || b == 123u8 {
+            if depth >= 4096u64 {
+                if !stopped {
+                    errors.push("$label:$line: delimiter stack exhausted")
+                    stopped = true
+                }
+            } else {
+                stack[depth] = b
+                depth = depth + 1u64
+            }
+        } else if b == 41u8 || b == 93u8 || b == 125u8 {
+            let matched: bool = false
+            if depth > 0u64 {
+                let top: u8 = stack[depth - 1u64]
+                if b == 41u8 && top == 40u8 {
+                    matched = true
+                } else if b == 93u8 && top == 91u8 {
+                    matched = true
+                } else if b == 125u8 && top == 123u8 {
+                    matched = true
+                }
+            }
+            if matched {
+                depth = depth - 1u64
+            } else if !stopped {
+                errors.push("$label:$line: unmatched closing delimiter")
+                stopped = true
+            }
+        }
+        i = i + 1u64
+    }
+    if depth > 0u64 && !stopped {
+        errors.push("$label: unclosed delimiters")
+    }
+}
+
+priv fn match_word_token(text: str, at: u64, token: str) -> bool {
+    if at + token.len() > text.len() {
+        return false
+    }
+    if !std.text.matches_at(text, at, token) {
+        return false
+    }
+    if at > 0u64 && is_word_byte(text.byte(at - 1u64)) {
+        return false
+    }
+    let end: u64 = at + token.len()
+    if end == text.len() {
+        return true
+    }
+    !is_word_byte(text.byte(end))
+}
+
+priv fn match_std_dot(text: str, at: u64) -> bool {
+    if at + 4u64 > text.len() {
+        return false
+    }
+    if !std.text.matches_at(text, at, "std.") {
+        return false
+    }
+    if at > 0u64 && is_word_byte(text.byte(at - 1u64)) {
+        return false
+    }
+    let end: u64 = at + 4u64
+    if end >= text.len() {
+        return false
+    }
+    is_word_byte(text.byte(end))
+}
+
+priv fn contains_word_token(text: str, token: str) -> bool {
+    let i: u64 = 0u64
+    while i + token.len() <= text.len() {
+        if match_word_token(text, i, token) {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn contains_std_dot(text: str) -> bool {
+    let i: u64 = 0u64
+    while i + 4u64 <= text.len() {
+        if match_std_dot(text, i) {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn vfs_forbidden_tokens() -> Vec<str> {
+    let tokens: Vec<str> = Vec.new()
+    tokens.push("Vec")
+    tokens.push("Box")
+    tokens.push("String")
+    tokens.push("std.")
+    tokens.push("libc")
+    tokens.push("unsafe")
+    tokens.push("extern")
+    tokens.push("syscall")
+    tokens.push("asm")
+    tokens.push("include_str")
+    tokens.push("include_bytes")
+    tokens.push("malloc")
+    tokens.push("ffi")
+    tokens
+}
+
+priv fn check_forbidden(label: str, code: str, tokens: Vec<str>, mut errors: Vec<str>) {
+    let i: u64 = 0u64
+    while i < tokens.len() {
+        let token: str = tokens[i].clone()
+        let found: bool = if token == "std." {
+            contains_std_dot(code)
+        } else {
+            contains_word_token(code, token)
+        }
+        if found {
+            errors.push("$label: forbidden token '$token'")
+        }
+        i = i + 1u64
+    }
+}
+
+priv fn contains_empty_slice_literal(code: str) -> bool {
+    let i: u64 = 0u64
+    while i < code.len() {
+        if code.byte(i) == 91u8 {
+            let k: u64 = i + 1u64
+            while k < code.len() && is_ws_byte(code.byte(k)) {
+                k = k + 1u64
+            }
+            if k < code.len() && code.byte(k) == 93u8 {
+                return true
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn line_is_test_decl(line: str) -> bool {
+    if !line.starts_with("test") || line.len() <= 4u64 {
+        return false
+    }
+    let b: u8 = line.byte(4u64)
+    if b != 32u8 && b != 9u8 {
+        return false
+    }
+    let j: u64 = 5u64
+    while j < line.len() && (line.byte(j) == 32u8 || line.byte(j) == 9u8) {
+        j = j + 1u64
+    }
+    j < line.len() && line.byte(j) == 34u8
+}
+
+priv fn count_test_decls(text: str) -> u64 {
+    let lines: Vec<str> = text.split("\n")
+    let count: u64 = 0u64
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let line: str = lines[i].clone()
+        if line_is_test_decl(line) {
+            count = count + 1u64
+        }
+        i = i + 1u64
+    }
+    count
+}
+
+priv fn line_starts_top_fn(line: str) -> bool {
+    if !line.starts_with("fn") || line.len() <= 2u64 {
+        return false
+    }
+    is_ws_byte(line.byte(2u64))
+}
+
+priv fn check_no_bare_top_fn(label: str, text: str, mut errors: Vec<str>) {
+    let lines: Vec<str> = text.split("\n")
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let line: str = lines[i].clone()
+        if line_starts_top_fn(line) {
+            let line_no: u64 = i + 1u64
+            let msg: str = label.clone()
+            msg.push(":")
+            std.text.push_u64(mut msg, line_no)
+            msg.push(": top-level fn needs pub or priv")
+            errors.push(msg)
+        }
+        i = i + 1u64
+    }
+}
+
+priv fn line_pub_fn_name(line: str) -> Option<str> {
+    if !line.starts_with("pub") {
+        return Option.None
+    }
+    let i: u64 = 3u64
+    if i >= line.len() || !is_ws_byte(line.byte(i)) {
+        return Option.None
+    }
+    while i < line.len() && is_ws_byte(line.byte(i)) {
+        i = i + 1u64
+    }
+    if i + 2u64 > line.len() || !std.text.matches_at(line, i, "fn") {
+        return Option.None
+    }
+    i = i + 2u64
+    if i >= line.len() || !is_ws_byte(line.byte(i)) {
+        return Option.None
+    }
+    while i < line.len() && is_ws_byte(line.byte(i)) {
+        i = i + 1u64
+    }
+    let start: u64 = i
+    while i < line.len() && is_name_byte(line.byte(i)) {
+        i = i + 1u64
+    }
+    if i == start {
+        return Option.None
+    }
+    let name: str = line[start..i].clone()
+    while i < line.len() && is_ws_byte(line.byte(i)) {
+        i = i + 1u64
+    }
+    if i >= line.len() || line.byte(i) != 40u8 {
+        return Option.None
+    }
+    Option.Some(name)
+}
+
+priv fn vec_contains_str(items: Vec<str>, needle: str) -> bool {
+    let i: u64 = 0u64
+    while i < items.len() {
+        if items[i] == needle {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn suffix_after_dot(value: str) -> str {
+    let i: u64 = 0u64
+    while i < value.len() {
+        if value.byte(i) == 46u8 {
+            return value[i + 1u64..value.len()].clone()
+        }
+        i = i + 1u64
+    }
+    value.clone()
+}
+
+priv fn contains_dot_call(text: str, method: str) -> bool {
+    let i: u64 = 0u64
+    while i < text.len() {
+        if text.byte(i) == 46u8 && i + 1u64 + method.len() <= text.len()
+            && std.text.matches_at(text, i + 1u64, method)
+        {
+            let j: u64 = i + 1u64 + method.len()
+            let k: u64 = j
+            while k < text.len() && is_ws_byte(text.byte(k)) {
+                k = k + 1u64
+            }
+            if k < text.len() && text.byte(k) == 40u8 {
+                return true
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn contains_caps_empty(text: str) -> bool {
+    let i: u64 = 0u64
+    while i + 4u64 <= text.len() {
+        if std.text.matches_at(text, i, "caps")
+            && (i == 0u64 || !is_word_byte(text.byte(i - 1u64)))
+        {
+            let j: u64 = i + 4u64
+            let k: u64 = j
+            while k < text.len() && is_ws_byte(text.byte(k)) {
+                k = k + 1u64
+            }
+            if k < text.len() && text.byte(k) == 58u8 {
+                let p: u64 = k + 1u64
+                let q: u64 = p
+                while q < text.len() && is_ws_byte(text.byte(q)) {
+                    q = q + 1u64
+                }
+                if q < text.len() && text.byte(q) == 91u8 {
+                    let r: u64 = q + 1u64
+                    let s: u64 = r
+                    while s < text.len() && is_ws_byte(text.byte(s)) {
+                        s = s + 1u64
+                    }
+                    if s < text.len() && text.byte(s) == 93u8 {
+                        return true
+                    }
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn contains_demo_main(text: str) -> bool {
+    let needle: str = "pub fn main"
+    let i: u64 = 0u64
+    while i + needle.len() <= text.len() {
+        if std.text.matches_at(text, i, needle) {
+            let j0: u64 = i + needle.len()
+            if j0 < text.len() && text.byte(j0) == 40u8 {
+                let j1: u64 = j0 + 1u64
+                if j1 < text.len() && text.byte(j1) == 41u8 {
+                    let j2: u64 = j1 + 1u64
+                    let j3: u64 = j2
+                    while j3 < text.len() && is_ws_byte(text.byte(j3)) {
+                        j3 = j3 + 1u64
+                    }
+                    if j3 + 2u64 <= text.len() && std.text.matches_at(text, j3, "->") {
+                        let j4: u64 = j3 + 2u64
+                        let j5: u64 = j4
+                        while j5 < text.len() && is_ws_byte(text.byte(j5)) {
+                            j5 = j5 + 1u64
+                        }
+                        if j5 + 2u64 <= text.len() && std.text.matches_at(text, j5, "u8") {
+                            let end: u64 = j5 + 2u64
+                            if end == text.len() || !is_word_byte(text.byte(end)) {
+                                return true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn line_has_namespace(text: str, expected: str) -> bool {
+    let lines: Vec<str> = text.split("\n")
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let line: str = lines[i].clone()
+        if line.starts_with(expected) {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn check_lint_allow(lint_text: str, mut errors: Vec<str>) {
+    if !lint_text.contains("\"large_copy_struct\"") || !lint_text.contains("\"unwired_export\"") {
+        errors.push("blood-lint.json: expected scoped large_copy_struct/unwired_export allowances")
+    }
+    let found_allow: bool = false
+    let allowed_block: bool = false
+    let i: u64 = 0u64
+    let done: bool = false
+    while i + 7u64 <= lint_text.len() && !done {
+        if std.text.matches_at(lint_text, i, "\"allow\"") {
+            found_allow = true
+            let j0: u64 = i + 7u64
+            let j: u64 = j0
+            while j < lint_text.len() && is_ws_byte(lint_text.byte(j)) {
+                j = j + 1u64
+            }
+            if j < lint_text.len() && lint_text.byte(j) == 58u8 {
+                j = j + 1u64
+                while j < lint_text.len() && is_ws_byte(lint_text.byte(j)) {
+                    j = j + 1u64
+                }
+                if j < lint_text.len() && lint_text.byte(j) == 91u8 {
+                    j = j + 1u64
+                    allowed_block = true
+                    let closed: bool = false
+                    while j < lint_text.len() && !closed {
+                        let b: u8 = lint_text.byte(j)
+                        if b == 93u8 {
+                            closed = true
+                            j = j + 1u64
+                        } else if b == 34u8 {
+                            j = j + 1u64
+                            let start: u64 = j
+                            while j < lint_text.len() && lint_text.byte(j) != 34u8 {
+                                j = j + 1u64
+                            }
+                            let token: str = lint_text[start..j].clone()
+                            if token != "large_copy_struct" && token != "unwired_export" {
+                                errors.push("blood-lint.json: widened allowances ['$token']")
+                            }
+                            if j < lint_text.len() && lint_text.byte(j) == 34u8 {
+                                j = j + 1u64
+                            }
+                        } else {
+                            j = j + 1u64
+                        }
+                    }
+                }
+            }
+            done = true
+        } else {
+            i = i + 1u64
+        }
+    }
+    if !found_allow || !allowed_block {
+        errors.push("blood-lint.json: missing allow list")
+    }
+}
+
+priv fn print_errors(errors: Vec<str>) -> bool needs { std.sys.Stdio } {
+    let i: u64 = 0u64
+    let ok: bool = true
+    while i < errors.len() && ok {
+        if !out_line("FAIL ${errors[i]}") {
+            ok = false
+        } else {
+            i = i + 1u64
+        }
+    }
+    ok
+}
+
+priv fn vfs_required_ops() -> Vec<str> {
+    let ops: Vec<str> = Vec.new()
+    ops.push("Vfs.new")
+    ops.push("Vfs.resolve_path")
+    ops.push("Vfs.open_path")
+    ops.push("Vfs.create_dir")
+    ops.push("Vfs.create_file")
+    ops.push("Vfs.create_symlink")
+    ops.push("Vfs.create_magic_link")
+    ops.push("Vfs.mount_dir")
+    ops.push("Vfs.grant")
+    ops.push("Vfs.close_handle")
+    ops.push("Vfs.handle_info")
+    ops.push("Vfs.audit")
+    ops.push("Path.from_bytes")
+    ops.push("ResolvePolicy.normal")
+    ops.push("ResolvePolicy.beneath")
+    ops.push("ResolvePolicy.in_root")
+    ops
+}
+
+priv fn vfs_markers() -> Vec<str> {
+    let markers: Vec<str> = Vec.new()
+    markers.push("ResolveMode.Beneath")
+    markers.push("ResolveMode.InRoot")
+    markers.push("ResolveMode.Normal")
+    markers.push("RootEscape")
+    markers.push("MountBoundary")
+    markers.push("SymlinkLoop")
+    markers.push("SymlinksDenied")
+    markers.push("MagicLinkDenied")
+    markers.push("RevokedHandle")
+    markers.push("StaleHandle")
+    markers.push("WrongHolder")
+    markers.push("RightMissing")
+    markers.push("RightsEscalation")
+    markers.push("NotDirectory")
+    markers.push("NotFound")
+    markers.push("EmptyPath")
+    markers.push("NameTooLong")
+    markers.push("PathTooLong")
+    markers.push("InvalidName")
+    markers.push("InvalidSymlink")
+    markers.push("InvalidPolicy")
+    markers.push("AlreadyExists")
+    markers.push("HandleLimit")
+    markers.push("NodeLimit")
+    markers.push("MountLimit")
+    markers.push("mount_crossings")
+    markers.push("symlinks_followed")
+    markers.push("no_xdev")
+    markers.push("no_symlinks")
+    markers.push("no_magic_links")
+    markers.push("follow_final_symlink")
+    markers.push("require_directory")
+    markers.push("symlink_budget")
+    markers.push("audit")
+    markers
+}
+
+priv fn vfs_citations() -> Vec<str> {
+    let citations: Vec<str> = Vec.new()
+    citations.push("path_resolution(7)")
+    citations.push("openat2(2)")
+    citations.push("symlink(7)")
+    citations.push("open_by_handle_at(2)")
+    citations.push("pathname lookup")
+    citations.push("open_how")
+    citations
+}
+
+priv fn vfs_doc_files() -> Vec<str> {
+    let docs: Vec<str> = Vec.new()
+    docs.push("README.md")
+    docs.push("AGENTS.md")
+    docs.push("HANDOFF.md")
+    docs.push("evidence/README.md")
+    docs.push("test.sh")
+    docs.push("scripts/package.blood")
+    docs.push("scripts/static_check.blood")
+    docs
+}
+
+priv fn run(lane: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let errors: Vec<str> = Vec.new()
+    let root: str = resolve_path(lane)
+    let core_opt: Option<str> = read_text_opt(std.path.join(root, "vfs.blood"))
+    let demo_opt: Option<str> = read_text_opt(std.path.join(root, "demo.blood"))
+    let tests_opt: Option<str> = read_text_opt(std.path.join(root, "vfs_tests.blood"))
+    let package_opt: Option<str> = read_text_opt(std.path.join(root, "package.blood"))
+    let lint_opt: Option<str> = read_text_opt(std.path.join(root, "blood-lint.json"))
+    let readme_opt: Option<str> = read_text_opt(std.path.join(root, "README.md"))
+    let missing: bool = false
+    if core_opt is .None {
+        errors.push("missing vfs.blood")
+        missing = true
+    }
+    if demo_opt is .None {
+        errors.push("missing demo.blood")
+        missing = true
+    }
+    if tests_opt is .None {
+        errors.push("missing vfs_tests.blood")
+        missing = true
+    }
+    if package_opt is .None {
+        errors.push("missing package.blood")
+        missing = true
+    }
+    if lint_opt is .None {
+        errors.push("missing blood-lint.json")
+        missing = true
+    }
+    if readme_opt is .None {
+        errors.push("missing README.md")
+        missing = true
+    }
+    let docs: Vec<str> = vfs_doc_files()
+    let doc_i: u64 = 0u64
+    while doc_i < docs.len() {
+        let rel: str = docs[doc_i].clone()
+        if !path_exists(std.path.join(root, rel)) {
+            errors.push("missing $rel")
+            missing = true
+        }
+        doc_i = doc_i + 1u64
+    }
+    if missing {
+        let _ = print_errors(errors)
+        return 1u8
+    }
+
+    let core_text: str = match core_opt { .Some(v) => v, .None => "" }
+    let demo_text: str = match demo_opt { .Some(v) => v, .None => "" }
+    let tests_text: str = match tests_opt { .Some(v) => v, .None => "" }
+    let package_text: str = match package_opt { .Some(v) => v, .None => "" }
+    let lint_text: str = match lint_opt { .Some(v) => v, .None => "" }
+    let readme_text: str = match readme_opt { .Some(v) => v, .None => "" }
+
+    check_delimiters("vfs.blood", core_text, mut errors)
+    check_delimiters("demo.blood", demo_text, mut errors)
+    check_delimiters("vfs_tests.blood", tests_text, mut errors)
+    check_delimiters("package.blood", package_text, mut errors)
+
+    let tokens: Vec<str> = vfs_forbidden_tokens()
+    let core_code: str = strip_code(core_text, true)
+    let demo_code: str = strip_code(demo_text, true)
+    check_forbidden("vfs.blood", core_code, tokens, mut errors)
+    check_forbidden("demo.blood", demo_code, tokens, mut errors)
+
+    let core_tests: u64 = count_test_decls(core_text)
+    let demo_tests: u64 = count_test_decls(demo_text)
+    let tests_count: u64 = count_test_decls(tests_text)
+    if core_tests > 0u64 {
+        errors.push("vfs.blood: test syntax is host-test only")
+    }
+    if demo_tests > 0u64 {
+        errors.push("demo.blood: test syntax is host-test only")
+    }
+    if contains_empty_slice_literal(core_code) {
+        errors.push("vfs.blood: empty slice literal is not standalone-safe")
+    }
+    if contains_empty_slice_literal(demo_code) {
+        errors.push("demo.blood: empty slice literal is not standalone-safe")
+    }
+    check_no_bare_top_fn("vfs.blood", core_text, mut errors)
+    check_no_bare_top_fn("vfs_tests.blood", tests_text, mut errors)
+    check_no_bare_top_fn("demo.blood", demo_text, mut errors)
+    if contains_word_token(core_code, "Map")
+        || contains_word_token(core_code, "Set")
+        || contains_word_token(core_code, "malloc")
+    {
+        errors.push("vfs.blood: forbidden heap/collection token")
+    }
+
+    if !contains_caps_empty(package_text) {
+        errors.push("package.blood: package must remain caps: []")
+    }
+    if !package_text.contains("entry: \"vfs.demo.main\"") {
+        errors.push("package.blood: missing vfs.demo.main entry")
+    }
+    if !package_text.contains("caps: []") {
+        errors.push("package.blood: missing capability declaration")
+    }
+    if !contains_demo_main(demo_text) {
+        errors.push("demo.blood: missing standalone pub fn main() -> u8")
+    }
+    if !line_has_namespace(core_text, "namespace vfs;") {
+        errors.push("vfs.blood: missing namespace vfs;")
+    }
+    if !line_has_namespace(tests_text, "namespace vfs.tests;") {
+        errors.push("vfs_tests.blood: missing namespace vfs.tests;")
+    }
+    if !line_has_namespace(demo_text, "namespace vfs.demo;") {
+        errors.push("demo.blood: missing namespace vfs.demo;")
+    }
+    let tests_code: str = strip_code(tests_text, true)
+    if contains_std_dot(tests_code)
+        || contains_word_token(tests_code, "Vec")
+        || contains_word_token(tests_code, "String")
+    {
+        errors.push("vfs_tests.blood: tests must stay bounded/no-heap")
+    }
+
+    check_lint_allow(lint_text, mut errors)
+
+    let seen: Vec<str> = Vec.new()
+    let core_lines: Vec<str> = core_text.split("\n")
+    let pub_i: u64 = 0u64
+    while pub_i < core_lines.len() {
+        let line: str = core_lines[pub_i].clone()
+        match line_pub_fn_name(line) {
+            .Some(name) => {
+                if vec_contains_str(seen, name) {
+                    let line_no: u64 = pub_i + 1u64
+                    errors.push("vfs.blood:$line_no: duplicate public function $name")
+                } else {
+                    seen.push(name)
+                }
+            },
+            .None => {},
+        }
+        pub_i = pub_i + 1u64
+    }
+    let required: Vec<str> = vfs_required_ops()
+    let req_i: u64 = 0u64
+    while req_i < required.len() {
+        let required_op: str = required[req_i].clone()
+        if !vec_contains_str(seen, required_op) {
+            errors.push("vfs.blood: missing required public operation $required_op")
+        }
+        let method: str = suffix_after_dot(required_op)
+        if !contains_dot_call(tests_text, method) && !contains_dot_call(demo_text, method) {
+            errors.push("vfs.blood: required operation $required_op not referenced by tests/demo")
+        }
+        req_i = req_i + 1u64
+    }
+
+    if tests_count < 10u64 {
+        errors.push("vfs_tests.blood: expected at least 10 test blocks")
+    }
+    let markers: Vec<str> = vfs_markers()
+    let marker_i: u64 = 0u64
+    while marker_i < markers.len() {
+        let marker: str = markers[marker_i].clone()
+        if !tests_text.contains(marker) {
+            errors.push("vfs_tests.blood: missing behavioral coverage marker $marker")
+        }
+        marker_i = marker_i + 1u64
+    }
+    let citations: Vec<str> = vfs_citations()
+    let cite_i: u64 = 0u64
+    while cite_i < citations.len() {
+        let citation: str = citations[cite_i].clone()
+        if !readme_text.contains(citation) {
+            errors.push("README.md: missing primary-source citation $citation")
+        }
+        cite_i = cite_i + 1u64
+    }
+    if !std.text.lower(readme_text).contains("not") {
+        errors.push("README.md: missing explicit non-claims")
+    }
+
+    if errors.len() > 0u64 {
+        let _ = print_errors(errors)
+        let _ = out_line("RESULT: FAIL (static source/interface audit)")
+        return 1u8
+    }
+    let seen_count: u64 = seen.len()
+    let required_count: u64 = required.len()
+    if !out_line("PASS files: package.blood vfs.blood vfs_tests.blood demo.blood") { return 1u8 }
+    if !out_line("PASS delimiters balanced in 4 Blood source files") { return 1u8 }
+    if !out_line("PASS no heap/std/FFI/syscall tokens in vfs.blood and demo.blood") { return 1u8 }
+    if !out_line("PASS no test syntax or empty slice literals in guest core/demo") { return 1u8 }
+    if !out_line("PASS package caps: [] and standalone vfs.demo.main present") { return 1u8 }
+    if !out_line("PASS unique public functions: $seen_count") { return 1u8 }
+    if !out_line("PASS required core operations and test/demo wiring: $required_count") { return 1u8 }
+    if !out_line("PASS host test declarations: $tests_count with behavioral markers") { return 1u8 }
+    if !out_line("PASS primary-source citations and lane docs present") { return 1u8 }
+    if !out_line("SCOPE static source hygiene only; compiler check/lint/tests/build run separately by test.sh") { return 1u8 }
+    0u8
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args: Vec<str> = std.os.args()
+    let raw: str = if args.len() > 0u64 { args[0].clone() } else { ".".clone() }
+    let lane: str = resolve_path(raw)
+    run(lane)
+}

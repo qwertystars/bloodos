@@ -192,20 +192,22 @@ permissive resolver:
 | [`vfs_tests.blood`](vfs_tests.blood) | Host-process behavioral-difference, authority, staleness, limit, and error tests |
 | [`demo.blood`](demo.blood) | Standalone no-`std` smoke path (`vfs.demo.main`) |
 | [`package.blood`](package.blood) | Pure package `vfs`, `caps: []` |
-| [`scripts/static_check.py`](scripts/static_check.py) | Lightweight source-hygiene audit (not a compiler) |
-| [`test.sh`](test.sh) | Static checks then compiler check/lint, VM tests, standalone direct-x64 build/run |
+| [`scripts/package.blood`](scripts/package.blood), [`scripts/static_check.blood`](scripts/static_check.blood) | Blood-native source-hygiene audit package (not a Blood compiler/type checker) |
+| [`test.sh`](test.sh) | Blood-native static checks then compiler check/lint, VM tests, standalone direct-x64 build/run |
 | [`AGENTS.md`](AGENTS.md) | Lane ownership, invariants, and check rules |
 | [`HANDOFF.md`](HANDOFF.md) | Independent-review handoff, source matrix, verification results, review falsifiers |
 | [`evidence/README.md`](evidence/README.md) | Evidence ownership, sanitization, and rerun policy |
 | [`evidence/static-check.txt`](evidence/static-check.txt) | Command-generated lightweight static audit output |
 | [`evidence/test-run.txt`](evidence/test-run.txt) | Sanitized command output of the authorized gated `test.sh` run |
 
-Lightweight check without a compiler:
-
-```sh
-cd components/vfs
-python3 -B scripts/static_check.py
-```
+Static source hygiene is a Blood-native source/tool package under `scripts/`
+(`package.blood`, `static_check.blood`). `test.sh` stages and builds
+`vfs_static_check.main` with the pinned compiler and runs it before the lane
+checks; `BLOODOS_VFS_STATIC_ONLY=1 ./components/vfs/test.sh` runs only that
+static checker build/run phase. The retired Python checker is preserved under
+`.bloodos/work/python-retired/component-static/`, and the recorded
+[`evidence/static-check.txt`](evidence/static-check.txt) remains historical
+evidence from that retired checker.
 
 The single-slot command (mandatory gate; do not run in parallel with other
 heavy work, and only in an explicitly authorized slot) is:

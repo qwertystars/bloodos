@@ -1,5 +1,17 @@
 # Handoff: components/vfs traversal and handle core (single-slot run passed)
 
+## Dated correction (2026-12-27): Python static checker retired
+
+The former `components/vfs/scripts/static_check.py` has been removed from the
+public lane and preserved under
+`.bloodos/work/python-retired/component-static/components/vfs/scripts/static_check.py`.
+Active static source hygiene is now the Blood-native package under `scripts/`
+(`package.blood`, `static_check.blood`), staged and built/run by `test.sh` with
+the pinned compiler. The recorded `evidence/static-check.txt` command output is
+historical frozen evidence from the retired Python checker and is unchanged;
+the final heavy-gate test run referenced below predates this tooling-only
+change and was not rerun here.
+
 ## Current state (this task)
 
 - Implemented `components/vfs/vfs.blood`: pure Blood, no-heap bounded directory
@@ -11,15 +23,16 @@
   `VfsError`, and structural audit.
 - Implemented `components/vfs/vfs_tests.blood` (10 host-process test blocks),
   `components/vfs/demo.blood` (standalone no-`std` demo), `package.blood`,
-  `blood-lint.json`, `test.sh`, `scripts/static_check.py`, `README.md`,
-  `AGENTS.md`, `evidence/README.md`, and this handoff.
+  `blood-lint.json`, `test.sh`, Blood-native static checker package under
+  `scripts/`, `README.md`, `AGENTS.md`, `evidence/README.md`, and this handoff.
 - Investigated Linux path-resolution/handle-authority primary sources
   (man-pages 6.20 `path_resolution(7)`, `openat2(2)`/`open_how(2type)`,
   `symlink(7)`, `open_by_handle_at(2)`, kernel pathname-lookup docs, plus
   Capsicum/EROS/object-capability summaries and `architecture/INTERFACES.md`
   §0); citations and adopted/non-adopted splits are in `README.md`.
-- Ran `python3 -B components/vfs/scripts/static_check.py`; command output is in
-  `components/vfs/evidence/static-check.txt`.
+- Ran the then-active lightweight static checker; command output is preserved
+  in `components/vfs/evidence/static-check.txt` (see the dated correction above
+  for its retirement and Blood-native replacement).
 - In the explicitly authorized sole heavy slot: ran
   `python3 -B coordination/scripts/heavy_job.py preflight` (OK), then ran
   `python3 -B coordination/scripts/heavy_job.py run -- ./components/vfs/test.sh`.
@@ -85,14 +98,16 @@ From checkout root, only in an explicitly authorized single slot (mandatory
 gate; do not run in parallel with other heavy work):
 
 ```sh
-python3 -B components/vfs/scripts/static_check.py
 python3 -B coordination/scripts/heavy_job.py preflight
 python3 -B coordination/scripts/heavy_job.py run -- ./components/vfs/test.sh
+# BLOODOS_VFS_STATIC_ONLY=1 inside the same gated command runs only the
+# Blood-native static checker build/run phase.
 ```
 
 `test.sh` performs, cheapest first and stops on first failure:
 
-1. static source audit;
+1. Blood-native static source audit (script package built/run with the pinned
+   compiler);
 2. private `.bloodos` staging of lane sources with scratch-only `.git` marker;
 3. `blood --db <private> check .`;
 4. `blood --db <private> lint .`;

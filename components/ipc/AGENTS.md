@@ -48,12 +48,13 @@ Read this and [`README.md`](README.md) before editing this lane.
 
 ## Checks and scratch
 
-- Lightweight static check (no compiler):
-  ```sh
-  cd components/ipc
-  python3 -B scripts/static_check.py
-  ```
-  Keep `evidence/static-check.txt` generated from that command, not hand-edited.
+- Static source-hygiene check is the Blood-native scripts package
+  (`scripts/package.blood`, `scripts/static_check.blood`). `test.sh` stages and
+  builds `ipc_static_check.main` with the pinned compiler and runs it before the
+  lane checks; `BLOODOS_IPC_STATIC_ONLY=1 ./components/ipc/test.sh` runs only
+  that phase. The former Python checker is preserved under
+  `.bloodos/work/python-retired/component-static/`; keep the historical
+  `evidence/static-check.txt` unchanged and do not hand-edit evidence.
 - Full compiler checks run only through the serial heavy gate from checkout root:
   `python3 -B coordination/scripts/heavy_job.py run -- ./components/ipc/test.sh`. Use the
   pinned read-only toolchain and private `.bloodos/{tmp,cache}` scratch via `test.sh`; it

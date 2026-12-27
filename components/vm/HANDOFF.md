@@ -1,5 +1,17 @@
 # Handoff: components/vm mapping plan
 
+## Dated correction (2026-12-27): Python static audit retired
+
+The former `components/vm/scripts/static_contract_check.py` has been removed
+from the public lane and preserved under
+`.bloodos/work/python-retired/component-static/components/vm/scripts/static_contract_check.py`.
+Active static source/interface auditing is now the Blood-native package under
+`scripts/` (`package.blood`, `static_contract_check.blood`), staged and
+built/run by `test.sh` with the pinned compiler. The recorded
+`evidence/static-contract-check.txt` and `evidence/test-run.txt` command outputs
+are historical frozen evidence and are unchanged; the prior heavy run below
+predates this tooling-only change and was not rerun here.
+
 ## Current state
 
 - Scope is the pure Blood **mapping-plan model** only; independent verification is
@@ -9,8 +21,9 @@
   interfaces and real `components/memory` `Allocator` contract.
 - Implemented `components/vm/vm_tests.blood` (6 host-process Blood VM test blocks),
   `components/vm/demo.blood` (Clang-free standalone demo), `components/vm/package.blood`,
-  `components/vm/blood-lint.json`, `components/vm/test.sh`, and the static audit script
-  `components/vm/scripts/static_contract_check.py`.
+  `components/vm/blood-lint.json`, `components/vm/test.sh`, and the Blood-native
+  static audit package under `scripts/` (`package.blood`,
+  `static_contract_check.blood`).
 - Added lane docs: `README.md`, `AGENTS.md`, `HANDOFF.md`, `evidence/README.md`.
 - **Single-slot heavy run completed** through the default mandatory gate after preflight:
   `python3 -B coordination/scripts/heavy_job.py run -- ./components/vm/test.sh`.
@@ -52,13 +65,13 @@ SHA-256 pins are in `evidence/static-contract-check.txt`.
 ## Re-run command (serial, through the gate)
 
 ```sh
-python3 -B components/vm/scripts/static_contract_check.py
 python3 -B coordination/scripts/heavy_job.py preflight
 python3 -B coordination/scripts/heavy_job.py run -- ./components/vm/test.sh
 ```
 
-`test.sh` stops on first failure and cleans its private `.bloodos/tmp` and
-`.bloodos/cache` scratch. If the gate stops on pressure, report it and do not bypass.
+`test.sh` builds and runs the Blood-native static audit first, stops on first
+failure, and cleans its private `.bloodos/tmp` and `.bloodos/cache` scratch. If
+the gate stops on pressure, report it and do not bypass.
 
 ## Owner gaps / follow-ups
 

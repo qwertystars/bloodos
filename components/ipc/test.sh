@@ -1,6 +1,7 @@
 #!/bin/bash
-# Verification for components/ipc. Lightweight static checks run first; compiler check/
-# lint, VM tests, and the standalone direct-x64 build/run follow through the heavy gate.
+# Verification for components/ipc. Blood-native static source checks build/run with the
+# pinned compiler first; lane compiler check/lint, VM tests, and the standalone direct-x64
+# build/run follow through the heavy gate.
 set -eu
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
@@ -85,9 +86,11 @@ fi
 BLOOD="${BLOOD:-$TOOL/v0.0.23/blood}"
 WORK="$(bloodos_resolve_override BLOODOS_IPC_WORK "${BLOODOS_IPC_WORK:-$TMP_BASE/bloodos-ipc-lane-$$}" "$BLOODOS_CHECKOUT_ROOT")"
 CACHE="$(bloodos_resolve_override BLOODOS_IPC_CACHE "${BLOODOS_IPC_CACHE:-$CACHE_BASE/bloodos-ipc-lane-$$}" "$BLOODOS_CHECKOUT_ROOT")"
+STATIC_STAGE="$WORK/static-workspace"
+STATIC_DB="$WORK/static-db"
 rm -rf "$WORK" "$CACHE"
-mkdir -p "$WORK/tmp" "$WORK/db" "$WORK/.git" "$WORK/workspace" "$CACHE/pkgcache"
-chmod 700 "$WORK" "$WORK/tmp" "$WORK/db" "$WORK/.git" "$WORK/workspace" "$CACHE" "$CACHE/pkgcache"
+mkdir -p "$WORK/tmp" "$WORK/db" "$WORK/.git" "$WORK/workspace" "$STATIC_STAGE/.git" "$STATIC_DB" "$CACHE/pkgcache"
+chmod 700 "$WORK" "$WORK/tmp" "$WORK/db" "$WORK/.git" "$WORK/workspace" "$STATIC_STAGE" "$STATIC_STAGE/.git" "$STATIC_DB" "$CACHE" "$CACHE/pkgcache"
 [ "$(CDPATH= cd -- "$WORK" && pwd -P)" = "$WORK" ] || { echo "ipc/test: scratch symlink escape" >&2; exit 2; }
 export TMPDIR="$WORK/tmp" TMP="$WORK/tmp" TEMP="$WORK/tmp"
 export BLOOD_CACHE_DIR="$CACHE" BLOOD_PKG_CACHE="$CACHE/pkgcache"
@@ -96,21 +99,26 @@ trap cleanup EXIT
 
 cd "$ROOT"
 
-echo "== Lightweight static source checks (no compiler) =="
-python3 -B scripts/static_check.py
-echo "PASS static checks"
-
-if [ "${BLOODOS_IPC_STATIC_ONLY:-0}" = "1" ]; then
-    echo "ipc/test: static-only requested; compiler checks skipped"
-    exit 0
-fi
-
 if [ ! -x "$BLOOD" ]; then
     echo "ipc/test: missing Blood compiler at $BLOOD" >&2
     exit 2
 fi
 if [ -d "$TOOL/temp-deps/root/usr/lib/llvm-21/bin" ]; then
     export PATH="$TOOL/temp-deps/root/usr/lib/llvm-21/bin:$PATH"
+fi
+
+echo "== Blood-native static source checks =="
+cp "$ROOT/scripts/package.blood" "$ROOT/scripts/static_check.blood" "$STATIC_STAGE/"
+(
+    cd "$STATIC_STAGE"
+    "$BLOOD" --db "$STATIC_DB" build --dev ipc_static_check.main -o "$WORK/ipc-static-check"
+)
+"$WORK/ipc-static-check" "$ROOT"
+echo "PASS static checks"
+
+if [ "${BLOODOS_IPC_STATIC_ONLY:-0}" = "1" ]; then
+    echo "ipc/test: static-only requested; compiler checks skipped"
+    exit 0
 fi
 
 # The pinned compiler refuses a cache inside its detected checkout. Stage lane sources in

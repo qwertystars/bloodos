@@ -1,0 +1,659 @@
+/// Blood-native replacement for the retired
+/// components/vm/scripts/static_contract_check.py.
+///
+/// Static source/interface audit only (no Blood compiler, VM test, standalone
+/// build, or QEMU run is invoked by this checker). It checks that:
+/// - the lane package declares no capabilities or FFI;
+/// - core/demo code stays in the no-heap/no-std subset;
+/// - the real upstream elf/placement/memory interfaces referenced by vm.blood exist;
+/// - the lane contains no copied upstream source files or reimplemented core symbols;
+/// - adversarial test coverage symbols are present in vm_tests.blood;
+/// - prints deterministic SHA-256 pins for the lane files and consumed upstream inputs.
+namespace vm_static_check;
+
+priv fn out_line(text: str) -> bool needs { std.sys.Stdio } {
+    let ok: bool = try {
+        std.sys.Stdio.write_out("$text\n")?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    ok
+}
+
+priv fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text: str = try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => return Option.None,
+        std.Malformed { .. } => return Option.None,
+    }
+    Option.Some(text)
+}
+
+priv fn resolve_path(path: str) -> str needs { std.sys.Fs } {
+    let resolved: str = try {
+        std.sys.Fs.resolve(path)?
+    } catch {
+        std.sys.IoError { .. } => return path.clone(),
+    }
+    resolved
+}
+
+priv fn path_exists(path: str) -> bool needs { std.sys.Fs } {
+    let found: bool = try {
+        std.sys.Fs.exists(path)?
+    } catch {
+        std.sys.IoError { .. } => return false,
+    }
+    found
+}
+
+priv fn is_ws_byte(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn is_word_byte(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+        || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+priv fn strip_comments(text: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(text.len())
+    let n: u64 = text.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = text.byte(i)
+        if b == 47u8 && i + 1u64 < n && text.byte(i + 1u64) == 47u8 {
+            while i < n && text.byte(i) != 10u8 && text.byte(i) != 13u8 {
+                out.push_byte(32u8)
+                i = i + 1u64
+            }
+            continue
+        }
+        out.push_byte(b)
+        i = i + 1u64
+    }
+    out.into_str_lossy()
+}
+
+priv fn match_word_token(text: str, at: u64, token: str) -> bool {
+    if at + token.len() > text.len() {
+        return false
+    }
+    if !std.text.matches_at(text, at, token) {
+        return false
+    }
+    if at > 0u64 && is_word_byte(text.byte(at - 1u64)) {
+        return false
+    }
+    let end: u64 = at + token.len()
+    if end == text.len() {
+        return true
+    }
+    !is_word_byte(text.byte(end))
+}
+
+priv fn contains_word_token(text: str, token: str) -> bool {
+    let i: u64 = 0u64
+    while i + token.len() <= text.len() {
+        if match_word_token(text, i, token) {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn vm_forbidden_tokens() -> Vec<str> {
+    let tokens: Vec<str> = Vec.new()
+    tokens.push("std")
+    tokens.push("Vec")
+    tokens.push("Box")
+    tokens.push("Map")
+    tokens.push("Set")
+    tokens.push("malloc")
+    tokens.push("ffi")
+    tokens.push("asm")
+    tokens.push("syscall")
+    tokens.push("extern")
+    tokens.push("unsafe")
+    tokens.push("libc")
+    tokens
+}
+
+priv fn check_forbidden_core(label: str, code: str, mut errors: Vec<str>) {
+    let tokens: Vec<str> = vm_forbidden_tokens()
+    let i: u64 = 0u64
+    while i < tokens.len() {
+        let token: str = tokens[i].clone()
+        if contains_word_token(code, token) {
+            errors.push("$label contains forbidden no-heap/no-std token: $token")
+        }
+        i = i + 1u64
+    }
+    if code.contains("@c_") {
+        errors.push("$label contains forbidden no-heap/no-std token: @c_")
+    }
+}
+
+priv fn contains_empty_slice_literal(code: str) -> bool {
+    let i: u64 = 0u64
+    while i < code.len() {
+        if code.byte(i) == 91u8 {
+            let k: u64 = i + 1u64
+            while k < code.len() && is_ws_byte(code.byte(k)) {
+                k = k + 1u64
+            }
+            if k < code.len() && code.byte(k) == 93u8 {
+                return true
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn count_test_blocks(text: str) -> u64 {
+    let lines: Vec<str> = text.split("\n")
+    let count: u64 = 0u64
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let line: str = lines[i].clone()
+        if line.starts_with("test \"") {
+            count = count + 1u64
+        }
+        i = i + 1u64
+    }
+    count
+}
+
+priv fn contains_key_quoted(text: str, key: str, value: str) -> bool {
+    let i: u64 = 0u64
+    while i + key.len() <= text.len() {
+        if std.text.matches_at(text, i, key) {
+            let j0: u64 = i + key.len()
+            let j: u64 = j0
+            while j < text.len() && is_ws_byte(text.byte(j)) {
+                j = j + 1u64
+            }
+            if j < text.len() && text.byte(j) == 58u8 {
+                let k0: u64 = j + 1u64
+                let k: u64 = k0
+                while k < text.len() && is_ws_byte(text.byte(k)) {
+                    k = k + 1u64
+                }
+                if k < text.len() && text.byte(k) == 34u8 {
+                    let v0: u64 = k + 1u64
+                    if v0 + value.len() <= text.len()
+                        && std.text.matches_at(text, v0, value)
+                    {
+                        let end: u64 = v0 + value.len()
+                        if end < text.len() && text.byte(end) == 34u8 {
+                            return true
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn contains_caps_empty(text: str) -> bool {
+    let i: u64 = 0u64
+    while i + 4u64 <= text.len() {
+        if std.text.matches_at(text, i, "caps")
+            && (i == 0u64 || !is_word_byte(text.byte(i - 1u64)))
+        {
+            let j0: u64 = i + 4u64
+            let j: u64 = j0
+            while j < text.len() && is_ws_byte(text.byte(j)) {
+                j = j + 1u64
+            }
+            if j < text.len() && text.byte(j) == 58u8 {
+                let k0: u64 = j + 1u64
+                let k: u64 = k0
+                while k < text.len() && is_ws_byte(text.byte(k)) {
+                    k = k + 1u64
+                }
+                if k < text.len() && text.byte(k) == 91u8 {
+                    let m0: u64 = k + 1u64
+                    let m: u64 = m0
+                    while m < text.len() && is_ws_byte(text.byte(m)) {
+                        m = m + 1u64
+                    }
+                    if m < text.len() && text.byte(m) == 93u8 {
+                        return true
+                    }
+                }
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+priv fn sha256_file(path: str) -> Option<str> needs { std.sys.Fs } {
+    let raw: Vec<u8> = try {
+        std.sys.Fs.read(path)?
+    } catch {
+        std.sys.IoError { .. } => return Option.None,
+    }
+    let digest: [u8; 32] = std.crypto.sha256(raw.view_of())
+    let out: str = ""
+    let i: u64 = 0u64
+    while i < 32u64 {
+        std.text.push_hex_u64(mut out, digest[i].to_u64(), 2u64)
+        i = i + 1u64
+    }
+    Option.Some(out)
+}
+
+priv fn print_errors(errors: Vec<str>) -> bool needs { std.sys.Stdio } {
+    let i: u64 = 0u64
+    let ok: bool = true
+    while i < errors.len() && ok {
+        if !out_line("FAIL: ${errors[i]}") {
+            ok = false
+        } else {
+            i = i + 1u64
+        }
+    }
+    ok
+}
+
+priv fn check_present(
+    prefix: str,
+    text: str,
+    items: Vec<str>,
+    mut errors: Vec<str>,
+) {
+    let i: u64 = 0u64
+    while i < items.len() {
+        let item: str = items[i].clone()
+        if !text.contains(item) {
+            errors.push("$prefix: $item")
+        }
+        i = i + 1u64
+    }
+}
+
+priv fn check_absent(
+    prefix: str,
+    text: str,
+    items: Vec<str>,
+    mut errors: Vec<str>,
+) {
+    let i: u64 = 0u64
+    while i < items.len() {
+        let item: str = items[i].clone()
+        if text.contains(item) {
+            errors.push("$prefix: $item")
+        }
+        i = i + 1u64
+    }
+}
+
+priv fn check_upstream_file(
+    repo: str,
+    rel: str,
+    patterns: Vec<str>,
+    mut errors: Vec<str>,
+) needs { std.sys.Fs } {
+    let path: str = std.path.join(repo, rel)
+    let text_opt: Option<str> = read_text_opt(path)
+    match text_opt {
+        .None => {
+            errors.push("upstream interface missing: $rel (file missing)")
+        },
+        .Some(text) => {
+            let i: u64 = 0u64
+            while i < patterns.len() {
+                let pattern: str = patterns[i].clone()
+                if !text.contains(pattern) {
+                    errors.push("upstream interface missing: $rel: $pattern")
+                }
+                i = i + 1u64
+            }
+        },
+    }
+}
+
+priv fn elf_patterns() -> Vec<str> {
+    let items: Vec<str> = Vec.new()
+    items.push("pub struct LoadPlan")
+    items.push("pub const PAGE_SIZE")
+    items.push("pub const USER_ADDR_LIMIT")
+    items.push("pub const MAX_LOAD_SEGMENTS")
+    items.push("pub const PF_R")
+    items.push("pub const PF_W")
+    items.push("pub const PF_X")
+    items.push("pub fn LoadPlan.validate")
+    items.push("pub fn page_down")
+    items.push("pub fn page_up")
+    items.push("pub fn is_power_of_two")
+    items.push("pub fn ranges_overlap")
+    items.push("pub fn entry_in_exec_file_segment")
+    items.push("pub fn valid_osabi")
+    items.push("pub fn segment_flags_supported")
+    items.push("pub fn segment_flags_write_exec")
+    items.push("pub fn Interpreter.metadata_consistent")
+    items.push("pub fn LoadSegment.is_zero")
+    items
+}
+
+priv fn placement_patterns() -> Vec<str> {
+    let items: Vec<str> = Vec.new()
+    items.push("pub struct AddressWindow")
+    items.push("pub struct Reservation")
+    items.push("pub struct PlacementPolicy")
+    items.push("pub struct Placement")
+    items.push("pub const MAX_RESERVATIONS")
+    items.push("pub enum ExecutablePolicy")
+    items.push("pub fn Placement.place")
+    items
+}
+
+priv fn memory_patterns() -> Vec<str> {
+    let items: Vec<str> = Vec.new()
+    items.push("pub const PAGE_SIZE")
+    items.push("pub struct Allocator")
+    items.push("pub enum FrameState")
+    items.push("pub struct MmapEntry")
+    items.push("pub fn Allocator.empty")
+    items.push("pub fn Allocator.is_initialized")
+    items.push("pub fn Allocator.free_count")
+    items.push("pub fn Allocator.allocate_frame")
+    items.push("pub fn Allocator.free_frame")
+    items.push("pub fn Allocator.frame_state")
+    items.push("pub fn Allocator.init_from_entries")
+    items
+}
+
+priv fn core_references() -> Vec<str> {
+    let items: Vec<str> = Vec.new()
+    items.push("elf.LoadPlan")
+    items.push("elf.placement.Placement")
+    items.push("elf.placement.AddressWindow")
+    items.push("elf.placement.Reservation")
+    items.push("elf.placement.MAX_RESERVATIONS")
+    items.push("memory.Allocator")
+    items.push("memory.PAGE_SIZE")
+    items.push("alloc.is_initialized()")
+    items.push("alloc.free_count()")
+    items.push("alloc.allocate_frame(")
+    items.push("alloc.free_frame(")
+    items.push("elf.segment_flags_supported")
+    items.push("elf.segment_flags_write_exec")
+    items.push("elf.ranges_overlap")
+    items.push("elf.page_down")
+    items.push("elf.page_up")
+    items.push("elf.valid_osabi")
+    items.push("elf.Interpreter.metadata_consistent")
+    items.push("elf.LoadSegment.is_zero")
+    items.push("elf.entry_in_exec_file_segment")
+    items.push("elf.is_power_of_two")
+    items.push("elf.USER_ADDR_LIMIT")
+    items.push("elf.MAX_LOAD_SEGMENTS")
+    items
+}
+
+priv fn test_references() -> Vec<str> {
+    let items: Vec<str> = Vec.new()
+    items.push("elf.LoadPlan.validate")
+    items.push("elf.placement.Placement.place")
+    items.push("memory.Allocator")
+    items.push("vm.MappingPlan.prepare")
+    items.push(".allocate(")
+    items.push("elf.fixtures.DASH_METADATA")
+    items.push("memory.MmapEntry")
+    items.push(".init_from_entries(")
+    items.push(".frame_state(")
+    items
+}
+
+priv fn test_adversarial() -> Vec<str> {
+    let items: Vec<str> = Vec.new()
+    items.push("WriteExecDenied")
+    items.push("ExecutableNotFileBacked")
+    items.push("PermissionDenied")
+    items.push("GuardConflict")
+    items.push("GuardOutOfWindow")
+    items.push("GuardBufferTooSmall")
+    items.push("GuardLimitExceeded")
+    items.push("OutputTooSmall")
+    items.push("ReservationConflict")
+    items.push("PlacementMismatch")
+    items.push("InvalidWindow")
+    items.push("InvalidReservation")
+    items.push("PageBudgetExceeded")
+    items.push("ArithmeticOverflow")
+    items.push("InvalidPlan")
+    items.push("OutOfMemory")
+    items.push("AlreadyMapped")
+    items.push("AllocatorUninitialized")
+    items.push("zero_prefix")
+    items.push("zero_suffix")
+    items.push("forged")
+    items.push("rolls back")
+    items
+}
+
+priv fn replica_symbols() -> Vec<str> {
+    let items: Vec<str> = Vec.new()
+    items.push("pub struct LoadPlan")
+    items.push("pub fn LoadPlan.validate")
+    items.push("pub fn Placement.place")
+    items.push("pub struct Allocator")
+    items.push("pub fn Allocator.allocate_frame")
+    items.push("pub fn Allocator.free_frame")
+    items
+}
+
+priv fn lane_hash_files() -> Vec<str> {
+    let files: Vec<str> = Vec.new()
+    files.push("components/elf/elf.blood")
+    files.push("components/elf/placement.blood")
+    files.push("components/elf/fixtures/ubuntu_fixtures.blood")
+    files.push("components/memory/memory.blood")
+    files.push("components/vm/package.blood")
+    files.push("components/vm/blood-lint.json")
+    files.push("components/vm/vm.blood")
+    files.push("components/vm/vm_tests.blood")
+    files.push("components/vm/demo.blood")
+    files.push("components/vm/test.sh")
+    files.push("components/vm/scripts/package.blood")
+    files.push("components/vm/scripts/static_contract_check.blood")
+    files.push("components/vm/README.md")
+    files.push("components/vm/AGENTS.md")
+    files.push("components/vm/HANDOFF.md")
+    files.push("components/vm/evidence/README.md")
+    files
+}
+
+priv fn run(lane: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let errors: Vec<str> = Vec.new()
+    let root: str = resolve_path(lane)
+    let parent1: str = std.path.parent(root) ?? ""
+    let repo: str = std.path.parent(parent1) ?? ""
+
+    let hash_files: Vec<str> = lane_hash_files()
+    let missing: bool = false
+    let h_i: u64 = 0u64
+    while h_i < hash_files.len() {
+        let rel: str = hash_files[h_i].clone()
+        if !path_exists(std.path.join(repo, rel)) {
+            errors.push("missing file: $rel")
+            missing = true
+        }
+        h_i = h_i + 1u64
+    }
+    if missing {
+        let _ = print_errors(errors)
+        let _ = out_line("RESULT: FAIL (static source/interface audit)")
+        return 1u8
+    }
+
+    let package_text: str = match read_text_opt(std.path.join(root, "package.blood")) {
+        .Some(v) => v,
+        .None => "",
+    }
+    if !contains_key_quoted(package_text, "name", "vm") {
+        errors.push("package name must be vm")
+    }
+    if !contains_key_quoted(package_text, "src", ".") {
+        errors.push("package src must be .")
+    }
+    if !contains_key_quoted(package_text, "entry", "vm.demo.main") {
+        errors.push("package entry must be vm.demo.main")
+    }
+    if !contains_caps_empty(package_text) {
+        errors.push("package caps must be empty")
+    }
+    if strip_comments(package_text).contains("ffi:") {
+        errors.push("package must not declare ffi")
+    }
+
+    let copied: Vec<str> = Vec.new()
+    copied.push("components/vm/elf.blood")
+    copied.push("components/vm/placement.blood")
+    copied.push("components/vm/memory.blood")
+    let c_i: u64 = 0u64
+    while c_i < copied.len() {
+        let rel: str = copied[c_i].clone()
+        if path_exists(std.path.join(repo, rel)) {
+            errors.push("must not copy upstream source: $rel")
+        }
+        c_i = c_i + 1u64
+    }
+
+    let core_raw: str = match read_text_opt(std.path.join(root, "vm.blood")) {
+        .Some(v) => v,
+        .None => "",
+    }
+    let demo_raw: str = match read_text_opt(std.path.join(root, "demo.blood")) {
+        .Some(v) => v,
+        .None => "",
+    }
+    let tests_raw: str = match read_text_opt(std.path.join(root, "vm_tests.blood")) {
+        .Some(v) => v,
+        .None => "",
+    }
+    let core: str = strip_comments(core_raw)
+    let demo: str = strip_comments(demo_raw)
+
+    check_forbidden_core("vm.blood", core, mut errors)
+    check_forbidden_core("demo.blood", demo, mut errors)
+    if contains_empty_slice_literal(demo) {
+        errors.push("demo.blood must not contain an empty slice literal")
+    }
+    if demo_raw.contains("test \"") {
+        errors.push("demo.blood must not use test syntax")
+    }
+
+    let elf_pats: Vec<str> = elf_patterns()
+    let placement_pats: Vec<str> = placement_patterns()
+    let memory_pats: Vec<str> = memory_patterns()
+    let core_refs: Vec<str> = core_references()
+    let replicas: Vec<str> = replica_symbols()
+    let test_refs: Vec<str> = test_references()
+    let test_adv: Vec<str> = test_adversarial()
+    check_upstream_file(
+        repo,
+        "components/elf/elf.blood",
+        elf_pats,
+        mut errors,
+    )
+    check_upstream_file(
+        repo,
+        "components/elf/placement.blood",
+        placement_pats,
+        mut errors,
+    )
+    check_upstream_file(
+        repo,
+        "components/memory/memory.blood",
+        memory_pats,
+        mut errors,
+    )
+    check_present(
+        "vm.blood does not consume expected real interface",
+        core,
+        core_refs,
+        mut errors,
+    )
+    check_absent(
+        "vm.blood must not reimplement upstream symbol",
+        core,
+        replicas,
+        mut errors,
+    )
+    check_present(
+        "vm_tests.blood missing real interface use",
+        tests_raw,
+        test_refs,
+        mut errors,
+    )
+    check_present(
+        "vm_tests.blood missing adversarial coverage symbol",
+        tests_raw,
+        test_adv,
+        mut errors,
+    )
+    let tests_count: u64 = count_test_blocks(tests_raw)
+    if tests_count < 6u64 {
+        errors.push("expected at least 6 VM test blocks, found $tests_count")
+    }
+    if !package_text.contains("caps: []") {
+        errors.push("package caps: [] must be present")
+    }
+
+    let pins: Vec<str> = Vec.new()
+    let p_i: u64 = 0u64
+    while p_i < hash_files.len() {
+        let rel: str = hash_files[p_i].clone()
+        let digest_opt: Option<str> = sha256_file(std.path.join(repo, rel))
+        match digest_opt {
+            .Some(digest) => {
+                pins.push("$digest  $rel")
+            },
+            .None => {
+                errors.push("cannot hash file: $rel")
+            },
+        }
+        p_i = p_i + 1u64
+    }
+
+    if !out_line("scope=static source/interface audit only") { return 1u8 }
+    if !out_line("execution=no Blood VM test, standalone build, QEMU, or heavy job was invoked by this checker") { return 1u8 }
+    if !out_line("compilation_deferred=single-slot") { return 1u8 }
+    if !out_line("real_interfaces=consumed; no lane-local elf/memory source copies") { return 1u8 }
+    if !out_line("vm_test_blocks=$tests_count") { return 1u8 }
+    if errors.len() == 0u64 {
+        if !out_line("checks=PASS") { return 1u8 }
+    } else {
+        if !out_line("checks=FAIL") { return 1u8 }
+    }
+    if !out_line("sha256 pins:") { return 1u8 }
+    let pin_i: u64 = 0u64
+    while pin_i < pins.len() {
+        if !out_line("  ${pins[pin_i]}") { return 1u8 }
+        pin_i = pin_i + 1u64
+    }
+    if errors.len() > 0u64 {
+        let _ = print_errors(errors)
+        let _ = out_line("RESULT: FAIL (static source/interface audit)")
+        return 1u8
+    }
+    if !out_line("RESULT: PASS (static source/interface audit only)") { return 1u8 }
+    0u8
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args: Vec<str> = std.os.args()
+    let raw: str = if args.len() > 0u64 { args[0].clone() } else { ".".clone() }
+    let lane: str = resolve_path(raw)
+    run(lane)
+}

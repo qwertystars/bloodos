@@ -157,18 +157,19 @@ them outside its model boundary:
 | [`ipc_tests.blood`](ipc_tests.blood) | Host-process negative, atomicity, generation-reuse and interleaving tests |
 | [`demo.blood`](demo.blood) | Standalone no-`std` smoke path (`ipc.demo.main`) |
 | [`package.blood`](package.blood) | Pure package `ipc`, `caps: []` |
-| [`scripts/static_check.py`](scripts/static_check.py) | Lightweight source-hygiene checker (not a compiler) |
-| [`test.sh`](test.sh) | Static checks then compiler check/lint, VM tests, and standalone direct-x64 build/run |
+| [`scripts/package.blood`](scripts/package.blood), [`scripts/static_check.blood`](scripts/static_check.blood) | Blood-native source-hygiene checker package (not a Blood compiler/type checker) |
+| [`test.sh`](test.sh) | Blood-native static checks then compiler check/lint, VM tests, and standalone direct-x64 build/run |
 | [`AGENTS.md`](AGENTS.md) | Lane ownership, invariants, handoff and check rules |
 | [`evidence/static-check.txt`](evidence/static-check.txt) | Recorded output of the lightweight static checker |
 | [`evidence/test-run.txt`](evidence/test-run.txt) | Sanitized recorded output of the gated `test.sh` run |
 
-Run the light check without a compiler:
-
-```sh
-cd components/ipc
-python3 -B scripts/static_check.py
-```
+Static source hygiene is a Blood-native source/tool package under `scripts/`
+(`package.blood`, `static_check.blood`). `test.sh` stages and builds
+`ipc_static_check.main` with the pinned compiler and runs it before the lane
+checks; the retired Python checker is preserved under
+`.bloodos/work/python-retired/component-static/` and the recorded
+[`evidence/static-check.txt`](evidence/static-check.txt) remains historical
+evidence from that retired checker.
 
 Run the full lane check only through the serial heavy gate with the pinned toolchain read-only
 and private scratch/cache under checkout `.bloodos/` (never external or `.bloodos/private`):
@@ -176,7 +177,7 @@ and private scratch/cache under checkout `.bloodos/` (never external or `.bloodo
 ```sh
 python3 -B coordination/scripts/heavy_job.py preflight
 python3 -B coordination/scripts/heavy_job.py run -- ./components/ipc/test.sh
-# BLOODOS_IPC_STATIC_ONLY=1 ./components/ipc/test.sh runs only the static phase.
+# BLOODOS_IPC_STATIC_ONLY=1 ./components/ipc/test.sh runs only the static checker build/run phase.
 ```
 
 `test.sh` stages lane sources in private `.bloodos/tmp` scratch with an empty scratch `.git`

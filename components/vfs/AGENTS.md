@@ -13,8 +13,10 @@ changing authority/interface semantics.
   cache.
 - No commits, Git metadata changes, system/package changes, delegation, or
   compiler/heavy/QEMU/guest jobs without an explicit serial slot. Lightweight
-  source work and the Python static check are allowed; full `test.sh` ran once
-  in an authorized sole slot (sanitized evidence in `evidence/test-run.txt`);
+  source work is allowed; the Blood-native static audit package is built/run by
+  `test.sh` with the pinned compiler (including static-only mode), so that and
+  full `test.sh` require an authorized serial slot. Full `test.sh` ran once in
+  an authorized sole slot (sanitized evidence in `evidence/test-run.txt`);
   rerun only with a new explicit slot.
 - This is a **pure bounded mechanism prototype**, not a Linux VFS, syscall/wire
   ABI, permission/DAC checker, persistent filesystem, kernel enforcement,
@@ -75,13 +77,14 @@ changing authority/interface semantics.
 
 ## Checks, evidence, and scratch
 
-- Lightweight static check (no compiler):
-  ```sh
-  cd components/vfs
-  python3 -B scripts/static_check.py
-  ```
-  Keep [`evidence/static-check.txt`](evidence/static-check.txt) generated from
-  that command (redirect output), not hand-edited.
+- Static source-hygiene check is the Blood-native scripts package
+  (`scripts/package.blood`, `scripts/static_check.blood`). `test.sh` stages and
+  builds `vfs_static_check.main` with the pinned compiler and runs it before the
+  lane checks; `BLOODOS_VFS_STATIC_ONLY=1 ./components/vfs/test.sh` runs only
+  that phase. The former Python checker is preserved under
+  `.bloodos/work/python-retired/component-static/`; keep the historical
+  [`evidence/static-check.txt`](evidence/static-check.txt) unchanged and do not
+  hand-edit evidence.
 - Full compiler checks must run only through the serial heavy gate from
   checkout root in an explicitly authorized slot:
   `python3 -B coordination/scripts/heavy_job.py run -- ./components/vfs/test.sh`.

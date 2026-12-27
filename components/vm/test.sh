@@ -1,8 +1,9 @@
 #!/bin/bash
 # Reproducible lane verification for components/vm using the pinned Blood toolchain.
-# Stages the real upstream components/elf and components/memory sources beside this lane in
-# private scratch (never mirrored in the lane), verifies byte equality, then runs check, lint,
-# VM tests, and the standalone Clang-free demo. No guest boot, QEMU, or actual mapping occurs.
+# Builds/runs the Blood-native static audit package first, then stages the real upstream
+# components/elf and components/memory sources beside this lane in private scratch (never
+# mirrored in the lane), verifies byte equality, and runs check, lint, VM tests, and the
+# standalone Clang-free demo. No guest boot, QEMU, or actual mapping occurs.
 set -euo pipefail
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
@@ -87,14 +88,16 @@ CACHE="$(bloodos_resolve_override BLOODOS_VM_CACHE "${BLOODOS_VM_CACHE:-$CACHE_B
 PKG="$WORK/pkg"
 DB="$WORK/db"
 DEMO="$WORK/work/vm-demo-x64"
+STATIC_STAGE="$WORK/static-workspace"
+STATIC_DB="$WORK/static-db"
 
 if [ ! -x "$BLOOD" ]; then
     echo "vm/test: missing pinned Blood compiler at $BLOOD" >&2
     exit 2
 fi
 rm -rf "$WORK" "$CACHE"
-mkdir -p "$CACHE" "$DB" "$PKG" "$WORK/work" "$WORK/tmp"
-chmod 700 "$WORK" "$WORK/tmp" "$CACHE" "$DB"
+mkdir -p "$CACHE" "$DB" "$PKG" "$WORK/work" "$WORK/tmp" "$STATIC_STAGE/.git" "$STATIC_DB"
+chmod 700 "$WORK" "$WORK/tmp" "$CACHE" "$DB" "$STATIC_STAGE" "$STATIC_STAGE/.git" "$STATIC_DB"
 [ "$(CDPATH= cd -- "$WORK" && pwd -P)" = "$WORK" ] || { echo "vm/test: scratch symlink escape" >&2; exit 2; }
 export TMPDIR="$WORK/tmp" TMP="$WORK/tmp" TEMP="$WORK/tmp"
 cleanup() { rm -rf "$WORK" "$CACHE"; }
@@ -109,7 +112,12 @@ fi
 
 cd "$ROOT"
 echo "== static source/interface audit =="
-python3 -B scripts/static_contract_check.py
+cp "$ROOT/scripts/package.blood" "$ROOT/scripts/static_contract_check.blood" "$STATIC_STAGE/"
+(
+    cd "$STATIC_STAGE"
+    "$BLOOD" --db "$STATIC_DB" build --dev vm_static_check.main -o "$WORK/vm-static-check"
+)
+"$WORK/vm-static-check" "$ROOT"
 
 echo "== stage real upstream component sources in private scratch =="
 cp "$CHECKOUT/components/elf/elf.blood" "$PKG/elf.blood"
