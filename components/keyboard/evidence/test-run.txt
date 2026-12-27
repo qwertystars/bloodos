@@ -1,0 +1,91 @@
+# Keyboard translator warm-only gated verification evidence
+# Date: 2026-12-27
+# Source records: team-keyboard-runtime gated run6 and team-keyboard-repro gated run1
+# Sanitized/path-normalized command output; scope: host-process Blood check/lint,
+# 21 native VM tests, standalone static direct-x64 demo build/run; no QEMU/guest/hardware/cold claim.
+== version ==
+blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)
+== blood check . ==
+ok: check
+== blood lint . ==
+keyboard.Translator: advice lint[unmarked_copy] (keyboard.Translator): `struct` holds only values that copy, and is not declared `@derive(Copy)` | fix: add `@derive(Copy)` if copying is intended; to keep it move-only, use `linear struct` (must be consumed) or list `keyboard.Translator` under `"affine"` in `blood-lint.json`
+== blood test --list . ==
+query-v2 test scope=reaching
+keyboard.tests.US ASCII translation honors shift, caps lock and num lock (depth 0, Direct) native
+keyboard.tests.backpressure capacity one retries exact remaining suffix (depth 0, Direct) native
+keyboard.tests.backpressure capacity zero and exact capacity (depth 0, Direct) native
+keyboard.tests.backpressure retries non-event and malformed prefixes (depth 0, Direct) native
+keyboard.tests.batch counters equal translator deltas across retries (depth 0, Direct) native
+keyboard.tests.batch counters include malformed reprocessed bytes (depth 0, Direct) native
+keyboard.tests.batch translation stops at caller output capacity (depth 0, Direct) native
+keyboard.tests.capacity one resumes with remaining extended break bytes (depth 0, Direct) native
+keyboard.tests.chunked retries conserve consumed bytes and batch counters (depth 0, Direct) native
+keyboard.tests.empty chunks preserve stream state and counters (depth 0, Direct) native
+keyboard.tests.empty input and exact output capacity conserve accounting (depth 0, Direct) native
+keyboard.tests.every single split boundary matches full stream (depth 0, Direct) native
+keyboard.tests.every three-way split matches full stream (depth 0, Direct) native
+keyboard.tests.extended sequences, fake shifts and print screen (depth 0, Direct) native
+keyboard.tests.malformed prefixes recover and reprocess the next byte (depth 0, Direct) native
+keyboard.tests.normal make and break translate with modifier snapshots (depth 0, Direct) native
+keyboard.tests.pause sequence consumes six bytes without toggling modifiers (depth 0, Direct) native
+keyboard.tests.protocol bytes are ignored while 0xAA remains left shift break (depth 0, Direct) native
+keyboard.tests.reset clears pending prefix, modifiers and counters (depth 0, Direct) native
+keyboard.tests.retry capacity one and two reproduce full stream (depth 0, Direct) native
+keyboard.tests.zero capacity and empty input preserve accounting (depth 0, Direct) native
+ok listed=21 picked=21 executed=0 passed=0 failed=0 skipped=0 refused=0
+== identity check ==
+PASS test-list identities=21 summary=ok listed=21 picked=21 executed=0 passed=0 failed=0 skipped=0 refused=0
+== blood test --engine vm . ==
+ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0
+== vm summary check ==
+PASS VM tests=21 summary=ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0
+== standalone direct-x64 build ==
+ok: built keyboard.demo.main -> <lane-scratch>/art/keyboard-demo-x64
+== standalone binary properties and host run ==
+== file ==
+<lane-scratch>/art/keyboard-demo-x64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, stripped
+== readelf -d ==
+
+There is no dynamic section in this file.
+== readelf -l ==
+
+Elf file type is EXEC (Executable file)
+Entry point 0x401000
+There are 3 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset             VirtAddr           PhysAddr
+                 FileSiz            MemSiz              Flags  Align
+  LOAD           0x0000000000000000 0x0000000000400000 0x0000000000400000
+                 0x0000000000000680 0x0000000000000680  R      0x1000
+  LOAD           0x0000000000001000 0x0000000000401000 0x0000000000401000
+                 0x000000000000d919 0x000000000000d919  R E    0x1000
+  GNU_STACK      0x0000000000000000 0x0000000000000000 0x0000000000000000
+                 0x0000000000000000 0x0000000000000000  RW     0x10
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .rodata .got
+   01     .text
+   02
+== ldd ==
+	not a dynamic executable
+ldd_exit=1
+== run ==
+standalone_run_exit=0
+== checks ==
+== sha256 ==
+9e426e985e64ac0e452ad47147b02932a5ece62e20ee6c4cc402b87e08f34cb0  <lane-scratch>/art/keyboard-demo-x64
+== package source sha256 ==
+0f08c213e616dd1b0b1d59afa244fecf8ae0c435fb3ed3d9b9da52ac42084d16  demo.blood
+ae2ba5c152856fc8e356351b8374cda7902a784b0d90740deb117821f14ec5d6  keyboard.blood
+73b493c8249a7d8dd93aeaa1476696a115e1ba1dcdac76fe67c5a1e4ba2ae227  keyboard_tests.blood
+f4f785b6812d55b71852ded8a5c50836b9ea6ef74069bf3b6dfb4072ebd1ac9d  package.blood
+== demo binary sha256 ==
+9e426e985e64ac0e452ad47147b02932a5ece62e20ee6c4cc402b87e08f34cb0
+== status ==
+status=PASS
+demo_exit=0
+native_identities=21
+saturation_invariants=host-static-model-only
+scratch=cleaned

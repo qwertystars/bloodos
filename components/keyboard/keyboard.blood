@@ -324,9 +324,9 @@ priv fn idle_recovery_kind(byte: u8) -> u8 {
 pub fn Translator.feed(mut t: Translator, byte: u8) -> Step {
     t.bytes_fed = sat_inc(t.bytes_fed)
     match t.state {
-        .Idle => t.feed_idle(byte),
-        .Extended => t.feed_extended(byte),
-        .Pause1 | .Pause2 | .Pause3 | .Pause4 | .Pause5 => t.feed_pause(byte),
+        .Idle => feed_idle(mut t, byte),
+        .Extended => feed_extended(mut t, byte),
+        .Pause1 | .Pause2 | .Pause3 | .Pause4 | .Pause5 => feed_pause(mut t, byte),
     }
 }
 
@@ -403,7 +403,7 @@ priv fn feed_idle(mut t: Translator, byte: u8) -> Step {
     let pressed = (byte & SCANCODE_BREAK_BIT) == 0u8
     let code = byte & SCANCODE_CODE_MASK
     match normal_key(code) {
-        .Some(key) => t.emit_key(key, pressed),
+        .Some(key) => emit_key(mut t, key, pressed),
         .None => {
             t.unknown_count = sat_inc(t.unknown_count)
             no_event(StepStatus.UnknownKey)
@@ -417,13 +417,13 @@ priv fn feed_extended(mut t: Translator, byte: u8) -> Step {
     match extended_action(code) {
         .Key(key) => {
             t.state = State.Idle
-            t.emit_key(key, pressed)
+            emit_key(mut t, key, pressed)
         }
         .FakeShift => {
             t.state = State.Idle
             no_event(StepStatus.Ok)
         }
-        .Unknown => t.recover(byte),
+        .Unknown => recover(mut t, byte),
     }
 }
 
@@ -434,39 +434,39 @@ priv fn feed_pause(mut t: Translator, byte: u8) -> Step {
                 t.state = State.Pause2
                 return no_event(StepStatus.Ok)
             }
-            return t.recover(byte)
+            return recover(mut t, byte)
         }
         .Pause2 => {
             if byte == PAUSE_BYTE_2 {
                 t.state = State.Pause3
                 return no_event(StepStatus.Ok)
             }
-            return t.recover(byte)
+            return recover(mut t, byte)
         }
         .Pause3 => {
             if byte == PAUSE_BYTE_3 {
                 t.state = State.Pause4
                 return no_event(StepStatus.Ok)
             }
-            return t.recover(byte)
+            return recover(mut t, byte)
         }
         .Pause4 => {
             if byte == PAUSE_BYTE_4 {
                 t.state = State.Pause5
                 return no_event(StepStatus.Ok)
             }
-            return t.recover(byte)
+            return recover(mut t, byte)
         }
         .Pause5 => {
             if byte == PAUSE_BYTE_5 {
                 t.state = State.Idle
-                return t.emit_key(KeyCode.Pause, true)
+                return emit_key(mut t, KeyCode.Pause, true)
             }
-            return t.recover(byte)
+            return recover(mut t, byte)
         }
         _ => {
             t.state = State.Idle
-            return t.recover(byte)
+            return recover(mut t, byte)
         }
     }
 }
@@ -476,7 +476,7 @@ priv fn feed_pause(mut t: Translator, byte: u8) -> Step {
 priv fn recover(mut t: Translator, byte: u8) -> Step {
     t.state = State.Idle
     t.malformed_count = sat_inc(t.malformed_count)
-    let step = t.feed_idle(byte)
+    let step = feed_idle(mut t, byte)
     Step {
         event: step.event,
         status: StepStatus.MalformedRecovered,
@@ -484,7 +484,7 @@ priv fn recover(mut t: Translator, byte: u8) -> Step {
 }
 
 priv fn emit_key(mut t: Translator, key: KeyCode, pressed: bool) -> Step {
-    t.apply_key(key, pressed)
+    apply_key(mut t, key, pressed)
     t.events_emitted = sat_inc(t.events_emitted)
     Step {
         event: Option.Some(KeyEvent {

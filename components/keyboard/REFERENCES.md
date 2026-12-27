@@ -1,8 +1,10 @@
 # components/keyboard references
 
-Scope: uncompiled pure Blood source prototype. These references document the
+Scope: pure Blood keyboard-translator prototype with warm-only host-process
+verification recorded in [`PROVENANCE.md`](PROVENANCE.md) and
+[`evidence/test-run.txt`](evidence/test-run.txt). These references document the
 translated PC/AT Set 1 byte stream consumed from an 8042-compatible keyboard
-controller; they are not evidence of a compiled driver, booted guest, QEMU run,
+controller; they are not evidence of a kernel driver, booted guest, QEMU run,
 or physical hardware test.
 
 ## Primary hardware reference
@@ -44,8 +46,10 @@ Adopted rules from those sections:
 
 ## Non-claims
 
-- No compiler, build, native Blood test execution, QEMU, scope, hardware, or
-  booted-OS verification is included in this published snapshot.
+- Warm-only host-process Blood `check`/`lint`, 21-test VM execution, and
+  standalone direct-x64 demo build/run evidence exists in
+  [`evidence/test-run.txt`](evidence/test-run.txt); no QEMU, booted-OS, or
+  physical hardware evidence is included.
 - No i8042 port I/O, interrupt handling, command transmission, LED programming,
   typematic repeat policy, or keyboard-controller initialization is implemented.
 - US ASCII translation is a deterministic helper for the standard US layout; it
