@@ -19,9 +19,9 @@ not modified.
   were copied into checkout-local scratch
   `.bloodos/work/team-vm-repro/isolated/`; the only toolchain copied was the
   warm pinned toolchain inputs/cache (no cold provisioning).
-- Gated acceptance ran from the isolated copy through
-  `python3 -B coordination/scripts/heavy_job.py run --` with no nested gate
-  invocation. Fresh preflight followed by the gated command returned `rc=0` and
+- Gated acceptance ran from the isolated copy through the default
+  coordination heavy-job gate with no nested gate invocation. Fresh preflight
+  followed by the gated command returned `rc=0` and
   `gated_acceptance=PASS`; the job produced no pressure stop (no exit 79).
 - Independent direct-QEMU/exec-trace verification then ran as a second serial
   gated job after a fresh default preflight. It returned `rc=0` and
@@ -31,7 +31,7 @@ not modified.
   VM/ELF/memory/emitter inputs, and guest sources are unchanged. The owner's
   `.bloodos/work/team-vm-evidence-fix/run/` was not written.
 - Slot state: both gated jobs exited normally, no `bloodos-heavy-<uid>.scope`
-  unit or `heavy_job.py`/QEMU process remains, and the heavy slot is released.
+  unit or heavy-job-gate/QEMU process remains, and the heavy slot is released.
   Task-specific scratch was cleaned after evidence capture.
 
 ## Fresh isolated gated acceptance (`rc=0`)
@@ -76,7 +76,14 @@ emitter build, emit/W^X check, three QEMU boots, and strict evidence binding:
 
 ## Independent verification (`rc=0`, `verify_rerun=PASS`)
 
-`verify_rerun.py` read only the fresh isolated outputs and independently:
+**Python retirement note (2026-12-27):** the historical independent Python
+checker `verify_rerun.py` and `tests/test_stack_reconciliation.py` were removed
+from the tracked tree (copies archived under
+`.bloodos/work/python-retired/verification-misc/`). The recorded verification
+outputs and evidence below remain preserved; active independent rerun coverage
+is reduced/unavailable absent a Blood-native replacement.
+
+The historical `verify_rerun.py` read only the fresh isolated outputs and independently:
 
 - **Real QEMU outcomes:** booted the freshly emitted `guest-map-image.elf`
   directly with QEMU 10.2.1 (`-m 64M` twice and `-m 128M`, plain
@@ -147,7 +154,7 @@ publication; the numeric bounds below are therefore reconciliation findings
 against the published source/hash identities, not re-derivable from the
 published evidence alone. No compiler, build, QEMU, scope, or Git write was
 performed for this correction. Nothing below edits the preserved historical
-outputs (`evidence/rerun-verification.json` and its log), `verify_rerun.py`, or
+outputs (`evidence/rerun-verification.json` and its log), the retired `verify_rerun.py`, or
 the original caveat; it supersedes the `12048` B / `4336` B figures for any
 publication claim.
 
@@ -203,7 +210,7 @@ publication claim.
   executed callsites through `0x40cad0 -> 0x40c860` in the success trace.
   Neither is a measured dynamic maximum; both are allocation models with
   capacity-relative slack, not proof of stack safety or loader/OS enforcement.
-- **Why 12048 B is an undercount:** `verify_rerun.py`'s `frame_of` counts only
+- **Why 12048 B is an undercount:** the retired `verify_rerun.py`'s `frame_of` counts only
   the first `0x1000` `sub` in a stack-probe loop, undercounting
   `scenario_permissions` (`0x45d9f0`, 6488 vs 10584), `negative_overflow`
   (`0x42f540`, 4792 vs 8888), and `scenario_allocate` (`0x446790`, 4184 vs
@@ -253,12 +260,13 @@ publication claim.
   publication/namespace pin, and no page-table installation, payload
   copy/execution, booted-OS, Ubuntu compatibility, security, performance, or
   release claim. Historical `evidence/rerun-verification.json` and its log
-  remain preserved outputs of the undercounting checker and are not
-  hand-edited; regenerating them would require fixing `verify_rerun.py` and a
-  separate gated rerun (not performed in this reconciliation). Portable
-  regression tests in `tests/test_stack_reconciliation.py` check these
-  published identities, historical preservation, stack-base derivation, and
-  corrected-claim constraints without builds, QEMU, or scratch dependencies.
+  remain preserved outputs of the undercounting retired Python checker and are
+  not hand-edited; regenerating them would require a Blood-native replacement
+  and a separate gated rerun (not performed in this reconciliation). The
+  historical Python regression tests checked these published identities,
+  historical preservation, stack-base derivation, and corrected-claim
+  constraints without builds, QEMU, or scratch dependencies; those tests are
+  now retired with Python removal.
 
 ## Evidence index
 
@@ -277,7 +285,8 @@ publication claim.
   `ptyxis-spawn-REDACTED.scope` placeholders before publication.
 - `evidence/MANIFEST.sha256` — command-generated SHA-256 manifest for the
   evidence files above (verified with `sha256sum -c`).
-- `verify_rerun.py` — independent checker (run only through `heavy_job.py`).
+- Retired Python `verify_rerun.py` and `tests/test_stack_reconciliation.py` —
+  historical independent checker and regressions, removed on 2026-12-27.
 
 ## Limits and non-claims
 

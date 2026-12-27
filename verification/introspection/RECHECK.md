@@ -5,10 +5,12 @@ static review of the updated component and then ran the prepared harness once un
 coordination heavy-job gate. No component, architecture, coordination, sessions, or host
 files were edited; no commits or delegation were performed; no Git writes occurred.
 
-**Gated execution result:** `python3 -B coordination/scripts/heavy_job.py preflight` reported
+**Gated execution result:** the coordination heavy-job gate preflight reported
 `MemAvailable=12.04 GiB` (`>= 9.00 GiB` admission requirement, 5 GiB reserve after the 4 GiB
-job budget), and `python3 -B coordination/scripts/heavy_job.py run --
-./verification/introspection/test_recheck.sh` exited `0`. Actual results:
+job budget), and the gated run of `./verification/introspection/test_recheck.sh` exited `0`.
+The historical Python `privacy_redaction_check.py` helper was later replaced by the
+shell-native [`historical_preserved_check.sh`](historical_preserved_check.sh) for the
+same frozen-manifest check. Actual results:
 `recheck_conformance_tests.blood` passed **6/6 VM and 6/6 native**; the observation suite
 passed **4/4 VM and 4/4 native**; all four expected-fail recheck probes failed with one
 assertion each (`default_identical_history` and `default_omitted_config_key` and
@@ -136,12 +138,12 @@ completeness).
 
 ## Executed targeted checks and results
 
-Executed once under the heavy-job gate after `preflight` reported OK:
+Executed once under the heavy-job gate after `preflight` reported OK. The
+current script is run only inside an already-verified heavy-job scope and no
+longer invokes Python directly:
 
 ```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- \
-  ./verification/introspection/test_recheck.sh
+./verification/introspection/test_recheck.sh
 ```
 
 | Check | Actual result | Log |

@@ -204,8 +204,8 @@ Evidence: [`v2-static-structure.log`](v2-evidence/v2-static-structure.log),
    caches would not be rejected by the script; temp-deps Clang/LLD are existence-only.
 8. **Heavy-job gate integration and publish error handling (process/low-medium).**
    `boot/test.sh` provisions/builds/QEMU directly and does not invoke
-   `coordination/scripts/heavy_job.py`; README's `./boot/test.sh` command relies on an
-   operator remembering the now-required `heavy_job.py preflight` / `run -- ...` wrapper
+   the coordination heavy-job gate; README's `./boot/test.sh` command relies on an
+   operator remembering the now-required heavy-job gate preflight / `run -- ...` wrapper
    from `boot/AGENTS.md`/`toolchain/AGENTS.md`. Also `boot/test.sh` uses `set -u` without
    `set -e`; the final publish block's `cp`/`chmod`/`sha256sum` are unchecked, so a publish
    failure could still reach `ok "published..."`/exit 0. The component memory byte-equality
@@ -226,7 +226,7 @@ hash-consistent.
 - Provision from pinned source tarball + patch in a fresh private scratch/cache and verify
   produced compiler/std-store hashes (existing cached compiler/std-store hashes match
   recorded provenance only).
-- Full `boot/test.sh` (53 checks) under the user-wide `heavy_job.py` gate from an isolated
+- Full `boot/test.sh` (53 checks) under the user-wide heavy-job gate from an isolated
   copy, including deterministic emission, pinned artifact hashes, and all negative
   controls.
 - QEMU 10.2.1 runs at `-m 64M/96M/128M` (exit 85), negative payload 83, overflow trap 3,

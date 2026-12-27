@@ -6,22 +6,24 @@ published `boot/task-guest-v1/` overlay at `870f4bd`; prior review scratch
 `team-task-runtime-review` is private, untracked, ignored scratch referenced
 only as non-public context, not read or required by the checker or tests. No
 builds, QEMU, heavy scopes, Git writes, external scratch, delegation, or waits
-were used. The checker and all 33 tests were also verified from a clean minimal
-public export (`git archive HEAD` inputs plus this lane, without concurrent
-untracked overlays or `.bloodos` scratch), with identical PASS / 33 OK results.
+were used. The checker and all 33 tests were also verified historically from a
+clean minimal public export (`git archive HEAD` inputs plus this lane, without
+concurrent untracked overlays or `.bloodos` scratch), with identical PASS / 33
+OK results.
 
-## Reproduce (lightweight, read-only)
+**Python retirement note (2026-12-27):** `check_public_package.py` and
+`tests/test_checker.py` were removed from the tracked tree (copies archived
+under `.bloodos/work/python-retired/verification-misc/`). Checker and unittest
+commands are retired; historical transcripts remain in `evidence/check.log` and
+`evidence/tests.log`. Active lightweight re-verification coverage is reduced/
+unavailable pending a Blood-native replacement.
 
-```sh
-python3 -B verification/boot/task-guest-v1/check_public_package.py
-TMPDIR="$PWD/.bloodos/work/team-task-public-review/tmp" \
-  python3 -B -m unittest discover \
-  -s verification/boot/task-guest-v1/tests -v
-```
+## Reproduce (historical; Python tools retired)
 
-Observed: checker `PASS`; `33/33` tests `OK`. Transcripts are
-`evidence/check.log` and `evidence/tests.log`. Scratch is confined to
-`.bloodos/work/team-task-public-review/tmp` and removed on exit.
+No active reproduction command remains in this lane. The retired checker/tests
+previously ran read-only with scratch confined to
+`.bloodos/work/team-task-public-review/tmp` (removed on exit) and observed:
+checker `PASS`; `33/33` tests `OK`.
 
 ## Independently confirmed findings
 
@@ -98,19 +100,17 @@ Observed: checker `PASS`; `33/33` tests `OK`. Transcripts are
   mutations, forged stack `PASS`, private path leaks, sibling scratch refs,
   extra/unlisted files, and symlinks.
 
-## Exact future gated command (deferred; not run)
+## Historical future gated runner (deferred; not run)
 
-The public lane currently publishes only the lightweight runner; a portable
-public gated runner remains an owner gap. The exact command for the existing
-frozen private/untracked/ignored scratch gated runner (authorized serial heavy
-slot only, checkout root; not part of the public lane or clean public snapshot
-and not required by the published checker/tests) is:
-
-```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- \
-  ./.bloodos/work/team-task-runtime/run.sh task-guest-v1-rerun
-```
+The public lane historically published only the lightweight runner; a portable
+public gated runner remains an owner gap. The historical frozen
+private/untracked/ignored scratch gated runner was run under the coordination
+heavy-job gate (authorized serial heavy slot only, checkout root; not part of
+the public lane or clean public snapshot and not required by the published
+checker/tests). That Python checker and gate command are retired here; any
+future rerun must use an authorized already-verified heavy scope via
+`./.bloodos/work/team-task-runtime/run.sh task-guest-v1-rerun` without this
+lane invoking Python.
 
 It must reproduce deterministic strict emitter `765879c1…`, exact guest/guard
 artifacts, `13/13` decoder tests, `50/50` + `23/23` fixtures, W^X 2/2,

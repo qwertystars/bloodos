@@ -6,9 +6,20 @@ concerns. Inspected `boot/out/v3/boot-image.elf` and
 fixtures, handlers, and controls. No edits outside `verification/boot/v3/`; no
 Git writes. Sanitized evidence is in this directory's `evidence/`.
 
+**Python retirement note (2026-12-27):** the independent Python checkers
+`verify_static.py` and `runtime_check.py` were removed from the tracked tree
+(copies archived under `.bloodos/work/python-retired/verification-misc/`).
+The historical static/runtime evidence below is preserved unchanged.
+`run_gated_runtime.sh` now refuses outside an already-verified heavy scope,
+does not invoke Python directly, and calls the shell-native reduced checker
+[`runtime_check.sh`](runtime_check.sh) (pin/log/basic QEMU checks; GDB and full
+independent synthetic status checks are reduced/not reproduced). The
+`boot/test.sh` harness itself is outside this lane and still uses its own
+runtime helpers/tooling; any rerun remains gated by the coordination owner.
+
 ## Static result
 
-`verify_static.py`: **95 PASS / 0 FAIL** (own ELF/page-table walker, setup-order
+The historical `verify_static.py`: **95 PASS / 0 FAIL** (own ELF/page-table walker, setup-order
 byte check, GDT/TSS/IDT, all 256 gates, handler disassembly/emulation, probe
 generator). Verified:
 
@@ -42,15 +53,15 @@ GDT/TSS/page-table RW+NX.
 
 - Fresh preflight passed: `MemAvailable=11.02 GiB`, admission required
   `9.00 GiB`, reserve after budget `5.00 GiB`, systemd user scope available.
-- `run_gated_runtime.sh` self-gated through `heavy_job.py`, snapshotted current
-  inputs into checkout `.bloodos/work/v3-independent-runtime-*`, used the warm
-  toolchain (no cold provisioning), ran isolated `boot/test.sh`, and cleaned the
-  snapshot. Source artifacts remained pinned and unchanged.
+- `run_gated_runtime.sh` self-gated through the coordination heavy-job gate at
+  the time of the recorded run, snapshotted current inputs into checkout
+  `.bloodos/work/v3-independent-runtime-*`, used the warm toolchain (no cold
+  provisioning), ran isolated `boot/test.sh`, and cleaned the snapshot. Source
+  artifacts remained pinned and unchanged.
 - `boot/test.sh`: **88 PASS / 0 FAIL**, including QEMU subprocess status
   regression and all 30 synthetic WX/fault controls using `expect_status`
   (`exit:`/`signal:`/`timeout` tokens).
-- Independent `runtime_check.py`: **81/81 PASS**, including Python subprocess
-  signal-aware QEMU statuses: positive `-m 64M/96M/128M` -> 85 normal exits,
+- Historical independent `runtime_check.py`: **81/81 PASS**, including signal-aware QEMU statuses: positive `-m 64M/96M/128M` -> 85 normal exits,
   negative 83, overflow 3, skip-call 1, hang bounded timeout, raw ELF64
   rejection 1 + PVH diagnostic, all 30 fixed probes with expected exits.
 - Independent GDB checks verified stack/trap behavior: positive out state

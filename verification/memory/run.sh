@@ -136,7 +136,7 @@ INPUTS=(
     echo "# git HEAD $GIT_HEAD"
     sha256sum "$BLOOD_BIN"
     sha256sum "${INPUTS[@]}"
-    sha256sum verification/memory/tests/*.blood verification/memory/tools/*.py
+    sha256sum verification/memory/tests/*.blood verification/memory/run.sh
 ) > "$EVID/inputs-sha256.log"
 (
     cd "$ROOT"
@@ -207,13 +207,14 @@ note "scratch=$SCR (removed on exit)"
 note "blood=$BLOOD_BIN"
 note "git_head=$GIT_HEAD"
 
-# 0. Generator/oracle self-check (must match checked-in generated tests).
-if python3 -B "$HERE/tools/oracle_model.py" --check > "$EVID/oracle-model-check.log" 2>&1; then
-    note "PASS independent Python oracle generator current"
-else
-    fail=1
-    note "FAIL oracle generator check"
-fi
+# 0. Python oracle generator retired. Generated Blood tests remain checked in
+# and are executed below; generator-currency coverage is reduced and documented.
+{
+    echo "DEFERRED: verification/memory/tools/oracle_model.py retired (Python removal);"
+    echo "generator-currency self-check is not run. Checked-in generated Blood tests"
+    echo "are still executed by this harness."
+} > "$EVID/oracle-model-check.log"
+note "DEFERRED independent oracle generator currency check (retired Python tool; reduced coverage)"
 
 # 1. Baseline: run the component's own test.sh in an isolated copy/cache.
 prepare_suite baseline
@@ -324,13 +325,14 @@ else
     note "FAIL stack probe build/inspection (see stack-probe.log)"
 fi
 
-# 4. Guest handoff metadata/layout review against observed transcript and artifact.
-if python3 -B "$HERE/tools/check_handoff.py" > "$EVID/handoff-check.log" 2>&1; then
-    note "PASS handoff metadata/layout check (see handoff-check.log; includes documented handoff warnings)"
-else
-    fail=1
-    note "FAIL handoff metadata/layout check (see handoff-check.log)"
-fi
+# 4. Guest handoff metadata/layout decoder retired (Python removal); historical
+# log preserved, active re-decode is not available.
+{
+    echo "DEFERRED: verification/memory/tools/check_handoff.py retired (Python removal);"
+    echo "handoff metadata/layout re-decode is not run. Historical evidence remains at"
+    echo "verification/memory/evidence/handoff-check.log."
+} > "$EVID/handoff-check.log"
+note "DEFERRED handoff metadata/layout check (retired Python tool; reduced coverage)"
 
 # 5. Verify component/boot/toolchain inputs and generated oracle remain unchanged.
 if (cd "$ROOT" && sha256sum -c "$SCR/inputs.before") > "$EVID/inputs-unchanged.log" 2>&1; then
@@ -339,15 +341,14 @@ else
     fail=1
     note "FAIL input hash changed during verification"
 fi
-if python3 -B "$HERE/tools/oracle_model.py" --check > "$EVID/oracle-model-check-after.log" 2>&1; then
-    note "PASS generated oracle test still matches generator"
-else
-    fail=1
-    note "FAIL generated oracle test drift during run"
-fi
+{
+    echo "DEFERRED: verification/memory/tools/oracle_model.py retired (Python removal);"
+    echo "post-run generator-currency check is not available."
+} > "$EVID/oracle-model-check-after.log"
+note "DEFERRED post-run generated oracle generator check (retired Python tool; reduced coverage)"
 
 if [ "$fail" -eq 0 ]; then
-    note "RESULT: baseline + independent adversarial/oracle suites pass; handoff warnings recorded"
+    note "RESULT: baseline + independent adversarial/oracle Blood suites pass; Python generator/handoff checks deferred (reduced coverage)"
 else
     note "RESULT: unexpected failure; inspect evidence logs"
 fi

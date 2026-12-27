@@ -1,10 +1,13 @@
 # stack-analysis public candidate status (1.3.4, source-only)
 
 Candidate: portable source-only adoption snapshot of the tested 1.3.4
-`verification/boot/stack-analysis` lane. Complete fixture suite is owned by
-`fixtures/make_fixtures.py` and reproducible in scratch; generated fixture
-ELFs/binary invalid inputs are intentionally omitted from this public copy
-pending binary eligibility/review approval.
+`verification/boot/stack-analysis` lane. The complete fixture suite was owned
+by the now-retired Python `fixtures/make_fixtures.py` (removed 2026-12-27;
+copy archived under `.bloodos/work/python-retired/verification-misc/`);
+generated fixture ELFs/binary invalid inputs are intentionally omitted from
+this public copy pending binary eligibility/review approval. Active
+regeneration/verification commands are unavailable (reduced coverage), while
+the pinned manifest and historical evidence are preserved.
 
 ## Verification state
 
@@ -20,10 +23,11 @@ pending binary eligibility/review approval.
   13/13 tests OK, 97/97 fixtures matched, 4/4 invalid fail-closed, generator
   determinism passed (`evidence/synthetic-tests-134.log`,
   `evidence/synthetic-fixtures-134.log`).
-- Scratch-copy fixture generation reproduces the pinned manifest and generated
-  outputs; lane tests cover clean-checkout relocation, synthetic fixture
-  expectations, and refusal controls without a public analysis rerun
-  (`tests/test_stack_analysis.py`; `evidence/synthetic-fixtures-134.log`).
+- Historical scratch-copy fixture generation reproduced the pinned manifest and
+  generated outputs; the retired Python regression tests covered clean-checkout
+  relocation, synthetic fixture expectations, and refusal controls without a
+  public analysis rerun (`evidence/synthetic-fixtures-134.log`). Current active
+  rerun coverage is reduced/unavailable after Python retirement.
 
 ## Exact scope UNKNOWN counts and gaps
 

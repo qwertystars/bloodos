@@ -1,15 +1,22 @@
 # Independent verification of `components/vm/` — source-only preparation
 
 Status: **executed under the authorized serialized heavy-job campaign.** The
-independent VM suite passed **46/46 tests**, Python oracle/static self-checks
-passed, generated tests were current, the optional baseline component harness
-passed **6/6 tests**, and component/upstream inputs were unchanged. Sanitized
-evidence is recorded under [`evidence/`](evidence/): `summary.txt`,
-`independent-check.log`, `independent-vm.log`, `oracle-check.log`,
-`python-check.log`, `baseline-test-run.log`, `inputs-sha256.log`, and
-`inputs-unchanged.log`. This remains host-process mapping-plan model evidence
-only, not mapping/page-table, QEMU/guest boot, loader conformance, Ubuntu
-compatibility, or security evidence.
+independent VM suite passed **46/46 tests**; historical Python oracle/static
+self-checks passed before their retirement (2026-12-27), generated tests were
+current, the optional baseline component harness passed **6/6 tests**, and
+component/upstream inputs were unchanged. Sanitized evidence is recorded under
+[`evidence/`](evidence/): `summary.txt`, `independent-check.log`,
+`independent-vm.log`, `oracle-check.log`, `python-check.log`,
+`baseline-test-run.log`, `inputs-sha256.log`, and `inputs-unchanged.log`. This
+remains host-process mapping-plan model evidence only, not mapping/page-table,
+QEMU/guest boot, loader conformance, Ubuntu compatibility, or security evidence.
+
+**Python retirement note (2026-12-27):** `tools/vm_oracle.py` and
+`tools/check_vm_oracle.py` were removed from the tracked tree (copies archived
+under `.bloodos/work/python-retired/verification-misc/`). The checked-in
+generated/adversarial Blood tests and historical evidence remain; the updated
+`run.sh` stages/runs the Blood suites and records deferred reduced coverage for
+oracle-generator currency and Python oracle/static semantics.
 
 Scope: independent verification of [`components/vm/`](../../components/vm/README.md)
 as a pure no-heap mapping-plan model consuming the real
@@ -22,11 +29,11 @@ All new files are under `verification/vm/`; `components/vm/`, `components/elf/`,
 
 | Path | Role |
 |---|---|
-| [`tools/vm_oracle.py`](tools/vm_oracle.py) | Independent Python model of documented `MappingPlan.prepare`/`allocate` behavior, real-placement expectations, and deterministic Blood test generator (`--write`/`--check`/`--summary`) |
-| [`tools/check_vm_oracle.py`](tools/check_vm_oracle.py) | Python self-checks: generated-source currency, oracle semantics, no-execution AST/static constraints, absence of upstream mirrors |
+| Retired `tools/vm_oracle.py` | Historical independent Python model/generator of documented `MappingPlan.prepare`/`allocate` behavior, real-placement expectations, and deterministic Blood test generation; removed from tracked tree after Python retirement |
+| Retired `tools/check_vm_oracle.py` | Historical Python self-checks for generated-source currency, oracle semantics, no-execution constraints, and absence of upstream mirrors; removed after Python retirement |
 | [`tests/vm_oracle_generated_tests.blood`](tests/vm_oracle_generated_tests.blood) | Generated deterministic Blood VM tests (43 test blocks) over real staged `elf`, `placement`, `memory`, and `vm` sources |
 | [`tests/vm_adversarial_tests.blood`](tests/vm_adversarial_tests.blood) | Hand-written independent tests taking synthetic ELF bytes through real `LoadPlan.validate` → `Placement.place` → `MappingPlan.prepare`, plus permission helper checks |
-| [`run.sh`](run.sh) | Prepared reproducible harness; direct invocation self-gates via `coordination/scripts/heavy_job.py` and keeps all scratch/cache under checkout `.bloodos/` |
+| [`run.sh`](run.sh) | Prepared reproducible harness; requires an already-verified heavy-job scope (does not invoke Python/coordination gate directly) and keeps all scratch/cache under checkout `.bloodos/` |
 
 ## Deterministic oracle coverage (prepared, unexecuted)
 
@@ -74,15 +81,20 @@ This is a source inspection only, not a test result.
 
 ## Authorized execution recorded
 
+The recorded run used the default coordination heavy-job gate (owned outside
+this lane; Python gate code is no longer invoked by this lane's script). Run
+`./verification/vm/run.sh` only inside an already-verified heavy-job scope:
+
 ```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- ./verification/vm/run.sh
+./verification/vm/run.sh
 ```
 
-`run.sh` recorded sanitized hashes/logs under `verification/vm/evidence/` and
-removed all `.bloodos` scratch on exit. Actual observed totals: **46/46**
+`run.sh` records sanitized hashes/logs under `verification/vm/evidence/` and
+removes all `.bloodos` scratch on exit. Historical observed totals were **46/46**
 independent VM tests (43 generated + 3 adversarial) and **6/6** baseline
-`components/vm/test.sh` VM tests; oracle checks and input-unchanged checks
-PASS. Scope remains host-process mapping-plan evidence only: no page-table
+`components/vm/test.sh` VM tests; historical oracle checks and input-unchanged
+checks passed. The updated script runs the Blood suites with Python oracle
+generator/self-checks deferred (reduced coverage) and keeps input-unchanged
+checks. Scope remains host-process mapping-plan evidence only: no page-table
 installation, payload copy, actual mapping, execution, QEMU boot, or Ubuntu
 compatibility claim.

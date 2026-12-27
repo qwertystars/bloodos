@@ -4,45 +4,38 @@ Portable, host-static, offline stack-safety checker lane (`stackcheck.py`
 1.3.4) with deterministic owner-generated adversarial fixtures, verifier,
 regression tests, exact scope records and public-safe evidence.
 
+**Python retirement note (2026-12-27):** the checker, fixture generator,
+verifier, and regression-test Python files were removed from the tracked tree
+(copies archived under `.bloodos/work/python-retired/verification-misc/`). The
+pinned `fixtures/manifest.json`, layouts, pins, scope records, and evidence are
+preserved unchanged. No active generator/verifier command exists in this lane;
+the historical results below are not rerunnable without a Blood-native
+re-authoring (reduced coverage).
+
 ## Source-only fixture policy
 
 The generated fixture ELFs, binary invalid inputs, and generated test layouts
 under `fixtures/` are **not shipped** in this public source-only candidate
 pending explicit binary-eligibility/review approval under repository policy;
-the pinned `fixtures/manifest.json` is shipped by design. The complete fixture
-suite is owned and generated deterministically by:
+the pinned `fixtures/manifest.json` is shipped by design. The historical
+fixture generator (retired Python `fixtures/make_fixtures.py`) owned the
+suite; it is no longer present, so regeneration and the historical verifier/
+unittest commands are unavailable (reduced coverage). The pinned
+`fixtures/manifest.json` records all 97 fixture cases, 2 invalid inputs and 3
+layouts (103 generated outputs including the regenerated manifest) with
+hashes, sizes, layouts and expected status/exit outcomes.
 
-```sh
-# From the root of a scratch copy of the checkout (not the tracked checkout):
-python3 -B verification/boot/stack-analysis/fixtures/make_fixtures.py
-```
-
-The generator writes under its own lane's `fixtures/` directory (including a
-regenerated `manifest.json`) and reproduces the pinned manifest bytes in
-scratch. The pinned `fixtures/manifest.json` records all 97 fixture cases, 2
-invalid inputs and 3 layouts (103 generated outputs including the regenerated
-manifest) with hashes, sizes, layouts and expected status/exit outcomes.
-In that scratch copy, verify the generated outputs and lane expectations with:
-
-```sh
-# From the scratch checkout root:
-python3 -B verification/boot/stack-analysis/verify.py --root .
-# Or the full lane regression suite:
-python3 -B -m unittest discover -s verification/boot/stack-analysis/tests -v
-```
-
-Do not run the generator inside the tracked checkout: it would create
-untracked binary/layout outputs in the lane tree. No fixture binary is
-executed; generated ELFs are only parsed as bytes by the analyzer and objdump.
-Shipping those fixture binaries requires owner/publisher binary review and is
-recorded as an open blocker in `evidence/binary-eligibility-134.json`.
+No active generator/verifier command exists in this lane. Do not run any
+historical generator command inside the tracked checkout; no fixture binary is
+executed. Shipping those fixture binaries requires owner/publisher binary
+review and is recorded as an open blocker in
+`evidence/binary-eligibility-134.json`.
 
 ## Contents
 
-- `stackcheck.py`, `verify.py`, `tests/test_stack_analysis.py` — checker,
-  portable verifier and 20-test regression suite.
-- `fixtures/make_fixtures.py` — deterministic fixture owner (stdlib-only,
-  generates all 97 cases, 2 invalid inputs, 3 layouts and manifest).
+- Retired Python checker/generator/verifier/test files (removed from tracked
+  tree): `stackcheck.py`, `verify.py`, `tests/test_stack_analysis.py`,
+  `fixtures/make_fixtures.py`.
 - `fixtures/manifest.json` — pinned fixture identity/expectation manifest.
 - `layouts/v3-guest.json`, `pins/public-artifacts.json` — layout and 16 public
   artifact pins.

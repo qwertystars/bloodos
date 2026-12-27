@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Verdict recheck harness for updated components/introspection/ (R1–R4 fixes and F1–F3).
 #
-# Invoke via the default heavy-job gate only:
-#   python3 -B coordination/scripts/heavy_job.py run -- \
-#       ./verification/introspection/test_r2.sh
-# Logs go under verification/introspection/evidence-r2/ and historical files are untouched.
+# Run only inside an already-verified heavy-job scope; this lane no longer
+# invokes Python/coordination gate code directly. Logs go under
+# verification/introspection/evidence-r2/ and historical files are untouched.
 set -euo pipefail
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
@@ -207,9 +206,10 @@ for entry in \
 done
 
 echo "== historical evidence preservation check =="
-( cd "$REPO" && python3 -B "$HERE/privacy_redaction_check.py" \
-    --root "$REPO" \
-    --manifest "$HERE/evidence-r2/historical-preserved.sha256" ) \
+bash "$HERE/historical_preserved_check.sh" \
+    "$REPO" \
+    "$HERE/evidence-r2/historical-preserved.sha256" \
+    "$HERE/privacy-redaction-transitions.json" \
     > "$EVID/historical-preserved-unchanged.log"
 
 echo "r2 scope: host Blood VM/native policy model only; not I5/I2/G3/G6 conformance"

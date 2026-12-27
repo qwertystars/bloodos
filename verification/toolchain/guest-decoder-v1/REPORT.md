@@ -11,11 +11,19 @@ delegation, or waits.
 
 `INDEPENDENT GUEST-DECODER RECHECK PASS: 57 checks; passed=57; failures=0`.
 
-The independent decoder (`scripts/independent_decoder.py`), package Python
-scanner (`evaluation/bloodos_eval/x86_code_purity.py`), package source model,
-and GNU `objdump` agree on all accepted independent fixtures, all 82 published
-package fixtures, and the pinned actual payloads. No source/package defect was
-found; all open blockers remain explicitly scoped as limits, not passes.
+**Python retirement note (2026-12-27):** the independent decoder
+`scripts/independent_decoder.py`, fixture generator `scripts/make_fixtures.py`,
+and `verify.py` were removed from the tracked tree (copies archived under
+`.bloodos/work/python-retired/verification-misc/`). Historical results and
+preserved fixtures/evidence remain; active recheck/regeneration coverage is
+reduced/unavailable.
+
+The historical independent decoder (`scripts/independent_decoder.py`), package
+Python scanner (`evaluation/bloodos_eval/x86_code_purity.py`, outside this lane),
+package source model, and GNU `objdump` agreed on all accepted independent
+fixtures, all 82 published package fixtures, and the pinned actual payloads. No
+source/package defect was found; all open blockers remain explicitly scoped as
+limits, not passes.
 
 ## Verification coverage
 

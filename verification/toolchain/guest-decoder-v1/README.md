@@ -1,10 +1,20 @@
 # Verification — guest decoder v1 (`toolchain/guest-decoder-v1`)
 
-Status: independent host-side static recheck PASS (57/57 checks, failures=0) from
-a clean public `git archive HEAD` export with no compiler, Blood VM execution,
-QEMU, heavy scope, Git write, external scratch, delegation, or waits. Generated
-evidence is in [`evidence/independent-verify.log`](evidence/independent-verify.log)
-and [`evidence/independent-verify.json`](evidence/independent-verify.json).
+Status: historical independent host-side static recheck PASS (57/57 checks,
+failures=0) from a clean public `git archive HEAD` export with no compiler,
+Blood VM execution, QEMU, heavy scope, Git write, external scratch, delegation,
+or waits. Generated evidence is in
+[`evidence/independent-verify.log`](evidence/independent-verify.log) and
+[`evidence/independent-verify.json`](evidence/independent-verify.json).
+
+**Python retirement note (2026-12-27):** `verify.py`,
+`scripts/independent_decoder.py`, and `scripts/make_fixtures.py` were removed
+from the tracked tree (copies archived under
+`.bloodos/work/python-retired/verification-misc/`). The 83-fixture set,
+`fixtures/manifest.json`, and historical evidence are preserved; the independent
+checker and fixture generator are no longer runnable (reduced coverage). The
+package's own Python scanner at `evaluation/bloodos_eval/x86_code_purity.py` is
+outside this lane and was not modified here.
 
 ## Scope and independence
 
@@ -19,10 +29,10 @@ or run the package's verifier scripts as authority. It:
   independently regenerates the combined diff;
 - audits `x86.blood` tables/guard/opcode-map text and test declarations,
   including the startup-tail correction (`scan_tail.instructions == 3u64`,
-  `4u64` absent), against the independent decoder in
-  `scripts/independent_decoder.py` and the package's Python scanner/model;
-- owns a separate 83-fixture ELF64 set (`fixtures/`, generated deterministically
-  by `scripts/make_fixtures.py`) covering startup tail, 16 REX-only + canonical
+  `4u64` absent), against the retired independent decoder
+  (`scripts/independent_decoder.py`) and the package's Python scanner/model;
+- owns a separate 83-fixture ELF64 set (`fixtures/`, historically generated
+  deterministically by the retired `scripts/make_fixtures.py`) covering startup tail, 16 REX-only + canonical
   GOT positives, all 11 legacy prefix bytes and mixed legacy/REX orders (18
   negative GOT fixtures), non-GOT prefix positives, syscalls, branch targets,
   ambiguous `66` branches, truncated/overlong forms, invalid ModRM groups,
@@ -75,25 +85,22 @@ or run the package's verifier scripts as authority. It:
   logs show `listed=0 picked=13` compiler test receipt, not the stronger
   `blood test --list listed=13` receipt.
 
-## Reproduce
+## Reproduce (retired)
 
-From the checkout root:
-
-```sh
-python3 -B verification/toolchain/guest-decoder-v1/verify.py \
-  --evidence-dir verification/toolchain/guest-decoder-v1/evidence
-```
-
-The script exports clean tracked `HEAD` via read-only `git archive HEAD` into
-validated scratch `.bloodos/work/team-decoder-independent/verify-run/` and
-removes it on exit. To use an already-created clean export:
+The Python verifier and fixture generator are retired, so the 57-check
+independent recheck and 83-fixture regeneration are not actively reproducible
+without a Blood-native replacement (reduced coverage). Preserved fixture and
+evidence identities can be checked natively from the fixture directory:
 
 ```sh
-python3 -B verification/toolchain/guest-decoder-v1/verify.py \
-  --clean-source-root <clean-export-root> \
-  --evidence-dir verification/toolchain/guest-decoder-v1/evidence
+( cd verification/toolchain/guest-decoder-v1/fixtures && \
+  sha256sum -c SHA256SUMS )
 ```
 
-Requires Python 3.10+ and GNU `objdump` (recorded in evidence JSON); uses only
-stdlib plus `git archive`, `patch`, `diff`, and `objdump`. No writes occur in
-`toolchain/`, `boot/`, `evaluation/`, or Git metadata.
+The historical verifier exported clean tracked `HEAD` via read-only
+`git archive HEAD` into validated scratch
+`.bloodos/work/team-decoder-independent/verify-run/` and removed it on exit;
+that command and its `--clean-source-root` option retired with the verifier.
+It historically required Python 3.10+ and GNU `objdump` (recorded in evidence
+JSON); no writes occurred in `toolchain/`, `boot/`, `evaluation/`, or Git
+metadata.

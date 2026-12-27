@@ -2,18 +2,19 @@
 # Prepared isolated gated runtime verification for integrated boot v3.
 # DO NOT RUN until a sole user-wide heavy-job slot is available.
 #
-# Self-gates through coordination/scripts/heavy_job.py when invoked outside a
-# verified scope. Inside the verified scope it snapshots the current worktree's
-# boot/toolchain/memory inputs into checkout .bloodos/work/, runs boot/test.sh
-# there with BLOODOS_BOOT_KEEP_WORK=1, then independently boots/checks the v3
-# artifacts using Python subprocess return codes (signals are negative, not
-# aliased to isa-debug-exit 0..255). The source checkout is never modified.
+# Refuses unless invoked inside an already-verified heavy-job scope; this lane
+# no longer invokes the coordination Python gate directly. Inside the verified
+# scope it snapshots the current worktree's boot/toolchain/memory inputs into
+# checkout .bloodos/work/, runs boot/test.sh there with
+# BLOODOS_BOOT_KEEP_WORK=1, then runs the shell-native reduced runtime check.
+# The retired Python runtime/static checkers are archived under
+# .bloodos/work/python-retired/verification-misc/. The source checkout is never
+# modified.
 set -euo pipefail
 
 SELF_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
 SCRIPT="$SELF_DIR/$(basename -- "$0")"
 CHECKOUT="$(CDPATH= cd -- "$SELF_DIR/../../.." && pwd -P)"
-GATE="$CHECKOUT/coordination/scripts/heavy_job.py"
 LABEL="${BLOODOS_LABEL:-bloodos-verification-v3-runtime}"
 
 if [ ! -d "$CHECKOUT/.bloodos" ]; then
@@ -40,8 +41,8 @@ verified_scope() {
 }
 
 if ! verified_scope; then
-    [ -f "$GATE" ] || { echo "$LABEL: missing heavy-job gate $GATE" >&2; exit 2; }
-    exec python3 -B "$GATE" run -- "$SCRIPT" "$@"
+    echo "$LABEL: refusing direct run; execute only inside an already-verified bloodos-heavy-<uid>.scope (this lane no longer invokes Python)" >&2
+    exit 2
 fi
 
 # Workspace-only isolated snapshot under checkout .bloodos/work (no symlinks).
@@ -62,8 +63,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Snapshot only inputs needed by boot/test.sh and the runtime checker.
-for item in boot toolchain components/memory/memory.blood coordination/scripts/heavy_job.py; do
+# Snapshot only inputs needed by boot/test.sh and the shell runtime checker.
+for item in boot toolchain components/memory/memory.blood; do
     mkdir -p "$ISO/$(dirname "$item")"
     cp -a "$CHECKOUT/$item" "$ISO/$item"
 done
@@ -83,7 +84,6 @@ export BLOODOS_WORKSPACE_ROOT="$ISO"
 export BLOODOS_TOOLCHAIN="$TOOL"
 export BLOODOS_BOOT_WORK="$ISO/.bloodos/work/boot-keep"
 export BLOODOS_BOOT_KEEP_WORK=1
-export PYTHONDONTWRITEBYTECODE=1
 rm -rf "$BLOODOS_BOOT_WORK"
 
 # Run v3 acceptance inside the already-verified scope; test.sh detects the scope and
@@ -109,6 +109,8 @@ shopt -u nullglob
     exit 1
 }
 
-# Independent signal-aware runtime checks on the isolated outputs/kept probes.
-python3 -B "$CHECKOUT/verification/boot/v3/runtime_check.py" \
+# Shell-native reduced runtime checks on the isolated outputs/kept artifacts.
+# GDB and full independent synthetic checks from the retired Python checker are
+# not reproduced (see REPORT.md reduced-coverage note).
+bash "$CHECKOUT/verification/boot/v3/runtime_check.sh" \
     "$ISO" "${KEPT_RUNS[0]}" "$ISO/boot/expected-sha256sums.v3"

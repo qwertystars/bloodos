@@ -89,8 +89,9 @@ export TMPDIR="$TMP_BASE" TMP="$TMP_BASE" TEMP="$TMP_BASE"
 BLOOD_BIN="${BLOOD:-$TOOL/v0.0.23/blood}"
 LLVM_BIN="$TOOL/temp-deps/root/usr/lib/llvm-21/bin"
 
-# Direct invocation must run under the user-wide heavy-job gate. Inside the verified
-# transient scope (runner set serial env and cgroup limits), continue without nesting.
+# Direct invocation must occur inside the verified heavy-job scope. The
+# coordination gate is owned outside this lane and is not invoked by this script
+# after Python retirement; outside a verified scope we fail closed.
 heavy_gate_verified() {
     [ "${BLOODOS_HEAVY_SERIAL:-}" = "1" ] || return 1
     [ "${BLOODOS_BUILD_JOBS:-}" = "1" ] || return 1
@@ -109,12 +110,8 @@ heavy_gate_verified() {
     return 0
 }
 if ! heavy_gate_verified; then
-    HEAVY_GATE="$ROOT/coordination/scripts/heavy_job.py"
-    if [ ! -f "$HEAVY_GATE" ]; then
-        echo "verification/vm: missing heavy-job gate at $HEAVY_GATE; refusing direct heavy run" >&2
-        exit 2
-    fi
-    exec python3 -B "$HEAVY_GATE" run -- "$HERE/run.sh" "$@"
+    echo "verification/vm: refusing direct run; execute only inside an already-verified bloodos-heavy-<uid>.scope (this lane no longer invokes Python)" >&2
+    exit 2
 fi
 
 if [ ! -x "$BLOOD_BIN" ]; then
@@ -140,11 +137,10 @@ fi
 (
     cd "$ROOT"
     echo "# git HEAD $(git rev-parse --verify HEAD 2>/dev/null || echo unavailable)"
-    python3 --version
     "$BLOOD_BIN" --version
     sha256sum "$BLOOD_BIN"
     find components/vm components/elf components/memory -type f -print0 | sort -z | xargs -0 sha256sum
-    sha256sum verification/vm/tools/*.py verification/vm/tests/*.blood verification/vm/run.sh
+    sha256sum verification/vm/tests/*.blood verification/vm/run.sh
 ) > "$EVID/inputs-sha256.log"
 (
     cd "$ROOT"
@@ -158,19 +154,20 @@ note "verification/vm independent harness (source prepared; execution requires a
 note "scope: host-process mapping-plan model over real elf/placement/memory contracts; no mapping/guest/boot claim"
 note "scratch=$SCR (removed on exit)"
 
-# 1. Cheapest checks first (no compiler): generated oracle current + Python semantics.
-if (cd "$ROOT" && python3 -B verification/vm/tools/vm_oracle.py --check) > "$EVID/oracle-check.log" 2>&1; then
-    note "PASS independent vm oracle + generated Blood tests current"
-else
-    fail=1
-    note "FAIL vm oracle check (see oracle-check.log)"
-fi
-if (cd "$ROOT" && python3 -B verification/vm/tools/check_vm_oracle.py) > "$EVID/python-check.log" 2>&1; then
-    note "PASS independent Python oracle/static checks"
-else
-    fail=1
-    note "FAIL Python oracle checks (see python-check.log)"
-fi
+# 1. Cheapest checks first (no compiler). The independent Python oracle and
+# self-check tools were retired; generated Blood tests remain staged and run below.
+# Generator-currency/oracle-semantics coverage is reduced and documented.
+{
+    echo "DEFERRED: verification/vm/tools/vm_oracle.py retired (Python removal);"
+    echo "generated Blood test generator-currency check is not run. The checked-in"
+    echo "generated and adversarial Blood suites are staged and executed below."
+} > "$EVID/oracle-check.log"
+note "DEFERRED independent vm oracle generator check (retired Python tool; reduced coverage)"
+{
+    echo "DEFERRED: verification/vm/tools/check_vm_oracle.py retired (Python removal);"
+    echo "Python oracle/static self-checks are not run."
+} > "$EVID/python-check.log"
+note "DEFERRED independent Python oracle/static self-checks (retired Python tool; reduced coverage)"
 
 # 2. Stage the actual owning sources beside the component and independent tests.
 cp "$ROOT/components/elf/elf.blood" "$SCR/pkg/elf.blood"
@@ -231,7 +228,7 @@ else
 fi
 
 if [ "$fail" -eq 0 ]; then
-    note "RESULT: PASS (host-process mapping-plan tests only; not booted-guest evidence)"
+    note "RESULT: PASS (host-process mapping-plan Blood tests only; Python oracle checks deferred/reduced coverage; not booted-guest evidence)"
     exit 0
 fi
 note "RESULT: FAIL"

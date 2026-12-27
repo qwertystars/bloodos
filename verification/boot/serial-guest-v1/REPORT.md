@@ -5,11 +5,16 @@ Date: 2026-12-27. Subject: `boot/serial-guest-v1/` as published at commit
 This package is independent of the overlay's own verifier scripts and is
 reproducible from a clean public checkout at `0f5708c`.
 
-**Status: `python3 -B verification/boot/serial-guest-v1/verify.py` -> `STATIC RECHECK PASS: 126 checks; failures=0`.**
-No build, Blood compiler, QEMU, heavy-job scope, network, Git write, or external
-scratch was used. The only write is an optional contained scratch tree under
-checkout `.bloodos/work/team-serial-evidence` for namespace negative fixtures,
-removed before exit (and its newly created empty parents too).
+**Status (historical): the retired Python verifier `verify.py` in this lane
+recorded `STATIC RECHECK PASS: 126 checks; failures=0`; its evidence remains at
+[`evidence/static-recheck.log`](evidence/static-recheck.log).**
+The Python verifier was removed on 2026-12-27 under the Python retirement policy
+(copy archived under `.bloodos/work/python-retired/verification-misc/`). No
+build, Blood compiler, QEMU, heavy-job scope, network, Git write, or external
+scratch was used by the historical recheck. The historical verifier's only write
+was an optional contained scratch tree under checkout
+`.bloodos/work/team-serial-evidence` for namespace negative fixtures, removed
+before exit (and its newly created empty parents too).
 
 ## Scope distinction: original warm runtime vs this recheck
 
@@ -90,7 +95,9 @@ QEMU).
 
 ## Files
 
-- `verify.py` — independent stdlib-only static verifier (126 checks).
+- Retired `verify.py` — independent stdlib-only static verifier (126 checks);
+  removed from the tracked tree after Python retirement (copy archived under
+  `.bloodos/work/python-retired/verification-misc/`).
 - `evidence/original-warm-runtime/` — 39 byte-preserved historical logs/evidence
   files from the 2026-12-27 independent reproduction, plus `SHA256SUMS`.
   Selection is public-safe only; raw scope/preflight/build logs containing
@@ -103,18 +110,18 @@ QEMU).
 
 ## Reproduce from a clean public checkout
 
-From the checkout root (works without `.bloodos`, warm toolchain, or prior
-scratch):
+The original Python verifier is retired, so the 126-check static recheck is not
+actively reproducible without re-authoring it in Blood. Preserved evidence can
+be hash-checked natively from the evidence directory:
 
 ```sh
-python3 -B verification/boot/serial-guest-v1/verify.py
-# STATIC RECHECK PASS: 126 checks; failures=0
+( cd verification/boot/serial-guest-v1/evidence/original-warm-runtime && \
+  sha256sum -c SHA256SUMS )
 ```
 
-Optional `--scratch-dir PATH` accepts only a fresh directory inside checkout
-`.bloodos/work/team-serial-evidence`; by default a temporary `verify-*`
-directory there is created and removed, including empty parent directories
-created by the run.
+The historical verifier accepted an optional `--scratch-dir PATH` inside checkout
+`.bloodos/work/team-serial-evidence`; that option retired with the verifier.
+Reduced coverage: the historical static log remains preserved but not re-executed.
 
 ## Non-claims and remaining limits
 

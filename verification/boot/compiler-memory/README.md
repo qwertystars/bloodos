@@ -5,6 +5,14 @@ or Git write was performed while preparing this directory. The raw private
 evidence was preserved by relocation without loss; this directory contains only
 sanitized summaries and already-sanitized samples.
 
+**Python retirement note (2026-12-27):** the watchdog and cold-sanitization
+Python tools were removed from the tracked tree (copies archived under
+`.bloodos/work/python-retired/verification-misc/`). The reduced and phased
+shell wrappers now fail closed before any probe/compiler action because no
+Blood-native watchdog replacement exists; cold sanitization is not rerunnable.
+Historical evidence and `provenance/SHA256SUMS` are preserved unchanged; their
+script hashes refer to the pre-retirement script versions.
+
 This directory indexes four observed workstreams for the pinned seed compiler
 (`blood 0.0.23`) cold-bootstrap memory blocker:
 
@@ -19,9 +27,9 @@ and hypotheses that remain unproven. Raw evidence locations are mapped in
 
 ## Safeguards used by the diagnostics
 
-- **Default gate only:** `python3 -B coordination/scripts/heavy_job.py run --`
-  after `... preflight`; admission requires `MemAvailable >= 9 GiB` (5 GiB
-  reserve + 4 GiB budget). The child runs in the default user scope with
+- **Default gate only (historical):** the coordination heavy-job gate `run --`
+  after preflight; admission required `MemAvailable >= 9 GiB` (5 GiB
+  reserve + 4 GiB budget). The child ran in the default user scope with
   `MemoryHigh=3G` (3,221,225,472 B), `MemoryMax=4G` (4,294,967,296 B),
   `MemorySwapMax=0`, `TasksMax=256`, and serial env
   (`BLOODOS_HEAVY_SERIAL=1`, `BLOODOS_BUILD_JOBS=1`, `MAKEFLAGS=-j1`, and
@@ -75,45 +83,34 @@ and hypotheses that remain unproven. Raw evidence locations are mapped in
   process state `D`, `max/oom/oom_kill=0`, no output; externally interrupted by
   an agent-server restart. See `evidence/cold/`.
 
-## Reproducible commands and scripts
+## Reproducible commands and scripts (retired)
 
-The scripts in [`scripts/`](scripts/) are exact copies of the single-use
-scripts used for the reduced and phased runs (hashes match the recorded
-`context.log` self/watchdog hashes). In a fresh checkout, install them into the
-checkout-local scratch location expected by their path checks:
+The Python watchdogs used by the reduced and phased runs were removed with the
+Python retirement (copies archived under
+`.bloodos/work/python-retired/verification-misc/`). The shell wrappers
+[`scripts/run_reduced_bootstrap.sh`](scripts/run_reduced_bootstrap.sh) and
+[`scripts/phase_probe.sh`](scripts/phase_probe.sh) were retained only as
+fail-closed stubs: invoking either exits 2 before creating scratch or calling
+the compiler, because no Blood-native watchdog/Landlock/cgroup enforcement
+exists. Their current bytes therefore differ from the pre-retirement hashes
+recorded in `provenance/SHA256SUMS` and README provenance; those hashes are
+preserved as historical provenance only.
 
-```sh
-mkdir -p .bloodos/work/compiler-memory
-cp verification/boot/compiler-memory/scripts/{run_reduced_bootstrap.sh,reduced_watchdog.py,phase_probe.sh,phase_probe_watchdog.py} \
-  .bloodos/work/compiler-memory/
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- \
-  bash .bloodos/work/compiler-memory/run_reduced_bootstrap.sh
-python3 -B coordination/scripts/heavy_job.py run -- \
-  bash .bloodos/work/compiler-memory/phase_probe.sh
-```
+Do not run these in this checkout: the historical slots are consumed and
+fail-closed guard markers remain at
+`.bloodos/work/compiler-memory/runs/attempt-001` and
+`phase-runs/probe-001`. Historical cold commands were the self-gated
+`cold-provision-harness.sh` invocations recorded in `CHRONOLOGY.md` (defaults
+timeout 1800 s for run 1; timeout 240 s, progress 10 s, stall 120 s, trace 1
+for run 2); no cold rerun was performed. Active reduced/phased/cold rerun
+coverage is unavailable (reduced coverage documented).
 
-Do not run these in this checkout: the slots are consumed and fail-closed guard
-markers remain at `.bloodos/work/compiler-memory/runs/attempt-001` and
-`phase-runs/probe-001`. They are documented for an explicitly authorized fresh
-checkout/slot only; no retry or fallback is authorized here. Historical cold
-commands were the self-gated `cold-provision-harness.sh` invocations recorded in
-`CHRONOLOGY.md` (defaults timeout 1800 s for run 1; timeout 240 s, progress 10 s,
-stall 120 s, trace 1 for run 2); no cold rerun was performed.
-
-Cold sanitization is reproducible from the relocated raw directories with
-`scripts/sanitize_cold_evidence.py` (stdlib Python 3; whitelists only time,
-numeric, state, and status fields; never copies host paths/PIDs):
-
-```sh
-python3 -B verification/boot/compiler-memory/scripts/sanitize_cold_evidence.py \
-  --run1 .bloodos/private/compiler-memory-20261226/verification/boot/cold-provision-evidence/20261226T113328Z-251426 \
-  --run2 .bloodos/private/compiler-memory-20261226/verification/boot/cold-provision-evidence/20261226T121017Z-274094 \
-  --out <new-scratch-dir>
-```
-
-Existing reduced/phased sanitized files are copied unchanged from the
-preserved private runs.
+Cold sanitization historically used the retired Python
+`scripts/sanitize_cold_evidence.py` (whitelisting only time, numeric, state,
+and status fields; never copying host paths/PIDs). That generator is removed,
+so existing sanitized `evidence/cold/` files are preserved unchanged and cannot
+be regenerated without a Blood-native replacement. Existing reduced/phased
+sanitized files are copied unchanged from the preserved private runs.
 
 ## Provenance
 
@@ -138,15 +135,17 @@ preserved private runs.
   `5b1a8e55c8954fa9ff90a10a3bd6ab758d785235d8f31c34a4ea1b9e2cc98749`;
   expected std-store
   `d61d7221ffbdcd7d137019899f48aa71cc6eff8559faaeb5b0adb3a71d9216dc`.
-- Scripts: reduced runner
+- Historical pre-retirement scripts: reduced runner
   `b7e3ff63aa52c6c60cbc45ebe5b19efd9a6608217e828c4631b2aed792d14c52`,
-  reduced watchdog
+  reduced watchdog (retired Python, removed)
   `1433575260163cf76de1bd7a558468292bc8a7d2a995d1706b20458b36cfd342`;
   phase probe
   `dbad36f3c673ec47434118fccf83d5d9f849840d62d0d4b6a5eec77791160796`,
-  phase watchdog
+  phase watchdog (retired Python, removed)
   `c85748d94a636ef5d8aff0ef8b770b1f94fe9697128408701e3a124040139e90`.
-- Heavy gate: `coordination/scripts/heavy_job.py` current checkout hash
+  Current tracked shell wrappers are fail-closed retired stubs and do not match
+  those historical hashes.
+- Heavy gate (historical): coordination gate current checkout hash
   `12e3e17f7ede0911fa9383b73b9646cc19874f1a7bf116f1f19fc42e0cc97f9a`;
   earlier PSI evidence pinned `09810e1c...` (pre-PSI check) and
   `f4322193...` (PSI/pidfd check), with post-migration live recheck deferred

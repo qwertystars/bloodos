@@ -21,12 +21,13 @@ epoch; uniqueness remains a host trust obligation.
 
 ## Execution
 
-Run through the default coordination heavy-job gate only, after preflight:
+Run through the default coordination heavy-job gate only, after preflight. The
+updated script runs only inside an already-verified heavy-job scope and no longer
+invokes Python directly; historical manifest checking uses the shell-native
+[`historical_preserved_check.sh`](historical_preserved_check.sh):
 
 ```sh
-python3 -B coordination/scripts/heavy_job.py preflight
-python3 -B coordination/scripts/heavy_job.py run -- \
-  ./verification/introspection/test_r2.sh
+./verification/introspection/test_r2.sh
 ```
 
 Preflight: `MemAvailable=12.04 GiB` (`>= 9.00 GiB` admission requirement; 5 GiB reserve

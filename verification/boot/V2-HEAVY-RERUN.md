@@ -1,7 +1,7 @@
 # Heavy verification rerun of hardened boot v2 (clean wrapper exit)
 
-Scope: one serial, bounded rerun under default `coordination/scripts/heavy_job.py` gate
-from a fresh isolated scratch snapshot of current `boot/`, `toolchain/`, and
+Scope: one serial, bounded rerun under the default coordination heavy-job gate
+(owned outside this lane) from a fresh isolated scratch snapshot of current `boot/`, `toolchain/`, and
 `components/memory/memory.blood`, using the validated warm patched toolchain (no cold
 rebuild). No changes to `boot/` or `toolchain/`; no Git writes; writes limited to this
 report and new files under `verification/boot/v2-heavy-rerun-evidence/`. Earlier
@@ -10,9 +10,10 @@ static/legacy evidence, are preserved unchanged.
 
 ## Gate and clean result
 
-- `heavy_job.py preflight` exited 0 (`MemAvailable=12.04 GiB`, admission required
-  `9.00 GiB`, reserve after budget `5.00 GiB`; systemd user scope available).
-- Single job command: `heavy_job.py run -- timeout 600 bash <scratch>/job.sh`; no
+- The coordination heavy-job gate preflight exited 0 (`MemAvailable=12.04 GiB`,
+  admission required `9.00 GiB`, reserve after budget `5.00 GiB`; systemd user
+  scope available).
+- Single job command: heavy-job gate `run -- timeout 600 bash <scratch>/job.sh`; no
   nested scopes. Job ran inside `bloodos-heavy-<uid>.scope` with
   `memory.max=4294967296`, `memory.high=3221225472`, `memory.swap.max=0`,
   `pids.max=256`, serial build env (`MAKEFLAGS=-j1`, `MFLAGS=-j1`,

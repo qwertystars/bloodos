@@ -121,8 +121,6 @@ ORIGINAL_FILES=(
     verification/memory/run.sh
     verification/memory/tests/adversarial_tests.blood
     verification/memory/tests/oracle_generated_tests.blood
-    verification/memory/tools/oracle_model.py
-    verification/memory/tools/check_handoff.py
     verification/memory/probes/package.blood
     verification/memory/probes/stack_probe.blood
     verification/memory/evidence/summary.txt
@@ -181,7 +179,6 @@ fi
     sha256sum "${INPUTS[@]}"
     sha256sum "${ORIGINAL_FILES[@]}"
     sha256sum verification/memory/recheck/tests/*.blood \
-              verification/memory/recheck/tools/*.py \
               verification/memory/recheck/run.sh
 ) > "$EVID/inputs-sha256.log"
 (
@@ -235,20 +232,24 @@ check_blood_test_log() {
     ' "$log"
 }
 
-# 0. Independent oracle generator self-checks and fixture layout summary.
-if python3 -B "$HERE/tools/storage_oracle.py" --check > "$EVID/storage-oracle-check.log" 2>&1; then
-    note "PASS independent storage oracle generator current"
-else
-    fail=1
-    note "FAIL storage oracle check"
-fi
-if python3 -B "$HERE/tools/fixture_layout_oracle.py" --check > "$EVID/fixture-layout-oracle-check.log" 2>&1; then
-    note "PASS independent fixture layout oracle generator current"
-else
-    fail=1
-    note "FAIL fixture layout oracle check"
-fi
-python3 -B "$HERE/tools/fixture_layout_oracle.py" --summary > "$EVID/fixture-layout-summary.log" 2>&1 || true
+# 0. Independent Python oracle generators retired (Python removal). The generated
+# Blood tests remain checked in and are executed below; generator-currency and
+# fixture-layout summary coverage is reduced and documented.
+{
+    echo "DEFERRED: verification/memory/recheck/tools/storage_oracle.py retired (Python removal);"
+    echo "storage oracle generator-currency check is not run. Generated Blood tests"
+    echo "remain checked in and are exercised below."
+} > "$EVID/storage-oracle-check.log"
+note "DEFERRED independent storage oracle generator check (retired Python tool; reduced coverage)"
+{
+    echo "DEFERRED: verification/memory/recheck/tools/fixture_layout_oracle.py retired (Python removal);"
+    echo "fixture layout oracle generator-currency check and summary are not run."
+} > "$EVID/fixture-layout-oracle-check.log"
+note "DEFERRED independent fixture layout oracle check (retired Python tool; reduced coverage)"
+{
+    echo "DEFERRED: fixture layout oracle summary unavailable after Python retirement;"
+    echo "historical summary preserved at verification/memory/recheck/evidence-v2/fixture-layout-summary.log."
+} > "$EVID/fixture-layout-summary.log"
 
 # 1. Updated component baseline test.sh in isolated copy/cache.
 prepare_suite "$SCR/baseline"
@@ -338,13 +339,14 @@ run_independent_suite "original-independent" "verification/memory/tests"
 # 3. New recheck storage contract tests + generated storage oracle.
 run_independent_suite "recheck" "verification/memory/recheck/tests"
 
-# 4. Recheck guest handoff metadata/layout and storage docs/artifact status.
-if python3 -B "$HERE/tools/check_handoff_recheck.py" > "$EVID/handoff-recheck.log" 2>&1; then
-    note "PASS handoff/storage-contract layout recheck (see handoff-recheck.log for snapshot warnings)"
-else
-    fail=1
-    note "FAIL handoff/storage-contract recheck (see handoff-recheck.log)"
-fi
+# 4. Recheck guest handoff metadata/layout decoder retired (Python removal);
+# historical log preserved, active re-decode is not available.
+{
+    echo "DEFERRED: verification/memory/recheck/tools/check_handoff_recheck.py retired (Python removal);"
+    echo "handoff/storage-contract layout recheck is not run. Historical evidence remains"
+    echo "at verification/memory/recheck/evidence/handoff-recheck.log."
+} > "$EVID/handoff-recheck.log"
+note "DEFERRED handoff/storage-contract layout recheck (retired Python tool; reduced coverage)"
 
 # 5. Reuse original stack-probe evidence and verify it still shows the probe prologue.
 if grep -q 'mov    \$0x4000,%r11' "$ROOT/verification/memory/evidence/stack-probe.log" 2>/dev/null \
@@ -373,21 +375,19 @@ else
     fail=1
     note "FAIL inputs changed during recheck (see inputs-unchanged.log)"
 fi
-if python3 -B "$HERE/tools/storage_oracle.py" --check > "$EVID/storage-oracle-check-after.log" 2>&1; then
-    note "PASS generated storage oracle tests still match generator"
-else
-    fail=1
-    note "FAIL generated storage oracle drift"
-fi
-if python3 -B "$HERE/tools/fixture_layout_oracle.py" --check > "$EVID/fixture-layout-oracle-check-after.log" 2>&1; then
-    note "PASS generated fixture layout oracle tests still match generator"
-else
-    fail=1
-    note "FAIL generated fixture layout oracle drift"
-fi
+{
+    echo "DEFERRED: verification/memory/recheck/tools/storage_oracle.py retired (Python removal);"
+    echo "post-run generated storage oracle currency check is not available."
+} > "$EVID/storage-oracle-check-after.log"
+note "DEFERRED post-run generated storage oracle check (retired Python tool; reduced coverage)"
+{
+    echo "DEFERRED: verification/memory/recheck/tools/fixture_layout_oracle.py retired (Python removal);"
+    echo "post-run generated fixture layout oracle currency check is not available."
+} > "$EVID/fixture-layout-oracle-check-after.log"
+note "DEFERRED post-run generated fixture layout oracle check (retired Python tool; reduced coverage)"
 
 if [ "$fail" -eq 0 ]; then
-    note "RESULT: snapshot-2 recheck passes; corrected StorageOverflow + v1/v2 fixture behavior verified; previous evidence preserved"
+    note "RESULT: snapshot-2 Blood suites pass; Python oracle generator/handoff checks deferred (reduced coverage); previous evidence preserved"
 else
     note "RESULT: unexpected failure; inspect recheck evidence logs"
 fi

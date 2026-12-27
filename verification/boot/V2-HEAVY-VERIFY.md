@@ -1,7 +1,7 @@
 # Independent heavy verification of hardened boot v2
 
-Scope: one serial, bounded heavy job under the default
-`coordination/scripts/heavy_job.py` gate, run from an isolated scratch snapshot of
+Scope: one serial, bounded heavy job under the default coordination heavy-job
+gate (owned outside this lane), run from an isolated scratch snapshot of
 current `boot/`, `toolchain/`, and the required `components/memory/memory.blood`
 mirror. Warm patched toolchain only (no cold rebuild). No changes to `boot/` or
 `toolchain/`; no Git writes; writes are limited to this report and new files under
@@ -10,11 +10,11 @@ preserved.
 
 ## Gate and job context
 
-- `python3 -B coordination/scripts/heavy_job.py preflight` exited `0`:
+- The coordination heavy-job gate preflight exited `0`:
   `MemAvailable=12.03 GiB`, admission required `9.00 GiB`, reserve after budget
   `5.00 GiB`, `systemd-run=/usr/bin/systemd-run` with finite/unbounded ancestor
   checks reported.
-- Single job command: `heavy_job.py run -- timeout 600 bash <scratch>/job.sh`.
+- Single job command: heavy-job gate `run -- timeout 600 bash <scratch>/job.sh`.
   No nested scope was started. The job context log confirms the child ran inside
   `bloodos-heavy-<uid>.scope` with `memory.max=4294967296`,
   `memory.high=3221225472`, `memory.swap.max=0`, `pids.max=256`, and serial env
