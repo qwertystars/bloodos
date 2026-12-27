@@ -96,17 +96,38 @@ counts.
   [`coordination/scripts/heavy_job.py`](coordination/scripts/heavy_job.py);
   never bypass, nest, wrap the agent session, or change host config. The gate
   requires Linux cgroup v2, `/proc/meminfo`, `/proc/pressure/memory`, an
-  observable caller `.scope`/slice, and a user systemd manager
-  (`systemctl --user`, `systemd-run --user --scope --collect`); boot acceptance
-  also needs pinned QEMU 10.2.1. It locks via a UID-wide abstract Unix socket,
-  wraps only the child in fixed `bloodos-heavy-<uid>.scope` with a 4 GiB budget
-  (`MemoryHigh=3G`, `MemoryMax=4G`, `MemorySwapMax=0`, `TasksMax=256`), requires
-  a 5 GiB reserve (at least 9 GiB admission), verifies serial child env/limits,
-  monitors PSI/growth/swap, and may stop the owned scope (exit 79). Missing
-  lock/memory/pressure/scope/limit observability fails closed: defer and report
-  instead of weakening checks. The runner pins child `HOME`/`TMPDIR`/`TMP`/`TEMP`/
-  `XDG_CACHE_HOME` defaults to checkout `.bloodos/{work,tmp,cache}/heavy-job`
-  while preserving the caller's systemd runtime connection variables; lane and
+  observable caller `.scope` under real systemd
+  `user.slice/user-<uid>.slice/user@<uid>.service/...` layout, and a user
+  systemd manager (`systemctl --user`, `systemd-run --user --scope --collect`);
+  boot acceptance also needs pinned QEMU 10.2.1. It locks via a UID-wide
+  abstract Unix socket, wraps only the child in fixed
+  `bloodos-heavy-<uid>.scope` with a 4 GiB single-scope budget (`MemoryHigh=3G`,
+  `MemoryMax=4G`, `MemorySwapMax=0`, `TasksMax=256`), requires a 5 GiB reserve
+  (at least 9 GiB admission), verifies serial child env/limits, monitors
+  PSI/growth/swap plus outside-job aggregate growth on the caller UID slice
+  (conservative before/after pinned job accounting), observes new sibling
+  cgroups, and attributes escape only to proven job-linked PIDs/ancestry; it
+  may stop only the owned scope (exit 79). A bounded parent/child readiness
+  handshake keeps the scope child waiting without executing the payload until
+  ownership pinning, pinned limit verification, and monitoring attach succeed;
+  canonical cgroup paths are required (malformed paths refused), failure or
+  parent loss before release closes the channel so the payload stays
+  unexecuted and unverified PIDs are never signaled, and safe early child exit
+  status is preserved. Stop refuses unverifiable or zero-validated PID scans
+  instead of reporting cleanup success. Monitor teardown tolerates only
+  verified normal owned-cgroup disappearance with confirmed process completion
+  (retaining exact exit status and prior unsafe events); replacement,
+  permission/counter/unrelated observability failures, and still-active or
+  ambiguous states fail closed. Missing lock/memory/
+  pressure/scope/limit observability fails closed: defer and report instead of
+  weakening checks. The runner pins child `HOME`/`TMPDIR`/`TMP`/`TEMP`/
+  `XDG_CACHE_HOME` defaults to checkout `.bloodos/{work,tmp,cache}/heavy-job`,
+  strips best-effort `DBUS_*`/`SYSTEMD_*` hints, and gives the child a private
+  mode-0700 checkout `.bloodos/work/heavy-job/run` `XDG_RUNTIME_DIR`; the parent
+  keeps the caller's runtime variables for `systemd-run --user`. This is
+  defense-in-depth, not a hard aggregate cap or same-UID isolation boundary;
+  traversal and owned PID scans are bounded, and outside-scope limits plus
+  finite/unbounded ancestor metadata are distinguished in diagnostics. Lane and
   orchestration scripts still pin isolated `.bloodos` values. Details and
   thresholds live in [`coordination/AGENTS.md`](coordination/AGENTS.md),
   [`coordination/README.md`](coordination/README.md), and the runner/tests.

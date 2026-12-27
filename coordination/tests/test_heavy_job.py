@@ -983,10 +983,16 @@ class HeavyJobMonitorTests(unittest.TestCase):
         class FakeProc:
             pid = 999999
 
+            def __init__(self, release_child_fd=None):
+                self.release_child_fd = release_child_fd
+
             def poll(self):
                 return None
 
             def wait(self, timeout=None):
+                if self.release_child_fd is not None:
+                    os.close(self.release_child_fd)
+                    self.release_child_fd = None
                 return 0
 
         with _scratch_dir() as td:
@@ -997,7 +1003,23 @@ class HeavyJobMonitorTests(unittest.TestCase):
             scope = f"bloodos-heavy-test-{os.getuid()}.scope"
             fake_owned = mock.MagicMock()
             fake_owned.scope_unit = scope
+            fake_owned.path = "synthetic/ready.scope"
             fake_owned.fd = 12345
+            fake_owned.dev = 1
+            fake_owned.ino = 1
+            attached_baseline = dict(baseline)
+            attached_baseline["job_cgroup"] = {"pids": [1111]}
+            created_procs = []
+
+            def fake_popen(argv, **kwargs):
+                ready_fd = int(argv[argv.index("--ready-fd") + 1])
+                release_fd = int(argv[argv.index("--release-fd") + 1])
+                nonce = argv[argv.index("--nonce") + 1]
+                proc = FakeProc(os.dup(release_fd))
+                created_procs.append(proc)
+                hj._send_scope_ready(ready_fd, nonce, fake_owned.path, 1.0)
+                return proc
+
             stopped_result = {
                 "stopped": True,
                 "stop_reason": "sustained_unsafe_conditions",
@@ -1018,11 +1040,15 @@ class HeavyJobMonitorTests(unittest.TestCase):
             ), mock.patch.object(
                 hj, "check_fixed_scope_inactive"
             ), mock.patch.object(
-                hj.subprocess, "Popen", return_value=FakeProc()
+                hj.subprocess, "Popen", side_effect=fake_popen
             ) as popen, mock.patch.object(
                 hj, "pin_owned_scope_cgroup", return_value=fake_owned
             ) as pin, mock.patch.object(
-                hj, "attach_monitored_job_cgroup", return_value=baseline
+                hj, "_owned_path_matches", return_value=True
+            ), mock.patch.object(
+                hj, "_verify_pinned_scope_limits", return_value={}
+            ), mock.patch.object(
+                hj, "attach_monitored_job_cgroup", return_value=attached_baseline
             ) as attach, mock.patch.object(
                 hj, "monitor_job_process", return_value=stopped_result
             ), mock.patch.object(
@@ -1035,6 +1061,10 @@ class HeavyJobMonitorTests(unittest.TestCase):
                 rc = hj.run_heavy_job(
                     ["true"], lock_file=lock_path, unit_prefix="bloodos-heavy-test"
                 )
+            for proc in created_procs:
+                if proc.release_child_fd is not None:
+                    os.close(proc.release_child_fd)
+                    proc.release_child_fd = None
             self.assertEqual(rc, hj.EXIT_MONITOR_STOPPED)
             popen.assert_called_once()
             self.assertNotIn("start_new_session", popen.call_args.kwargs)
@@ -1132,10 +1162,16 @@ class HeavyJobRunTests(unittest.TestCase):
             # Mocked run passes safe defaults to the scope command while keeping
             # the systemd runtime connection vars; a synthetic benign child sees it.
             class FakeProc:
+                def __init__(self, release_child_fd=None):
+                    self.release_child_fd = release_child_fd
+
                 def poll(self):
                     return 0
 
                 def wait(self, timeout=None):
+                    if self.release_child_fd is not None:
+                        os.close(self.release_child_fd)
+                        self.release_child_fd = None
                     return 0
 
             @contextlib.contextmanager
@@ -1151,6 +1187,22 @@ class HeavyJobRunTests(unittest.TestCase):
                 "XDG_RUNTIME_DIR": "/run/user/4242",
                 "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/4242/bus",
             }
+            fake_owned = mock.MagicMock()
+            fake_owned.path = "synthetic/ready.scope"
+            fake_owned.fd = -1
+            fake_owned.dev = 1
+            fake_owned.ino = 1
+            created_procs = []
+
+            def fake_popen(argv, **kwargs):
+                ready_fd = int(argv[argv.index("--ready-fd") + 1])
+                release_fd = int(argv[argv.index("--release-fd") + 1])
+                nonce = argv[argv.index("--nonce") + 1]
+                proc = FakeProc(os.dup(release_fd))
+                created_procs.append(proc)
+                hj._send_scope_ready(ready_fd, nonce, fake_owned.path, 1.0)
+                return proc
+
             with mock.patch.dict(os.environ, hostile_env, clear=False), mock.patch.object(
                 hj, "_checkout_root", return_value=root
             ), mock.patch.object(hj, "exclusive_job_lock", fake_lock), mock.patch.object(
@@ -1162,17 +1214,27 @@ class HeavyJobRunTests(unittest.TestCase):
             ), mock.patch.object(
                 hj, "check_fixed_scope_inactive"
             ), mock.patch.object(
-                hj.subprocess, "Popen", return_value=FakeProc()
+                hj.subprocess, "Popen", side_effect=fake_popen
             ) as popen, mock.patch.object(
-                hj, "pin_owned_scope_cgroup", return_value=object()
+                hj, "pin_owned_scope_cgroup", return_value=fake_owned
             ), mock.patch.object(
-                hj, "attach_monitored_job_cgroup", return_value={}
+                hj, "_owned_path_matches", return_value=True
+            ), mock.patch.object(
+                hj, "_verify_pinned_scope_limits", return_value={}
+            ), mock.patch.object(
+                hj,
+                "attach_monitored_job_cgroup",
+                return_value={"job_cgroup": {"pids": [1111]}},
             ), mock.patch.object(
                 hj, "monitor_job_process", return_value={"stopped": False}
             ), mock.patch.object(
                 hj, "close_owned_scope_cgroup"
             ):
                 self.assertEqual(hj.run_heavy_job(["true"]), 0)
+            for proc in created_procs:
+                if proc.release_child_fd is not None:
+                    os.close(proc.release_child_fd)
+                    proc.release_child_fd = None
             child_env = popen.call_args.kwargs["env"]
             for key, value in defaults.items():
                 self.assertEqual(child_env[key], value)

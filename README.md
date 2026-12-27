@@ -98,16 +98,37 @@ python3 -B coordination/scripts/heavy_job.py run -- ./components/memory/test.sh
 ```
 
 The heavy gate requires Linux cgroup v2 with memory/PSI controls, an observable
-caller `.scope`/slice, and a working user systemd manager (`systemctl --user`,
+caller `.scope` under real systemd
+`user.slice/user-<uid>.slice/user@<uid>.service/...` layout matching the current
+UID, and a working user systemd manager (`systemctl --user`,
 `systemd-run --user --scope --collect`); boot acceptance also needs pinned QEMU
 10.2.1. It locks via a UID-wide abstract Unix socket, wraps only the child in
-`bloodos-heavy-<uid>.scope` with a 4 GiB budget (`MemoryHigh=3G`, `MemoryMax=4G`,
-`MemorySwapMax=0`, `TasksMax=256`), requires a 5 GiB reserve (at least 9 GiB
-admission), enforces serial child limits/env, monitors PSI/swap/growth and may
-stop only the owned scope (exit 79). Missing prerequisites fail closed: defer
-and report, never bypass or change host settings. The runner inherits
-`HOME`/`TMPDIR` for arbitrary commands; use lane/orchestration scripts that pin
-`.bloodos` env. See [`coordination/AGENTS.md`](coordination/AGENTS.md) for
-orchestration, full limits, and lane checks. Downloaded third-party Ubuntu
-`.deb` packages and host-local cache listings are preserved locally but excluded
-pending redistribution/license review; see [`RETRIEVAL.md`](RETRIEVAL.md).
+`bloodos-heavy-<uid>.scope` with a 4 GiB single-scope budget (`MemoryHigh=3G`,
+`MemoryMax=4G`, `MemorySwapMax=0`, `TasksMax=256`), requires a 5 GiB reserve (at
+least 9 GiB admission), enforces serial child limits/env, monitors PSI/swap/
+growth plus caller-UID-slice outside-job aggregate accounting, observes new
+sibling cgroups, and attributes escape only to proven job-linked PIDs/ancestry;
+it may stop only the owned scope (exit 79). A bounded parent/child readiness
+handshake keeps the scope child waiting without executing the payload until
+pinning, limit verification, and monitoring attach succeed; readiness/release
+cgroup paths are strictly canonicalized with malformed-path refusal; parent loss
+or failure before release closes the channel and leaves the payload unexecuted,
+without signaling unverified PIDs, while safe early child exit status is
+preserved. Stop refuses unverifiable/zero-validated PID scans rather than
+claiming cleanup success. Monitor teardown tolerates only verified normal owned
+cgroup disappearance after confirmed process completion, preserving the exact
+process exit status and prior unsafe events; replacement, permission/counter/
+unrelated observability failures, and still-active or ambiguous process states
+remain fail-closed exit 79. Missing prerequisites or unobservable/
+inconsistent accounting fail closed: defer and report, never bypass or change
+host settings. The runner pins child `HOME`/`TMPDIR`/`TMP`/`TEMP`/
+`XDG_CACHE_HOME` to checkout `.bloodos/{work,tmp,cache}/heavy-job`, strips
+best-effort `DBUS_*`/`SYSTEMD_*` hints, and gives the child a private mode-0700
+`.bloodos/work/heavy-job/run` `XDG_RUNTIME_DIR` while the parent keeps caller
+runtime variables for `systemd-run --user`; this is defense-in-depth, not a hard
+aggregate cap or same-UID isolation boundary. Traversal and owned PID scans are
+bounded; see [`coordination/AGENTS.md`](coordination/AGENTS.md) for
+orchestration, full limits, lane checks, and synthetic regression evidence.
+Downloaded third-party Ubuntu `.deb` packages and host-local cache listings are
+preserved locally but excluded pending redistribution/license review; see
+[`RETRIEVAL.md`](RETRIEVAL.md).
