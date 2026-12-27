@@ -1,0 +1,43 @@
+--- provenance/reviewed-lane/fdtable.blood
++++ fdtable.blood
+@@ -361,9 +361,10 @@
+         old_ofd_idx = require_ofd(t, target_rec.ofd)?
+         if !same {
+             let old_rec = t.ofds[old_ofd_idx]
+-            if old_rec.refs == 1u64 {
+-                let _ = store.handle_info(t.owner, old_rec.handle)?
+-            }
++            // Fail closed on target backing authority before any generation,
++            // VFS close, or table mutation, even while another descriptor
++            // still references the target OFD.
++            let _ = store.handle_info(t.owner, old_rec.handle)?
+         }
+     }
+     let new_gen = next_generation(target_rec.generation)?
+@@ -583,7 +584,7 @@
+     }
+     let loc = require_fd_live(t, store, old)?
+     let source_ofd = t.fds[loc.fd_idx].ofd
+-    replace_target(mut t, mut store, loc.ofd_idx, source_ofd, new_number, false)
++    replace_target(mut t, mut store, loc.ofd_idx, source_ofd, new_number, false)?
+ }
+ 
+ /// `dup3`: validates flags (0 or O_CLOEXEC only), rejects oldfd == newfd,
+@@ -608,7 +609,7 @@
+     let loc = require_fd_live(t, store, old)?
+     let source_ofd = t.fds[loc.fd_idx].ofd
+     let set_cloexec = flags == O_CLOEXEC
+-    replace_target(mut t, mut store, loc.ofd_idx, source_ofd, new_number, set_cloexec)
++    replace_target(mut t, mut store, loc.ofd_idx, source_ofd, new_number, set_cloexec)?
+ }
+ 
+ /// `F_DUPFD` / `F_DUPFD_CLOEXEC`: validate source first, then minimum range,
+@@ -763,7 +764,7 @@
+ pub fn FdTable.exec(
+     mut t: FdTable,
+     mut store: vfs.Vfs,
+-) -> ExecReport fails { FdError, vfs.VfsError } {
++) -> ExecReport fails { vfs.VfsError } {
+     for i in 0..t.config.max_ofds {
+         let rec = t.ofds[i]
+         if rec.state is .Live {

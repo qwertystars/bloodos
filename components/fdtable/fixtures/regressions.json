@@ -1,0 +1,430 @@
+{
+  "schema": 1,
+  "description": "Direct descriptor-table regressions derived from Linux dup(2)/close(2)/fcntl(2)/open(2)/execve(2) semantics and generation-safe bounds.",
+  "fixtures": [
+    {
+      "name": "config-invalid-zero",
+      "table_config": {"max_fds": 0, "max_ofds": 4},
+      "table_config_expect_error": "FdError.InvalidConfig"
+    },
+    {
+      "name": "config-invalid-oversize",
+      "table_config": {"max_fds": 17, "max_ofds": 4},
+      "table_config_expect_error": "FdError.InvalidConfig"
+    },
+    {
+      "name": "open-close-lowest-and-vfs-handle-release",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 4, "max_ofds": 4},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "counts", "expect": {"fd_count": 0, "ofd_count": 0, "cloexec_count": 0}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 1}}},
+        {"op": "open", "path": "f", "cloexec": true, "expect": {"fd": [0, 1]}, "save": "fd0"},
+        {"op": "open", "path": "g", "cloexec": false, "expect": {"fd": [1, 1]}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 3}}},
+        {"op": "counts", "expect": {"fd_count": 2, "ofd_count": 2, "cloexec_count": 1}},
+        {"op": "fd_info", "fd": [0, 1], "expect": {"ofd": [0, 1], "offset": 0, "refs": 1, "cloexec": true}},
+        {"op": "close", "fd": [0, 1], "expect": {}},
+        {"op": "counts", "expect": {"fd_count": 1, "ofd_count": 1, "cloexec_count": 0}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "close", "fd": [0, 1], "error": "FdError.BadFd"},
+        {"op": "open", "path": "g", "expect": {"fd": [0, 2]}},
+        {"op": "fd_info", "fd": [0, 2], "expect": {"ofd": [0, 2], "offset": 0, "refs": 1}},
+        {"op": "close", "fd": [1, 1], "expect": {}},
+        {"op": "close", "fd": [0, 2], "expect": {}},
+        {"op": "counts", "expect": {"fd_count": 0, "ofd_count": 0, "cloexec_count": 0}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 1}}},
+        {"op": "open", "path": "f", "expect": {"fd": [0, 3]}},
+        {"op": "fd_info", "fd": [0, 3], "expect": {"ofd": [0, 3], "refs": 1}},
+        {"op": "audit", "expect": {"count": 0, "first": null, "clean": true}}
+      ]
+    },
+    {
+      "name": "dup-shares-ofd-offset-but-not-fd-flags",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 4, "max_ofds": 4},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "open", "path": "f", "cloexec": true, "expect": {"fd": [0, 1]}},
+        {"op": "dup", "fd": [0, 1], "expect": {"fd": [1, 1]}},
+        {"op": "fd_info", "fd": [0, 1], "expect": {"cloexec": true, "offset": 0, "refs": 2, "ofd": [0, 1]}},
+        {"op": "fd_info", "fd": [1, 1], "expect": {"cloexec": false, "offset": 0, "refs": 2, "ofd": [0, 1]}},
+        {"op": "set_offset", "fd": [0, 1], "offset": 7, "expect": {"offset": 7}},
+        {"op": "offset", "fd": [1, 1], "expect": {"offset": 7}},
+        {"op": "advance_offset", "fd": [1, 1], "delta": 3, "expect": {"offset": 10}},
+        {"op": "offset", "fd": [0, 1], "expect": {"offset": 10}},
+        {"op": "get_fd_flags", "fd": [0, 1], "expect": {"flags": "FD_CLOEXEC"}},
+        {"op": "get_fd_flags", "fd": [1, 1], "expect": {"flags": 0}},
+        {"op": "set_fd_flags", "fd": [1, 1], "flags": "FD_CLOEXEC", "expect": {"flags": "FD_CLOEXEC"}},
+        {"op": "set_fd_flags", "fd": [0, 1], "flags": 0, "expect": {"flags": 0}},
+        {"op": "get_fd_flags", "fd": [1, 1], "expect": {"flags": "FD_CLOEXEC"}},
+        {"op": "open", "path": "g", "expect": {"fd": [2, 1]}},
+        {"op": "offset", "fd": [2, 1], "expect": {"offset": 0}},
+        {"op": "set_offset", "fd": [2, 1], "offset": 5, "expect": {"offset": 5}},
+        {"op": "offset", "fd": [0, 1], "expect": {"offset": 10}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 3}}},
+        {"op": "close", "fd": [0, 1], "expect": {}},
+        {"op": "offset", "fd": [1, 1], "expect": {"offset": 10}},
+        {"op": "fd_info", "fd": [1, 1], "expect": {"refs": 1, "ofd": [0, 1]}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 3}}},
+        {"op": "advance_offset", "fd": [1, 1], "delta": 18446744073709551615, "error": "FdError.OffsetOverflow"},
+        {"op": "offset", "fd": [1, 1], "expect": {"offset": 10}},
+        {"op": "close", "fd": [1, 1], "expect": {}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "open", "path": "f", "expect": {"fd": [0, 2]}},
+        {"op": "fd_info", "fd": [0, 2], "expect": {"ofd": [0, 2], "offset": 0}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "dup-selects-lowest-free-descriptor",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 4, "max_ofds": 4},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "open", "path": "g", "expect": {"fd": [1, 1]}},
+        {"op": "close", "fd": [0, 1], "expect": {}},
+        {"op": "dup", "fd": [1, 1], "expect": {"fd": [0, 2]}},
+        {"op": "fd_info", "fd": [0, 2], "expect": {"refs": 2, "cloexec": false, "ofd": [1, 1]}}
+      ]
+    },
+    {
+      "name": "dup2-overwrites-target-atomically-and-stales-old-token",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 3, "max_ofds": 3},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "open", "path": "g", "expect": {"fd": [1, 1]}},
+        {"op": "set_fd_flags", "fd": [0, 1], "flags": "FD_CLOEXEC", "expect": {"flags": "FD_CLOEXEC"}},
+        {"op": "set_offset", "fd": [1, 1], "offset": 4, "expect": {"offset": 4}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 3}}},
+        {"op": "dup2", "fd": [0, 1], "new_number": 1, "expect": {"fd": [1, 2]}},
+        {"op": "fd_info", "fd": [1, 2], "expect": {"cloexec": false, "offset": 0, "refs": 2, "ofd": [0, 1]}},
+        {"op": "get_fd_flags", "fd": [0, 1], "expect": {"flags": "FD_CLOEXEC"}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "close", "fd": [1, 1], "error": "FdError.StaleFd"},
+        {"op": "dup2", "fd": [1, 1], "new_number": 0, "error": "FdError.StaleFd"},
+        {"op": "fd_info", "fd": [0, 1], "expect": {"cloexec": true, "refs": 2, "ofd": [0, 1]}},
+        {"op": "dup2", "fd": [0, 1], "new_number": 0, "expect": {"fd": [0, 1]}},
+        {"op": "get_fd_flags", "fd": [0, 1], "expect": {"flags": "FD_CLOEXEC"}},
+        {"op": "dup2", "fd": [0, 1], "new_number": 3, "error": "FdError.BadFd"},
+        {"op": "counts", "expect": {"fd_count": 2, "ofd_count": 1, "cloexec_count": 1}},
+        {"op": "dup2", "fd": [0, 1], "new_number": 2, "expect": {"fd": [2, 1]}},
+        {"op": "fd_info", "fd": [2, 1], "expect": {"cloexec": false, "refs": 3, "ofd": [0, 1]}},
+        {"op": "counts", "expect": {"fd_count": 3, "ofd_count": 1}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "dup2-invalid-source-preserves-target",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 3, "max_ofds": 3},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "open", "path": "g", "expect": {"fd": [1, 1]}},
+        {"op": "set_offset", "fd": [1, 1], "offset": 4, "expect": {"offset": 4}},
+        {"op": "dup2", "fd": [1, 2], "new_number": 0, "error": "FdError.StaleFd"},
+        {"op": "fd_info", "fd": [0, 1], "expect": {"offset": 0, "refs": 1, "ofd": [0, 1]}},
+        {"op": "fd_info", "fd": [1, 1], "expect": {"offset": 4, "refs": 1, "ofd": [1, 1]}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 3}}},
+        {"op": "counts", "expect": {"fd_count": 2, "ofd_count": 2}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "dup3-invalid-flags-preserves-target",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 3, "max_ofds": 3},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "open", "path": "g", "expect": {"fd": [1, 1]}},
+        {"op": "set_offset", "fd": [1, 1], "offset": 4, "expect": {"offset": 4}},
+        {"op": "dup3", "fd": [0, 1], "new_number": 1, "flags": 524289, "error": "FdError.InvalidFlags"},
+        {"op": "fd_info", "fd": [1, 1], "expect": {"offset": 4, "refs": 1, "ofd": [1, 1]}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 3}}},
+        {"op": "counts", "expect": {"fd_count": 2, "ofd_count": 2}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "dup3-validates-flags-same-fd-and-target-generation",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 3, "max_ofds": 3},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "set_fd_flags", "fd": [0, 1], "flags": "FD_CLOEXEC", "expect": {"flags": "FD_CLOEXEC"}},
+        {"op": "dup3", "fd": [0, 1], "new_number": 0, "flags": 0, "error": "FdError.InvalidArgument"},
+        {"op": "dup3", "fd": [0, 1], "new_number": 0, "flags": "O_CLOEXEC", "error": "FdError.InvalidArgument"},
+        {"op": "dup3", "fd": [0, 1], "new_number": 0, "flags": 2, "error": "FdError.InvalidFlags"},
+        {"op": "dup3", "fd": [0, 1], "new_number": 1, "flags": 524289, "error": "FdError.InvalidFlags"},
+        {"op": "counts", "expect": {"fd_count": 1, "ofd_count": 1, "cloexec_count": 1}},
+        {"op": "dup3", "fd": [0, 1], "new_number": 1, "flags": "O_CLOEXEC", "expect": {"fd": [1, 1]}},
+        {"op": "fd_info", "fd": [1, 1], "expect": {"cloexec": true, "refs": 2, "ofd": [0, 1]}},
+        {"op": "dup3", "fd": [0, 1], "new_number": 1, "flags": 0, "expect": {"fd": [1, 2]}},
+        {"op": "fd_info", "fd": [1, 2], "expect": {"cloexec": false, "refs": 2, "ofd": [0, 1]}},
+        {"op": "close", "fd": [1, 1], "error": "FdError.StaleFd"},
+        {"op": "dup3", "fd": [0, 1], "new_number": 3, "flags": 0, "error": "FdError.BadFd"},
+        {"op": "dup3", "fd": [2, 0], "new_number": 2, "flags": 2, "error": "FdError.InvalidFlags"},
+        {"op": "dup3", "fd": [2, 0], "new_number": 2, "flags": 0, "error": "FdError.InvalidArgument"},
+        {"op": "dup3", "fd": [2, 0], "new_number": 1, "flags": 0, "error": "FdError.StaleFd"},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "fdupfd-minimum-range-search-and-cloexec",
+      "files": ["f"],
+      "table_config": {"max_fds": 4, "max_ofds": 4},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "dup_fd", "fd": [0, 1], "min_number": 2, "cloexec": false, "expect": {"fd": [2, 1]}},
+        {"op": "dup_fd", "fd": [0, 1], "min_number": 2, "cloexec": true, "expect": {"fd": [3, 1]}},
+        {"op": "get_fd_flags", "fd": [3, 1], "expect": {"flags": "FD_CLOEXEC"}},
+        {"op": "get_fd_flags", "fd": [2, 1], "expect": {"flags": 0}},
+        {"op": "dup_fd", "fd": [0, 1], "min_number": 0, "expect": {"fd": [1, 1]}},
+        {"op": "counts", "expect": {"fd_count": 4, "ofd_count": 1, "cloexec_count": 1}},
+        {"op": "dup_fd", "fd": [0, 1], "min_number": 0, "error": "FdError.DescriptorLimit"},
+        {"op": "close", "fd": [1, 1], "expect": {}},
+        {"op": "dup_fd", "fd": [0, 1], "min_number": 2, "error": "FdError.DescriptorLimit"},
+        {"op": "dup_fd", "fd": [0, 1], "min_number": 4, "error": "FdError.InvalidArgument"},
+        {"op": "dup_fd", "fd": [0, 1], "min_number": 5, "error": "FdError.InvalidArgument"},
+        {"op": "dup_fd", "fd": [0, 1], "min_number": 1, "cloexec": false, "expect": {"fd": [1, 2]}},
+        {"op": "set_offset", "fd": [3, 1], "offset": 9, "expect": {"offset": 9}},
+        {"op": "offset", "fd": [0, 1], "expect": {"offset": 9}}
+      ]
+    },
+    {
+      "name": "dupfd-invalid-source-precedes-range-check",
+      "files": ["f"],
+      "table_config": {"max_fds": 4, "max_ofds": 4},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "dup_fd", "fd": [0, 0], "min_number": 99, "error": "FdError.StaleFd"},
+        {"op": "dup_fd", "fd": [3, 1], "min_number": 99, "error": "FdError.StaleFd"}
+      ]
+    },
+    {
+      "name": "fcntl-fd-flags-mask-unknown-bits-and-per-fd",
+      "files": ["f"],
+      "table_config": {"max_fds": 4, "max_ofds": 4},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "dup", "fd": [0, 1], "expect": {"fd": [1, 1]}},
+        {"op": "set_fd_flags", "fd": [0, 1], "flags": "FD_CLOEXEC", "expect": {"flags": 1}},
+        {"op": "get_fd_flags", "fd": [0, 1], "expect": {"flags": 1}},
+        {"op": "get_fd_flags", "fd": [1, 1], "expect": {"flags": 0}},
+        {"op": "set_fd_flags", "fd": [0, 1], "flags": 255, "expect": {"flags": 1}},
+        {"op": "get_fd_flags", "fd": [0, 1], "expect": {"flags": 1}},
+        {"op": "set_fd_flags", "fd": [0, 1], "flags": 254, "expect": {"flags": 0}},
+        {"op": "get_fd_flags", "fd": [0, 1], "expect": {"flags": 0}},
+        {"op": "set_fd_flags", "fd": [0, 1], "flags": 2, "expect": {"flags": 0}},
+        {"op": "set_fd_flags", "fd": [0, 1], "flags": 3, "expect": {"flags": 1}},
+        {"op": "get_fd_flags", "fd": [0, 1], "expect": {"flags": 1}},
+        {"op": "close", "fd": [1, 1], "expect": {}},
+        {"op": "get_fd_flags", "fd": [1, 1], "error": "FdError.BadFd"},
+        {"op": "get_fd_flags", "fd": [1, 0], "error": "FdError.StaleFd"},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "exec-closes-only-cloexec-and-releases-orphaned-ofd",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 6, "max_ofds": 4},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "open", "path": "f", "cloexec": false, "expect": {"fd": [0, 1]}},
+        {"op": "open", "path": "g", "cloexec": true, "expect": {"fd": [1, 1]}},
+        {"op": "dup", "fd": [0, 1], "expect": {"fd": [2, 1]}},
+        {"op": "set_fd_flags", "fd": [2, 1], "flags": "FD_CLOEXEC", "expect": {"flags": 1}},
+        {"op": "dup", "fd": [0, 1], "expect": {"fd": [3, 1]}},
+        {"op": "set_offset", "fd": [0, 1], "offset": 5, "expect": {"offset": 5}},
+        {"op": "set_offset", "fd": [1, 1], "offset": 9, "expect": {"offset": 9}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 3}}},
+        {"op": "exec", "expect": {"closed_fds": 2, "released_ofds": 1}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "fd_info", "fd": [0, 1], "expect": {"cloexec": false, "offset": 5, "refs": 2, "ofd": [0, 1]}},
+        {"op": "fd_info", "fd": [3, 1], "expect": {"cloexec": false, "offset": 5, "refs": 2, "ofd": [0, 1]}},
+        {"op": "offset", "fd": [1, 1], "error": "FdError.BadFd"},
+        {"op": "close", "fd": [2, 1], "error": "FdError.BadFd"},
+        {"op": "counts", "expect": {"fd_count": 2, "ofd_count": 1, "cloexec_count": 0}},
+        {"op": "open", "path": "g", "expect": {"fd": [1, 2]}},
+        {"op": "offset", "fd": [1, 2], "expect": {"offset": 0}},
+        {"op": "offset", "fd": [0, 1], "expect": {"offset": 5}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "exec-shared-ofd-all-cloexec-releases-handle-once",
+      "files": ["f"],
+      "table_config": {"max_fds": 4, "max_ofds": 4},
+      "steps": [
+        {"op": "open", "path": "f", "cloexec": true, "expect": {"fd": [0, 1]}},
+        {"op": "dup", "fd": [0, 1], "expect": {"fd": [1, 1]}},
+        {"op": "set_fd_flags", "fd": [1, 1], "flags": "FD_CLOEXEC", "expect": {"flags": 1}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "exec", "expect": {"closed_fds": 2, "released_ofds": 1}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 1}}},
+        {"op": "counts", "expect": {"fd_count": 0, "ofd_count": 0, "cloexec_count": 0}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "exec-noncloexec-survives-and-no-release",
+      "files": ["f"],
+      "table_config": {"max_fds": 4, "max_ofds": 4},
+      "steps": [
+        {"op": "open", "path": "f", "cloexec": false, "expect": {"fd": [0, 1]}},
+        {"op": "dup", "fd": [0, 1], "expect": {"fd": [1, 1]}},
+        {"op": "set_fd_flags", "fd": [1, 1], "flags": "FD_CLOEXEC", "expect": {"flags": 1}},
+        {"op": "exec", "expect": {"closed_fds": 1, "released_ofds": 0}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "fd_info", "fd": [0, 1], "expect": {"refs": 1, "ofd": [0, 1]}}
+      ]
+    },
+    {
+      "name": "close-last-releases-vfs-handle-and-reuse-advances-generations",
+      "files": ["f"],
+      "table_config": {"max_fds": 2, "max_ofds": 2},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "fd_info", "fd": [0, 1], "expect": {"ofd": [0, 1]}},
+        {"op": "dup", "fd": [0, 1], "expect": {"fd": [1, 1]}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "close", "fd": [0, 1], "expect": {}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "close", "fd": [1, 1], "expect": {}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 1}}},
+        {"op": "offset", "fd": [1, 1], "error": "FdError.BadFd"},
+        {"op": "open", "path": "f", "expect": {"fd": [0, 2]}},
+        {"op": "fd_info", "fd": [0, 2], "expect": {"ofd": [0, 2]}},
+        {"op": "close", "fd": [0, 1], "error": "FdError.StaleFd"},
+        {"op": "dup", "fd": [0, 2], "expect": {"fd": [1, 2]}},
+        {"op": "close", "fd": [1, 1], "error": "FdError.StaleFd"},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "dup2-releases-overwritten-target-last-ofd-handle",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 3, "max_ofds": 3},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "open", "path": "g", "expect": {"fd": [1, 1]}},
+        {"op": "set_offset", "fd": [1, 1], "offset": 8, "expect": {"offset": 8}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 3}}},
+        {"op": "dup2", "fd": [0, 1], "new_number": 1, "expect": {"fd": [1, 2]}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "fd_info", "fd": [1, 2], "expect": {"offset": 0, "refs": 2, "ofd": [0, 1]}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "attach-rejects-duplicate-vfs-handle-and-tracks-independent-ofds",
+      "files": ["f"],
+      "table_config": {"max_fds": 3, "max_ofds": 2},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "vfs_open_path", "path": "f", "expect": {"handle": [2, 2]}},
+        {"op": "attach_last", "expect": {"fd": [0, 1]}},
+        {"op": "attach_last", "error": "FdError.HandleAlreadyOpen"},
+        {"op": "counts", "expect": {"fd_count": 1, "ofd_count": 1}},
+        {"op": "vfs_open_path", "path": "f", "expect": {"handle": [3, 1]}},
+        {"op": "attach_last", "expect": {"fd": [1, 1]}},
+        {"op": "fd_info", "fd": [0, 1], "expect": {"ofd": [0, 1]}},
+        {"op": "fd_info", "fd": [1, 1], "expect": {"ofd": [1, 1]}},
+        {"op": "set_offset", "fd": [0, 1], "offset": 4, "expect": {"offset": 4}},
+        {"op": "offset", "fd": [1, 1], "expect": {"offset": 0}},
+        {"op": "attach_raw", "handle": [2, 1], "error": "VfsError.StaleHandle"},
+        {"op": "vfs_open_path", "path": "f", "expect": {"handle": [4, 1]}},
+        {"op": "attach_last", "error": "FdError.OpenFileLimit"},
+        {"op": "counts", "expect": {"fd_count": 2, "ofd_count": 2}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "backing-handle-revocation-audit-and-fail-closed",
+      "files": ["f"],
+      "table_config": {"max_fds": 3, "max_ofds": 3},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}},
+        {"op": "vfs_close_fd_backing", "fd": [0, 1], "expect": {}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 1}}},
+        {"op": "audit", "expect": {"count": 1, "first": "BackingHandleInvalid", "clean": false}},
+        {"op": "offset", "fd": [0, 1], "error": "VfsError.RevokedHandle"},
+        {"op": "dup", "fd": [0, 1], "error": "VfsError.RevokedHandle"},
+        {"op": "close", "fd": [0, 1], "error": "VfsError.RevokedHandle"},
+        {"op": "counts", "expect": {"fd_count": 1, "ofd_count": 1}},
+        {"op": "audit", "expect": {"count": 1, "first": "BackingHandleInvalid", "clean": false}}
+      ]
+    },
+    {
+      "name": "generation-exhaustion-open-fd-atomic",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 3, "max_ofds": 3},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "inject_generation", "kind": "fd", "slot": 1, "generation": 18446744073709551615, "expect": {}},
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "open", "path": "g", "error": "FdError.GenerationExhausted"},
+        {"op": "counts", "expect": {"fd_count": 1, "ofd_count": 1, "cloexec_count": 0}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    },
+    {
+      "name": "generation-exhaustion-open-ofd-atomic",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 3, "max_ofds": 2},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "inject_generation", "kind": "ofd", "slot": 1, "generation": 18446744073709551615, "expect": {}},
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "open", "path": "g", "error": "FdError.GenerationExhausted"},
+        {"op": "counts", "expect": {"fd_count": 1, "ofd_count": 1}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}}
+      ]
+    },
+    {
+      "name": "generation-exhaustion-dup2-overwrite-atomic",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 2, "max_ofds": 2},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "open", "path": "g", "expect": {"fd": [1, 1]}},
+        {"op": "set_offset", "fd": [1, 1], "offset": 8, "expect": {"offset": 8}},
+        {"op": "inject_generation", "kind": "fd", "slot": 1, "generation": 18446744073709551615, "expect": {}},
+        {"op": "dup2", "fd": [0, 1], "new_number": 1, "error": "FdError.GenerationExhausted"},
+        {"op": "offset", "fd": [1, 18446744073709551615], "expect": {"offset": 8}},
+        {"op": "offset", "fd": [0, 1], "expect": {"offset": 0}},
+        {"op": "counts", "expect": {"fd_count": 2, "ofd_count": 2}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 3}}}
+      ]
+    },
+    {
+      "name": "failure-precedence-and-capacity-atomicity",
+      "files": ["f", "g"],
+      "table_config": {"max_fds": 2, "max_ofds": 1},
+      "vfs_config": {"max_nodes": 8, "max_handles": 8, "max_mounts": 4},
+      "steps": [
+        {"op": "open", "path": "f", "expect": {"fd": [0, 1]}},
+        {"op": "dup", "fd": [0, 1], "expect": {"fd": [1, 1]}},
+        {"op": "open", "path": "g", "error": "FdError.DescriptorLimit"},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "close", "fd": [1, 1], "expect": {}},
+        {"op": "open", "path": "g", "error": "FdError.OpenFileLimit"},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 2}}},
+        {"op": "close", "fd": [0, 1], "expect": {}},
+        {"op": "vfs_counts", "expect": {"vfs_counts": {"handles": 1}}},
+        {"op": "open", "path": "g", "expect": {"fd": [0, 2]}},
+        {"op": "fd_info", "fd": [0, 2], "expect": {"ofd": [0, 2], "refs": 1}},
+        {"op": "audit", "expect": {"count": 0, "clean": true}}
+      ]
+    }
+  ]
+}

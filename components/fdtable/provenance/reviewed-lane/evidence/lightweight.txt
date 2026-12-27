@@ -1,0 +1,135 @@
+team-fd-table lightweight verification
+scope: host-static model/static checks only; no Blood compiler/VM/native, QEMU, scope, Git writes, external scratch, or delegation
+
+PASS static_check rc=0
+  PASS fdtable static checks: lane files, package caps, delimiter balance, no-heap/no-std core tokens, API/test/primary anchors, published VFS pin, and clean tree (not a compiler check)
+PASS pins_check rc=0
+  pins: PASS read_only=4 lane_sources=17 preserved_baseline=2
+PASS stage_verify rc=0
+  stage: PASS files=6 manifest=a8a9e9f35e8d
+PASS baseline_fixtures_expected_failure rc=1
+  fixtures: model=fd_model_baseline.py schema=1 cases=23
+  PASS config-invalid-zero
+  PASS config-invalid-oversize
+  FAIL open-close-lowest-and-vfs-handle-release :: step[9] vfs_counts vfs_counts.handles: expected 2, got 3
+  FAIL dup-shares-ofd-offset-but-not-fd-flags :: step[2] fd_info refs: expected 2, got 1
+  FAIL dup-selects-lowest-free-descriptor :: step[3] dup fd: expected (0, 2), got (0, 1)
+  FAIL dup2-overwrites-target-atomically-and-stales-old-token :: step[5] dup2 fd: expected (1, 2), got (1, 1)
+  FAIL dup2-invalid-source-preserves-target :: step[4] fd_info: unexpected error FdError.BadFd
+  FAIL dup3-invalid-flags-preserves-target :: step[3] dup3: expected error FdError.InvalidFlags, got success {'fd': (1, 1)}
+  FAIL dup3-validates-flags-same-fd-and-target-generation :: step[2] dup3: expected error FdError.InvalidArgument, got success {'fd': (0, 1)}
+  FAIL fdupfd-minimum-range-search-and-cloexec :: step[1] dup_fd fd: expected (2, 1), got (1, 1)
+  PASS dupfd-invalid-source-precedes-range-check
+  FAIL fcntl-fd-flags-mask-unknown-bits-and-per-fd :: step[5] set_fd_flags: unexpected error FdError.InvalidFlags
+  FAIL exec-closes-only-cloexec-and-releases-orphaned-ofd :: step[8] exec released_ofds: expected 1, got 2
+  FAIL exec-shared-ofd-all-cloexec-releases-handle-once :: step[4] exec released_ofds: expected 1, got 2
+  FAIL exec-noncloexec-survives-and-no-release :: step[3] exec released_ofds: expected 0, got 1
+  FAIL close-last-releases-vfs-handle-and-reuse-advances-generations :: step[7] vfs_counts vfs_counts.handles: expected 1, got 2
+  FAIL dup2-releases-overwritten-target-last-ofd-handle :: step[4] dup2 fd: expected (1, 2), got (1, 1)
+  FAIL attach-rejects-duplicate-vfs-handle-and-tracks-independent-ofds :: step[2] attach_last: expected error FdError.HandleAlreadyOpen, got success {'fd': (1, 1)}
+  FAIL backing-handle-revocation-audit-and-fail-closed :: step[4] audit count: expected 1, got 0
+  FAIL backing-handle-revocation-audit-and-fail-closed :: step[4] audit first: expected 'BackingHandleInvalid', got None
+  FAIL backing-handle-revocation-audit-and-fail-closed :: step[4] audit clean: expected False, got True
+  FAIL generation-exhaustion-open-fd-atomic :: step[3] open: expected error FdError.GenerationExhausted, got success {'fd': (1, 1)}
+  FAIL generation-exhaustion-open-ofd-atomic :: step[3] open: expected error FdError.GenerationExhausted, got success {'fd': (1, 1)}
+  FAIL generation-exhaustion-dup2-overwrite-atomic :: step[4] dup2: expected error FdError.GenerationExhausted, got success {'fd': (1, 1)}
+  FAIL failure-precedence-and-capacity-atomicity :: step[1] dup: unexpected error FdError.OpenFileLimit
+  fixtures: FAIL pass=3 fail=20
+PASS earliest_failures_preserved matches evidence/earliest_failures.txt
+PASS fixtures_run rc=0
+  fixtures: model=fd_model.py schema=1 cases=23
+  PASS config-invalid-zero
+  PASS config-invalid-oversize
+  PASS open-close-lowest-and-vfs-handle-release
+  PASS dup-shares-ofd-offset-but-not-fd-flags
+  PASS dup-selects-lowest-free-descriptor
+  PASS dup2-overwrites-target-atomically-and-stales-old-token
+  PASS dup2-invalid-source-preserves-target
+  PASS dup3-invalid-flags-preserves-target
+  PASS dup3-validates-flags-same-fd-and-target-generation
+  PASS fdupfd-minimum-range-search-and-cloexec
+  PASS dupfd-invalid-source-precedes-range-check
+  PASS fcntl-fd-flags-mask-unknown-bits-and-per-fd
+  PASS exec-closes-only-cloexec-and-releases-orphaned-ofd
+  PASS exec-shared-ofd-all-cloexec-releases-handle-once
+  PASS exec-noncloexec-survives-and-no-release
+  PASS close-last-releases-vfs-handle-and-reuse-advances-generations
+  PASS dup2-releases-overwritten-target-last-ofd-handle
+  PASS attach-rejects-duplicate-vfs-handle-and-tracks-independent-ofds
+  PASS backing-handle-revocation-audit-and-fail-closed
+  PASS generation-exhaustion-open-fd-atomic
+  PASS generation-exhaustion-open-ofd-atomic
+  PASS generation-exhaustion-dup2-overwrite-atomic
+  PASS failure-precedence-and-capacity-atomicity
+  fixtures: PASS pass=23 fail=0
+PASS fixtures_rerun rc=0
+  fixtures: model=fd_model.py schema=1 cases=23
+  PASS config-invalid-zero
+  PASS config-invalid-oversize
+  PASS open-close-lowest-and-vfs-handle-release
+  PASS dup-shares-ofd-offset-but-not-fd-flags
+  PASS dup-selects-lowest-free-descriptor
+  PASS dup2-overwrites-target-atomically-and-stales-old-token
+  PASS dup2-invalid-source-preserves-target
+  PASS dup3-invalid-flags-preserves-target
+  PASS dup3-validates-flags-same-fd-and-target-generation
+  PASS fdupfd-minimum-range-search-and-cloexec
+  PASS dupfd-invalid-source-precedes-range-check
+  PASS fcntl-fd-flags-mask-unknown-bits-and-per-fd
+  PASS exec-closes-only-cloexec-and-releases-orphaned-ofd
+  PASS exec-shared-ofd-all-cloexec-releases-handle-once
+  PASS exec-noncloexec-survives-and-no-release
+  PASS close-last-releases-vfs-handle-and-reuse-advances-generations
+  PASS dup2-releases-overwritten-target-last-ofd-handle
+  PASS attach-rejects-duplicate-vfs-handle-and-tracks-independent-ofds
+  PASS backing-handle-revocation-audit-and-fail-closed
+  PASS generation-exhaustion-open-fd-atomic
+  PASS generation-exhaustion-open-ofd-atomic
+  PASS generation-exhaustion-dup2-overwrite-atomic
+  PASS failure-precedence-and-capacity-atomicity
+  fixtures: PASS pass=23 fail=0
+PASS fixtures_deterministic sha256=b62a1400937a
+PASS oracle_run rc=0
+  PASS scenario config_owner_capacity_and_open_atomic assertions=15 events=11
+  PASS scenario dup_shared_offset_per_fd_cloexec_lowest assertions=20 events=11
+  PASS scenario dup2_atomic_overwrite_invalid_source_samefd assertions=18 events=10
+  PASS scenario dup3_flags_samefd_target_generation assertions=17 events=7
+  PASS scenario fdupfd_min_search_invalid_arg_and_capacity assertions=17 events=10
+  PASS scenario fd_flags_fcntl_mask_and_token_staleness assertions=17 events=7
+  PASS scenario close_last_release_and_generation_reuse assertions=16 events=12
+  PASS scenario exec_cloexec_shared_ofd_and_release_once assertions=21 events=20
+  PASS scenario attach_duplicate_handle_and_independent_ofds assertions=13 events=12
+  PASS scenario backing_revocation_audit_failclosed assertions=10 events=6
+  PASS scenario generation_exhaustion_open_and_dup2_atomic assertions=13 events=21
+  PASS scenario validation_order_and_failure_atomicity assertions=16 events=13
+  oracle: PASS scenarios=12 scenario_assertions=193 explore_sequences=585 explore_steps=1672 explore_errors=830 explore_assertions=47133 total_assertions=47326
+PASS oracle_rerun rc=0
+  PASS scenario config_owner_capacity_and_open_atomic assertions=15 events=11
+  PASS scenario dup_shared_offset_per_fd_cloexec_lowest assertions=20 events=11
+  PASS scenario dup2_atomic_overwrite_invalid_source_samefd assertions=18 events=10
+  PASS scenario dup3_flags_samefd_target_generation assertions=17 events=7
+  PASS scenario fdupfd_min_search_invalid_arg_and_capacity assertions=17 events=10
+  PASS scenario fd_flags_fcntl_mask_and_token_staleness assertions=17 events=7
+  PASS scenario close_last_release_and_generation_reuse assertions=16 events=12
+  PASS scenario exec_cloexec_shared_ofd_and_release_once assertions=21 events=20
+  PASS scenario attach_duplicate_handle_and_independent_ofds assertions=13 events=12
+  PASS scenario backing_revocation_audit_failclosed assertions=10 events=6
+  PASS scenario generation_exhaustion_open_and_dup2_atomic assertions=13 events=21
+  PASS scenario validation_order_and_failure_atomicity assertions=16 events=13
+  oracle: PASS scenarios=12 scenario_assertions=193 explore_sequences=585 explore_steps=1672 explore_errors=830 explore_assertions=47133 total_assertions=47326
+PASS oracle_deterministic sha256=b6c3a92aa6b1
+PASS source_correction_diff bytes=5607
+PASS unittest rc=0
+  test_fixtures_final_and_earliest_baseline (test_oracle.FdTableContractTests.test_fixtures_final_and_earliest_baseline) ... ok
+  test_oracle_evidence_contract (test_oracle.FdTableContractTests.test_oracle_evidence_contract) ... ok
+  test_pins_and_preserved_inputs (test_oracle.FdTableContractTests.test_pins_and_preserved_inputs) ... ok
+  test_primary_source_and_nonclaims_docs (test_oracle.FdTableContractTests.test_primary_source_and_nonclaims_docs) ... ok
+  test_source_package_and_test_contract (test_oracle.FdTableContractTests.test_source_package_and_test_contract) ... ok
+  
+  ----------------------------------------------------------------------
+  Ran 5 tests in 0.109s
+  
+  OK
+PASS clean_tree no_pycache_binaries_or_tmp_files
+
+team-fd-table lightweight verification: PASS

@@ -1,0 +1,123 @@
+{
+  "anchors": {
+    "coerce_bytes_makes_temporary_str": {
+      "excerpt": "let text: str = try { std.text.from_utf8(bytes)? } catch { std.Malformed { .. } => return value }",
+      "group": "pinned_compiler",
+      "label": "pinned Blood dev compiler/check/expr/coerce.blood",
+      "line": 606,
+      "line_text": "let text: str = try { std.text.from_utf8(bytes)? } catch { std.Malformed { .. } => return value }",
+      "meaning": "UTF-8 bytes become a temporary str value, which owns buffer type glue.",
+      "path": "blood-dev-full/compiler/check/expr/coerce.blood",
+      "sha256": "a11f6231b369e491bb17871835ea297eadb00965f053e8d4e5d6333a69e4a246"
+    },
+    "coerce_bytes_to_slice": {
+      "excerpt": "priv fn coerce_bytes_to_slice(env: Env, mut s: State, value: u32, slice_ty: blood.TyId, origin: std.meta.Expr) -> u32 fails { blood.Rejected, blood.Unsupported } {",
+      "group": "pinned_compiler",
+      "label": "pinned Blood dev compiler/check/expr/coerce.blood",
+      "line": 604,
+      "line_text": "priv fn coerce_bytes_to_slice(env: Env, mut s: State, value: u32, slice_ty: blood.TyId, origin: std.meta.Expr) -> u32 fails { blood.Rejected, blood.Unsupported } {",
+      "meaning": "a UTF-8 b\"...\" literal directly under a [u8] slot enters coerce_bytes_to_slice.",
+      "path": "blood-dev-full/compiler/check/expr/coerce.blood",
+      "sha256": "a11f6231b369e491bb17871835ea297eadb00965f053e8d4e5d6333a69e4a246"
+    },
+    "dev_type_glue_scans_register_types": {
+      "excerpt": "if owns_buf(m, ty, mut memo.abi) { let _ = intern_glue_indexed(mut ids, mut glue_idx, m, mut memo.abi, ty) }",
+      "group": "pinned_compiler",
+      "label": "pinned Blood dev compiler/llvm/llvm_unit/decls.blood",
+      "line": 680,
+      "line_text": "if owns_buf(m, ty, mut memo.abi) { let _ = intern_glue_indexed(mut ids, mut glue_idx, m, mut memo.abi, ty) }",
+      "meaning": "dev_type_glue interns glue for every owning-buffer function register type.",
+      "path": "blood-dev-full/compiler/llvm/llvm_unit/decls.blood",
+      "sha256": "1744735c670cf875abce8ed92c1d3fb130ecbdd5de7f4a6301b732347b6ab52b"
+    },
+    "dev_type_glue_scans_slot_types": {
+      "excerpt": "if owns_buf(m, s.ty, mut memo.abi) { let _ = intern_glue_indexed(mut ids, mut glue_idx, m, mut memo.abi, s.ty) }",
+      "group": "pinned_compiler",
+      "label": "pinned Blood dev compiler/llvm/llvm_unit/decls.blood",
+      "line": 683,
+      "line_text": "if owns_buf(m, s.ty, mut memo.abi) { let _ = intern_glue_indexed(mut ids, mut glue_idx, m, mut memo.abi, s.ty) }",
+      "meaning": "dev_type_glue also interns glue for every owning-buffer function slot type.",
+      "path": "blood-dev-full/compiler/llvm/llvm_unit/decls.blood",
+      "sha256": "1744735c670cf875abce8ed92c1d3fb130ecbdd5de7f4a6301b732347b6ab52b"
+    },
+    "pipe_demo_typed_local_byte_array": {
+      "excerpt": "let hello: [u8; 5] = b\"hello\"",
+      "group": "known_successful_pattern",
+      "label": "published components/pipe/demo.blood typed local byte array",
+      "line": 25,
+      "line_text": "let hello: [u8; 5] = b\"hello\"",
+      "meaning": "successful pipe standalone demo binds bytes to a typed fixed-array local rather than a temporary str argument.",
+      "path": "components/pipe/demo.blood",
+      "sha256": "710a06528a445e9e0ec9ebacc969459aa01d71acc2bf77ae0d961f12afe29896"
+    },
+    "str_counts_as_owning_buffer": {
+      "excerpt": ".Str => true",
+      "group": "pinned_compiler",
+      "label": "pinned Blood dev compiler/codegen/ownership.blood",
+      "line": 589,
+      "line_text": ".Str => true",
+      "meaning": "the ownership analysis treats str as owning a buffer (retain/drop glue needed).",
+      "path": "blood-dev-full/compiler/codegen/ownership.blood",
+      "sha256": "c7701842d2ae5c0147c27200272c6aefda5e8a5973fb6654fdb704c050e23107"
+    },
+    "vfs_demo_fixed_array_create_file": {
+      "excerpt": "let _f = v.create_file(alice, a, name_f)?",
+      "group": "known_successful_pattern",
+      "label": "published components/vfs/demo.blood create_file call",
+      "line": 25,
+      "line_text": "let _f = v.create_file(alice, a, name_f)?",
+      "meaning": "successful VFS standalone demo passes the fixed array local to create_file.",
+      "path": "components/vfs/demo.blood",
+      "sha256": "63ff6e3b89d2a0018610ecedbab25bdf86bdc6efa7f8c0869ee0c391d287f19d"
+    },
+    "vfs_demo_fixed_array_path": {
+      "excerpt": "let abs_af = vfs.Path.from_bytes(abs_af_bytes)?",
+      "group": "known_successful_pattern",
+      "label": "published components/vfs/demo.blood Path.from_bytes call",
+      "line": 33,
+      "line_text": "let abs_af = vfs.Path.from_bytes(abs_af_bytes)?",
+      "meaning": "successful VFS standalone demo passes a fixed integer byte array local to Path.from_bytes.",
+      "path": "components/vfs/demo.blood",
+      "sha256": "63ff6e3b89d2a0018610ecedbab25bdf86bdc6efa7f8c0869ee0c391d287f19d"
+    },
+    "vfs_demo_fixed_byte_array": {
+      "excerpt": "let name_f = [102u8]",
+      "group": "known_successful_pattern",
+      "label": "published components/vfs/demo.blood fixed byte array",
+      "line": 21,
+      "line_text": "let name_f = [102u8]",
+      "meaning": "successful VFS standalone demo binds a fixed integer byte array local.",
+      "path": "components/vfs/demo.blood",
+      "sha256": "63ff6e3b89d2a0018610ecedbab25bdf86bdc6efa7f8c0869ee0c391d287f19d"
+    },
+    "vfs_evidence_standalone_pass": {
+      "excerpt": "PASS standalone build",
+      "group": "known_successful_pattern",
+      "label": "published components/vfs/evidence/test-run.txt standalone pass",
+      "line": 22,
+      "line_text": "PASS standalone build",
+      "meaning": "published VFS independent test-run records direct-x64 standalone build success.",
+      "path": "components/vfs/evidence/test-run.txt",
+      "sha256": "f9b914843bc6c2c1a261b5980882ae4a3a3d6d1f9d1d0b334e3bfb2b3a9be83c"
+    },
+    "x64_standalone_rejects_type_glue": {
+      "excerpt": "if units.pool.defs.len() != 0u64 { return .Err(\"requires LLVM-generated type glue\") }",
+      "group": "pinned_compiler",
+      "label": "pinned Blood dev compiler/emit/dev/x64.blood",
+      "line": 155,
+      "line_text": "if units.pool.defs.len() != 0u64 { return .Err(\"requires LLVM-generated type glue\") }",
+      "meaning": "direct-x64 standalone rejects any non-empty units.pool.defs type-glue pool.",
+      "path": "blood-dev-full/compiler/emit/dev/x64.blood",
+      "sha256": "8f810b080829a08d094aaa718a7e06998055e6f7b978141a822de9e511088de4"
+    }
+  },
+  "errors": [],
+  "ok": true,
+  "pinned_compiler": "blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)",
+  "reference_hashes": {
+    "pinned_dev_source_commit": "b04a14cdc212cd0dbddd5e9a0d8d049616ec381d",
+    "release_tag_commit": "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+  },
+  "schema": 1,
+  "scope": "public-safe pinned direct-x64 type-glue/VFS fixed-array reference; static metadata only, not compiler/native evidence"
+}

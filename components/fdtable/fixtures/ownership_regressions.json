@@ -1,0 +1,1143 @@
+{
+  "schema": 1,
+  "description": "Additional ownership, dup2/close-on-exec, teardown preflight, and generation regressions added in resume-fd-ready; original 23 fixtures remain preserved in fixtures/regressions.json.",
+  "fixtures": [
+    {
+      "name": "dup2-same-ofd-clears-cloexec-and-preserves-refs",
+      "files": [
+        "f"
+      ],
+      "table_config": {
+        "max_fds": 4,
+        "max_ofds": 4
+      },
+      "vfs_config": {
+        "max_nodes": 8,
+        "max_handles": 8,
+        "max_mounts": 4
+      },
+      "steps": [
+        {
+          "op": "open",
+          "path": "f",
+          "cloexec": true,
+          "expect": {
+            "fd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "dup",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "fd": [
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "cloexec": true,
+            "refs": 2,
+            "ofd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            1,
+            1
+          ],
+          "expect": {
+            "cloexec": false,
+            "refs": 2,
+            "ofd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "set_fd_flags",
+          "fd": [
+            1,
+            1
+          ],
+          "flags": "FD_CLOEXEC",
+          "expect": {
+            "flags": "FD_CLOEXEC"
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 2,
+            "ofd_count": 1,
+            "cloexec_count": 2
+          }
+        },
+        {
+          "op": "dup2",
+          "fd": [
+            0,
+            1
+          ],
+          "new_number": 1,
+          "expect": {
+            "fd": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            1,
+            2
+          ],
+          "expect": {
+            "cloexec": false,
+            "refs": 2,
+            "ofd": [
+              0,
+              1
+            ],
+            "offset": 0
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "cloexec": true,
+            "refs": 2,
+            "ofd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 2,
+            "ofd_count": 1,
+            "cloexec_count": 1
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "close",
+          "fd": [
+            1,
+            1
+          ],
+          "error": "FdError.StaleFd"
+        },
+        {
+          "op": "set_offset",
+          "fd": [
+            1,
+            2
+          ],
+          "offset": 5,
+          "expect": {
+            "offset": 5
+          }
+        },
+        {
+          "op": "offset",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "offset": 5
+          }
+        },
+        {
+          "op": "close",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {}
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "close",
+          "fd": [
+            1,
+            2
+          ],
+          "expect": {}
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 1
+            }
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 0,
+            "ofd_count": 0,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "audit",
+          "expect": {
+            "count": 0,
+            "first": null,
+            "clean": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "dup3-same-ofd-sets-cloexec-and-preserves-refs",
+      "files": [
+        "f"
+      ],
+      "table_config": {
+        "max_fds": 4,
+        "max_ofds": 4
+      },
+      "vfs_config": {
+        "max_nodes": 8,
+        "max_handles": 8,
+        "max_mounts": 4
+      },
+      "steps": [
+        {
+          "op": "open",
+          "path": "f",
+          "cloexec": false,
+          "expect": {
+            "fd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "dup",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "fd": [
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "op": "set_fd_flags",
+          "fd": [
+            1,
+            1
+          ],
+          "flags": "FD_CLOEXEC",
+          "expect": {
+            "flags": "FD_CLOEXEC"
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 2,
+            "ofd_count": 1,
+            "cloexec_count": 1
+          }
+        },
+        {
+          "op": "dup3",
+          "fd": [
+            0,
+            1
+          ],
+          "new_number": 1,
+          "flags": "O_CLOEXEC",
+          "expect": {
+            "fd": [
+              1,
+              2
+            ]
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            1,
+            2
+          ],
+          "expect": {
+            "cloexec": true,
+            "refs": 2,
+            "ofd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "cloexec": false,
+            "refs": 2,
+            "ofd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 2,
+            "ofd_count": 1,
+            "cloexec_count": 1
+          }
+        },
+        {
+          "op": "dup3",
+          "fd": [
+            0,
+            1
+          ],
+          "new_number": 1,
+          "flags": 0,
+          "expect": {
+            "fd": [
+              1,
+              3
+            ]
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            1,
+            3
+          ],
+          "expect": {
+            "cloexec": false,
+            "refs": 2,
+            "ofd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 2,
+            "ofd_count": 1,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "close",
+          "fd": [
+            1,
+            2
+          ],
+          "error": "FdError.StaleFd"
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "close",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {}
+        },
+        {
+          "op": "close",
+          "fd": [
+            1,
+            3
+          ],
+          "expect": {}
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 1
+            }
+          }
+        },
+        {
+          "op": "audit",
+          "expect": {
+            "count": 0,
+            "first": null,
+            "clean": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "dup2-revoked-target-last-ref-fails-closed",
+      "files": [
+        "f",
+        "g"
+      ],
+      "table_config": {
+        "max_fds": 3,
+        "max_ofds": 3
+      },
+      "vfs_config": {
+        "max_nodes": 8,
+        "max_handles": 8,
+        "max_mounts": 4
+      },
+      "steps": [
+        {
+          "op": "open",
+          "path": "f",
+          "expect": {
+            "fd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "open",
+          "path": "g",
+          "expect": {
+            "fd": [
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "op": "vfs_close_fd_backing",
+          "fd": [
+            1,
+            1
+          ],
+          "expect": {}
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 2,
+            "ofd_count": 2,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "audit",
+          "expect": {
+            "count": 1,
+            "first": "BackingHandleInvalid",
+            "clean": false
+          }
+        },
+        {
+          "op": "dup2",
+          "fd": [
+            0,
+            1
+          ],
+          "new_number": 1,
+          "error": "VfsError.RevokedHandle"
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 2,
+            "ofd_count": 2,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "refs": 1,
+            "offset": 0,
+            "cloexec": false
+          }
+        },
+        {
+          "op": "audit",
+          "expect": {
+            "count": 1,
+            "first": "BackingHandleInvalid",
+            "clean": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "dup2-revoked-target-shared-refs-fails-closed",
+      "files": [
+        "f",
+        "g"
+      ],
+      "table_config": {
+        "max_fds": 4,
+        "max_ofds": 4
+      },
+      "vfs_config": {
+        "max_nodes": 8,
+        "max_handles": 8,
+        "max_mounts": 4
+      },
+      "steps": [
+        {
+          "op": "open",
+          "path": "f",
+          "expect": {
+            "fd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "open",
+          "path": "g",
+          "expect": {
+            "fd": [
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "op": "dup",
+          "fd": [
+            1,
+            1
+          ],
+          "expect": {
+            "fd": [
+              2,
+              1
+            ]
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            1,
+            1
+          ],
+          "expect": {
+            "refs": 2,
+            "ofd": [
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "op": "vfs_close_fd_backing",
+          "fd": [
+            1,
+            1
+          ],
+          "expect": {}
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 3,
+            "ofd_count": 2,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "audit",
+          "expect": {
+            "count": 1,
+            "first": "BackingHandleInvalid",
+            "clean": false
+          }
+        },
+        {
+          "op": "dup2",
+          "fd": [
+            0,
+            1
+          ],
+          "new_number": 1,
+          "error": "VfsError.RevokedHandle"
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 3,
+            "ofd_count": 2,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "refs": 1,
+            "offset": 0,
+            "cloexec": false
+          }
+        },
+        {
+          "op": "audit",
+          "expect": {
+            "count": 1,
+            "first": "BackingHandleInvalid",
+            "clean": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "exec-revoked-backing-preflight-atomic",
+      "files": [
+        "f",
+        "g"
+      ],
+      "table_config": {
+        "max_fds": 4,
+        "max_ofds": 4
+      },
+      "vfs_config": {
+        "max_nodes": 8,
+        "max_handles": 8,
+        "max_mounts": 4
+      },
+      "steps": [
+        {
+          "op": "open",
+          "path": "f",
+          "cloexec": true,
+          "expect": {
+            "fd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "open",
+          "path": "g",
+          "cloexec": false,
+          "expect": {
+            "fd": [
+              1,
+              1
+            ]
+          }
+        },
+        {
+          "op": "vfs_close_fd_backing",
+          "fd": [
+            1,
+            1
+          ],
+          "expect": {}
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 2,
+            "ofd_count": 2,
+            "cloexec_count": 1
+          }
+        },
+        {
+          "op": "audit",
+          "expect": {
+            "count": 1,
+            "first": "BackingHandleInvalid",
+            "clean": false
+          }
+        },
+        {
+          "op": "exec",
+          "error": "VfsError.RevokedHandle"
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 2,
+            "ofd_count": 2,
+            "cloexec_count": 1
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "offset": 0,
+            "refs": 1
+          }
+        },
+        {
+          "op": "close",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {}
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 1
+            }
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 1,
+            "ofd_count": 1,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "exec",
+          "error": "VfsError.RevokedHandle"
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 1,
+            "ofd_count": 1,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "generation-exhaustion-dup-dup-fd-and-free-target-atomic",
+      "files": [
+        "f",
+        "g"
+      ],
+      "table_config": {
+        "max_fds": 3,
+        "max_ofds": 3
+      },
+      "vfs_config": {
+        "max_nodes": 8,
+        "max_handles": 8,
+        "max_mounts": 4
+      },
+      "steps": [
+        {
+          "op": "open",
+          "path": "f",
+          "expect": {
+            "fd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 1,
+            "ofd_count": 1,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "inject_generation",
+          "kind": "fd",
+          "slot": 1,
+          "generation": 18446744073709551615,
+          "expect": {}
+        },
+        {
+          "op": "dup",
+          "fd": [
+            0,
+            1
+          ],
+          "error": "FdError.GenerationExhausted"
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 1,
+            "ofd_count": 1
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "refs": 1,
+            "offset": 0
+          }
+        },
+        {
+          "op": "dup_fd",
+          "fd": [
+            0,
+            1
+          ],
+          "min_number": 0,
+          "cloexec": false,
+          "error": "FdError.GenerationExhausted"
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 1,
+            "ofd_count": 1
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "refs": 1,
+            "offset": 0
+          }
+        },
+        {
+          "op": "dup2",
+          "fd": [
+            0,
+            1
+          ],
+          "new_number": 1,
+          "error": "FdError.GenerationExhausted"
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 1,
+            "ofd_count": 1
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "fd_info",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {
+            "refs": 1,
+            "offset": 0
+          }
+        },
+        {
+          "op": "audit",
+          "expect": {
+            "count": 0,
+            "first": null,
+            "clean": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "failed-open-attach-preserve-live-vfs-ownership",
+      "files": [
+        "f",
+        "g"
+      ],
+      "table_config": {
+        "max_fds": 2,
+        "max_ofds": 1
+      },
+      "vfs_config": {
+        "max_nodes": 8,
+        "max_handles": 8,
+        "max_mounts": 4
+      },
+      "steps": [
+        {
+          "op": "open",
+          "path": "f",
+          "expect": {
+            "fd": [
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 1,
+            "ofd_count": 1,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "open",
+          "path": "g",
+          "error": "FdError.OpenFileLimit"
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 1,
+            "ofd_count": 1,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "vfs_open_path",
+          "path": "g",
+          "expect": {
+            "handle": [
+              3,
+              1
+            ]
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 3
+            }
+          }
+        },
+        {
+          "op": "attach_last",
+          "cloexec": false,
+          "error": "FdError.OpenFileLimit"
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 1,
+            "ofd_count": 1,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 3
+            }
+          }
+        },
+        {
+          "op": "vfs_close_last",
+          "expect": {}
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 2
+            }
+          }
+        },
+        {
+          "op": "close",
+          "fd": [
+            0,
+            1
+          ],
+          "expect": {}
+        },
+        {
+          "op": "vfs_counts",
+          "expect": {
+            "vfs_counts": {
+              "handles": 1
+            }
+          }
+        },
+        {
+          "op": "counts",
+          "expect": {
+            "fd_count": 0,
+            "ofd_count": 0,
+            "cloexec_count": 0
+          }
+        },
+        {
+          "op": "audit",
+          "expect": {
+            "count": 0,
+            "first": null,
+            "clean": true
+          }
+        },
+        {
+          "op": "vfs_audit",
+          "expect": {
+            "vfs_audit": {
+              "count": 0,
+              "first": null,
+              "clean": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

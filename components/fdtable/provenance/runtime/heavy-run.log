@@ -1,0 +1,71 @@
+== Lightweight static/model checks (no compiler, cheapest first) ==
+pins: PASS lane_sources=31 baseline=4 deps=1 reviewed_inputs=4 snapshot_manifests=2
+preserve-inputs: PASS baseline/REVIEWED-LANE.sha256 entries=38
+preserve-inputs: PASS baseline/REVIEWED-INPUTS.sha256 entries=4
+stage: PASS files=6 manifest=6c876411fbb2
+PASS required_files_present
+PASS pinned_vfs_identity
+PASS package_pure
+PASS core_purity_anchors_preflight_order
+PASS native_tests_public_and_complete
+PASS demo_no_std_single_failure_main
+PASS primary_source_anchors
+PASS clean_tree_no_symlinks_or_clutter
+PASS ok
+static-audit: PASS errors=0
+PASS mut_call_conventions
+PASS calls_checked 543
+PASS mut_params 105
+PASS try_call_expressions 49
+PASS ok
+compile-conventions: PASS errors=0
+PASS fdtable.blood locals=0 private=0 consts=0
+PASS fdtable_tests.blood locals=0 private=0 consts=0
+PASS demo.blood locals=0 private=0 consts=0
+unused-bindings: PASS
+PASS demo_required_tokens
+PASS old_multi_error_main_absent
+PASS run_checked_rethrows_typed_failure
+PASS demo_need_model_trace_10_pass
+PASS preserved_baseline_demo_multi_try_rejected
+demo-contract: PASS errors=0
+PASS fdtable_tests.blood::config bounds open close least descriptor and backing handle release assertions=12
+PASS fdtable_tests.blood::dup shares offset and refs while close-on-exec stays per descriptor assertions=19
+PASS fdtable_tests.blood::dup chooses lowest free and close releases only the last reference assertions=13
+PASS fdtable_tests.blood::dup2 overwrites target atomically and invalid source preserves target assertions=19
+PASS fdtable_tests.blood::dup3 validates flags same descriptor and target generation assertions=15
+PASS fdtable_tests.blood::F_DUPFD searches minimum and validates source range and capacity assertions=12
+PASS fdtable_tests.blood::FD_CLOEXEC masks unknown bits and stays per descriptor assertions=10
+PASS fdtable_tests.blood::exec closes only cloexec and releases orphaned OFD handles assertions=10
+PASS fdtable_tests.blood::exec releases shared all-cloexec OFD once and keeps noncloexec assertions=7
+PASS fdtable_tests.blood::attach rejects duplicate VFS handle and independent OFDs do not share offset assertions=12
+PASS fdtable_tests.blood::backing VFS revocation is reported by audit and fails closed assertions=7
+PASS fdtable_tests.blood::generation reuse stale tokens refcounts and audit stay consistent assertions=8
+PASS fdtable_tests.blood::dup2 and dup3 over the same OFD preserve refs and apply per-fd cloexec assertions=22
+PASS fdtable_tests.blood::dup2 revoked target fails closed before table or VFS mutation assertions=20
+PASS fdtable_tests.blood::exec preflights revoked backing before any teardown mutation assertions=14
+PASS fdtable_tests.blood::failed open and attach preserve live VFS handle ownership assertions=13
+PASS demo.blood::demo.run assertions=10
+native-assertions: PASS tests=16 demo=1 assertions=223 errors=0
+PASS static/model checks
+== Blood check and lint (pinned blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)) ==
+[check] rejected unhandled_failure: `fdtable.replace_target` raises `fdtable.FdError`, `vfs.VfsError`, which are not handled here — write `try ...`, or handle them with `catch` (fdtable.FdTable.dup2) at fdtable.blood:587:5 (expr 41)
+   --> fdtable.blood:587:5
+    |
+587 |     replace_target(mut t, mut store, loc.ofd_idx, source_ofd, new_number, false)
+  hint: propagate it with `expr?` (adding `fails { fdtable.FdError, vfs.VfsError }` to the signature), or handle it here: `try { expr? } catch { e => ... }` (or `expr ?? fallback` for a default). Inside a `test "..." { ... }` block no `fails` row is needed: a `?` there fails the test with that error
+[check] rejected unhandled_failure: `fdtable.replace_target` raises `fdtable.FdError`, `vfs.VfsError`, which are not handled here — write `try ...`, or handle them with `catch` (fdtable.FdTable.dup3) at fdtable.blood:612:5 (expr 50)
+   --> fdtable.blood:612:5
+    |
+612 |     replace_target(mut t, mut store, loc.ofd_idx, source_ofd, new_number, set_cloexec)
+  hint: propagate it with `expr?` (adding `fails { fdtable.FdError, vfs.VfsError }` to the signature), or handle it here: `try { expr? } catch { e => ... }` (or `expr ?? fallback` for a default). Inside a `test "..." { ... }` block no `fails` row is needed: a `?` there fails the test with that error
+[check] rejected unhandled_failure: `vfs.Vfs.new` raises `vfs.VfsError`, which is not handled here — write `try ...`, or handle them with `catch` (fdtable.tests.base_vfs) at fdtable_tests.blood:8:5 (expr 0)
+  --> fdtable_tests.blood:8:5
+   |
+ 8 |     vfs.Vfs.new(owner, vfs.VfsConfig {
+ 9 |         max_nodes: 16u64,
+10 |         max_handles: 16u64,
+11 |         max_mounts: 4u64,
+12 |     })
+  hint: propagate it with `expr?` (adding `fails { vfs.VfsError }` to the signature), or handle it here: `try { expr? } catch { e => ... }` (or `expr ?? fallback` for a default). Inside a `test "..." { ... }` block no `fails` row is needed: a `?` there fails the test with that error
+error: 3 definition(s) refused

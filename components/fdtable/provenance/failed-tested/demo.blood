@@ -1,0 +1,72 @@
+/// Standalone no-std smoke path for the bounded descriptor/OFD table over the
+/// published VFS handle API. Exit 0 means the deterministic scenario and both
+/// structural audits held; detailed regressions live in `fdtable_tests.blood`.
+namespace fdtable.demo;
+
+priv fn need(ok: bool) -> () fails { fdtable.FdError } {
+    if !ok {
+        fail fdtable.FdError.StateInconsistent
+    }
+}
+
+priv fn run() -> () fails { fdtable.FdError, vfs.VfsError } {
+    let owner = 1u64
+    let created = vfs.Vfs.new(owner, vfs.VfsConfig {
+        max_nodes: 8u64,
+        max_handles: 8u64,
+        max_mounts: 4u64,
+    })?
+    let store = created.vfs
+    let root = created.root
+    let file_handle = store.create_file(owner, root, b"f")?
+    store.close_handle(owner, file_handle)?
+
+    let t = fdtable.FdTable.new(owner, fdtable.Config {
+        max_fds: 4u64,
+        max_ofds: 4u64,
+    })?
+    let fd0 = t.open(
+        mut store,
+        root,
+        vfs.Path.from_bytes(b"f")?,
+        vfs.ResolvePolicy.normal(),
+        vfs.Rights { read: true },
+        true,
+    )?
+    need(fd0.number() == 0u64 && fd0.generation() == 1u64)?
+    let fd1 = t.dup(store, fd0)?
+    need(fd1.number() == 1u64 && fd1.generation() == 1u64)?
+    need(t.get_fd_flags(store, fd0)? == fdtable.FD_CLOEXEC)?
+    need(t.get_fd_flags(store, fd1)? == 0u64)?
+    t.set_offset(store, fd0, 7u64)?
+    need(t.offset(store, fd1)? == 7u64)?
+    let applied = t.set_fd_flags(store, fd1, 255u64)?
+    need(applied == fdtable.FD_CLOEXEC)?
+    need(t.get_fd_flags(store, fd1)? == fdtable.FD_CLOEXEC)?
+    let report = t.exec(mut store)?
+    need(report.closed_fds == 2u64 && report.released_ofds == 1u64)?
+    need(t.fd_count() == 0u64 && t.ofd_count() == 0u64)?
+    need(t.audit(store).count == 0u64 && store.audit().count == 0u64)?
+    ()
+}
+
+priv fn run_checked() -> () fails { fdtable.FdError } {
+    // The demo reports only pass/fail through its exit status. Catch both the
+    // table and VFS failure types here and re-raise one typed demo failure so
+    // main can use the single-failure `try`/match convention without a silent
+    // wildcard catch returning a default.
+    let outcome: () = try {
+        run()?
+        ()
+    } catch {
+        _ => fail fdtable.FdError.InvalidConfig,
+    }
+    outcome
+}
+
+pub fn main() -> u8 {
+    match (try run_checked()) {
+        .Ok(_) => 0u8,
+        .Err(_) => 1u8,
+    }
+}

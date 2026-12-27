@@ -1,0 +1,58 @@
+{
+  "checks": {
+    "demo_fixed_byte_array_no_direct_byte_literals": true,
+    "demo_need_model_trace_10_pass": true,
+    "demo_required_tokens": true,
+    "old_multi_error_main_absent": true,
+    "preserved_baseline_demo_multi_try_rejected": true,
+    "run_checked_rethrows_typed_failure": true
+  },
+  "compile_conventions_demo_ok": true,
+  "demo_assertions": [
+    {
+      "ok": true,
+      "source": "need(fd0.number() == 0u64 && fd0.generation() == 1u64)?"
+    },
+    {
+      "ok": true,
+      "source": "need(fd1.number() == 1u64 && fd1.generation() == 1u64)?"
+    },
+    {
+      "ok": true,
+      "source": "need(t.get_fd_flags(store, fd0)? == fdtable.FD_CLOEXEC)?"
+    },
+    {
+      "ok": true,
+      "source": "need(t.get_fd_flags(store, fd1)? == 0u64)?"
+    },
+    {
+      "ok": true,
+      "source": "need(t.offset(store, fd1)? == 7u64)?"
+    },
+    {
+      "ok": true,
+      "source": "need(applied == fdtable.FD_CLOEXEC)?"
+    },
+    {
+      "ok": true,
+      "source": "need(t.get_fd_flags(store, fd1)? == fdtable.FD_CLOEXEC)?"
+    },
+    {
+      "ok": true,
+      "source": "need(report.closed_fds == 2u64 && report.released_ofds == 1u64)?"
+    },
+    {
+      "ok": true,
+      "source": "need(t.fd_count() == 0u64 && t.ofd_count() == 0u64)?"
+    },
+    {
+      "ok": true,
+      "source": "need(t.audit(store).count == 0u64 && store.audit().count == 0u64)?"
+    }
+  ],
+  "demo_source_sha256": "cf3569038ca389d943cfab1bcc8137aca52dbf6d284430a6d025319de94abb1a",
+  "errors": [],
+  "ok": true,
+  "schema": 1,
+  "scope": "host-static demo contract and model-trace regression; not compiler/native evidence"
+}

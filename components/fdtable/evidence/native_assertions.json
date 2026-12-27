@@ -1,0 +1,1044 @@
+{
+  "demo_need_count": 1,
+  "errors": [],
+  "native_test_count": 16,
+  "ok": true,
+  "results": [
+    {
+      "assertions": 12,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "config bounds open close least descriptor and backing handle release",
+      "trace": [
+        {
+          "ok": true,
+          "source": "t.fd_count() == 0u64 && t.ofd_count() == 0u64 && t.cloexec_count() == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "(try fdtable.FdTable.new(0u64, fdtable.Config { max_fds: 4u64, max_ofds: 4u64 })) is .Err(fdtable.FdError.InvalidPrincipal)"
+        },
+        {
+          "ok": true,
+          "source": "(try fdtable.FdTable.new(owner, fdtable.Config { max_fds: 17u64, max_ofds: 4u64 })) is .Err(fdtable.FdError.InvalidConfig)"
+        },
+        {
+          "ok": true,
+          "source": "fd0.number() == 0u64 && fd0.generation() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "fd1.number() == 1u64 && fd1.generation() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 2u64 && t.ofd_count() == 2u64 && t.cloexec_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "store.audit().count == 0u64 && t.audit(store).count == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 1u64 && t.ofd_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, fd0)? false } catch { fdtable.FdError.BadFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "again.number() == 0u64 && again.generation() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 0u64 && t.ofd_count() == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64 && store.audit().count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 19,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "dup shares offset and refs while close-on-exec stays per descriptor",
+      "trace": [
+        {
+          "ok": true,
+          "source": "fd1.number() == 1u64 && fd1.generation() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "i0.cloexec && !i1.cloexec && i0.refs == 2u64 && i1.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "i0.ofd == i1.ofd && i0.handle.id() == i1.handle.id()"
+        },
+        {
+          "ok": true,
+          "source": "i0.handle.generation() == i1.handle.generation()"
+        },
+        {
+          "ok": true,
+          "source": "t.offset(store, fd1)? == 7u64"
+        },
+        {
+          "ok": true,
+          "source": "t.advance_offset(store, fd1, 3u64)? == 10u64"
+        },
+        {
+          "ok": true,
+          "source": "t.offset(store, fd0)? == 10u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.advance_offset(store, fd1, 0xffffffffffffffffu64)? false } catch { fdtable.FdError.OffsetOverflow => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.offset(store, fd0)? == 10u64"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, fd0)? == fdtable.FD_CLOEXEC"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, fd1)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.set_fd_flags(store, fd1, fdtable.FD_CLOEXEC)? == fdtable.FD_CLOEXEC"
+        },
+        {
+          "ok": true,
+          "source": "t.set_fd_flags(store, fd0, 0u64)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, fd0)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, fd1)? == fdtable.FD_CLOEXEC"
+        },
+        {
+          "ok": true,
+          "source": "t.offset(store, fd2)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.offset(store, fd1)? == 10u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd1)?.refs == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 13,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "dup chooses lowest free and close releases only the last reference",
+      "trace": [
+        {
+          "ok": true,
+          "source": "store.counts().handles == 3u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "dup_low.number() == 0u64 && dup_low.generation() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.offset(store, dup_low)? == t.offset(store, fd1)?"
+        },
+        {
+          "ok": true,
+          "source": "t.offset(store, fd1)? == 4u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.offset(store, fd1)? false } catch { fdtable.FdError.BadFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "reused.number() == 0u64 && reused.generation() == 3u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, fd0)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "dup_reused.number() == 1u64 && dup_reused.generation() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, fd1)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 19,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "dup2 overwrites target atomically and invalid source preserves target",
+      "trace": [
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup2(mut store, forged, 0u64)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.refs == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd1)?.offset == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 3u64"
+        },
+        {
+          "ok": true,
+          "source": "replaced.number() == 1u64 && replaced.generation() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, replaced)?.offset == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, replaced)?.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.cloexec"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, replaced)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, fd1)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup2(mut store, fdtable.FdId.from_parts(1u64, 1u64), 0u64)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "same.number() == 0u64 && same.generation() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, fd0)? == fdtable.FD_CLOEXEC"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup2(mut store, fd0, 3u64)? false } catch { fdtable.FdError.BadFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "free_target.number() == 2u64 && free_target.generation() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, free_target)?.refs == 3u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 15,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "dup3 validates flags same descriptor and target generation",
+      "trace": [
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup3(mut store, fd0, 0u64, 0u64)? false } catch { fdtable.FdError.InvalidArgument => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup3(mut store, fd0, 0u64, fdtable.O_CLOEXEC)? false } catch { fdtable.FdError.InvalidArgument => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup3(mut store, fd0, 0u64, 2u64)? false } catch { fdtable.FdError.InvalidFlags => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup3(mut store, fd0, 1u64, fdtable.O_CLOEXEC | 1u64)? false } catch { fdtable.FdError.InvalidFlags => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 1u64 && t.cloexec_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "target.number() == 1u64 && target.generation() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, target)?.cloexec && t.fd_info(store, target)?.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "replaced.number() == 1u64 && replaced.generation() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "!t.fd_info(store, replaced)?.cloexec"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, target)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup3(mut store, fd0, 3u64, 0u64)? false } catch { fdtable.FdError.BadFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup3(mut store, forged, 2u64, 2u64)? false } catch { fdtable.FdError.InvalidFlags => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup3(mut store, forged, 2u64, 0u64)? false } catch { fdtable.FdError.InvalidArgument => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup3(mut store, forged, 1u64, 0u64)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 12,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "F_DUPFD searches minimum and validates source range and capacity",
+      "trace": [
+        {
+          "ok": true,
+          "source": "two.number() == 2u64 && three.number() == 3u64 && one.number() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, two)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, three)? == fdtable.FD_CLOEXEC"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 4u64 && t.ofd_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup_fd(store, fd0, 0u64, false)? false } catch { fdtable.FdError.DescriptorLimit => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup_fd(store, fd0, 2u64, false)? false } catch { fdtable.FdError.DescriptorLimit => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup_fd(store, fd0, 4u64, false)? false } catch { fdtable.FdError.InvalidArgument => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup_fd(store, fd0, 5u64, false)? false } catch { fdtable.FdError.InvalidArgument => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "reused.number() == 1u64 && reused.generation() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.offset(store, fd0)? == 9u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup_fd(store, forged, 99u64, false)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 10,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "FD_CLOEXEC masks unknown bits and stays per descriptor",
+      "trace": [
+        {
+          "ok": true,
+          "source": "t.set_fd_flags(store, fd0, fdtable.FD_CLOEXEC)? == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, fd0)? == 1u64 && t.get_fd_flags(store, fd1)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.set_fd_flags(store, fd0, 255u64)? == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.get_fd_flags(store, fd0)? == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.set_fd_flags(store, fd0, 254u64)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.set_fd_flags(store, fd0, 2u64)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.set_fd_flags(store, fd0, 3u64)? == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.get_fd_flags(store, fd1)? false } catch { fdtable.FdError.BadFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.get_fd_flags(store, fdtable.FdId.from_parts(1u64, 0u64))? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 10,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "exec closes only cloexec and releases orphaned OFD handles",
+      "trace": [
+        {
+          "ok": true,
+          "source": "store.counts().handles == 3u64"
+        },
+        {
+          "ok": true,
+          "source": "report.closed_fds == 2u64 && report.released_ofds == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.offset == 5u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd3)?.offset == 5u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.offset(store, fd1)? false } catch { fdtable.FdError.BadFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, fd2)? false } catch { fdtable.FdError.BadFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 2u64 && t.ofd_count() == 1u64 && t.cloexec_count() == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64 && store.audit().count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 7,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "exec releases shared all-cloexec OFD once and keeps noncloexec",
+      "trace": [
+        {
+          "ok": true,
+          "source": "all_closed.closed_fds == 2u64 && all_closed.released_ofds == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 0u64 && t.ofd_count() == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "mixed.closed_fds == 1u64 && mixed.released_ofds == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd2)?.refs == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 12,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "attach rejects duplicate VFS handle and independent OFDs do not share offset",
+      "trace": [
+        {
+          "ok": true,
+          "source": "(try { let _ = t.attach(store, h1.handle, false)? false } catch { fdtable.FdError.HandleAlreadyOpen => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.ofd != t.fd_info(store, fd1)?.ofd"
+        },
+        {
+          "ok": true,
+          "source": "t.offset(store, fd1)? == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.attach(store, vfs.HandleId.from_parts(2u64, 1u64), false)? false } catch { vfs.VfsError.StaleHandle => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 4u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.attach(store, h3.handle, false)? false } catch { fdtable.FdError.OpenFileLimit => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 2u64 && t.ofd_count() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 4u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 3u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 0u64 && t.ofd_count() == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64 && store.audit().count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 7,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "backing VFS revocation is reported by audit and fails closed",
+      "trace": [
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "report.count == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "report.first == Option.Some(fdtable.Violation.BackingHandleInvalid)"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.offset(store, fd0)? false } catch { vfs.VfsError.RevokedHandle => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup(store, fd0)? false } catch { vfs.VfsError.RevokedHandle => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, fd0)? false } catch { vfs.VfsError.RevokedHandle => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 1u64 && t.ofd_count() == 1u64"
+        }
+      ]
+    },
+    {
+      "assertions": 8,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "generation reuse stale tokens refcounts and audit stay consistent",
+      "trace": [
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.ofd == t.fd_info(store, fd1)?.ofd"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.fd_info(store, fd0)? false } catch { fdtable.FdError.BadFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "reused.number() == 0u64 && reused.generation() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "new_info.ofd.slot() == old_ofd.slot() && new_info.ofd.generation() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, fd0)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, forged)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.fd_info(store, fdtable.FdId.from_parts(2u64, 1u64))? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64 && store.audit().count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 22,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "dup2 and dup3 over the same OFD preserve refs and apply per-fd cloexec",
+      "trace": [
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.cloexec && !t.fd_info(store, fd1)?.cloexec"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd1)?.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "replaced2.number() == 1u64 && replaced2.generation() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "!t.fd_info(store, replaced2)?.cloexec"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.cloexec"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, replaced2)?.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 2u64 && t.ofd_count() == 1u64 && t.cloexec_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, fd1)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "replaced3.number() == 1u64 && replaced3.generation() == 3u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, replaced3)?.cloexec && !t.fd_info(store, fd0)?.cloexec"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, replaced3)?.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.cloexec_count() == 1u64 && store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.close(mut store, replaced2)? false } catch { fdtable.FdError.StaleFd => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "replaced3b.number() == 1u64 && replaced3b.generation() == 4u64"
+        },
+        {
+          "ok": true,
+          "source": "!t.fd_info(store, replaced3b)?.cloexec"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, replaced3b)?.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.cloexec_count() == 0u64 && store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 0u64 && t.ofd_count() == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64 && store.audit().count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 20,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "dup2 revoked target fails closed before table or VFS mutation",
+      "trace": [
+        {
+          "ok": true,
+          "source": "t.fd_count() == 2u64 && t.ofd_count() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "report.count == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "report.first == Option.Some(fdtable.Violation.BackingHandleInvalid)"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.dup2(mut store, fd0, 1u64)? false } catch { vfs.VfsError.RevokedHandle => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 2u64 && t.ofd_count() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.refs == 1u64 && t.fd_info(store, fd0)?.offset == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t2.fd_info(store2, b)?.refs == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store2.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t2.fd_count() == 3u64 && t2.ofd_count() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "report2.count == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "report2.first == Option.Some(fdtable.Violation.BackingHandleInvalid)"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t2.dup2(mut store2, a, 1u64)? false } catch { vfs.VfsError.RevokedHandle => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t2.fd_count() == 3u64 && t2.ofd_count() == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store2.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t2.fd_info(store2, a)?.refs == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t2.audit(store2).count == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "c.number() == 2u64"
+        }
+      ]
+    },
+    {
+      "assertions": 14,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "exec preflights revoked backing before any teardown mutation",
+      "trace": [
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 2u64 && t.ofd_count() == 2u64 && t.cloexec_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "report.count == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "report.first == Option.Some(fdtable.Violation.BackingHandleInvalid)"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.exec(mut store)? false } catch { vfs.VfsError.RevokedHandle => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 2u64 && t.ofd_count() == 2u64 && t.cloexec_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_info(store, fd0)?.offset == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 1u64 && t.ofd_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.exec(mut store)? false } catch { vfs.VfsError.RevokedHandle => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 1u64 && t.ofd_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 1u64"
+        }
+      ]
+    },
+    {
+      "assertions": 13,
+      "file": "fdtable_tests.blood",
+      "ok": true,
+      "test": "failed open and attach preserve live VFS handle ownership",
+      "trace": [
+        {
+          "ok": true,
+          "source": "t.fd_count() == 1u64 && t.ofd_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.open(mut store, root, p(b\"g\")?, vfs.ResolvePolicy.normal(), read_only(), false)? false } catch { fdtable.FdError.OpenFileLimit => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 1u64 && t.ofd_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 3u64"
+        },
+        {
+          "ok": true,
+          "source": "(try { let _ = t.attach(store, h.handle, false)? false } catch { fdtable.FdError.OpenFileLimit => true, e => fail e, })"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 1u64 && t.ofd_count() == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 3u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 2u64"
+        },
+        {
+          "ok": true,
+          "source": "store.counts().handles == 1u64"
+        },
+        {
+          "ok": true,
+          "source": "t.fd_count() == 0u64 && t.ofd_count() == 0u64"
+        },
+        {
+          "ok": true,
+          "source": "t.audit(store).count == 0u64 && store.audit().count == 0u64"
+        }
+      ]
+    },
+    {
+      "assertions": 10,
+      "file": "demo.blood",
+      "ok": true,
+      "test": "demo.run",
+      "trace": [
+        {
+          "ok": true,
+          "source": "need(fd0.number() == 0u64 && fd0.generation() == 1u64)?"
+        },
+        {
+          "ok": true,
+          "source": "need(fd1.number() == 1u64 && fd1.generation() == 1u64)?"
+        },
+        {
+          "ok": true,
+          "source": "need(t.get_fd_flags(store, fd0)? == fdtable.FD_CLOEXEC)?"
+        },
+        {
+          "ok": true,
+          "source": "need(t.get_fd_flags(store, fd1)? == 0u64)?"
+        },
+        {
+          "ok": true,
+          "source": "need(t.offset(store, fd1)? == 7u64)?"
+        },
+        {
+          "ok": true,
+          "source": "need(applied == fdtable.FD_CLOEXEC)?"
+        },
+        {
+          "ok": true,
+          "source": "need(t.get_fd_flags(store, fd1)? == fdtable.FD_CLOEXEC)?"
+        },
+        {
+          "ok": true,
+          "source": "need(report.closed_fds == 2u64 && report.released_ofds == 1u64)?"
+        },
+        {
+          "ok": true,
+          "source": "need(t.fd_count() == 0u64 && t.ofd_count() == 0u64)?"
+        },
+        {
+          "ok": true,
+          "source": "need(t.audit(store).count == 0u64 && store.audit().count == 0u64)?"
+        }
+      ]
+    }
+  ],
+  "schema": 1,
+  "scope": "host Python model trace of every fdtable_tests.blood assertion and demo.blood run() need assertion; restricted interpreter, not a Blood compiler/VM/native result",
+  "source_sha256": {
+    "demo.blood": "cf3569038ca389d943cfab1bcc8137aca52dbf6d284430a6d025319de94abb1a",
+    "fdtable.blood": "d285b3d8da11a1ca99c923f7abcbc7ffb451979e73e053405e63c2a77468ff86",
+    "fdtable_tests.blood": "3f46949ccf7a14f51882c0d130c626f656f90b1e4be65bfa7ad66bf0e32abada"
+  },
+  "total_assertions": 223
+}

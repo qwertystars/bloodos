@@ -1,0 +1,162 @@
+--- evidence/pre_correction/fdtable_baseline.blood
++++ fdtable.blood
+@@ -472,8 +472,6 @@
+     rights: vfs.Rights,
+     cloexec: bool,
+ ) -> FdId fails { FdError, vfs.VfsError } {
+-    // Pre-correction draft: opened VFS handle first, fixed generation 1.
+-    let opened = store.open_path(t.owner, dir, path, policy, rights)?
+     let fd_idx = match find_free_fd(t, 0u64) {
+         .Some(i) => i,
+         .None => fail FdError.DescriptorLimit,
+@@ -482,22 +480,25 @@
+         .Some(i) => i,
+         .None => fail FdError.OpenFileLimit,
+     }
++    let fd_gen = next_generation(t.fds[fd_idx].generation)?
++    let ofd_gen = next_generation(t.ofds[ofd_idx].generation)?
++    let opened = store.open_path(t.owner, dir, path, policy, rights)?
+     t.ofds[ofd_idx] = OfdSlot {
+-        generation: 1u64,
++        generation: ofd_gen,
+         state: OfdState.Live,
+         refs: 1u64,
+         offset: 0u64,
+         handle: opened.handle,
+     }
+     t.fds[fd_idx] = FdSlot {
+-        generation: 1u64,
++        generation: fd_gen,
+         state: FdState.Open,
+-        ofd: OfdId.from_parts(ofd_idx, 1u64),
++        ofd: OfdId.from_parts(ofd_idx, ofd_gen),
+         cloexec: cloexec,
+     }
+     t.open_fds += 1u64
+     t.live_ofds += 1u64
+-    FdId.from_parts(fd_idx, 1u64)
++    FdId.from_parts(fd_idx, fd_gen)
+ }
+ 
+ /// Bind an already-held live published VFS handle to a new OFD/descriptor.
+@@ -552,30 +553,17 @@
+         .Some(i) => i,
+         .None => fail FdError.DescriptorLimit,
+     }
+-    let new_ofd_idx = match find_free_ofd(t) {
+-        .Some(i) => i,
+-        .None => fail FdError.OpenFileLimit,
+-    }
+-    // Pre-correction draft: copied OFD offset/handle into a new OFD and
+-    // inherited the source close-on-exec flag instead of sharing the OFD.
+-    let source_rec = t.fds[loc.fd_idx]
+-    let source_ofd = t.ofds[loc.ofd_idx]
+-    t.ofds[new_ofd_idx] = OfdSlot {
+-        generation: 1u64,
+-        state: OfdState.Live,
+-        refs: 1u64,
+-        offset: source_ofd.offset,
+-        handle: source_ofd.handle,
+-    }
++    let new_gen = next_generation(t.fds[new_idx].generation)?
++    let source_ofd = t.fds[loc.fd_idx].ofd
++    t.ofds[loc.ofd_idx].refs += 1u64
+     t.fds[new_idx] = FdSlot {
+-        generation: 1u64,
++        generation: new_gen,
+         state: FdState.Open,
+-        ofd: OfdId.from_parts(new_ofd_idx, 1u64),
+-        cloexec: source_rec.cloexec,
++        ofd: source_ofd,
++        cloexec: false,
+     }
+     t.open_fds += 1u64
+-    t.live_ofds += 1u64
+-    FdId.from_parts(new_idx, 1u64)
++    FdId.from_parts(new_idx, new_gen)
+ }
+ 
+ /// `dup2`: exact target descriptor, atomic silent target replacement, invalid
+@@ -608,7 +596,15 @@
+     new_number: u64,
+     flags: u64,
+ ) -> FdId fails { FdError, vfs.VfsError } {
+-    // Pre-correction draft: no flags validation and no equal-fd rejection.
++    if flags != 0u64 && flags != O_CLOEXEC {
++        fail FdError.InvalidFlags
++    }
++    if old.number == new_number {
++        fail FdError.InvalidArgument
++    }
++    if new_number >= MAX_FDS || new_number >= t.config.max_fds {
++        fail FdError.BadFd
++    }
+     let loc = require_fd_live(t, store, old)?
+     let source_ofd = t.fds[loc.fd_idx].ofd
+     let set_cloexec = flags == O_CLOEXEC
+@@ -625,21 +621,24 @@
+     cloexec: bool,
+ ) -> FdId fails { FdError, vfs.VfsError } {
+     let loc = require_fd_live(t, store, old)?
+-    // Pre-correction draft: ignored minimum input and recycled generation 1.
+-    let new_idx = match find_free_fd(t, 0u64) {
++    if min_number >= MAX_FDS || min_number >= t.config.max_fds {
++        fail FdError.InvalidArgument
++    }
++    let new_idx = match find_free_fd(t, min_number) {
+         .Some(i) => i,
+         .None => fail FdError.DescriptorLimit,
+     }
++    let new_gen = next_generation(t.fds[new_idx].generation)?
+     let source_ofd = t.fds[loc.fd_idx].ofd
+     t.ofds[loc.ofd_idx].refs += 1u64
+     t.fds[new_idx] = FdSlot {
+-        generation: 1u64,
++        generation: new_gen,
+         state: FdState.Open,
+         ofd: source_ofd,
+         cloexec: cloexec,
+     }
+     t.open_fds += 1u64
+-    FdId.from_parts(new_idx, 1u64)
++    FdId.from_parts(new_idx, new_gen)
+ }
+ 
+ /// `close`: validate current token and backing handle, release the OFD/VFS
+@@ -653,7 +652,7 @@
+     let loc = require_fd_live(t, store, fd)?
+     let ofd_rec = t.ofds[loc.ofd_idx]
+     if ofd_rec.refs == 1u64 {
+-        // Pre-correction draft: freed OFD record without releasing VFS handle.
++        store.close_handle(t.owner, ofd_rec.handle)?
+         t.ofds[loc.ofd_idx].state = OfdState.Free
+         t.ofds[loc.ofd_idx].refs = 0u64
+         t.ofds[loc.ofd_idx].offset = 0u64
+@@ -695,10 +694,6 @@
+     flags: u64,
+ ) -> u64 fails { FdError, vfs.VfsError } {
+     let loc = require_fd_live(t, store, fd)?
+-    // Pre-correction draft: rejected unknown bits instead of masking.
+-    if (flags & (U64_MAX ^ FD_CLOEXEC)) != 0u64 {
+-        fail FdError.InvalidFlags
+-    }
+     let masked = flags & FD_CLOEXEC
+     t.fds[loc.fd_idx].cloexec = masked != 0u64
+     masked
+@@ -775,7 +770,15 @@
+             let _ = store.handle_info(t.owner, rec.handle)?
+         }
+     }
+-    // Pre-correction draft: no backing VFS handle close on exec release.
++    for i in 0..t.config.max_ofds {
++        let rec = t.ofds[i]
++        if rec.state is .Live {
++            let ofd_id = OfdId.from_parts(i, rec.generation)
++            if !survives_exec(t, ofd_id) {
++                store.close_handle(t.owner, rec.handle)?
++            }
++        }
++    }
+     let closed_fds = 0u64
+     let i = 0u64
+     while i < t.config.max_fds {

@@ -1,0 +1,82 @@
+{
+  "cleanup": {
+    "candidate_pre_post_manifest_equal": "True",
+    "lane_tmp_files": "0",
+    "scope_active": "inactive",
+    "scope_control_group": "none",
+    "scope_load_state": "not-found",
+    "scope_sub": "dead",
+    "scratch_leftovers": "0"
+  },
+  "errors": [],
+  "failure": {
+    "class": "F19_standalone_type_glue",
+    "classification": "lane-local demo source defect under the pinned compiler's direct-x64 standalone boundary: direct UTF-8 b\"...\" literals passed to [u8] parameters become temporary str values whose owning-buffer retain/drop type glue direct-x64 standalone rejects; no core/VFS byte literal or compiler retry involved",
+    "compiler_source_anchors": [
+      "blood-dev-full/compiler/emit/dev/x64.blood:155: direct-x64 standalone rejects any non-empty units.pool.defs",
+      "blood-dev-full/compiler/emit/llvm_unit/decls.blood:673: dev_type_glue interns retain/drop glue for every owning buffer register or slot type",
+      "blood-dev-full/compiler/codegen/ownership.blood:589: str counts as owning a buffer (value_reaches_status)",
+      "blood-dev-full/compiler/check/expr/coerce.blood:593: a UTF-8 b\"...\" literal in a [u8] slot coerces to a temporary str via coerce_bytes_to_slice"
+    ],
+    "core_byte_literal_count": 0,
+    "demo_byte_literal_sites": [
+      {
+        "context": "let file_handle = store.create_file(owner, root, b\"f\")?",
+        "line": 21,
+        "literal": "b\"f\""
+      },
+      {
+        "context": "vfs.Path.from_bytes(b\"f\")?,",
+        "line": 31,
+        "literal": "b\"f\""
+      }
+    ],
+    "line": "error: [lower] rejected emit: standalone x64: requires LLVM-generated type glue (dev)",
+    "next_correction_for_new_slot": "in a newly authorized slot, replace demo direct byte literals with a lane-local fixed-array const such as `priv const DEMO_NAME: [u8; 1] = b\"f\";` passed to both create_file and Path.from_bytes, regenerate pins/stage/guards, run lightweight checks, then one new gated heavy run",
+    "retry_performed": false,
+    "staged_vfs_byte_literal_count": 0,
+    "step": "standalone direct-x64 build without Clang on PATH"
+  },
+  "heavy_run": {
+    "log_sha256": "77309628fe534d6cb07502af19ede05f51d8afbcd84d5fe62bafe6b2223f7c48",
+    "rc": 1,
+    "rc_sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+    "single_slot_no_retry": true
+  },
+  "non_claims": [
+    "one authorized heavy slot was used; first failure preserved, diagnosed, and not retried",
+    "blood check/lint and 16/16 VM tests passed, but standalone demo build/run and demo binary hash were not completed when standalone build failed",
+    "host VM/static descriptor model only; not kernel/syscall/ABI, booted-OS, concurrency, security, performance, compatibility, or release evidence"
+  ],
+  "ok": true,
+  "pre_post_manifest_equal": true,
+  "preflight": {
+    "log_sha256": "6697009ea5cb4f60f4d9efeb694958a07de934860189361bb3919c19419b1d36",
+    "rc": 0
+  },
+  "schema": 1,
+  "stages": {
+    "blood_check": "PASS",
+    "blood_lint": "PASS",
+    "lightweight_static_model": "PASS",
+    "standalone_build": "FAIL",
+    "standalone_rebuild_hash": "NOT_RUN",
+    "standalone_run_demo": "NOT_RUN",
+    "test_list_identities": "PASS",
+    "vm_tests": "PASS"
+  },
+  "status": "FAIL",
+  "tested_source_sha256": {
+    "demo.blood": "6745408ffa1705843f211e6f3e09a1b38a85dd8744c8011f0b2e0c302a7881ab",
+    "fdtable.blood": "d285b3d8da11a1ca99c923f7abcbc7ffb451979e73e053405e63c2a77468ff86",
+    "fdtable_tests.blood": "3f46949ccf7a14f51882c0d130c626f656f90b1e4be65bfa7ad66bf0e32abada",
+    "package.blood": "5492aa33045d847c15b4a20a946caa361019d739e115e7af758e5ac85e02dd43",
+    "stage/MANIFEST.sha256": "c0c5e19cc5183dd69784ed379c570ed1ab51049178d0576b6c21e9a3975493b3",
+    "stage/demo.blood": "6745408ffa1705843f211e6f3e09a1b38a85dd8744c8011f0b2e0c302a7881ab",
+    "stage/fdtable.blood": "d285b3d8da11a1ca99c923f7abcbc7ffb451979e73e053405e63c2a77468ff86",
+    "stage/fdtable_tests.blood": "3f46949ccf7a14f51882c0d130c626f656f90b1e4be65bfa7ad66bf0e32abada",
+    "stage/package.blood": "5492aa33045d847c15b4a20a946caa361019d739e115e7af758e5ac85e02dd43",
+    "stage/stage.json": "8dc989e4423c6c6b3cdbe43eb97410ddaddb6ee0684132c01acca0ae6549a836",
+    "stage/vfs.blood": "5705fffdab608e36726a835f4b7dc86cb84ba0bbeb7b5bb095031bfcce99d184"
+  }
+}

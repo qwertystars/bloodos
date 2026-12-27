@@ -1,0 +1,40 @@
+{
+  "errors": [],
+  "ok": true,
+  "pinned_compiler": "blood 0.0.23 (#304e45c1, store vintage #ce5d0f30)",
+  "reference_hashes": {
+    "pinned_dev_source_commit": "b04a14cdc212cd0dbddd5e9a0d8d049616ec381d",
+    "release_tag_commit": "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+  },
+  "rules": {
+    "pinned_dev_compiler_propagate": {
+      "excerpt": "only catches failures raised with `?` or `fail`; add `?` to this call so `try` catches it",
+      "label": "inspected Blood dev compiler/check/fails/propagate.blood",
+      "line": 467,
+      "line_text": "let tail = \" \u2014 `try { ... }` only catches failures raised with `?` or `fail`; add `?` to this call so `try` catches it\"",
+      "meaning": "compiler diagnostic text confirms even calls inside try blocks need explicit `?` so try catches them; tail position is not implicit propagation.",
+      "path": "blood-dev-full/compiler/check/fails/propagate.blood",
+      "sha256": "1464bee6db5ed911f58035961ba76bb7bbeecf1a9a90cc2d0dc22a13c58cafae"
+    },
+    "pinned_dev_guide_effects": {
+      "excerpt": "`?` propagates. On a `Result<T, E>` it returns `.Err(e)` if the fn returns a `Result`",
+      "label": "inspected Blood dev docs/guide/effects.md",
+      "line": 46,
+      "line_text": "- `?` propagates. On a `Result<T, E>` it returns `.Err(e)` if the fn returns a `Result`, which must have the same `E`. Otherwise (a fn with `fails { E }`, a `try`, a test) it raises `e`; `E` must be an error type, not `str`. On an `Option` it works only in a fn that returns an `Option`, and returns `.None`. `??` defaults a failure or `.None` (right-associative). `try f()`, or `try { .. }` with no `catch`, turns one error type into a `Result<T, E>`.",
+      "meaning": "`?` is the explicit propagation operator; `try f()`/`??` are explicit handlers; `try { .. }` only catches failures raised with `?`/`fail`.",
+      "path": "blood-dev-full/docs/guide/effects.md",
+      "sha256": "0bcaacc9664c4869d945b8e43c764ea68d2efba84a0ddbc6914394f921c9e88d"
+    },
+    "pinned_v0_0_23_skill_language": {
+      "excerpt": "Declare the failures a function propagates in its `fails` row. Tests infer their failure rows. `?` passes a failure up",
+      "label": "pinned Blood v0.0.23 skill references/language.md",
+      "line": 221,
+      "line_text": "Declare the failures a function propagates in its `fails` row. Tests infer their failure rows. `?` passes a failure up, and on an",
+      "meaning": "failing functions declare a fails row, and callers propagate failures explicitly with `?`; there is no implicit tail-call propagation.",
+      "path": "bloodos-toolchain/v0.0.23/share/skill/references/language.md",
+      "sha256": "580c6d7e52ea8e0d1fec79953d367de87168fa09aa637801313552d23c4a0bd0"
+    }
+  },
+  "schema": 1,
+  "scope": "public-safe pinned grammar reference for explicit failing-call propagation; static metadata only, not compiler/native evidence"
+}

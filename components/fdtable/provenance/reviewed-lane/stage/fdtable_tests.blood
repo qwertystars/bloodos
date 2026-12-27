@@ -1,0 +1,399 @@
+/// Deterministic host-process model tests for the bounded descriptor/OFD table
+/// over the published VFS handle API. These are uncompiled native regressions
+/// direct against `fdtable`; host static/Python fixtures are separate evidence,
+/// and no kernel/syscall/ABI/booted-OS claim is made.
+namespace fdtable.tests;
+
+priv fn base_vfs(owner: u64) -> vfs.CreatedVfs fails { vfs.VfsError } {
+    vfs.Vfs.new(owner, vfs.VfsConfig {
+        max_nodes: 16u64,
+        max_handles: 16u64,
+        max_mounts: 4u64,
+    })
+}
+
+priv fn p(raw: [u8]) -> vfs.Path fails { vfs.VfsError } {
+    vfs.Path.from_bytes(raw)?
+}
+
+priv fn read_only() -> vfs.Rights {
+    vfs.Rights { read: true }
+}
+
+test "config bounds open close least descriptor and backing handle release" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    let gh = store.create_file(owner, root, b"g")?
+    store.close_handle(owner, fh)?
+    store.close_handle(owner, gh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 4u64, max_ofds: 4u64 })?
+    assert t.fd_count() == 0u64 && t.ofd_count() == 0u64 && t.cloexec_count() == 0u64
+    assert (try fdtable.FdTable.new(0u64, fdtable.Config { max_fds: 4u64, max_ofds: 4u64 }))
+        is .Err(fdtable.FdError.InvalidPrincipal)
+    assert (try fdtable.FdTable.new(owner, fdtable.Config { max_fds: 17u64, max_ofds: 4u64 }))
+        is .Err(fdtable.FdError.InvalidConfig)
+
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), true)?
+    let fd1 = t.open(mut store, root, p(b"g")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    assert fd0.number() == 0u64 && fd0.generation() == 1u64
+    assert fd1.number() == 1u64 && fd1.generation() == 1u64
+    assert t.fd_count() == 2u64 && t.ofd_count() == 2u64 && t.cloexec_count() == 1u64
+    assert store.audit().count == 0u64 && t.audit(store).count == 0u64
+
+    t.close(mut store, fd0)?
+    assert t.fd_count() == 1u64 && t.ofd_count() == 1u64
+    assert (try t.close(mut store, fd0)) is .Err(fdtable.FdError.BadFd)
+    let again = t.open(mut store, root, p(b"g")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    assert again.number() == 0u64 && again.generation() == 2u64
+    t.close(mut store, fd1)?
+    t.close(mut store, again)?
+    assert t.fd_count() == 0u64 && t.ofd_count() == 0u64
+    assert t.audit(store).count == 0u64 && store.audit().count == 0u64
+}
+
+test "dup shares offset and refs while close-on-exec stays per descriptor" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    let gh = store.create_file(owner, root, b"g")?
+    store.close_handle(owner, fh)?
+    store.close_handle(owner, gh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 4u64, max_ofds: 4u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), true)?
+    let fd1 = t.dup(store, fd0)?
+    assert fd1.number() == 1u64 && fd1.generation() == 1u64
+    let i0 = t.fd_info(store, fd0)?
+    let i1 = t.fd_info(store, fd1)?
+    assert i0.cloexec && !i1.cloexec && i0.refs == 2u64 && i1.refs == 2u64
+    assert i0.ofd == i1.ofd && i0.handle.id() == i1.handle.id()
+    assert i0.handle.generation() == i1.handle.generation()
+
+    t.set_offset(store, fd0, 7u64)?
+    assert t.offset(store, fd1)? == 7u64
+    assert t.advance_offset(store, fd1, 3u64)? == 10u64
+    assert t.offset(store, fd0)? == 10u64
+    assert (try t.advance_offset(store, fd1, 0xffffffffffffffffu64))
+        is .Err(fdtable.FdError.OffsetOverflow)
+    assert t.offset(store, fd0)? == 10u64
+    assert t.get_fd_flags(store, fd0)? == fdtable.FD_CLOEXEC
+    assert t.get_fd_flags(store, fd1)? == 0u64
+    assert t.set_fd_flags(store, fd1, fdtable.FD_CLOEXEC)? == fdtable.FD_CLOEXEC
+    assert t.set_fd_flags(store, fd0, 0u64)? == 0u64
+    assert t.get_fd_flags(store, fd0)? == 0u64
+    assert t.get_fd_flags(store, fd1)? == fdtable.FD_CLOEXEC
+
+    let fd2 = t.open(mut store, root, p(b"g")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    assert t.offset(store, fd2)? == 0u64
+    t.close(mut store, fd0)?
+    assert t.offset(store, fd1)? == 10u64
+    assert t.fd_info(store, fd1)?.refs == 1u64
+    assert t.audit(store).count == 0u64
+}
+
+test "dup chooses lowest free and close releases only the last reference" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    let gh = store.create_file(owner, root, b"g")?
+    store.close_handle(owner, fh)?
+    store.close_handle(owner, gh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 4u64, max_ofds: 4u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    let fd1 = t.open(mut store, root, p(b"g")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    assert store.counts().handles == 3u64
+    t.close(mut store, fd0)?
+    assert store.counts().handles == 2u64
+    let dup_low = t.dup(store, fd1)?
+    assert dup_low.number() == 0u64 && dup_low.generation() == 2u64
+    assert t.offset(store, dup_low)? == t.offset(store, fd1)?
+    t.set_offset(store, dup_low, 4u64)?
+    assert t.offset(store, fd1)? == 4u64
+    t.close(mut store, dup_low)?
+    assert store.counts().handles == 2u64
+    t.close(mut store, fd1)?
+    assert store.counts().handles == 1u64
+    assert (try t.offset(store, fd1)) is .Err(fdtable.FdError.BadFd)
+    let reused = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    assert reused.number() == 0u64 && reused.generation() == 2u64
+    assert (try t.close(mut store, fd0)) is .Err(fdtable.FdError.StaleFd)
+    let dup_reused = t.dup(store, reused)?
+    assert dup_reused.number() == 1u64 && dup_reused.generation() == 2u64
+    assert (try t.close(mut store, fd1)) is .Err(fdtable.FdError.StaleFd)
+    assert t.audit(store).count == 0u64
+}
+
+test "dup2 overwrites target atomically and invalid source preserves target" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    let gh = store.create_file(owner, root, b"g")?
+    store.close_handle(owner, fh)?
+    store.close_handle(owner, gh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 3u64, max_ofds: 3u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    let fd1 = t.open(mut store, root, p(b"g")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    let forged = fdtable.FdId.from_parts(1u64, 2u64)
+    assert (try t.dup2(mut store, forged, 0u64)) is .Err(fdtable.FdError.StaleFd)
+    assert t.fd_info(store, fd0)?.refs == 1u64
+    assert t.fd_info(store, fd1)?.offset == 0u64
+    t.set_offset(store, fd1, 4u64)?
+    t.set_fd_flags(store, fd0, fdtable.FD_CLOEXEC)?
+    assert store.counts().handles == 3u64
+
+    let replaced = t.dup2(mut store, fd0, 1u64)?
+    assert replaced.number() == 1u64 && replaced.generation() == 2u64
+    assert t.fd_info(store, replaced)?.offset == 0u64
+    assert t.fd_info(store, replaced)?.refs == 2u64
+    assert t.fd_info(store, fd0)?.cloexec
+    assert t.get_fd_flags(store, replaced)? == 0u64
+    assert store.counts().handles == 2u64
+    assert (try t.close(mut store, fd1)) is .Err(fdtable.FdError.StaleFd)
+    assert (try t.dup2(mut store, fdtable.FdId.from_parts(1u64, 1u64), 0u64))
+        is .Err(fdtable.FdError.StaleFd)
+    assert t.fd_info(store, fd0)?.refs == 2u64
+
+    let same = t.dup2(mut store, fd0, 0u64)?
+    assert same.number() == 0u64 && same.generation() == 1u64
+    assert t.get_fd_flags(store, fd0)? == fdtable.FD_CLOEXEC
+    assert (try t.dup2(mut store, fd0, 3u64)) is .Err(fdtable.FdError.BadFd)
+    let free_target = t.dup2(mut store, fd0, 2u64)?
+    assert free_target.number() == 2u64 && free_target.generation() == 1u64
+    assert t.fd_info(store, free_target)?.refs == 3u64
+    assert t.audit(store).count == 0u64
+}
+
+test "dup3 validates flags same descriptor and target generation" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    let gh = store.create_file(owner, root, b"g")?
+    store.close_handle(owner, fh)?
+    store.close_handle(owner, gh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 3u64, max_ofds: 3u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    t.set_fd_flags(store, fd0, fdtable.FD_CLOEXEC)?
+    assert (try t.dup3(mut store, fd0, 0u64, 0u64))
+        is .Err(fdtable.FdError.InvalidArgument)
+    assert (try t.dup3(mut store, fd0, 0u64, fdtable.O_CLOEXEC))
+        is .Err(fdtable.FdError.InvalidArgument)
+    assert (try t.dup3(mut store, fd0, 0u64, 2u64))
+        is .Err(fdtable.FdError.InvalidFlags)
+    assert (try t.dup3(mut store, fd0, 1u64, fdtable.O_CLOEXEC | 1u64))
+        is .Err(fdtable.FdError.InvalidFlags)
+    assert t.fd_count() == 1u64 && t.cloexec_count() == 1u64
+
+    let target = t.dup3(mut store, fd0, 1u64, fdtable.O_CLOEXEC)?
+    assert target.number() == 1u64 && target.generation() == 1u64
+    assert t.fd_info(store, target)?.cloexec && t.fd_info(store, target)?.refs == 2u64
+    let replaced = t.dup3(mut store, fd0, 1u64, 0u64)?
+    assert replaced.number() == 1u64 && replaced.generation() == 2u64
+    assert !t.fd_info(store, replaced)?.cloexec
+    assert (try t.close(mut store, target)) is .Err(fdtable.FdError.StaleFd)
+    assert (try t.dup3(mut store, fd0, 3u64, 0u64)) is .Err(fdtable.FdError.BadFd)
+    let forged = fdtable.FdId.from_parts(2u64, 0u64)
+    assert (try t.dup3(mut store, forged, 2u64, 2u64))
+        is .Err(fdtable.FdError.InvalidFlags)
+    assert (try t.dup3(mut store, forged, 2u64, 0u64))
+        is .Err(fdtable.FdError.InvalidArgument)
+    assert (try t.dup3(mut store, forged, 1u64, 0u64))
+        is .Err(fdtable.FdError.StaleFd)
+    assert t.audit(store).count == 0u64
+}
+
+test "F_DUPFD searches minimum and validates source range and capacity" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    store.close_handle(owner, fh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 4u64, max_ofds: 4u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    let two = t.dup_fd(store, fd0, 2u64, false)?
+    let three = t.dup_fd(store, fd0, 2u64, true)?
+    let one = t.dup_fd(store, fd0, 0u64, false)?
+    assert two.number() == 2u64 && three.number() == 3u64 && one.number() == 1u64
+    assert (try t.get_fd_flags(store, two))? == 0u64
+    assert (try t.get_fd_flags(store, three))? == fdtable.FD_CLOEXEC
+    assert t.fd_count() == 4u64 && t.ofd_count() == 1u64
+    assert (try t.dup_fd(store, fd0, 0u64, false))
+        is .Err(fdtable.FdError.DescriptorLimit)
+    t.close(mut store, one)?
+    assert (try t.dup_fd(store, fd0, 2u64, false))
+        is .Err(fdtable.FdError.DescriptorLimit)
+    assert (try t.dup_fd(store, fd0, 4u64, false))
+        is .Err(fdtable.FdError.InvalidArgument)
+    assert (try t.dup_fd(store, fd0, 5u64, false))
+        is .Err(fdtable.FdError.InvalidArgument)
+    let reused = t.dup_fd(store, fd0, 1u64, false)?
+    assert reused.number() == 1u64 && reused.generation() == 2u64
+    t.set_offset(store, three, 9u64)?
+    assert t.offset(store, fd0)? == 9u64
+    let forged = fdtable.FdId.from_parts(0u64, 0u64)
+    assert (try t.dup_fd(store, forged, 99u64, false))
+        is .Err(fdtable.FdError.StaleFd)
+}
+
+test "FD_CLOEXEC masks unknown bits and stays per descriptor" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    store.close_handle(owner, fh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 4u64, max_ofds: 4u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    let fd1 = t.dup(store, fd0)?
+    assert t.set_fd_flags(store, fd0, fdtable.FD_CLOEXEC)? == 1u64
+    assert t.get_fd_flags(store, fd0)? == 1u64 && t.get_fd_flags(store, fd1)? == 0u64
+    assert t.set_fd_flags(store, fd0, 255u64)? == 1u64
+    assert t.get_fd_flags(store, fd0)? == 1u64
+    assert t.set_fd_flags(store, fd0, 254u64)? == 0u64
+    assert t.set_fd_flags(store, fd0, 2u64)? == 0u64
+    assert t.set_fd_flags(store, fd0, 3u64)? == 1u64
+    t.close(mut store, fd1)?
+    assert (try t.get_fd_flags(store, fd1)) is .Err(fdtable.FdError.BadFd)
+    assert (try t.get_fd_flags(store, fdtable.FdId.from_parts(1u64, 0u64)))
+        is .Err(fdtable.FdError.StaleFd)
+    assert t.audit(store).count == 0u64
+}
+
+test "exec closes only cloexec and releases orphaned OFD handles" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    let gh = store.create_file(owner, root, b"g")?
+    store.close_handle(owner, fh)?
+    store.close_handle(owner, gh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 6u64, max_ofds: 4u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    let fd1 = t.open(mut store, root, p(b"g")?, vfs.ResolvePolicy.normal(), read_only(), true)?
+    let fd2 = t.dup(store, fd0)?
+    t.set_fd_flags(store, fd2, fdtable.FD_CLOEXEC)?
+    let fd3 = t.dup(store, fd0)?
+    t.set_offset(store, fd0, 5u64)?
+    t.set_offset(store, fd1, 9u64)?
+    assert store.counts().handles == 3u64
+    let report = t.exec(mut store)?
+    assert report.closed_fds == 2u64 && report.released_ofds == 1u64
+    assert store.counts().handles == 2u64
+    assert t.fd_info(store, fd0)?.offset == 5u64
+    assert t.fd_info(store, fd3)?.offset == 5u64
+    assert t.fd_info(store, fd0)?.refs == 2u64
+    assert (try t.offset(store, fd1)) is .Err(fdtable.FdError.BadFd)
+    assert (try t.close(mut store, fd2)) is .Err(fdtable.FdError.BadFd)
+    assert t.fd_count() == 2u64 && t.ofd_count() == 1u64 && t.cloexec_count() == 0u64
+    assert t.audit(store).count == 0u64 && store.audit().count == 0u64
+}
+
+test "exec releases shared all-cloexec OFD once and keeps noncloexec" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    store.close_handle(owner, fh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 4u64, max_ofds: 4u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), true)?
+    let fd1 = t.dup(store, fd0)?
+    t.set_fd_flags(store, fd1, fdtable.FD_CLOEXEC)?
+    let all_closed = t.exec(mut store)?
+    assert all_closed.closed_fds == 2u64 && all_closed.released_ofds == 1u64
+    assert t.fd_count() == 0u64 && t.ofd_count() == 0u64
+    assert store.counts().handles == 1u64
+
+    let fd2 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    let fd3 = t.dup(store, fd2)?
+    t.set_fd_flags(store, fd3, fdtable.FD_CLOEXEC)?
+    let mixed = t.exec(mut store)?
+    assert mixed.closed_fds == 1u64 && mixed.released_ofds == 0u64
+    assert store.counts().handles == 2u64
+    assert t.fd_info(store, fd2)?.refs == 1u64
+    assert t.audit(store).count == 0u64
+}
+
+test "attach rejects duplicate VFS handle and independent OFDs do not share offset" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    store.close_handle(owner, fh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 3u64, max_ofds: 2u64 })?
+    let h1 = store.open_path(owner, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only())?
+    let fd0 = t.attach(store, h1.handle, false)?
+    assert (try t.attach(store, h1.handle, false))
+        is .Err(fdtable.FdError.HandleAlreadyOpen)
+    let h2 = store.open_path(owner, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only())?
+    let fd1 = t.attach(store, h2.handle, false)?
+    assert t.fd_info(store, fd0)?.ofd != t.fd_info(store, fd1)?.ofd
+    t.set_offset(store, fd0, 4u64)?
+    assert t.offset(store, fd1)? == 0u64
+    assert (try t.attach(store, vfs.HandleId.from_parts(2u64, 1u64), false))
+        is .Err(vfs.VfsError.StaleHandle)
+    let h3 = store.open_path(owner, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only())?
+    assert (try t.attach(store, h3.handle, false))
+        is .Err(fdtable.FdError.OpenFileLimit)
+    assert t.audit(store).count == 0u64
+}
+
+test "backing VFS revocation is reported by audit and fails closed" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    store.close_handle(owner, fh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 3u64, max_ofds: 3u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    assert t.audit(store).count == 0u64
+    let handle = t.fd_info(store, fd0)?.handle
+    store.close_handle(owner, handle)?
+    let report = t.audit(store)
+    assert report.count == 1u64
+    assert report.first == Option.Some(fdtable.Violation.BackingHandleInvalid)
+    assert (try t.offset(store, fd0)) is .Err(vfs.VfsError.RevokedHandle)
+    assert (try t.dup(store, fd0)) is .Err(vfs.VfsError.RevokedHandle)
+    assert (try t.close(mut store, fd0)) is .Err(vfs.VfsError.RevokedHandle)
+    assert t.fd_count() == 1u64 && t.ofd_count() == 1u64
+}
+
+test "generation reuse stale tokens refcounts and audit stay consistent" {
+    let owner = 1u64
+    let init = base_vfs(owner)?
+    let store = init.vfs
+    let root = init.root
+    let fh = store.create_file(owner, root, b"f")?
+    store.close_handle(owner, fh)?
+    let t = fdtable.FdTable.new(owner, fdtable.Config { max_fds: 2u64, max_ofds: 2u64 })?
+    let fd0 = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    let fd1 = t.dup(store, fd0)?
+    assert t.fd_info(store, fd0)?.ofd == t.fd_info(store, fd1)?.ofd
+    let old_ofd = t.fd_info(store, fd0)?.ofd
+    t.close(mut store, fd0)?
+    t.close(mut store, fd1)?
+    assert (try t.fd_info(store, fd0)) is .Err(fdtable.FdError.BadFd)
+    let reused = t.open(mut store, root, p(b"f")?, vfs.ResolvePolicy.normal(), read_only(), false)?
+    assert reused.number() == 0u64 && reused.generation() == 2u64
+    let new_info = t.fd_info(store, reused)?
+    assert new_info.ofd.slot() == old_ofd.slot() && new_info.ofd.generation() == 2u64
+    assert (try t.close(mut store, fd0)) is .Err(fdtable.FdError.StaleFd)
+    let forged = fdtable.FdId.from_parts(0u64, 0u64)
+    assert (try t.close(mut store, forged)) is .Err(fdtable.FdError.StaleFd)
+    assert (try t.fd_info(store, fdtable.FdId.from_parts(2u64, 1u64)))
+        is .Err(fdtable.FdError.StaleFd)
+    assert t.audit(store).count == 0u64 && store.audit().count == 0u64
+}

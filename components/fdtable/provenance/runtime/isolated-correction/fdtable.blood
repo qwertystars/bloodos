@@ -1,0 +1,930 @@
+/// Bounded, no-heap, generation-safe process descriptor table over published
+/// `components/vfs` handles.
+///
+/// One `FdTable` models a single process's fixed descriptor table and fixed
+/// open-file-description (OFD) table. Each OFD references one generation-
+/// qualified `vfs.HandleId` acquired/owned by the table principal and carries
+/// the shared file offset and reference count. Descriptor entries select an
+/// OFD and carry only the per-descriptor close-on-exec flag. Descriptor numbers
+/// are bounded slots `0..max_fds-1`; returned `FdId` tokens include the slot
+/// generation so stale tokens cannot alias recycled slots.
+///
+/// Linux-derived semantics (see PRIMARY-SOURCE.md):
+/// - `dup` uses lowest unused descriptor, shares the OFD (offset and refs),
+///   and clears close-on-exec for the new descriptor.
+/// - `dup2` targets an exact descriptor, silently closes/replaces an open
+///   target atomically, preserves target on invalid source, and is a no-op for
+///   equal source/target numbers.
+/// - `dup3` rejects flags other than 0/O_CLOEXEC, rejects equal numbers, and
+///   otherwise behaves like `dup2` with optional O_CLOEXEC.
+/// - `F_DUPFD`/`F_DUPFD_CLOEXEC` search from a minimum descriptor number;
+///   out-of-range minimum fails `InvalidArgument`, no free slot fails
+///   `DescriptorLimit`.
+/// - `close` releases the backing VFS handle and OFD only on the last
+///   descriptor reference; current-generation closed tokens fail `BadFd`,
+///   recycled-generation tokens fail `StaleFd`.
+/// - `FD_CLOEXEC` is per descriptor; `set_fd_flags` masks with `FD_CLOEXEC`
+///   like Linux `fcntl.c`, so unknown bits are ignored.
+/// - `exec` closes only close-on-exec descriptors, keeps other descriptors and
+///   shared offsets, and releases OFDs/VFS handles with no surviving descriptor.
+/// - descriptor/OFD slot generations advance on reuse and refuse U64_MAX reuse
+///   with `GenerationExhausted`.
+///
+/// Model scope only: not a kernel, syscall ABI, file content/store, device,
+/// filesystem, permission/DAC checker, concurrency/SMP implementation, fork
+/// namespace, or booted-OS claim. Every operation is serialized by the caller
+/// and mutating failures are prevalidated before table/VFS mutation.
+namespace fdtable;
+
+/// Compiled maximum descriptor/OFD slots (RLIMIT_NOFILE analog bounded table).
+pub const MAX_FDS: u64 = 16u64;
+pub const MAX_OFDS: u64 = 16u64;
+
+/// Linux O_CLOEXEC value (used only for `dup3` flags in this model).
+pub const O_CLOEXEC: u64 = 524288u64;
+
+/// Linux FD_CLOEXEC file-descriptor flag value.
+pub const FD_CLOEXEC: u64 = 1u64;
+
+priv const U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// Typed pre-mutation refusals. Published VFS failures propagate through the
+/// operations' `fails` sets as `vfs.VfsError`.
+@derive(Eq, Show, Copy)
+pub enum FdError {
+    InvalidConfig,
+    InvalidPrincipal,
+    InvalidArgument,
+    InvalidFlags,
+    BadFd,
+    StaleFd,
+    DescriptorLimit,
+    OpenFileLimit,
+    HandleAlreadyOpen,
+    GenerationExhausted,
+    OffsetOverflow,
+    StateInconsistent,
+}
+
+/// Per-device descriptor-table configuration, bounded by compiled maxima.
+@derive(Eq, Show, Copy)
+pub struct Config {
+    pub max_fds: u64 = 16u64,
+    pub max_ofds: u64 = 16u64,
+}
+
+/// Generation-qualified descriptor token. `number` is the lowest-free slot
+/// index (0-based); `from_parts` is probe-only for forged/stale tests.
+@derive(Eq, Show, Copy)
+pub struct FdId {
+    priv number: u64,
+    priv generation: u64,
+}
+
+pub fn FdId.from_parts(number: u64, generation: u64) -> FdId {
+    FdId { number, generation }
+}
+
+pub fn FdId.number(fd: FdId) -> u64 {
+    fd.number
+}
+
+pub fn FdId.generation(fd: FdId) -> u64 {
+    fd.generation
+}
+
+/// Generation-qualified open-file-description identifier. Internal table
+/// references and snapshots use this value; no external authority is implied.
+@derive(Eq, Show, Copy)
+pub struct OfdId {
+    priv slot: u64,
+    priv generation: u64,
+}
+
+pub fn OfdId.from_parts(slot: u64, generation: u64) -> OfdId {
+    OfdId { slot, generation }
+}
+
+pub fn OfdId.slot(ofd: OfdId) -> u64 {
+    ofd.slot
+}
+
+pub fn OfdId.generation(ofd: OfdId) -> u64 {
+    ofd.generation
+}
+
+/// Read-only descriptor/OFD snapshot. The backing VFS handle is metadata for
+/// model inspection, not ambient authority.
+@derive(Eq, Show, Copy)
+pub struct FdInfo {
+    pub fd: FdId,
+    pub cloexec: bool,
+    pub offset: u64,
+    pub refs: u64,
+    pub ofd: OfdId,
+    pub handle: vfs.HandleId,
+}
+
+/// Result of `exec`: descriptors closed and OFD records/VFS handles released.
+@derive(Eq, Show, Copy)
+pub struct ExecReport {
+    pub closed_fds: u64,
+    pub released_ofds: u64,
+}
+
+/// Read-only table occupancy/count snapshot.
+@derive(Eq, Show, Copy)
+pub struct Counts {
+    pub fds: u64,
+    pub ofds: u64,
+    pub cloexec: u64,
+}
+
+/// Structural audit findings. `count == 0` is the only healthy result.
+@derive(Eq, Show, Copy)
+pub enum Violation {
+    InvalidConfig,
+    OwnerInvalid,
+    FdCapacityExceeded,
+    OfdCapacityExceeded,
+    FdCountMismatch,
+    OfdCountMismatch,
+    FdShape,
+    OfdShape,
+    FdOfdInvalid,
+    RefcountMismatch,
+    DuplicateBackingHandle,
+    BackingHandleInvalid,
+    VfsAuditFailed,
+}
+
+@derive(Eq, Show, Copy)
+pub struct AuditReport {
+    pub count: u64,
+    pub first: Option<Violation>,
+}
+
+pub fn AuditReport.is_clean(report: AuditReport) -> bool {
+    report.count == 0u64
+}
+
+@derive(Eq, Show, Copy)
+priv enum FdState {
+    Free,
+    Open,
+}
+
+@derive(Eq, Show, Copy)
+priv enum OfdState {
+    Free,
+    Live,
+}
+
+@derive(Eq, Show, Copy)
+priv struct FdSlot {
+    generation: u64,
+    state: FdState,
+    ofd: OfdId,
+    cloexec: bool,
+}
+
+@derive(Eq, Show, Copy)
+priv struct OfdSlot {
+    generation: u64,
+    state: OfdState,
+    refs: u64,
+    offset: u64,
+    handle: vfs.HandleId,
+}
+
+@derive(Eq, Show, Copy)
+priv struct LocatedFd {
+    fd_idx: u64,
+    ofd_idx: u64,
+}
+
+/// Fixed-storage single-process descriptor table plus bounded OFD table.
+/// The caller/kernel must serialize all operations with the owning VFS.
+pub struct FdTable {
+    priv config: Config,
+    priv owner: u64,
+    priv fds: [FdSlot; 16],
+    priv ofds: [OfdSlot; 16],
+    priv open_fds: u64,
+    priv live_ofds: u64,
+}
+
+priv fn zero_ofd() -> OfdId {
+    OfdId.from_parts(0u64, 0u64)
+}
+
+priv fn zero_handle() -> vfs.HandleId {
+    vfs.HandleId.from_parts(0u64, 0u64)
+}
+
+priv fn empty_fd_slot() -> FdSlot {
+    FdSlot {
+        generation: 0u64,
+        state: FdState.Free,
+        ofd: zero_ofd(),
+        cloexec: false,
+    }
+}
+
+priv fn empty_ofd_slot() -> OfdSlot {
+    OfdSlot {
+        generation: 0u64,
+        state: OfdState.Free,
+        refs: 0u64,
+        offset: 0u64,
+        handle: zero_handle(),
+    }
+}
+
+priv fn valid_config(config: Config) -> bool {
+    config.max_fds >= 1u64 && config.max_fds <= MAX_FDS
+        && config.max_ofds >= 1u64 && config.max_ofds <= MAX_OFDS
+}
+
+priv fn next_generation(current: u64) -> u64 fails { FdError } {
+    if current == U64_MAX {
+        fail FdError.GenerationExhausted
+    }
+    current + 1u64
+}
+
+priv fn same_ofd(a: OfdId, b: OfdId) -> bool {
+    a.slot == b.slot && a.generation == b.generation
+}
+
+priv fn same_handle(a: vfs.HandleId, b: vfs.HandleId) -> bool {
+    a.id() == b.id() && a.generation() == b.generation()
+}
+
+priv fn zero_ofd_id(ofd: OfdId) -> bool {
+    ofd.slot == 0u64 && ofd.generation == 0u64
+}
+
+priv fn zero_handle_id(handle: vfs.HandleId) -> bool {
+    handle.id() == 0u64 && handle.generation() == 0u64
+}
+
+priv fn require_fd(t: FdTable, fd: FdId) -> u64 fails { FdError } {
+    if fd.generation == 0u64 {
+        fail FdError.StaleFd
+    }
+    if fd.number >= MAX_FDS || fd.number >= t.config.max_fds {
+        fail FdError.StaleFd
+    }
+    let rec = t.fds[fd.number]
+    if rec.state is .Free {
+        if rec.generation == fd.generation {
+            fail FdError.BadFd
+        }
+        fail FdError.StaleFd
+    }
+    if rec.generation != fd.generation {
+        fail FdError.StaleFd
+    }
+    fd.number
+}
+
+priv fn require_ofd(t: FdTable, ofd: OfdId) -> u64 fails { FdError } {
+    if ofd.slot >= MAX_OFDS || ofd.slot >= t.config.max_ofds {
+        fail FdError.StateInconsistent
+    }
+    let rec = t.ofds[ofd.slot]
+    if !(rec.state is .Live) || rec.generation != ofd.generation {
+        fail FdError.StateInconsistent
+    }
+    ofd.slot
+}
+
+priv fn find_free_fd(t: FdTable, start: u64) -> Option<u64> {
+    let i = start
+    while i < t.config.max_fds {
+        if t.fds[i].state is .Free {
+            return Option.Some(i)
+        }
+        i = i + 1u64
+    }
+    Option.None
+}
+
+priv fn find_free_ofd(t: FdTable) -> Option<u64> {
+    for i in 0..t.config.max_ofds {
+        if t.ofds[i].state is .Free {
+            return Option.Some(i)
+        }
+    }
+    Option.None
+}
+
+priv fn handle_bound(t: FdTable, handle: vfs.HandleId) -> bool {
+    for i in 0..t.config.max_ofds {
+        let rec = t.ofds[i]
+        if rec.state is .Live && same_handle(rec.handle, handle) {
+            return true
+        }
+    }
+    false
+}
+
+/// Validate a descriptor token, its internal OFD reference, and the published
+/// VFS backing handle. All three must be live before mutation.
+priv fn require_fd_live(
+    t: FdTable,
+    store: vfs.Vfs,
+    fd: FdId,
+) -> LocatedFd fails { FdError, vfs.VfsError } {
+    let fd_idx = require_fd(t, fd)?
+    let ofd_idx = require_ofd(t, t.fds[fd_idx].ofd)?
+    let _ = store.handle_info(t.owner, t.ofds[ofd_idx].handle)?
+    LocatedFd { fd_idx, ofd_idx }
+}
+
+/// Validate an already-open OFD target and close the backing VFS handle only
+/// when this replacement removes its last descriptor reference.
+priv fn replace_target(
+    mut t: FdTable,
+    mut store: vfs.Vfs,
+    source_ofd_idx: u64,
+    source_ofd: OfdId,
+    new_number: u64,
+    cloexec: bool,
+) -> FdId fails { FdError, vfs.VfsError } {
+    let target_rec = t.fds[new_number]
+    let target_open = if target_rec.state is .Open { true } else { false }
+    let same = same_ofd(target_rec.ofd, source_ofd)
+    let old_ofd_idx = 0u64
+    if target_open {
+        old_ofd_idx = require_ofd(t, target_rec.ofd)?
+        if !same {
+            let old_rec = t.ofds[old_ofd_idx]
+            // Fail closed on target backing authority before any generation,
+            // VFS close, or table mutation, even while another descriptor
+            // still references the target OFD.
+            let _ = store.handle_info(t.owner, old_rec.handle)?
+        }
+    }
+    let new_gen = next_generation(target_rec.generation)?
+    if target_open && !same {
+        let old_rec = t.ofds[old_ofd_idx]
+        if old_rec.refs == 1u64 {
+            store.close_handle(t.owner, old_rec.handle)?
+            t.ofds[old_ofd_idx].state = OfdState.Free
+            t.ofds[old_ofd_idx].refs = 0u64
+            t.ofds[old_ofd_idx].offset = 0u64
+            t.ofds[old_ofd_idx].handle = zero_handle()
+            t.live_ofds -= 1u64
+        } else {
+            t.ofds[old_ofd_idx].refs -= 1u64
+        }
+        t.ofds[source_ofd_idx].refs += 1u64
+    } else if !target_open {
+        t.ofds[source_ofd_idx].refs += 1u64
+        t.open_fds += 1u64
+    }
+    t.fds[new_number] = FdSlot {
+        generation: new_gen,
+        state: FdState.Open,
+        ofd: source_ofd,
+        cloexec: cloexec,
+    }
+    FdId.from_parts(new_number, new_gen)
+}
+
+priv fn survives_exec(t: FdTable, ofd: OfdId) -> bool {
+    let i = 0u64
+    while i < t.config.max_fds {
+        let rec = t.fds[i]
+        if rec.state is .Open && !rec.cloexec && same_ofd(rec.ofd, ofd) {
+            return true
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+/// Construct a validated empty table for one nonzero process principal.
+pub fn FdTable.new(owner: u64, config: Config) -> FdTable fails { FdError } {
+    if owner == 0u64 {
+        fail FdError.InvalidPrincipal
+    }
+    if !valid_config(config) {
+        fail FdError.InvalidConfig
+    }
+    FdTable {
+        config: config,
+        owner: owner,
+        fds: [empty_fd_slot(); 16],
+        ofds: [empty_ofd_slot(); 16],
+        open_fds: 0u64,
+        live_ofds: 0u64,
+    }
+}
+
+pub fn FdTable.config(t: FdTable) -> Config {
+    t.config
+}
+
+pub fn FdTable.owner(t: FdTable) -> u64 {
+    t.owner
+}
+
+pub fn FdTable.fd_count(t: FdTable) -> u64 {
+    t.open_fds
+}
+
+pub fn FdTable.ofd_count(t: FdTable) -> u64 {
+    t.live_ofds
+}
+
+pub fn FdTable.cloexec_count(t: FdTable) -> u64 {
+    let count = 0u64
+    let i = 0u64
+    while i < t.config.max_fds {
+        let rec = t.fds[i]
+        if rec.state is .Open && rec.cloexec {
+            count += 1u64
+        }
+        i = i + 1u64
+    }
+    count
+}
+
+pub fn FdTable.counts(t: FdTable) -> Counts {
+    Counts {
+        fds: t.open_fds,
+        ofds: t.live_ofds,
+        cloexec: t.cloexec_count(),
+    }
+}
+
+/// Open a path through published `vfs.Vfs.open_path`, allocate an OFD and the
+/// lowest unused descriptor. Table capacity/generations are preflighted before
+/// opening the VFS handle so a table failure leaks no backing handle.
+pub fn FdTable.open(
+    mut t: FdTable,
+    mut store: vfs.Vfs,
+    dir: vfs.HandleId,
+    path: vfs.Path,
+    policy: vfs.ResolvePolicy,
+    rights: vfs.Rights,
+    cloexec: bool,
+) -> FdId fails { FdError, vfs.VfsError } {
+    let fd_idx = match find_free_fd(t, 0u64) {
+        .Some(i) => i,
+        .None => fail FdError.DescriptorLimit,
+    }
+    let ofd_idx = match find_free_ofd(t) {
+        .Some(i) => i,
+        .None => fail FdError.OpenFileLimit,
+    }
+    let fd_gen = next_generation(t.fds[fd_idx].generation)?
+    let ofd_gen = next_generation(t.ofds[ofd_idx].generation)?
+    let opened = store.open_path(t.owner, dir, path, policy, rights)?
+    t.ofds[ofd_idx] = OfdSlot {
+        generation: ofd_gen,
+        state: OfdState.Live,
+        refs: 1u64,
+        offset: 0u64,
+        handle: opened.handle,
+    }
+    t.fds[fd_idx] = FdSlot {
+        generation: fd_gen,
+        state: FdState.Open,
+        ofd: OfdId.from_parts(ofd_idx, ofd_gen),
+        cloexec: cloexec,
+    }
+    t.open_fds += 1u64
+    t.live_ofds += 1u64
+    FdId.from_parts(fd_idx, fd_gen)
+}
+
+/// Bind an already-held live published VFS handle to a new OFD/descriptor.
+/// A published handle may back only one live OFD record at a time; duplicates
+/// share that OFD via `dup`/`dup2`/`dup3`/`dup_fd`.
+pub fn FdTable.attach(
+    mut t: FdTable,
+    store: vfs.Vfs,
+    handle: vfs.HandleId,
+    cloexec: bool,
+) -> FdId fails { FdError, vfs.VfsError } {
+    let _ = store.handle_info(t.owner, handle)?
+    if handle_bound(t, handle) {
+        fail FdError.HandleAlreadyOpen
+    }
+    let fd_idx = match find_free_fd(t, 0u64) {
+        .Some(i) => i,
+        .None => fail FdError.DescriptorLimit,
+    }
+    let ofd_idx = match find_free_ofd(t) {
+        .Some(i) => i,
+        .None => fail FdError.OpenFileLimit,
+    }
+    let fd_gen = next_generation(t.fds[fd_idx].generation)?
+    let ofd_gen = next_generation(t.ofds[ofd_idx].generation)?
+    t.ofds[ofd_idx] = OfdSlot {
+        generation: ofd_gen,
+        state: OfdState.Live,
+        refs: 1u64,
+        offset: 0u64,
+        handle: handle,
+    }
+    t.fds[fd_idx] = FdSlot {
+        generation: fd_gen,
+        state: FdState.Open,
+        ofd: OfdId.from_parts(ofd_idx, ofd_gen),
+        cloexec: cloexec,
+    }
+    t.open_fds += 1u64
+    t.live_ofds += 1u64
+    FdId.from_parts(fd_idx, fd_gen)
+}
+
+/// `dup`: lowest unused descriptor, shared OFD, close-on-exec off.
+pub fn FdTable.dup(
+    mut t: FdTable,
+    store: vfs.Vfs,
+    old: FdId,
+) -> FdId fails { FdError, vfs.VfsError } {
+    let loc = require_fd_live(t, store, old)?
+    let new_idx = match find_free_fd(t, 0u64) {
+        .Some(i) => i,
+        .None => fail FdError.DescriptorLimit,
+    }
+    let new_gen = next_generation(t.fds[new_idx].generation)?
+    let source_ofd = t.fds[loc.fd_idx].ofd
+    t.ofds[loc.ofd_idx].refs += 1u64
+    t.fds[new_idx] = FdSlot {
+        generation: new_gen,
+        state: FdState.Open,
+        ofd: source_ofd,
+        cloexec: false,
+    }
+    t.open_fds += 1u64
+    FdId.from_parts(new_idx, new_gen)
+}
+
+/// `dup2`: exact target descriptor, atomic silent target replacement, invalid
+/// source preserves target, same descriptor number is a validated no-op.
+pub fn FdTable.dup2(
+    mut t: FdTable,
+    mut store: vfs.Vfs,
+    old: FdId,
+    new_number: u64,
+) -> FdId fails { FdError, vfs.VfsError } {
+    if old.number == new_number {
+        let _loc = require_fd_live(t, store, old)?
+        return old
+    }
+    if new_number >= MAX_FDS || new_number >= t.config.max_fds {
+        fail FdError.BadFd
+    }
+    let loc = require_fd_live(t, store, old)?
+    let source_ofd = t.fds[loc.fd_idx].ofd
+    replace_target(mut t, mut store, loc.ofd_idx, source_ofd, new_number, false)?
+}
+
+/// `dup3`: validates flags (0 or O_CLOEXEC only), rejects oldfd == newfd,
+/// validates target range before source lookup, then replaces target like dup2
+/// with optional O_CLOEXEC on the new descriptor.
+pub fn FdTable.dup3(
+    mut t: FdTable,
+    mut store: vfs.Vfs,
+    old: FdId,
+    new_number: u64,
+    flags: u64,
+) -> FdId fails { FdError, vfs.VfsError } {
+    if flags != 0u64 && flags != O_CLOEXEC {
+        fail FdError.InvalidFlags
+    }
+    if old.number == new_number {
+        fail FdError.InvalidArgument
+    }
+    if new_number >= MAX_FDS || new_number >= t.config.max_fds {
+        fail FdError.BadFd
+    }
+    let loc = require_fd_live(t, store, old)?
+    let source_ofd = t.fds[loc.fd_idx].ofd
+    let set_cloexec = flags == O_CLOEXEC
+    replace_target(mut t, mut store, loc.ofd_idx, source_ofd, new_number, set_cloexec)?
+}
+
+/// `F_DUPFD` / `F_DUPFD_CLOEXEC`: validate source first, then minimum range,
+/// then lowest free descriptor at or above `min_number`.
+pub fn FdTable.dup_fd(
+    mut t: FdTable,
+    store: vfs.Vfs,
+    old: FdId,
+    min_number: u64,
+    cloexec: bool,
+) -> FdId fails { FdError, vfs.VfsError } {
+    let loc = require_fd_live(t, store, old)?
+    if min_number >= MAX_FDS || min_number >= t.config.max_fds {
+        fail FdError.InvalidArgument
+    }
+    let new_idx = match find_free_fd(t, min_number) {
+        .Some(i) => i,
+        .None => fail FdError.DescriptorLimit,
+    }
+    let new_gen = next_generation(t.fds[new_idx].generation)?
+    let source_ofd = t.fds[loc.fd_idx].ofd
+    t.ofds[loc.ofd_idx].refs += 1u64
+    t.fds[new_idx] = FdSlot {
+        generation: new_gen,
+        state: FdState.Open,
+        ofd: source_ofd,
+        cloexec: cloexec,
+    }
+    t.open_fds += 1u64
+    FdId.from_parts(new_idx, new_gen)
+}
+
+/// `close`: validate current token and backing handle, release the OFD/VFS
+/// handle only on the last reference, close the descriptor slot without
+/// changing its generation (next allocation advances it).
+pub fn FdTable.close(
+    mut t: FdTable,
+    mut store: vfs.Vfs,
+    fd: FdId,
+) -> () fails { FdError, vfs.VfsError } {
+    let loc = require_fd_live(t, store, fd)?
+    let ofd_rec = t.ofds[loc.ofd_idx]
+    if ofd_rec.refs == 1u64 {
+        store.close_handle(t.owner, ofd_rec.handle)?
+        t.ofds[loc.ofd_idx].state = OfdState.Free
+        t.ofds[loc.ofd_idx].refs = 0u64
+        t.ofds[loc.ofd_idx].offset = 0u64
+        t.ofds[loc.ofd_idx].handle = zero_handle()
+        t.live_ofds -= 1u64
+    } else {
+        t.ofds[loc.ofd_idx].refs -= 1u64
+    }
+    let fd_rec = t.fds[loc.fd_idx]
+    t.fds[loc.fd_idx] = FdSlot {
+        generation: fd_rec.generation,
+        state: FdState.Free,
+        ofd: zero_ofd(),
+        cloexec: false,
+    }
+    t.open_fds -= 1u64
+}
+
+/// `fcntl(F_GETFD)`: return 0 or FD_CLOEXEC for the descriptor only.
+pub fn FdTable.get_fd_flags(
+    t: FdTable,
+    store: vfs.Vfs,
+    fd: FdId,
+) -> u64 fails { FdError, vfs.VfsError } {
+    let loc = require_fd_live(t, store, fd)?
+    if t.fds[loc.fd_idx].cloexec {
+        FD_CLOEXEC
+    } else {
+        0u64
+    }
+}
+
+/// `fcntl(F_SETFD)`: Linux masks the argument with FD_CLOEXEC; unknown bits are
+/// ignored. Only this descriptor's flag changes (never a duplicate's).
+pub fn FdTable.set_fd_flags(
+    mut t: FdTable,
+    store: vfs.Vfs,
+    fd: FdId,
+    flags: u64,
+) -> u64 fails { FdError, vfs.VfsError } {
+    let loc = require_fd_live(t, store, fd)?
+    let masked = flags & FD_CLOEXEC
+    t.fds[loc.fd_idx].cloexec = masked != 0u64
+    masked
+}
+
+/// Read the shared open-file-description offset.
+pub fn FdTable.offset(
+    t: FdTable,
+    store: vfs.Vfs,
+    fd: FdId,
+) -> u64 fails { FdError, vfs.VfsError } {
+    let loc = require_fd_live(t, store, fd)?
+    t.ofds[loc.ofd_idx].offset
+}
+
+/// Set the shared open-file-description offset (absolute model analog).
+pub fn FdTable.set_offset(
+    mut t: FdTable,
+    store: vfs.Vfs,
+    fd: FdId,
+    offset: u64,
+) -> () fails { FdError, vfs.VfsError } {
+    let loc = require_fd_live(t, store, fd)?
+    t.ofds[loc.ofd_idx].offset = offset
+}
+
+/// Advance the shared offset with overflow refusal before mutation.
+pub fn FdTable.advance_offset(
+    mut t: FdTable,
+    store: vfs.Vfs,
+    fd: FdId,
+    delta: u64,
+) -> u64 fails { FdError, vfs.VfsError } {
+    let loc = require_fd_live(t, store, fd)?
+    let current = t.ofds[loc.ofd_idx].offset
+    if delta > U64_MAX - current {
+        fail FdError.OffsetOverflow
+    }
+    let next = current + delta
+    t.ofds[loc.ofd_idx].offset = next
+    next
+}
+
+/// Read-only descriptor/OFD snapshot after validating token and backing handle.
+pub fn FdTable.fd_info(
+    t: FdTable,
+    store: vfs.Vfs,
+    fd: FdId,
+) -> FdInfo fails { FdError, vfs.VfsError } {
+    let loc = require_fd_live(t, store, fd)?
+    let fd_rec = t.fds[loc.fd_idx]
+    let ofd_rec = t.ofds[loc.ofd_idx]
+    FdInfo {
+        fd: FdId.from_parts(loc.fd_idx, fd_rec.generation),
+        cloexec: fd_rec.cloexec,
+        offset: ofd_rec.offset,
+        refs: ofd_rec.refs,
+        ofd: OfdId.from_parts(loc.ofd_idx, ofd_rec.generation),
+        handle: ofd_rec.handle,
+    }
+}
+
+/// Successful `execve` descriptor pass: validate all live backing handles, close
+/// VFS handles of OFDs with no surviving descriptor, close only FD_CLOEXEC
+/// descriptors, retain other descriptors/offsets, and recompute reference
+/// counts. All handles are preflighted before the first mutation.
+pub fn FdTable.exec(
+    mut t: FdTable,
+    mut store: vfs.Vfs,
+) -> ExecReport fails { FdError, vfs.VfsError } {
+    for i in 0..t.config.max_ofds {
+        let rec = t.ofds[i]
+        if rec.state is .Live {
+            let _ = store.handle_info(t.owner, rec.handle)?
+        }
+    }
+    for i in 0..t.config.max_ofds {
+        let rec = t.ofds[i]
+        if rec.state is .Live {
+            let ofd_id = OfdId.from_parts(i, rec.generation)
+            if !survives_exec(t, ofd_id) {
+                store.close_handle(t.owner, rec.handle)?
+            }
+        }
+    }
+    let closed_fds = 0u64
+    let i = 0u64
+    while i < t.config.max_fds {
+        let rec = t.fds[i]
+        if rec.state is .Open && rec.cloexec {
+            t.fds[i] = FdSlot {
+                generation: rec.generation,
+                state: FdState.Free,
+                ofd: zero_ofd(),
+                cloexec: false,
+            }
+            t.open_fds -= 1u64
+            closed_fds += 1u64
+        }
+        i = i + 1u64
+    }
+    let released_ofds = 0u64
+    for i in 0..t.config.max_ofds {
+        let rec = t.ofds[i]
+        if rec.state is .Live {
+            let ofd_id = OfdId.from_parts(i, rec.generation)
+            let refs = 0u64
+            let j = 0u64
+            while j < t.config.max_fds {
+                let f = t.fds[j]
+                if f.state is .Open && same_ofd(f.ofd, ofd_id) {
+                    refs += 1u64
+                }
+                j = j + 1u64
+            }
+            t.ofds[i].refs = refs
+            if refs == 0u64 {
+                t.ofds[i].state = OfdState.Free
+                t.ofds[i].offset = 0u64
+                t.ofds[i].handle = zero_handle()
+                t.live_ofds -= 1u64
+                released_ofds += 1u64
+            }
+        }
+    }
+    ExecReport { closed_fds: closed_fds, released_ofds: released_ofds }
+}
+
+/// Read-only structural audit over bounded slots, counts, OFD references,
+/// shared refcounts, backing VFS handles, duplicate handle binding, and the
+/// published VFS audit.
+pub fn FdTable.audit(t: FdTable, store: vfs.Vfs) -> AuditReport {
+    let report = AuditReport { count: 0u64, first: Option.None }
+    if !valid_config(t.config) {
+        note_audit(mut report, Violation.InvalidConfig)
+    }
+    if t.owner == 0u64 {
+        note_audit(mut report, Violation.OwnerInvalid)
+    }
+    let actual_open = 0u64
+    for i in 0..MAX_FDS {
+        let rec = t.fds[i]
+        if rec.state is .Open {
+            actual_open += 1u64
+            if i >= t.config.max_fds {
+                note_audit(mut report, Violation.FdCapacityExceeded)
+            }
+            if rec.generation == 0u64 {
+                note_audit(mut report, Violation.FdShape)
+            }
+            if rec.ofd.slot >= MAX_OFDS || rec.ofd.slot >= t.config.max_ofds {
+                note_audit(mut report, Violation.FdOfdInvalid)
+            } else {
+                let orec = t.ofds[rec.ofd.slot]
+                if !(orec.state is .Live) || orec.generation != rec.ofd.generation {
+                    note_audit(mut report, Violation.FdOfdInvalid)
+                }
+            }
+        } else if !zero_ofd_id(rec.ofd) || rec.cloexec {
+            note_audit(mut report, Violation.FdShape)
+        }
+    }
+    if actual_open != t.open_fds {
+        note_audit(mut report, Violation.FdCountMismatch)
+    }
+    let live_ofds = 0u64
+    for i in 0..MAX_OFDS {
+        let rec = t.ofds[i]
+        if rec.state is .Live {
+            live_ofds += 1u64
+            if i >= t.config.max_ofds {
+                note_audit(mut report, Violation.OfdCapacityExceeded)
+            }
+            let handle_ok = !zero_handle_id(rec.handle)
+            if rec.generation == 0u64 || rec.refs == 0u64 || !handle_ok {
+                note_audit(mut report, Violation.OfdShape)
+            }
+            if handle_ok {
+                let backing_ok = match (try store.handle_info(t.owner, rec.handle)) {
+                    .Ok(_) => true,
+                    .Err(_) => false,
+                }
+                if !backing_ok {
+                    note_audit(mut report, Violation.BackingHandleInvalid)
+                }
+                for j in 0..i {
+                    let other = t.ofds[j]
+                    if other.state is .Live
+                        && !zero_handle_id(other.handle)
+                        && same_handle(other.handle, rec.handle)
+                    {
+                        note_audit(mut report, Violation.DuplicateBackingHandle)
+                    }
+                }
+            }
+        } else if rec.refs != 0u64 || rec.offset != 0u64
+            || !zero_handle_id(rec.handle)
+        {
+            note_audit(mut report, Violation.OfdShape)
+        }
+    }
+    if live_ofds != t.live_ofds {
+        note_audit(mut report, Violation.OfdCountMismatch)
+    }
+    for i in 0..MAX_OFDS {
+        let rec = t.ofds[i]
+        if rec.state is .Live {
+            let ofd_id = OfdId.from_parts(i, rec.generation)
+            let actual_refs = 0u64
+            for j in 0..MAX_FDS {
+                let f = t.fds[j]
+                if f.state is .Open && same_ofd(f.ofd, ofd_id) {
+                    actual_refs += 1u64
+                }
+            }
+            if actual_refs != rec.refs {
+                note_audit(mut report, Violation.RefcountMismatch)
+            }
+        }
+    }
+    let vfs_report = store.audit()
+    if vfs_report.count != 0u64 {
+        note_audit(mut report, Violation.VfsAuditFailed)
+    }
+    report
+}
+
+priv fn note_audit(mut report: AuditReport, violation: Violation) {
+    if report.first is .None {
+        report.first = Option.Some(violation)
+    }
+    report.count += 1u64
+}
