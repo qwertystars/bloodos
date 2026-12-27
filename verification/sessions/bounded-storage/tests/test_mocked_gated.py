@@ -161,6 +161,8 @@ def setup_isolated_repo() -> None:
     shutil.copytree(SOURCE_COMPONENTS, ISO_ROOT / "components/sessions", symlinks=False)
     shutil.copytree(SOURCE_WORK, ISO_WORK, symlinks=False)
     (ISO_TOOL / "v0.0.23").mkdir(parents=True, exist_ok=True)
+    (ISO_ROOT / ".bloodos/tmp").mkdir(parents=True, mode=0o700, exist_ok=True)
+    (ISO_ROOT / ".bloodos/tmp").chmod(0o700)
     FAKE_BLOOD.write_text(FAKE_BLOOD_SOURCE, encoding="utf-8")
     FAKE_BLOOD.chmod(0o755)
     fake_sha = sha_file(FAKE_BLOOD)

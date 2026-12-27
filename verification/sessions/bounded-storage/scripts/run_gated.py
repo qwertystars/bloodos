@@ -45,6 +45,68 @@ CACHE_ENV_KEYS = (
 )
 ENV_STRIP_PREFIXES = ("BLOOD_", "BLOODOS_", "PYTHON", "LD_")
 ENV_STRIP_EXACT = frozenset({"BASH_ENV", "ENV"})
+CACHE_FALLBACK_MARKER = "ignoring cache directory"
+PRIVATE_SCRATCH_SUBDIRS = ("tmp", "home", "xdg", "out")
+
+
+def private_owned_dir(path: Path, label: str, uid: int | None = None) -> Path:
+    """Reject symlink/alias, non-directory, wrong-owner, or non-0700 private paths."""
+    if path.is_symlink():
+        raise ValueError(f"{label} must not be a symlink")
+    if not path.is_dir():
+        raise ValueError(f"{label} is missing or not a directory")
+    resolved = path.resolve()
+    if resolved != Path(os.path.abspath(str(path))):
+        raise ValueError(f"{label} path contains a symlink or alias")
+    info = path.stat()
+    expected_uid = os.getuid() if uid is None else uid
+    if info.st_uid != expected_uid:
+        raise ValueError(f"{label} must be owned by the caller")
+    if (info.st_mode & 0o777) != 0o700:
+        raise ValueError(f"{label} must have mode 0700")
+    return resolved
+
+
+def private_scratch_binding(
+    scratch: Path, root: Path, uid: int | None = None
+) -> dict[str, str]:
+    """Validate private 0700 per-job tree and return approved local cache env."""
+    root = root.resolve()
+    bloodos = root / ".bloodos"
+    if bloodos.is_symlink() or not bloodos.is_dir():
+        raise ValueError("checkout .bloodos is invalid or symlinked")
+    base_resolved = private_owned_dir(bloodos / "tmp", ".bloodos/tmp", uid)
+    scratch_resolved = private_owned_dir(scratch, "gated scratch", uid)
+    if scratch_resolved.parent != base_resolved:
+        raise ValueError("gated scratch escapes checkout .bloodos/tmp")
+    resolved_subdirs: dict[str, str] = {}
+    required = [*PRIVATE_SCRATCH_SUBDIRS, *[f"db-{name}" for name in EXPECTED_NAMES]]
+    for name in required:
+        resolved = private_owned_dir(scratch / name, f"per-job {name}", uid)
+        if resolved.parent != scratch_resolved:
+            raise ValueError(f"per-job {name} escapes gated scratch")
+        resolved_subdirs[name] = str(resolved)
+    return {
+        "TMPDIR": resolved_subdirs["tmp"],
+        "TMP": resolved_subdirs["tmp"],
+        "TEMP": resolved_subdirs["tmp"],
+        "HOME": resolved_subdirs["home"],
+        "XDG_CACHE_HOME": resolved_subdirs["xdg"],
+    }
+
+
+def validate_cache_binding(
+    scratch: Path, root: Path, env: dict[str, str], uid: int | None = None
+) -> dict[str, str]:
+    """Require approved local cache binding and no explicit inside-checkout cache env."""
+    binding = private_scratch_binding(scratch, root, uid)
+    for key in CACHE_ENV_KEYS:
+        if key in env:
+            raise ValueError(f"explicit cache override must be unset: {key}")
+    for key, expected in binding.items():
+        if env.get(key) != expected:
+            raise ValueError(f"approved local cache binding mismatch: {key}")
+    return binding
 
 
 def filtered_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
@@ -262,6 +324,12 @@ def run_cmd(
             stderr_text += f"\n... [truncated timeout after {COMMAND_TIMEOUT_S}s] ...\n"
     stdout_text = sanitize(stdout_text, scratch)
     stderr_text = sanitize(stderr_text, scratch)
+    if CACHE_FALLBACK_MARKER in stdout_text or CACHE_FALLBACK_MARKER in stderr_text:
+        stderr_text += (
+            "\n[refused compiler external cache fallback before command acceptance]\n"
+        )
+        if code == 0:
+            code = 2
 
     sep = "\n=== stderr ===\n"
     body_budget = lib.MAX_LOG_BYTES - HEADER_RESERVE_BYTES - len(sep)
@@ -332,6 +400,15 @@ def main() -> int:
     if lib.current_compiler() != pins.get("compiler"):
         print("verification/sessions/bounded-storage: canonical pinned compiler pin mismatch", file=sys.stderr)
         return 2
+    try:
+        binding_before = lib.result_binding_hashes()
+    except Exception as exc:  # noqa: BLE001
+        print(
+            "verification/sessions/bounded-storage: cannot bind pre-run contract: "
+            f"{type(exc).__name__}: {exc}",
+            file=sys.stderr,
+        )
+        return 2
 
     verified = subprocess.run(
         [sys.executable, "-B", str(WORK / "scripts" / "verify_lightweight.py")],
@@ -376,20 +453,26 @@ def main() -> int:
         print("verification/sessions/bounded-storage: refusing stale gated scratch", file=sys.stderr)
         return 2
     scratch.mkdir(mode=0o700)
-    for sub in ["cache", "tmp", "home", "xdg", "out", *[f"db-{n}" for n in EXPECTED_NAMES]]:
+    for sub in [*PRIVATE_SCRATCH_SUBDIRS, *[f"db-{n}" for n in EXPECTED_NAMES]]:
         path = scratch / sub
         path.mkdir(parents=True, mode=0o700, exist_ok=True)
         path.chmod(0o700)
     scratch.chmod(0o700)
+    try:
+        cache_env = private_scratch_binding(scratch, ROOT)
+    except ValueError as exc:
+        if scratch.exists() and not scratch.is_symlink():
+            shutil.rmtree(scratch)
+        print(
+            f"verification/sessions/bounded-storage: private cache guard failed: {exc}",
+            file=sys.stderr,
+        )
+        return 2
 
     env = filtered_env()
     env.update(
         {
-            "TMPDIR": str(scratch / "tmp"),
-            "TMP": str(scratch / "tmp"),
-            "TEMP": str(scratch / "tmp"),
-            "HOME": str(scratch / "home"),
-            "XDG_CACHE_HOME": str(scratch / "xdg"),
+            **cache_env,
             "BLOODOS_WORKSPACE_ROOT": str(ROOT),
             "BLOODOS_TOOLCHAIN": str(tool),
             "BLOOD": str(blood),
@@ -448,6 +531,15 @@ def main() -> int:
             }
             records: dict[str, dict] = {}
             for command in lib.REQUIRED_COMMANDS:
+                try:
+                    validate_cache_binding(scratch, ROOT, env)
+                except ValueError as exc:
+                    print(
+                        "verification/sessions/bounded-storage: cache binding refused "
+                        f"before {name}-{command}: {exc}",
+                        file=sys.stderr,
+                    )
+                    return 2
                 log_rel = lib.expected_log_label(name, command)
                 code, elapsed, log_text, truncated = run_cmd(
                     name,
@@ -512,19 +604,40 @@ def main() -> int:
             }
             if failed:
                 break
+        post_cache_failure = None
+        try:
+            validate_cache_binding(scratch, ROOT, env)
+        except ValueError as exc:
+            post_cache_failure = str(exc)
         try:
             stage_failures = lib.verify_stage(comp)
             post_inputs = lib.collect_inputs(comp)
             post_compiler = lib.current_compiler()
+            post_bindings = lib.result_binding_hashes()
         except Exception as exc:  # noqa: BLE001
             stage_failures = [f"parent recheck error: {type(exc).__name__}: {exc}"]
             post_inputs = {}
             post_compiler = None
+            post_bindings = None
+        binding_changes = sorted(
+            key
+            for key in binding_before
+            if not isinstance(post_bindings, dict)
+            or post_bindings.get(key) != binding_before.get(key)
+        )
         if (
-            stage_failures
+            post_cache_failure is not None
+            or stage_failures
             or post_inputs != inputs
             or post_compiler != pins.get("compiler")
+            or binding_changes
         ):
+            if post_cache_failure is not None:
+                print(
+                    "verification/sessions/bounded-storage: cache binding refused "
+                    f"after gated commands: {post_cache_failure}",
+                    file=sys.stderr,
+                )
             if stage_failures:
                 print(
                     "verification/sessions/bounded-storage: post-run stage check failed: "
@@ -541,6 +654,12 @@ def main() -> int:
                     "verification/sessions/bounded-storage: compiler identity changed during gated run",
                     file=sys.stderr,
                 )
+            if binding_changes:
+                print(
+                    "verification/sessions/bounded-storage: contract files changed during gated run: "
+                    + ", ".join(binding_changes),
+                    file=sys.stderr,
+                )
             failed = True
     finally:
         if scratch.exists() and not scratch.is_symlink():
@@ -553,7 +672,7 @@ def main() -> int:
         "compiler": pins["compiler"],
         "inputs_sha256": inputs,
         "stage_manifest_sha256": stage_sha,
-        **lib.result_binding_hashes(),
+        **binding_before,
         "variants": variants_out,
     }
     lib.write_json(result_path, document)

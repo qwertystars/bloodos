@@ -143,7 +143,8 @@ def prepare_case(name: str, real_compiler: bool = True) -> Path:
     shutil.copytree(SOURCE_COMPONENTS, case / COMPONENTS_REL, symlinks=False)
     tool = case / ".bloodos/toolchains/bloodos-toolchain/v0.0.23"
     tool.mkdir(parents=True, exist_ok=True)
-    (case / ".bloodos/tmp").mkdir(parents=True, exist_ok=True)
+    (case / ".bloodos/tmp").mkdir(parents=True, mode=0o700, exist_ok=True)
+    (case / ".bloodos/tmp").chmod(0o700)
     if real_compiler:
         if not SOURCE_COMPILER.is_file() or SOURCE_COMPILER.is_symlink():
             raise RuntimeError("pinned compiler missing for read-only hash checks")

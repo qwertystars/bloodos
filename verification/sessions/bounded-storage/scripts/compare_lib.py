@@ -37,6 +37,19 @@ RESULT_SCHEMA = "bloodos.verification.sessions.bounded-storage.gated-results.v1"
 COMPILER_VERSION = "0.0.23"
 COMPILER_REL = ".bloodos/toolchains/bloodos-toolchain/v0.0.23/blood"
 REQUIRED_COMMANDS = ["check", "lint", "vm", "native"]
+ORACLE_FROZEN_MIRRORS = {
+    "lifetime/exhaustion-expectations.json": "verification/sessions/bounded-storage/inputs/frozen/lifetime/exhaustion-expectations.json",
+    "lifetime/incompatibilities.json": "verification/sessions/bounded-storage/inputs/frozen/lifetime/incompatibilities.json",
+    "lifetime/oracle.txt": "verification/sessions/bounded-storage/inputs/frozen/lifetime/oracle.txt",
+    "lifetime/transcripts.json": "verification/sessions/bounded-storage/inputs/frozen/lifetime/transcripts.json",
+    "state/denial-poststate.txt": "verification/sessions/bounded-storage/inputs/frozen/state/denial-poststate.txt",
+    "state/exploration.json": "verification/sessions/bounded-storage/inputs/frozen/state/exploration.json",
+    "state/exploration.txt": "verification/sessions/bounded-storage/inputs/frozen/state/exploration.txt",
+    "state/minimal-traces.txt": "verification/sessions/bounded-storage/inputs/frozen/state/minimal-traces.txt",
+    "state/regression-traces.json": "verification/sessions/bounded-storage/inputs/frozen/state/regression-traces.json",
+    "state/stale-handle.txt": "verification/sessions/bounded-storage/inputs/frozen/state/stale-handle.txt",
+}
+ORACLE_GENERATED_OUTPUTS = ("oracle.json", "quota-model.txt")
 COUNT_COMMANDS = ["vm", "native"]
 COUNT_KEYS = ["listed", "picked", "executed", "passed", "failed", "skipped", "refused"]
 MAX_LOG_BYTES = 65536
@@ -932,6 +945,81 @@ def _safe_log_label(value) -> bool:
     return True
 
 
+def pins_provenance_contract_refusals(
+    comp: dict, pins: dict, current_inputs: dict[str, str]
+) -> list[str]:
+    """Validate non-identity pins contract: provenance files and oracle outputs."""
+    refusals: list[str] = []
+    try:
+        provenance = collect_provenance(comp)
+    except Exception as exc:  # noqa: BLE001
+        refusals.append(
+            f"stale_contract: pins provenance cannot be computed: {type(exc).__name__}: {exc}"
+        )
+    else:
+        if pins.get("provenance_sha256") != provenance:
+            refusals.append(
+                "stale_contract: pins provenance_sha256 differs from current provenance inputs"
+            )
+    declared = pins.get("oracle_outputs_sha256")
+    expected_keys = sorted([*ORACLE_FROZEN_MIRRORS, *ORACLE_GENERATED_OUTPUTS])
+    if not isinstance(declared, dict) or sorted(declared) != expected_keys:
+        refusals.append(
+            "stale_contract: pins oracle_outputs_sha256 does not match current oracle output set"
+        )
+        return refusals
+    oracle_ok = True
+    for output_name, input_rel in sorted(ORACLE_FROZEN_MIRRORS.items()):
+        want = current_inputs.get(input_rel)
+        if want is None or declared.get(output_name) != want:
+            oracle_ok = False
+    oracle_dir = EVIDENCE / "oracle"
+    if oracle_dir.is_symlink() or not oracle_dir.is_dir():
+        refusals.append(
+            "stale_contract: pinned oracle evidence directory is missing or symlinked"
+        )
+        oracle_ok = False
+        oracle_doc = None
+    else:
+        oracle_doc = None
+        for name in ORACLE_GENERATED_OUTPUTS:
+            path = oracle_dir / name
+            if path.is_symlink() or not path.is_file():
+                refusals.append(
+                    f"stale_contract: pinned oracle output {name} is missing or symlinked"
+                )
+                oracle_ok = False
+                continue
+            if declared.get(name) != sha256_file(path):
+                oracle_ok = False
+        oracle_json = oracle_dir / "oracle.json"
+        if oracle_json.is_file() and not oracle_json.is_symlink():
+            try:
+                oracle_doc = load_json(oracle_json)
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                refusals.append(
+                    f"stale_contract: pinned oracle evidence malformed: {type(exc).__name__}"
+                )
+                oracle_ok = False
+    if isinstance(oracle_doc, dict):
+        if oracle_doc.get("schema") != ORACLE_SCHEMA:
+            refusals.append("stale_contract: pinned oracle evidence schema mismatch")
+            oracle_ok = False
+        if oracle_doc.get("input_sha256") != current_inputs:
+            refusals.append("stale_contract: pinned oracle evidence input binding stale")
+            oracle_ok = False
+    elif oracle_doc is None and not any(
+        "pinned oracle evidence malformed" in item for item in refusals
+    ):
+        refusals.append("stale_contract: pinned oracle evidence document missing")
+        oracle_ok = False
+    if not oracle_ok:
+        refusals.append(
+            "stale_contract: pins oracle_outputs_sha256 differs from current pinned oracle outputs"
+        )
+    return refusals
+
+
 def validate_results_document(
     doc,
     comp: dict,
@@ -983,6 +1071,33 @@ def validate_results_document(
     for key, want in result_binding_hashes().items():
         if doc.get(key) != want:
             refusals.append(f"stale_contract: {key} differs from current comparison contract")
+
+    if pins.get("schema") != PINS_SCHEMA:
+        refusals.append("stale_contract: pins schema differs from current comparison contract")
+    _identity_records, identity_failures = expected_test_identities(comp)
+    identity_sha = None if identity_failures else test_identities_sha(comp)
+    if identity_failures:
+        refusals.append(
+            "stale_contract: comparison manifest test identities invalid: "
+            + "; ".join(identity_failures[:5])
+        )
+    elif pins.get("test_identities_sha256") != identity_sha:
+        refusals.append(
+            "stale_contract: pins test_identities_sha256 differs from current comparison manifest"
+        )
+    expected_tests = {
+        str(variant.get("name", "")): variant.get("expected_tests")
+        for variant in comp.get("variants", [])
+    }
+    if pins.get("expected_tests") != expected_tests:
+        refusals.append(
+            "stale_contract: pins expected_tests differs from current comparison manifest"
+        )
+    if pins.get("policy_separation_mode") != comp.get("policy_separation", {}).get("mode"):
+        refusals.append(
+            "stale_contract: pins policy_separation_mode differs from current comparison manifest"
+        )
+    refusals.extend(pins_provenance_contract_refusals(comp, pins, current_inputs))
 
     variants = doc.get("variants")
     if not isinstance(variants, dict):

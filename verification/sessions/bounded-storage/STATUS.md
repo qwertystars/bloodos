@@ -51,6 +51,29 @@ VM/native test, build, QEMU/guest boot, heavy scope, or release claim exists.
   executable-bit self-check. Added permanent mutation regressions in
   `tests/test_portability_regressions.py`; regenerated snapshot, pins, stage,
   evidence, and lightweight output only via owning scripts.
+- Merged the reviewed complete-binding and private-XDG/cache corrections:
+  `validate_results_document` now binds pins schema, 111-identity digest,
+  expected tests, policy mode, provenance hashes, and frozen/owner-generated
+  oracle output hashes; `run_gated.py` captures pre-run contract hashes and
+  refuses mid-run contract or manifest mutation, binds every child cache to
+  caller-owned 0700 non-symlink contained per-job dirs (`XDG_CACHE_HOME` under
+  `scratch/xdg`), refuses explicit cache env overrides, revalidates private
+  bindings before each command, and rejects compiler external-cache fallback.
+  Added permanent mutation regressions in
+  `tests/test_complete_binding_regressions.py` and
+  `tests/test_private_cache_regressions.py`; regenerated snapshot, pins, stage,
+  and evidence only via owning scripts. Runtime remains **UNRUN**.
+- Integrated the reviewed post-command private-binding correction:
+  `run_gated.py` now revalidates `validate_cache_binding` after the command
+  loops before result acceptance, emits `cache binding refused after gated
+  commands`, and marks the result `FAIL`; `tests/test_private_cache_regressions.py`
+  adds `mutate_xdg_last`/`mutate_base_last` late-command mutation regressions
+  (private suite 13 -> 15 checks). Regenerated `snapshot/MANIFEST.sha256` via
+  owning `scripts/make_snapshot.py` (76 files, sha256
+  `924665c24cf52cc21929fe8c1e5cb7e6492848bb4a301f240c0312ec393c6cd0`) and
+  reran lightweight/mocked suites (lightweight ALL CHECKS PASSED; mocked 199;
+  portability 19; complete 20; private 15). Runtime remains **UNRUN**;
+  `evidence/gated/` is absent.
 
 ## Evidence
 
@@ -61,6 +84,12 @@ VM/native test, build, QEMU/guest boot, heavy scope, or release claim exists.
   runtime evidence).
 - `tests/test_portability_regressions.py` (permanent isolated mutation and
   negative privacy/layout controls only; no gated runtime evidence).
+- `tests/test_complete_binding_regressions.py` (permanent isolated complete
+  111-identity, provenance/oracle pins, and gated contract-mutation controls
+  only; no gated runtime evidence).
+- `tests/test_private_cache_regressions.py` (permanent isolated private
+  XDG/cache, fallback, per-command and post-command guard, and base/helper
+  controls only; no gated runtime evidence).
 
 ## Deferred (exact gated handoff)
 

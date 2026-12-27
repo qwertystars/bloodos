@@ -198,6 +198,8 @@ def main() -> int:
         WORK / "pins.json",
         WORK / "tests" / "test_mocked_gated.py",
         WORK / "tests" / "test_portability_regressions.py",
+        WORK / "tests" / "test_complete_binding_regressions.py",
+        WORK / "tests" / "test_private_cache_regressions.py",
     ]
     for path in required:
         require(path.is_file() and not path.is_symlink(), f"required:{path.relative_to(WORK)}")
@@ -2105,6 +2107,11 @@ def main() -> int:
         "bound_log_text",
         "parse_ok_counts",
         "render_log_header",
+        "private_scratch_binding",
+        "validate_cache_binding",
+        "CACHE_FALLBACK_MARKER",
+        "binding_before",
+        "contract files changed during gated run",
     ):
         require(token in runner_text, f"runner_token:{token}")
     require(
@@ -2123,6 +2130,10 @@ def main() -> int:
         'ROOT / ".bloodos" / "tmp"' in runner_text
         and 'lib.STAGE / "gated-run"' not in runner_text,
         "runner_scratch_under_checkout_bloodos_tmp",
+    )
+    require(
+        "pins_provenance_contract_refusals" in (SCRIPTS / "compare_lib.py").read_text(encoding="utf-8"),
+        "validator_binds_pins_provenance_and_oracle_outputs",
     )
 
     # ---- generated evidence/report --------------------------------------
