@@ -6,8 +6,13 @@ Read this, [`README.md`](README.md), [`INVARIANTS.md`](INVARIANTS.md),
 [`FAILURES.md`](FAILURES.md) before editing. Owned destination scope:
 `components/fdtable/` once promoted; this public candidate lives in its
 publication lane. Public snapshot manifests, historical provenance, preserved
-failed evidence, and carried warm-only evidence are read-only pins; regenerate
-only through their owning scripts.
+failed evidence, and carried warm-only evidence are read-only pins; preserve
+their bytes unchanged (the historical owning generators are retired and
+archived in Git history). **Python retirement is in progress:** active Python
+files under `components/fdtable` were removed and archived/available in Git
+history (local copies under ignored `.bloodos/work/python-retired/fdtable/`);
+frozen historical copies under `evidence/` and `provenance/` remain untouched.
+Do not add or invoke Python in this lane.
 
 ## Scope and non-claims
 
@@ -57,98 +62,92 @@ only through their owning scripts.
   `set_fd_flags` masks with `FD_CLOEXEC`; `dup2`/`dup3` over a distinct target
   already sharing the source OFD preserves refcount and advances target token.
 - **Native tests public-API only:** no private-state access/backdoor; every
-  test assertion and demo `need(...)` is traced by the host model
-  (`scripts/native_assertions.py`), with fresh assertions added when behavior
-  changes, never weakened. Unreachable cases stay documented in
-  `UNREACHABLE.md`.
-- **Shift-left guards:** keep pinned Blood conventions: `let` is mutable (no
-  `let mut`), explicit `mut` params repeat as `mut <arg>` at call sites (dot
-  receiver automatic), no `try` without catch over multi-failure functions
-  (use explicit `try { ...? } catch { variant => true, e => fail e }` assertion
-  blocks), no redundant `(try ...)?`, no silent wildcard catch default, no
-  unused locals/private helpers, and **every call to a function with a
-  non-empty `fails` row must carry explicit `?`/`??` or be a direct `try`
-  operand** (including failing tail calls; F17). Keep `compile_conventions.py`,
-  `unused_bindings_check.py`, `demo_contract.py`, `native_assertions.py`,
-  `standalone_glue.py`, `make_reference.py`, `make_standalone_reference.py`,
-  `static_check.py`, `reconcile_runtime.py`, `check_heavy.py`,
-  `heavy_result.py`, `evidence_check.py`, `repro_check.py`, `privacy_check.py`,
-  `check_paths.py`, and `negative_controls.py` green; never widen `blood-lint.json` allowances
-  without a documented lane reason.
+  test assertion and demo `need(...)` was historically traced by the retired
+  host assertion-trace tool (archived in Git history), with fresh assertions
+  added when behavior changes, never weakened. Active shell `test.sh` pins the
+  exact core/stage hashes and 16 Blood test identities. Unreachable cases stay
+  documented in `UNREACHABLE.md`.
+- **Shift-left guards (historical Python tools retired):** keep pinned Blood
+  conventions: `let` is mutable (no `let mut`), explicit `mut` params repeat as
+  `mut <arg>` at call sites (dot receiver automatic), no `try` without catch
+  over multi-failure functions (use explicit
+  `try { ...? } catch { variant => true, e => fail e }` assertion blocks), no
+  redundant `(try ...)?`, no silent wildcard catch default, no unused
+  locals/private helpers, and **every call to a function with a non-empty
+  `fails` row must carry explicit `?`/`??` or be a direct `try` operand**
+  (including failing tail calls; F17). The former Python convention/static/
+  glue/reference/evidence guards that enforced these checks are retired and
+  archived in Git history; their preserved evidence remains unchanged. Active
+  `test.sh` shell checks pin exact core/stage/reference/fixture hashes and
+  reject any active `.py` outside frozen `evidence/` and `provenance/`. Python
+  retirement is in progress. Never widen `blood-lint.json` allowances without a
+  documented lane reason.
 - **F17/F19 preservation/correction:** keep `provenance/runtime/`,
   `provenance/pre-propagation/`, and `provenance/failed-tested/` status and
   evidence intact (exact historical manifests under `provenance/manifests/`
   plus sanitized public manifests under `provenance/public-manifests/`). The
   corrected demo uses fixed `let demo_name: [u8; 1] = [102u8]` passed to both
-  `create_file` and `Path.from_bytes`; reachable-path `standalone_glue.py`
-  must remain zero byte/string literals and zero owning/heap/ambient tokens
-  over `demo.blood`, `fdtable.blood`, and `stage/vfs.blood`, with the pinned
-  direct-x64/VFS `references/standalone_glue.json` check green. Carried
-  `evidence/warm-only/` and `evidence/independent-repro/` must stay intact as
-  read-only evidence; the separate-lane independent reproduction is carried and
-  bound by `scripts/repro_check.py`; no retry/rerun was performed by this
-  public lane; independent review pending.
+  `create_file` and `Path.from_bytes`; the historical reachable-path glue scan
+  (retired Python tool, archived in Git history) required zero byte/string
+  literals and zero owning/heap/ambient tokens over `demo.blood`,
+  `fdtable.blood`, and `stage/vfs.blood`, with pinned direct-x64/VFS
+  `references/standalone_glue.json`. Carried `evidence/warm-only/` and
+  `evidence/independent-repro/` must stay intact as read-only evidence; the
+  separate-lane independent reproduction was historically bound by retired
+  Python tooling (archived in Git history); no retry/rerun was performed by
+  this public lane; independent review pending.
 - **Exact heavy output/hash checks:** `test.sh` captures check/lint/test-list/
-  VM/demo output and calls `scripts/check_heavy.py` to require exact
+  VM/demo output and performs exact shell checks requiring exact
   `ok: check`, `ok: 0 lint findings`, exact 16 sorted qualified native test
   identities plus `ok listed=16 picked=16 executed=0 passed=0 failed=0 skipped=0
   refused=0`, exact VM `ok listed=0 picked=16 executed=16 passed=16 failed=0
   skipped=0 refused=0` with no failure lines, demo static/ELF markers and one
   canonical `sha256  fdtable-demo-x64` line matching the built binary hash,
-  plus deterministic rebuild hash equality. `scripts/evidence_check.py` binds
-  the sanitized carried log/preflight/ELF/source/stage/identities and rejects
-  tampering/unsupported claims. Never weaken these to substring/
-  exit-status-only checks.
+  plus deterministic rebuild hash equality. The historical Python output/
+  evidence checkers are retired and archived in Git history; preserved frozen
+  evidence remains untouched. Never weaken these to substring/exit-status-only
+  checks.
 - **Public safety:** no host home/checkout paths, account names, numeric
   scope/uid identifiers, raw lane temp PIDs, private keys, binaries, bytecode,
-  symlinks, or temp clutter. Active files use upward `PROJECT.md` root
-  discovery and relative paths; historical repository-relative internal labels
-  are allowed only under `provenance/` and are documented in `PROVENANCE.md`.
-  Keep `scripts/privacy_check.py`, `scripts/check_paths.py`, and
-  `PROVENANCE.md` current; independent reproduction evidence is bound by
-  `scripts/repro_check.py` and never claim independent review/approval without
-  separate verified evidence.
+  symlinks, or temp clutter. Active files use relative paths and validated
+  checkout `.bloodos` scratch discovery; the retired Python scripts used
+  upward `PROJECT.md` root discovery. Historical repository-relative internal
+  labels are allowed only under `provenance/` and are documented in
+  `PROVENANCE.md`. Former Python privacy/path/reproduction binding checks are
+  retired and archived in Git history; active shell checks enforce pinned
+  hashes and no active Python. Keep `PROVENANCE.md` current and never claim
+  independent review/approval without separate verified evidence.
 
 ## Checks and scratch
 
-Lightweight checks (no compiler; cheapest first, pinned `TMPDIR` under
-validated checkout `.bloodos`, cleaned on exit):
+Lightweight checks (no compiler, no Python; cheapest first, pinned `TMPDIR`
+under validated checkout `.bloodos`, cleaned on exit):
 
 ```sh
-python3 -B scripts/make_pins.py --check
-python3 -B scripts/preserve_inputs.py --check
-python3 -B scripts/stage.py --verify-only
-python3 -B scripts/static_check.py
-python3 -B scripts/make_reference.py --check
-python3 -B scripts/standalone_glue.py
-python3 -B scripts/make_standalone_reference.py --check
-python3 -B scripts/compile_conventions.py
-python3 -B scripts/unused_bindings_check.py
-python3 -B scripts/demo_contract.py
-python3 -B scripts/native_assertions.py
-python3 -B scripts/check_heavy.py selftest
-python3 -B scripts/reconcile_runtime.py
-python3 -B scripts/evidence_check.py
-python3 -B scripts/repro_check.py
-python3 -B scripts/privacy_check.py
-python3 -B scripts/check_paths.py
-python3 -B scripts/verify.py                 # read-only verification (isolated copy)
-python3 -B scripts/verify.py --write-evidence # explicit owner evidence write
-BLOODOS_FDTABLE_STATIC_ONLY=1 ./test.sh
+bash -n test.sh
+BLOODOS_FDTABLE_STATIC_ONLY=1 ./test.sh      # shell-only static/pin checks
 ```
+
+The former Python lightweight checks (model, oracle, fixtures, static/trace/
+glue/reference scanners, evidence/privacy/path binding, verifier, unit tests)
+are retired and available in Git history; their preserved evidence and frozen
+outputs remain unchanged under `evidence/` and `provenance/`. Python retirement
+is in progress.
 
 Full warm-run checks only through the mandatory serial heavy gate from the
 checkout root, warm pinned toolchain only, stop at first failure:
 `python3 -B coordination/scripts/heavy_job.py preflight` then
 `python3 -B coordination/scripts/heavy_job.py run -- <candidate>/test.sh`.
-`test.sh` runs the cheap/public guards before any compiler check; scratch/build
-outputs stay under checkout `.bloodos/` and are cleaned; leave no
+`test.sh` runs the shell-only static/pin checks before any compiler check;
+scratch/build outputs stay under checkout `.bloodos/` and are cleaned; leave no
 `__pycache__`, binaries, symlinks, or temp files in the lane except
 command-produced evidence.
 
 ## Publication boundary
 
 Promotion, tracked integration, and commits are publisher/owner actions. This
-candidate stays path-relocatable: scripts discover checkout root upward to
-`PROJECT.md`; the minimal relocation dependency set is `PROJECT.md` and
-`components/vfs/vfs.blood`; `stage/vfs.blood` is the only staged dependency.
+candidate stays path-relocatable: active `test.sh` discovers the validated
+checkout `.bloodos` root upward; the historical Python scripts (archived in Git
+history) discovered `PROJECT.md` upward. The minimal relocation dependency set
+is `PROJECT.md` and `components/vfs/vfs.blood`; `stage/vfs.blood` is the only
+staged dependency.

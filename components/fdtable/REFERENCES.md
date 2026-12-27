@@ -35,16 +35,19 @@ fetch or compiler run was used by this public publication lane.
   `101807b74db7489c1954409405d33d4f8a5b68c7c101014cc7321ade8bd99083`
   -> public SHA-256
   `953d2593c69669fbfeaa06e7e93cd842cdfbbdb73dcaab5f9b52556895a96b03`.
-  `scripts/make_reference.py --check` validates schema/excerpt/path metadata
-  and live hashes where public files exist; `--write` fails closed.
+  The retired Python reference validator (archived in Git history) validated
+  schema/excerpt/path metadata and live hashes where public files exist;
+  `--write` failed closed. Python retirement is in progress; active `test.sh`
+  shell checks pin the reference JSON hashes.
 - `references/standalone_glue.json` records 11 pinned compiler/VFS/pipe
   anchors for direct-x64 type-glue rejection and fixed-array patterns. Internal
   snapshot prefixes were removed; original SHA-256
   `e1296a7a338d2ca2fd715db6c33cc01c1f254805cc33e04b3ff20b57c04beb8d` -> public
   SHA-256
   `8336a8256ffe8aacb837146af218bb7cf396909605a071903b9c4bfb6d7f72c7`.
-  `scripts/make_standalone_reference.py --check` validates metadata and live
-  public anchor files where present; `--write` fails closed.
+  The retired Python standalone-reference validator (archived in Git history)
+  validated metadata and live public anchor files where present; `--write`
+  failed closed. Active `test.sh` shell checks pin the reference JSON hash.
 
 ## Historical and failed evidence
 

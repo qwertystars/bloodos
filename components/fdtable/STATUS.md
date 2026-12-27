@@ -3,24 +3,25 @@
 Date: 2026-12-27. State: **public-safe candidate ready for independent review**;
 carried single-lane **warm-only host** evidence plus **independently
 reproduced** warm-only host evidence integrated; **independent review pending**;
-not tracked, committed, or pushed.
+not tracked, committed, or pushed. **Python retirement is in progress:** active
+Python host tools under the lane were removed and archived/available in Git
+history (local copies under ignored `.bloodos/work/python-retired/fdtable/`);
+frozen historical `.py` copies under `evidence/` and `provenance/` remain
+untouched.
 
 ## Deliverable
 
 - Candidate tree for destination `components/fdtable/`: self-contained and
   path-relocatable; minimal relocation dependency set is `PROJECT.md` plus
   `components/vfs/vfs.blood`.
-- Public-only checks: `scripts/verify.py` defaults to read-only isolated-copy
-  verification (`--write-evidence` explicit owner write; derived
-  `public_checks`; `--preserve-timing` keeps frozen `unit_tests.log` timing);
-  it runs pins, public snapshot manifests,
-  stage, static audit, reference validation, glue scan, compile conventions,
-  unused bindings, demo contract, 223-assertion model trace, runtime failure
-  reconciliation, carried warm-only evidence binding, independent reproduction
-  binding, fixtures/oracle/determinism, earliest-failure preservation, legacy
-  regression, correction diff, shell syntax, unit tests, negative/tamper
-  controls, privacy scan, script-path checks, relocation to `components/fdtable`
-  and a path with spaces, and no-clutter check.
+- Active public-only checks: `test.sh` shell static/pin checks (required files,
+  pinned core/stage/reference/fixture hashes, stage manifest, no active `.py`)
+  with `BLOODOS_FDTABLE_STATIC_ONLY=1` for the no-compiler path; the full
+  Blood check/lint/list/VM/standalone flow runs only through the mandatory
+  serial heavy gate. The former Python verifier and its full host-model/oracle/
+  static/trace/evidence/negative-control suite are retired and archived in Git
+  history; their preserved evidence and frozen timing bytes remain unchanged
+  under `evidence/` and `provenance/`.
 
 ## Reused verified identities
 
@@ -61,10 +62,12 @@ not tracked, committed, or pushed.
   snapshot manifests under `provenance/public-manifests/`; preserved failed
   evidence under `provenance/failed-evidence/`, `provenance/runtime/`,
   `provenance/failed-tested/`, `provenance/pre-propagation/`.
-- Whole-tree `scripts/privacy_check.py` and `scripts/check_paths.py` reject host
-  paths, account names, raw numeric scope/uid identifiers, raw lane PIDs,
-  private keys, binaries/bytecode/symlinks/temp clutter, and internal scratch
-  tokens outside documented `provenance/`.
+- Former Python whole-tree privacy/script-path checks (retired; archived in Git
+  history) rejected host paths, account names, raw numeric scope/uid
+  identifiers, raw lane PIDs, private keys, binaries/bytecode/symlinks/temp
+  clutter, and internal scratch tokens outside documented `provenance/`. Active
+  `test.sh` shell checks pin required hashes and reject active `.py` files
+  outside frozen historical `evidence/` and `provenance/`.
 
 ## Open / deferred
 

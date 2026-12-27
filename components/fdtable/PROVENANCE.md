@@ -10,6 +10,22 @@ names, raw numeric scope identifiers, binaries, bytecode, or symlinks.
 lane against exact tested sources/stage and pinned warm toolchain; standalone
 ELF hash matches. **Independent review pending.**
 
+## Python retirement (in progress)
+
+Active Python host tools formerly under `components/fdtable/scripts/*.py` and
+`tests/test_fdtable.py` (25 files) were removed from the active lane tree and
+archived/available in Git history; local copies were preserved under ignored
+`.bloodos/work/python-retired/fdtable/`. No active Python files remain outside
+frozen historical copies under `evidence/` and `provenance/` (11 untouched
+frozen `.py` files: `evidence/pre_correction/fd_model_baseline.py`,
+`provenance/pre-propagation/scripts/compile_conventions.py`, the reviewed-lane
+scripts/tests copies under `provenance/reviewed-lane/`, and the reviewed-lane
+baseline copy). Those frozen copies and all historical evidence/provenance
+bytes are preserved unchanged. Active verification is the Blood-only shell flow
+in `test.sh` with shell static/pin checks and no Python invocation. The former
+Python tools described below are historical provenance only, archived in Git
+history.
+
 ## Verified source and stage identities
 
 - `fdtable.blood` `d285b3d8da11a1ca99c923f7abcbc7ffb451979e73e053405e63c2a77468ff86`
@@ -39,7 +55,8 @@ are preserved unchanged under `provenance/manifests/`:
 | `REPRO-PRESERVED-ORIGINAL.sha256` | `65093f8e467b3ab8e791a2e05c8604b0b6b5e0a701a67b7e96db6040934bc95b` |
 
 Sanitized public snapshot trees under `provenance/` are verified against
-`provenance/public-manifests/` produced by `scripts/preserve_inputs.py`
+`provenance/public-manifests/` produced historically by the retired Python
+snapshot-manifest tool (archived in Git history)
 (`REVIEWED-LANE`/`REVIEWED-INPUTS`/`PRE-PROPAGATION` unchanged hashes;
 `RUNTIME` `484b585e3cdc7822027179af810fa21cfc7e3e00f2ae1be8f743aec9f95e3a9d`
 and `FAILED-TESTED`
@@ -58,9 +75,11 @@ research path prefixes recorded in `provenance/failed-evidence/README.md`).
 3. **F17 runtime failure:** preserved runtime review report/patch/heavy log,
    pre-propagation sources, isolated correction, and review logs under
    `provenance/runtime/` and `provenance/pre-propagation/`; exact hashes in the
-   historical/public manifests and `scripts/reconcile_runtime.py`.
-4. **F18 output enforcement:** `scripts/check_heavy.py` 22-control selftest and
-   exact test.sh capture checks.
+   historical/public manifests and the retired Python runtime-reconciliation
+   tool (archived in Git history).
+4. **F18 output enforcement:** the retired Python output checker had a
+   22-control selftest and exact `test.sh` capture checks; exact capture checks
+   are now implemented in shell in `test.sh`.
 5. **F19 failed-tested candidate:** preserved public-sanitized identity/evidence
    under `provenance/failed-tested/`: failed `demo.blood` SHA-256
    `6745408ffa1705843f211e6f3e09a1b38a85dd8744c8011f0b2e0c302a7881ab`,
@@ -81,19 +100,22 @@ research path prefixes recorded in `provenance/failed-evidence/README.md`).
    non-evidence candidate sources (`fd8c52f5...`) with exact `test.sh`
    (`5a40ad6b...`) and pinned warm toolchain in one gated slot, and recorded
    PASS with matching 16 identities and standalone ELF hash. Sanitized evidence
-   and source/public hashes are under `evidence/independent-repro/`;
-   `scripts/repro_check.py` binds source/stage/runner/preservation/result/log
-   hashes and rejects contradictory provenance or tampering; **independent
-   review pending**.
+   and source/public hashes are under `evidence/independent-repro/`; the
+   retired Python reproduction-binding tool (archived in Git history) bound
+   source/stage/runner/preservation/result/log hashes and rejected
+   contradictory provenance or tampering; **independent review pending**.
 
 ## Public-safety boundary
 
 No host home/checkout path, account name, private key, raw numeric scope/uid
 identifier, raw lane temp PID, binary, bytecode, or symlink is included.
 Historical repository-relative internal scratch labels retained inside
-`provenance/` are provenance tokens only; active docs/scripts/evidence use
-upward `PROJECT.md` root discovery and relative paths. Full raw historical
+`provenance/` are provenance tokens only; active docs and shell checks use
+relative paths and validated checkout `.bloodos` scratch discovery (the retired
+Python scripts used upward `PROJECT.md` root discovery). Full raw historical
 snapshots and raw preflight scope logs are not copied; exact manifests preserve
-their identities. `scripts/privacy_check.py` performs the whole-tree scan and
-`scripts/check_paths.py` verifies script/destination shape. Warm-only host
-independent reproduction is integrated; independent review pending.
+their identities. Former Python whole-tree privacy/script-path checks are
+retired and archived in Git history; active `test.sh` shell checks verify
+pinned hashes and reject active `.py` files outside frozen historical
+evidence/provenance. Warm-only host independent reproduction is integrated;
+independent review pending.

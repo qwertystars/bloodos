@@ -13,12 +13,18 @@ by this lane.
 - Candidate tree for destination `components/fdtable/` is this candidate
   directory (no symlinks, bytecode, binaries, temp leftovers, private logs,
   host paths, or raw numeric scope identifiers).
-- Self-contained and path-relocatable: scripts locate checkout root upward to
-  `PROJECT.md`; minimal relocation dependency set is `PROJECT.md` plus
-  `components/vfs/vfs.blood` (pinned
+- Self-contained and path-relocatable: active `test.sh` discovers the validated
+  checkout `.bloodos` root upward (the retired Python scripts, archived in Git
+  history, located `PROJECT.md` upward); minimal relocation dependency set is
+  `PROJECT.md` plus `components/vfs/vfs.blood` (pinned
   `5705fffdab608e36726a835f4b7dc86cb84ba0bbeb7b5bb095031bfcce99d184`).
   Staged dependency is bundled in `stage/vfs.blood`; `stage/` is byte-identical
   to the tested stage (`MANIFEST.sha256` `48fd19aa...`).
+- **Python retirement is in progress:** active Python host tools were removed
+  from the lane and archived/available in Git history (local copies under
+  ignored `.bloodos/work/python-retired/fdtable/`); frozen historical `.py`
+  copies under `evidence/` and `provenance/` remain untouched. Active
+  verification is the Blood-only shell flow in `test.sh`.
 
 ## Verified candidate identities
 
@@ -30,8 +36,9 @@ by this lane.
 - `test.sh`: `5a40ad6bfe17950269aea974b33fbbdd9fe3b281615b3bad4c73f7aef3bdbf57`
 - `stage/MANIFEST.sha256`: `48fd19aa12e380cdf2474ab7e25c52c0f7869b756dd119660cb67c8ca3ebc5f6`
 - `stage/stage.json`: `3a23f3a95ad8329d726938cac521da9504757bd1ba3bd91893fa41eec4bc1895`
-- `pins.json`/`evidence/ready.json`: regenerated only by
-  `scripts/make_pins.py` / `scripts/verify.py`.
+- `pins.json`/`evidence/ready.json`: frozen historical snapshot manifests from
+  the retired Python generators (archived in Git history); preserved unchanged
+  as read-only pins pending Blood replacement (owner gap).
 
 ## Evidence labels and limits
 
@@ -49,11 +56,15 @@ by this lane.
   scratch path; raw source and public hashes are documented in
   `evidence/warm-only/README.md` and `evidence/independent-repro/README.md`.
   **Independent review pending.**
-- `scripts/evidence_check.py` and `scripts/repro_check.py` bind exact
-  source/stage/test identities, ELF hash, original and reproduction log/result
-  hashes, preservation manifests, runner/fact comparison, sanitized scope
-  fields, and reject status/hash/summary/preservation/mixed-run/privacy tamper
-  and contradictory provenance phrases. Negative controls cover these cases.
+- The retired Python evidence/reproduction binding tools (archived in Git
+  history) bound exact source/stage/test identities, ELF hash, original and
+  reproduction log/result hashes, preservation manifests, runner/fact
+  comparison, sanitized scope fields, and rejected status/hash/summary/
+  preservation/mixed-run/privacy tamper and contradictory provenance phrases.
+  Negative controls covered these cases; preserved evidence is unchanged. Active
+  `test.sh` shell checks pin current core/stage/reference/fixture hashes and
+  exact heavy outputs; re-binding historical logs is an owner gap pending Blood
+  replacement.
 - Prior F17 runtime failure/patch and F19 failed-tested identity (`demo.blood`
   `6745408f...`, log `77309628...`, rc 1) are preserved under `provenance/`;
   not retried.
@@ -66,26 +77,16 @@ by this lane.
 From candidate directory (or after relocation to `components/fdtable/`):
 
 ```sh
-python3 -B scripts/verify.py                 # read-only verification (isolated copy)
-python3 -B scripts/verify.py --write-evidence # explicit owner evidence write
-BLOODOS_FDTABLE_STATIC_ONLY=1 ./test.sh      # static/model/public checks, no compiler
+bash -n test.sh                              # shell syntax check
+BLOODOS_FDTABLE_STATIC_ONLY=1 ./test.sh      # shell-only static/pin checks, no compiler
 ```
 
-Default `verify.py` is read-only: it runs the full suite in an isolated scratch
-copy and checks the candidate tree hash is unchanged, preserving frozen run
-identities and `unit_tests.log` timing evidence. Explicit `--write-evidence`
-regenerates evidence in the owner lane (`--preserve-timing` preserves frozen
-`unit_tests.log` timing bytes when test output matches); `public_checks` are
-derived from actual check results and forced/omitted public-check failures
-cannot publish `ok: true`. The suite runs pins, public snapshot manifests,
-stage, static audit, reference validation, glue scan, compile conventions,
-unused bindings, demo contract, native/demo model trace (223 assertions),
-runtime failure reconciliation, carried warm-only evidence check, independent
-reproduction check, fixtures/oracle determinism, earliest-failure preservation,
-legacy regression, correction diff, shell syntax, unit tests, negative/tamper
-controls, relocation to `components/fdtable` and a path with spaces using only
-`PROJECT.md` + `components/vfs/vfs.blood`, whole-tree privacy scan, script-path
-checks, and no-clutter check.
+The former Python verifier and its full host-model/oracle/static/trace/
+evidence/negative-control suite are retired and archived in Git history; its
+preserved evidence and frozen timing bytes remain unchanged under `evidence/`
+and `provenance/`. Python retirement is in progress. Active `test.sh` runs
+shell-only required-file/pin checks, stage manifest verification, and the
+no-active-`.py` guard before any compiler step.
 
 ## Deferred
 

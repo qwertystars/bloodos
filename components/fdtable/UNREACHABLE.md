@@ -3,9 +3,11 @@
 Native tests in `fdtable_tests.blood` use only public `fdtable`, `vfs`, and
 public probe-only constructors (`FdId.from_parts`, `vfs.HandleId.from_parts`);
 they never access private `FdTable`/`FdSlot`/`OfdSlot` fields or mutate internal
-generation state. `scripts/static_check.py` rejects private-state tokens in the
-native tests and `scripts/negative_controls.py` proves a private backdoor is
-rejected. No test backdoor is permitted.
+generation state. Historically the retired Python static guard (archived in
+Git history) rejected private-state tokens in the native tests and its
+negative controls proved a private backdoor is rejected; Python retirement is
+in progress, and active `test.sh` pins the exact core/test hashes. No test
+backdoor is permitted.
 
 ## Explicitly unreachable through finite public API
 
@@ -21,9 +23,11 @@ rejected. No test backdoor is permitted.
    slot shape, counts, OFD refcounts, unique backing handles, and backing
    liveness. Only private-state corruption can construct owner 0, free-slot
    `FdShape`/`OfdShape`, `RefcountMismatch`, `DuplicateBackingHandle`, or
-   `VfsAuditFailed`. `FdTable.audit` branches are exercised by host-model unit
-   tests that inject model state (`tests/test_fdtable.py`); no native test
-   backdoor mutates private Blood fields.
+   `VfsAuditFailed`. Historically `FdTable.audit` branches were exercised by
+   retired host-model Python unit tests that injected model state (archived in
+   Git history, including the frozen baseline model under
+   `evidence/pre_correction/fd_model_baseline.py`); no native test backdoor
+   mutates private Blood fields.
 3. **Forged `OfdId` values.** `OfdId` is an internal/snapshot token and is not
    accepted as input by public table operations; `FdId.from_parts` is used only
    for documented stale/out-of-range/forged-token negative probes. It never
