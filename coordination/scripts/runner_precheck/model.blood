@@ -1,0 +1,115 @@
+/// Public result and internal analysis records for the static runner checker.
+namespace runner_precheck;
+
+pub struct ScratchInfo {
+    pub lane: str,
+    pub lane_name: str,
+    pub prepare_script: Option<str>,
+    pub contract: Option<str>,
+    pub kind: Option<str>,
+    pub hardcoded_lanes: Vec<str>,
+    pub lane_matches_hardcoded: Option<bool>,
+    pub relocatable: Option<bool>,
+    pub blocking: Vec<str>,
+    pub warnings: Vec<str>,
+    pub notes: Vec<str>,
+}
+
+pub struct ProvisionerInfo {
+    pub path: Option<str>,
+    pub exists: bool,
+    pub cold_build_branch: bool,
+    pub warm_only_supported: bool,
+    pub writes_shared_bloodos_dirs: bool,
+    pub sha256: Option<str>,
+}
+
+pub struct RejectedWarm {
+    pub line: u64,
+    pub reason: str,
+}
+
+pub struct ColdInfo {
+    pub provision_lines: Vec<u64>,
+    pub warm_check_lines: Vec<u64>,
+    pub guarded_warm_lines: Vec<u64>,
+    pub rejected_warm_lines: Vec<RejectedWarm>,
+    pub warm_preflight_guarded_before_provision: bool,
+    pub isolated_provisioner_view: bool,
+    pub log_no_fallback_guard: bool,
+    pub provisioner: ProvisionerInfo,
+    pub mode: str,
+    pub blocking: Vec<str>,
+    pub warnings: Vec<str>,
+    pub notes: Vec<str>,
+}
+
+pub struct CheckResult {
+    pub runner: str,
+    pub root: Option<str>,
+    pub lane: str,
+    pub lane_name: str,
+    pub prepare_script_path: Option<str>,
+    pub static_only: bool,
+    pub scratch: ScratchInfo,
+    pub cold_fallback: ColdInfo,
+    pub unsupported_syntax: Vec<str>,
+    pub blocking_reasons: Vec<str>,
+    pub warnings: Vec<str>,
+    pub ready: bool,
+}
+
+priv struct LineCode {
+    lineno: u64,
+    code: str,
+    eligible: bool,
+}
+
+priv struct LogicalCommand {
+    start: u64,
+    raw_start: str,
+    eligible: bool,
+    text: str,
+}
+
+priv struct HeredocDelim {
+    delim: str,
+    strip_tabs: bool,
+}
+
+priv struct WarmCallMatch {
+    matched: bool,
+    var: Option<str>,
+}
+
+priv struct ProvisionToken {
+    start: u64,
+    text: str,
+}
+
+priv struct ProvisionUnknown {
+    line: u64,
+    token: str,
+}
+
+priv struct WarmAttempt {
+    line: u64,
+    var: Option<str>,
+    valid: bool,
+    reason: Option<str>,
+}
+
+priv struct WarmGuard {
+    line: u64,
+    var: Option<str>,
+}
+
+priv struct LinkRecord {
+    line: u64,
+    var: str,
+}
+
+priv struct ScratchResult {
+    info: ScratchInfo,
+    prepare: Option<str>,
+}

@@ -1,0 +1,929 @@
+/// Static-only readiness checks for runner shell scripts, in pure Blood.
+///
+/// Read-only lexical analysis of a runner, its lane scratch helper, and the
+/// provisioner script. It answers the same two readiness questions as the
+/// published Python checker:
+///   1. Scratch guard: does prepare_scratch.sh accept a relocated lane path or
+///      reject it due to a hardcoded lane name?
+///   2. Warm-only path: if a runner calls provision_patched_toolchain.sh (which
+///      has a cold-build branch), is a fail-closed warm-cache preflight required
+///      before the call and is the provisioner given an isolated cache view?
+///
+/// This CLI is strictly static: no target script is executed, no subprocess is
+/// spawned, and all path diagnostics are repository-relative.
+namespace runner_precheck;
+
+priv fn min_u64(values: Vec<u64>) -> u64 {
+    if values.len() == 0u64 {
+        return 0u64
+    }
+    let best: u64 = values[0u64]
+    let i: u64 = 1u64
+    while i < values.len() {
+        if values[i] < best {
+            best = values[i]
+        }
+        i += 1u64
+    }
+    best
+}
+
+priv fn find_prepare_script(runner: str, lane: str, code_text: str) -> Option<str> needs { std.sys.Fs } {
+    if !code_text.contains("prepare_scratch.sh") {
+        return Option.None
+    }
+    let candidates: Vec<str> = Vec.new()
+    if code_text.contains(r#""$BASE/tools/prepare_scratch.sh""#) {
+        candidates.push(path_join2(path_join2(lane, "tools"), "prepare_scratch.sh"))
+    }
+    if code_text.contains(r#""$LANE/scripts/prepare_scratch.sh""#) {
+        candidates.push(path_join2(path_join2(lane, "scripts"), "prepare_scratch.sh"))
+    }
+    candidates.push(path_join2(path_join2(lane, "scripts"), "prepare_scratch.sh"))
+    candidates.push(path_join2(path_join2(lane, "tools"), "prepare_scratch.sh"))
+    let runner_parent: str = path_parent(runner)
+    candidates.push(path_join2(runner_parent, "prepare_scratch.sh"))
+    let i: u64 = 0u64
+    while i < candidates.len() {
+        let candidate: str = candidates[i].clone()
+        if is_file(candidate) && !is_symlink(candidate) {
+            return Option.Some(candidate)
+        }
+        i += 1u64
+    }
+    Option.None
+}
+
+priv fn analyze_scratch(
+    runner: str,
+    lane: str,
+    root: Option<str>,
+    code_text: str,
+) -> ScratchResult needs { std.sys.Fs } fails { std.sys.IoError } {
+    let lane_display: str = display_path(lane, root)
+    let lane_name: str = path_base(lane)
+    let prepare_script: Option<str> = Option.None
+    let contract: Option<str> = Option.None
+    let kind: Option<str> = Option.None
+    let hardcoded_lanes: Vec<str> = Vec.new()
+    let lane_matches_hardcoded: Option<bool> = Option.None
+    let relocatable: Option<bool> = Option.None
+    let blocking: Vec<str> = Vec.new()
+    let warnings: Vec<str> = Vec.new()
+    let notes: Vec<str> = Vec.new()
+
+    let prepare = find_prepare_script(runner, lane, code_text)
+    if prepare is .None && code_text.contains("prepare_scratch.sh") {
+        let missing_blocking: Vec<str> = Vec.new()
+        missing_blocking.push("unsupported_prepare_scratch_missing: runner references prepare_scratch.sh but no regular non-symlink script resolved")
+        let info = ScratchInfo {
+            lane: lane_display,
+            lane_name,
+            prepare_script: Option.None,
+            contract: Option.Some("unresolved"),
+            kind: Option.Some("unresolved-prepare-script"),
+            hardcoded_lanes: Vec.new(),
+            lane_matches_hardcoded: Option.None,
+            relocatable: Option.None,
+            blocking: missing_blocking,
+            warnings,
+            notes,
+        }
+        return ScratchResult { info, prepare: Option.None }
+    }
+
+    if prepare is .Some(prep) {
+        prepare_script = Option.Some(display_path(prep, root))
+        let prep_text: str = read_text_lossy(prep)?
+        let prep_code: str = join_code_lines(shell_lines(prep_text))
+        let contract_kind: str = if root_work_contract(prep_code) { "root-work" } else { "scratch-path" }
+        contract = Option.Some(contract_kind.clone())
+        let hardcoded: Vec<str> = collect_lane_literals(prep_code, true)
+        let h_i: u64 = 0u64
+        while h_i < hardcoded.len() {
+            hardcoded_lanes.push(hardcoded[h_i].clone())
+            h_i += 1u64
+        }
+        let prep_invoked: bool = runner_invokes_prepare(code_text)
+        let derived_lane: bool = derived_lane_guard(prep_code)
+        if !prep_invoked {
+            blocking.push("unsupported_prepare_scratch_not_invoked: runner references prepare_scratch.sh without a recognized bash/source invocation")
+        }
+        if hardcoded_lanes.len() > 0u64 {
+            relocatable = Option.Some(false)
+            kind = Option.Some("hardcoded-lane-path")
+            let lane_matches: bool = vec_contains_str(hardcoded_lanes, lane_name)
+            lane_matches_hardcoded = Option.Some(lane_matches)
+            let lanes_joined: str = join_str_vec(hardcoded_lanes, ",")
+            if !lane_matches {
+                blocking.push("hardcoded_scratch_guard_mismatch: lane=$lane_name guard_lanes=$lanes_joined")
+            }
+            blocking.push("hardcoded_scratch_guard_not_relocatable: guard_lanes=$lanes_joined")
+        } else if contract_kind == "root-work"
+            && prep_code.contains(r#""$ROOT/.bloodos/tmp/"*|"$ROOT/.bloodos/work/"*)"#)
+            && prep_code.contains(r#"cache_guard_work_tree "$ROOT" "$WORK""#)
+        {
+            relocatable = Option.Some(true)
+            kind = Option.Some("root-work-containment")
+            notes.push("scratch path accepted from runner argument with checkout containment")
+        } else if derived_lane {
+            relocatable = Option.Some(true)
+            kind = Option.Some("derived-lane-path")
+            let runner_scr: Option<str> = find_lane_assignment(code_text, "SCR")
+            let prep_expect: Option<str> = find_lane_assignment(prep_code, "EXPECTED")
+            if runner_scr is .Some(rs) && prep_expect is .Some(pe) && rs != pe {
+                blocking.push("scratch_path_contract_mismatch: runner=$rs prepare=$pe")
+            }
+            if runner_scr is .None || prep_expect is .None {
+                blocking.push("unsupported_derived_scratch_contract: runner/prepare lane-local scratch assignments not recognized")
+            }
+            notes.push("expected scratch path derived from script location")
+        } else {
+            relocatable = Option.None
+            kind = Option.Some("unclassified-prepare-guard")
+            blocking.push("unsupported_prepare_scratch_guard_shape: guard not positively classified")
+        }
+        let info = ScratchInfo {
+            lane: lane_display,
+            lane_name,
+            prepare_script,
+            contract,
+            kind,
+            hardcoded_lanes,
+            lane_matches_hardcoded,
+            relocatable,
+            blocking,
+            warnings,
+            notes,
+        }
+        return ScratchResult { info, prepare: Option.Some(prep.clone()) }
+    }
+
+    // No separate prepare_scratch.sh: inspect inline scratch handling only.
+    let literals: Vec<str> = collect_lane_literals(code_text, false)
+    let l_i: u64 = 0u64
+    while l_i < literals.len() {
+        hardcoded_lanes.push(literals[l_i].clone())
+        l_i += 1u64
+    }
+    contract = Option.Some("inline")
+    let inline_contained: bool = code_text.contains("bloodos_norm_work_path")
+        && code_text.contains("bloodos_resolve_work_override")
+        && code_text.contains(r#""$root/.bloodos/tmp/"*|"$root/.bloodos/work/"*)"#)
+        && code_text.contains(r#"[ ! -L "$rp" ]"#)
+    if hardcoded_lanes.len() > 0u64 {
+        let lane_matches: bool = vec_contains_str(hardcoded_lanes, lane_name)
+        lane_matches_hardcoded = Option.Some(lane_matches)
+        kind = Option.Some("inline-root-relative")
+        relocatable = Option.None
+        let w_i: u64 = 0u64
+        while w_i < hardcoded_lanes.len() {
+            let literal: str = hardcoded_lanes[w_i].clone()
+            if literal != lane_name {
+                warnings.push("inline_scratch_literal_differs_from_lane: lane=$lane_name literal=$literal")
+            }
+            w_i += 1u64
+        }
+        if !lane_matches && !inline_contained {
+            blocking.push("unsupported_inline_scratch_literal: literal differs from lane and no recognized inline work-override containment")
+        }
+        notes.push("no prepare_scratch.sh reference; inline scratch paths only")
+    } else if inline_contained {
+        kind = Option.Some("inline-contained-work-override")
+        relocatable = Option.Some(true)
+        notes.push("inline work override enforces canonical .bloodos/tmp or .bloodos/work containment")
+    } else {
+        kind = Option.Some("no-explicit-scratch-guard")
+        blocking.push("unsupported_scratch_guard_unclassified: no prepare_scratch.sh guard, inline lane literal, or recognized inline containment")
+        notes.push("no prepare_scratch.sh reference or inline scratch literal")
+    }
+    let info = ScratchInfo {
+        lane: lane_display,
+        lane_name,
+        prepare_script,
+        contract,
+        kind,
+        hardcoded_lanes,
+        lane_matches_hardcoded,
+        relocatable,
+        blocking,
+        warnings,
+        notes,
+    }
+    ScratchResult { info, prepare: Option.None }
+}
+
+priv fn analyze_cold_fallback(
+    root: Option<str>,
+    logical: Vec<LogicalCommand>,
+    code_text: str,
+    raw_text: str,
+) -> ColdInfo needs { std.sys.Fs } fails { std.sys.IoError } {
+    let warm_attempts: Vec<WarmAttempt> = Vec.new()
+    let unclassified_warm_mentions: Vec<u64> = Vec.new()
+    let inert_warm_mentions_list: Vec<u64> = inert_warm_mentions(raw_text)
+    let idx: u64 = 0u64
+    while idx < logical.len() {
+        let cmd_start: u64 = logical[idx].start
+        let cmd_raw_start: str = logical[idx].raw_start.clone()
+        let cmd_eligible: bool = logical[idx].eligible
+        if cmd_eligible && logical[idx].text.contains("check_warm_cache.py") {
+            let text: str = logical[idx].text.clone()
+            let call = match_warm_call(text)
+            if !call.matched || starts_space_or_tab(cmd_raw_start) {
+                unclassified_warm_mentions.push(cmd_start)
+            } else {
+                let chunk: str = text.clone()
+                if ends_open_brace_guard(chunk) {
+                    let brace_depth: i64 = 1i64
+                    let j: u64 = idx + 1u64
+                    let pieces: Vec<str> = Vec.new()
+                    pieces.push(chunk.clone())
+                    let jj: u64 = j
+                    let depth: i64 = brace_depth
+                    while jj < logical.len() && depth > 0i64 && jj - idx <= 8u64 {
+                        let piece: str = logical[jj].text.clone()
+                        pieces.push(piece.clone())
+                        depth += count_byte(piece, '{').to_i64() - count_byte(piece, '}').to_i64()
+                        jj += 1u64
+                    }
+                    chunk = join_all_pieces(pieces)
+                }
+                let reason: Option<str> = Option.None
+                if masked_guard(text) {
+                    reason = Option.Some("guard_failure_masked")
+                } else {
+                    let brace_status = close_brace_guard_status(chunk)
+                    if brace_status is .Some(ok) {
+                        if !ok {
+                            reason = Option.Some("guard_status_not_fail_closed")
+                        }
+                    } else if !contains_close_guard_fail_closed(chunk) {
+                        let direct_ok: bool = call.var is .None && direct_guard_fail_closed(chunk)
+                        if !direct_ok {
+                            reason = Option.Some("guard_status_not_fail_closed")
+                        }
+                    }
+                }
+                if reason is .None {
+                    if guard_tool_problem(chunk) is .Some(tool_reason) {
+                        reason = Option.Some(tool_reason)
+                    }
+                }
+                let attempt_var: Option<str> = if call.var is .Some(v) {
+                    Option.Some(v.clone())
+                } else {
+                    Option.None
+                }
+                warm_attempts.push(WarmAttempt {
+                    line: cmd_start,
+                    var: attempt_var,
+                    valid: reason is .None,
+                    reason,
+                })
+            }
+        }
+        idx += 1u64
+    }
+
+    let guarded_warm_lines: Vec<u64> = Vec.new()
+    let valid_guards: Vec<WarmGuard> = Vec.new()
+    let valid_guard_lines: Vec<u64> = Vec.new()
+    let wa_i: u64 = 0u64
+    while wa_i < warm_attempts.len() {
+        if warm_attempts[wa_i].valid {
+            let line: u64 = warm_attempts[wa_i].line
+            guarded_warm_lines.push(line)
+            valid_guard_lines.push(line)
+            let gv: Option<str> = if warm_attempts[wa_i].var is .Some(v) {
+                Option.Some(v.clone())
+            } else {
+                Option.None
+            }
+            valid_guards.push(WarmGuard { line, var: gv })
+        }
+        wa_i += 1u64
+    }
+
+    let warm_lines: Vec<u64> = Vec.new()
+    let wl_i: u64 = 0u64
+    while wl_i < logical.len() {
+        if logical[wl_i].eligible && logical[wl_i].text.contains("check_warm_cache.py") {
+            add_unique_u64(mut warm_lines, logical[wl_i].start)
+        }
+        wl_i += 1u64
+    }
+    warm_lines.sort()
+
+    let provision_lines: Vec<u64> = Vec.new()
+    let provision_texts: Vec<str> = Vec.new()
+    let provision_unknown: Vec<ProvisionUnknown> = Vec.new()
+    let li: u64 = 0u64
+    while li < logical.len() {
+        let cmd_start: u64 = logical[li].start
+        let cmd_eligible: bool = logical[li].eligible
+        if cmd_eligible {
+            let text: str = logical[li].text.clone()
+            let tokens = find_provision_tokens(text)
+            if tokens.len() > 0u64 {
+                if provision_invoke(text) {
+                    provision_lines.push(cmd_start)
+                    provision_texts.push(text.clone())
+                } else {
+                    let exact_only: bool = true
+                    let ti: u64 = 0u64
+                    while ti < tokens.len() {
+                        if tokens[ti].text != "provision_patched_toolchain.sh" {
+                            exact_only = false
+                        }
+                        ti += 1u64
+                    }
+                    let skip_sha: bool = exact_only && contains_word(text, "sha256sum")
+                    let skip_echo: bool = exact_only
+                        && starts_echo_printf_colon(text)
+                        && !text.contains(r"$(")
+                    if !skip_sha && !skip_echo {
+                        let tj: u64 = 0u64
+                        while tj < tokens.len() {
+                            provision_unknown.push(ProvisionUnknown {
+                                line: cmd_start,
+                                token: tokens[tj].text.clone(),
+                            })
+                            tj += 1u64
+                        }
+                    }
+                }
+            }
+        }
+        li += 1u64
+    }
+
+    let has_early: bool = provision_lines.len() > 0u64
+    let earliest_provision: u64 = if has_early { min_u64(provision_lines) } else { 0u64 }
+    let guards_before: Vec<WarmGuard> = Vec.new()
+    let gb_i: u64 = 0u64
+    while gb_i < valid_guards.len() {
+        if !has_early || valid_guards[gb_i].line < earliest_provision {
+            guards_before.push(WarmGuard {
+                line: valid_guards[gb_i].line,
+                var: if valid_guards[gb_i].var is .Some(v) {
+                    Option.Some(v.clone())
+                } else {
+                    Option.None
+                },
+            })
+        }
+        gb_i += 1u64
+    }
+    let warm_before_provision: bool = guards_before.len() > 0u64
+
+    let guard_result_changes: Vec<u64> = Vec.new()
+    let vg_i: u64 = 0u64
+    while vg_i < valid_guards.len() {
+        if valid_guards[vg_i].var is .Some(var_name) {
+            let var: str = var_name.clone()
+            let c_i: u64 = 0u64
+            while c_i < logical.len() {
+                let c_start: u64 = logical[c_i].start
+                let c_eligible: bool = logical[c_i].eligible
+                if c_eligible
+                    && c_start > valid_guards[vg_i].line
+                    && !vec_contains_u64(valid_guard_lines, c_start)
+                    && starts_reassign(logical[c_i].text, var)
+                {
+                    guard_result_changes.push(c_start)
+                }
+                c_i += 1u64
+            }
+        }
+        vg_i += 1u64
+    }
+
+    let isolated_reasons: Vec<str> = Vec.new()
+    let safe_out_assign_lines: Vec<u64> = Vec.new()
+    let link_records: Vec<LinkRecord> = Vec.new()
+    let iso_i: u64 = 0u64
+    while iso_i < logical.len() {
+        let iso_start: u64 = logical[iso_i].start
+        let iso_eligible: bool = logical[iso_i].eligible
+        if iso_eligible {
+            if starts_safe_out_assign(logical[iso_i].text) {
+                safe_out_assign_lines.push(iso_start)
+            }
+            let parsed_link = isolated_link_var(logical[iso_i].text)
+            if parsed_link is .Some(var_name) {
+                link_records.push(LinkRecord { line: iso_start, var: var_name.clone() })
+            }
+        }
+        iso_i += 1u64
+    }
+    if provision_lines.len() > 0u64 {
+        if safe_out_assign_lines.len() == 0u64 {
+            isolated_reasons.push("SAFE_OUT assignment not executed")
+        } else if min_u64(safe_out_assign_lines) > earliest_provision {
+            isolated_reasons.push("SAFE_OUT assigned after provisioner invocation")
+        }
+        let has_bound_link: bool = false
+        let lr_i: u64 = 0u64
+        while lr_i < link_records.len() {
+            let rec_line: u64 = link_records[lr_i].line
+            let rec_var: str = link_records[lr_i].var.clone()
+            if has_early
+                && rec_line < earliest_provision
+                && !vec_contains_u64(guard_result_changes, rec_line)
+            {
+                let g_i: u64 = 0u64
+                while g_i < guards_before.len() {
+                    if guards_before[g_i].var is .Some(gv) && gv == rec_var {
+                        has_bound_link = true
+                    }
+                    g_i += 1u64
+                }
+            }
+            lr_i += 1u64
+        }
+        if !has_bound_link {
+            isolated_reasons.push("no executed SAFE_OUT symlink bound to a verified guard result before provisioner invocation")
+        }
+        let pl_i: u64 = 0u64
+        while pl_i < provision_lines.len() {
+            let ln: u64 = provision_lines[pl_i]
+            if !contains_safe_out_env(provision_texts[pl_i]) {
+                isolated_reasons.push("provisioner invocation line $ln lacks BLOODOS_PATCHED_TOOLCHAIN=\"$$SAFE_OUT\"")
+            }
+            pl_i += 1u64
+        }
+        let gc_i: u64 = 0u64
+        while gc_i < guard_result_changes.len() {
+            isolated_reasons.push("guard_result_cache_path_changed: line=${guard_result_changes[gc_i]}")
+            gc_i += 1u64
+        }
+    }
+    let isolated_view: bool = provision_lines.len() > 0u64 && isolated_reasons.len() == 0u64
+    let provisioner: ProvisionerInfo = inspect_provisioner(root)?
+
+    let rejected_warm_lines: Vec<RejectedWarm> = Vec.new()
+    let rw_i: u64 = 0u64
+    while rw_i < warm_attempts.len() {
+        if !warm_attempts[rw_i].valid {
+            let r: str = if warm_attempts[rw_i].reason is .Some(v) {
+                v.clone()
+            } else {
+                "".clone()
+            }
+            rejected_warm_lines.push(RejectedWarm { line: warm_attempts[rw_i].line, reason: r })
+        }
+        rw_i += 1u64
+    }
+
+    let info = ColdInfo {
+        provision_lines,
+        warm_check_lines: warm_lines,
+        guarded_warm_lines,
+        rejected_warm_lines,
+        warm_preflight_guarded_before_provision: warm_before_provision,
+        isolated_provisioner_view: isolated_view,
+        log_no_fallback_guard: code_text.contains("cache_guard_log_no_fallback"),
+        provisioner,
+        mode: "".clone(),
+        blocking: Vec.new(),
+        warnings: Vec.new(),
+        notes: Vec.new(),
+    }
+
+    let pu_i: u64 = 0u64
+    while pu_i < provision_unknown.len() {
+        info.blocking.push("unsupported_provisioner_invocation_shape: line=${provision_unknown[pu_i].line} token=${provision_unknown[pu_i].token}")
+        pu_i += 1u64
+    }
+
+    if info.provision_lines.len() > 0u64 {
+        if !info.warm_preflight_guarded_before_provision {
+            info.mode = "unguarded-provisioner".clone()
+            info.blocking.push("unguarded_provisioner_cold_fallback_reachable: provision_lines=${py_u64_list(info.provision_lines)} guarded_warm_lines=${py_u64_list(info.guarded_warm_lines)}")
+            let a_i: u64 = 0u64
+            while a_i < warm_attempts.len() {
+                if !warm_attempts[a_i].valid {
+                    let r: str = if warm_attempts[a_i].reason is .Some(v) {
+                        v.clone()
+                    } else {
+                        "".clone()
+                    }
+                    info.blocking.push("unsupported_warm_preflight_guard: line=${warm_attempts[a_i].line} reason=$r")
+                }
+                a_i += 1u64
+            }
+            let um_i: u64 = 0u64
+            while um_i < unclassified_warm_mentions.len() {
+                info.blocking.push("unsupported_warm_preflight_shape: line=${unclassified_warm_mentions[um_i]} check_warm_cache mention not in a recognized guarded command")
+                um_i += 1u64
+            }
+            let im_i: u64 = 0u64
+            while im_i < inert_warm_mentions_list.len() {
+                info.blocking.push("unsupported_inert_warm_guard_context: line=${inert_warm_mentions_list[im_i]} check_warm_cache.py appears only in non-executable shell context")
+                im_i += 1u64
+            }
+        } else if !info.isolated_provisioner_view || guard_result_changes.len() > 0u64 {
+            info.mode = "warm-guarded-unisolated-provisioner".clone()
+            if guard_result_changes.len() > 0u64 {
+                info.blocking.push("unsupported_changed_warm_cache_path: guard result variable reassigned after preflight at lines=${py_u64_list(guard_result_changes)}")
+            }
+            if isolated_reasons.len() > 0u64 {
+                let reasons_text: str = join_str_vec(isolated_reasons, "; ")
+                info.blocking.push("provisioner_view_not_isolated: warm preflight exists but provisioner is not constrained to a verified SAFE_OUT view: $reasons_text")
+                info.blocking.push("unsupported_provisioner_isolation_shape: $reasons_text")
+            }
+        } else {
+            info.mode = "warm-guarded-isolated-provisioner-view".clone()
+            info.notes.push("warm preflight is fail-closed before provisioner and provisioner sees an isolated SAFE_OUT symlink view of the verified cache")
+            if info.provisioner.cold_build_branch {
+                info.warnings.push("provisioner_still_contains_cold_build_branch_if_called_directly")
+            }
+        }
+    } else if provision_unknown.len() > 0u64 {
+        info.mode = "unsupported-provisioner-invocation".clone()
+    } else if info.warm_preflight_guarded_before_provision {
+        info.mode = "direct-warm-no-provisioner".clone()
+        info.notes.push("runner uses verified warm cache directly and does not invoke provisioner")
+    } else {
+        info.mode = "no-warm-preflight".clone()
+        info.blocking.push("no_warm_cache_preflight: runner neither checks warm cache nor invokes a guarded provisioner")
+        let a_i: u64 = 0u64
+        while a_i < warm_attempts.len() {
+            if !warm_attempts[a_i].valid {
+                let r: str = if warm_attempts[a_i].reason is .Some(v) {
+                    v.clone()
+                } else {
+                    "".clone()
+                }
+                info.blocking.push("unsupported_warm_preflight_guard: line=${warm_attempts[a_i].line} reason=$r")
+            }
+            a_i += 1u64
+        }
+        let um_i: u64 = 0u64
+        while um_i < unclassified_warm_mentions.len() {
+            info.blocking.push("unsupported_warm_preflight_shape: line=${unclassified_warm_mentions[um_i]} check_warm_cache mention not in a recognized guarded command")
+            um_i += 1u64
+        }
+        let im_i: u64 = 0u64
+        while im_i < inert_warm_mentions_list.len() {
+            info.blocking.push("unsupported_inert_warm_guard_context: line=${inert_warm_mentions_list[im_i]} check_warm_cache.py appears only in non-executable shell context")
+            im_i += 1u64
+        }
+    }
+
+    if info.provisioner.exists {
+        if info.provisioner.cold_build_branch {
+            info.notes.push("provisioner has a reachable cold-build branch and no warm-only flag")
+        }
+        if info.provisioner.writes_shared_bloodos_dirs {
+            info.warnings.push("provisioner_cold_branch_would_create_checkout_shared_bloodos_tmp_cache")
+        }
+    }
+    info
+}
+
+pub fn analyze_runner(
+    runner: str,
+    root: Option<str>,
+    lane: Option<str>,
+) -> CheckResult needs { std.sys.Fs } fails { std.sys.IoError } {
+    let resolved_runner: str = std.sys.Fs.resolve(runner)?
+    let text: str = read_text_lossy(resolved_runner)?
+    let shell: Vec<LineCode> = shell_lines(text)
+    let code_text: str = join_code_lines(shell)
+    let logical: Vec<LogicalCommand> = logical_commands(shell)
+
+    let resolved_root: Option<str> = if root is .Some(root_raw) {
+        Option.Some(std.sys.Fs.resolve(root_raw)?)
+    } else {
+        find_checkout_root(path_parent(resolved_runner))
+    }
+
+    let runner_parent: str = path_parent(resolved_runner)
+    let runner_parent_name: str = path_base(runner_parent)
+    let guessed_lane: str = if runner_parent_name == "scripts" || runner_parent_name == "tools" {
+        path_parent(runner_parent)
+    } else {
+        runner_parent.clone()
+    }
+    let resolved_lane: str = if lane is .Some(lane_raw) {
+        std.sys.Fs.resolve(lane_raw)?
+    } else {
+        guessed_lane
+    }
+
+    let scratch_result: ScratchResult = analyze_scratch(resolved_runner, resolved_lane, resolved_root, code_text)?
+    let scratch_info: ScratchInfo = scratch_result.info
+    let prepare_path: Option<str> = scratch_result.prepare
+    let cold_info: ColdInfo = analyze_cold_fallback(resolved_root, logical, code_text, text)?
+
+    let blocking: Vec<str> = Vec.new()
+    let bi: u64 = 0u64
+    while bi < scratch_info.blocking.len() {
+        blocking.push(scratch_info.blocking[bi].clone())
+        bi += 1u64
+    }
+    bi = 0u64
+    while bi < cold_info.blocking.len() {
+        blocking.push(cold_info.blocking[bi].clone())
+        bi += 1u64
+    }
+    let warnings: Vec<str> = Vec.new()
+    let wi: u64 = 0u64
+    while wi < scratch_info.warnings.len() {
+        warnings.push(scratch_info.warnings[wi].clone())
+        wi += 1u64
+    }
+    wi = 0u64
+    while wi < cold_info.warnings.len() {
+        warnings.push(cold_info.warnings[wi].clone())
+        wi += 1u64
+    }
+    let unsupported: Vec<str> = Vec.new()
+    let ui: u64 = 0u64
+    while ui < blocking.len() {
+        if blocking[ui].starts_with("unsupported_") {
+            unsupported.push(blocking[ui].clone())
+        }
+        ui += 1u64
+    }
+    let root_display: Option<str> = if resolved_root is .Some(r) {
+        Option.Some(display_path(r, Option.Some(r.clone())))
+    } else {
+        Option.None
+    }
+    let prepare_display: Option<str> = if prepare_path is .Some(p) {
+        Option.Some(display_path(p, resolved_root))
+    } else {
+        Option.None
+    }
+    let lane_display: str = display_path(resolved_lane, resolved_root)
+    let runner_display: str = display_path(resolved_runner, resolved_root)
+    let ready: bool = blocking.len() == 0u64
+    CheckResult {
+        runner: runner_display,
+        root: root_display,
+        lane: lane_display,
+        lane_name: path_base(resolved_lane),
+        prepare_script_path: prepare_display,
+        static_only: true,
+        scratch: scratch_info,
+        cold_fallback: cold_info,
+        unsupported_syntax: unsupported,
+        blocking_reasons: blocking,
+        warnings,
+        ready,
+    }
+}
+
+pub fn format_human(result: CheckResult) -> str {
+    let lines: Vec<str> = Vec.new()
+    if result.ready {
+        lines.push("runner=${result.runner} status=READY")
+    } else {
+        lines.push("runner=${result.runner} status=BLOCKED")
+    }
+    let i: u64 = 0u64
+    while i < result.unsupported_syntax.len() {
+        lines.push("unsupported_syntax: ${result.unsupported_syntax[i]}")
+        i += 1u64
+    }
+    lines.push("scratch: kind=${py_opt_str(result.scratch.kind)} contract=${py_opt_str(result.scratch.contract)} relocatable=${py_opt_bool(result.scratch.relocatable)} lane=${result.scratch.lane_name} hardcoded_lanes=${py_str_list(result.scratch.hardcoded_lanes)}")
+    i = 0u64
+    while i < result.scratch.blocking.len() {
+        lines.push("scratch_blocking: ${result.scratch.blocking[i]}")
+        i += 1u64
+    }
+    i = 0u64
+    while i < result.scratch.warnings.len() {
+        lines.push("scratch_warning: ${result.scratch.warnings[i]}")
+        i += 1u64
+    }
+    lines.push("cold_fallback: mode=${result.cold_fallback.mode} provision_lines=${py_u64_list(result.cold_fallback.provision_lines)} warm_check_lines=${py_u64_list(result.cold_fallback.warm_check_lines)} guarded_warm_lines=${py_u64_list(result.cold_fallback.guarded_warm_lines)} isolated_view=${py_bool(result.cold_fallback.isolated_provisioner_view)}")
+    lines.push("provisioner: path=${py_opt_str(result.cold_fallback.provisioner.path)} exists=${py_bool(result.cold_fallback.provisioner.exists)} cold_build_branch=${py_bool(result.cold_fallback.provisioner.cold_build_branch)} warm_only_supported=${py_bool(result.cold_fallback.provisioner.warm_only_supported)} writes_shared_bloodos_dirs=${py_bool(result.cold_fallback.provisioner.writes_shared_bloodos_dirs)}")
+    i = 0u64
+    while i < result.cold_fallback.blocking.len() {
+        lines.push("cold_blocking: ${result.cold_fallback.blocking[i]}")
+        i += 1u64
+    }
+    i = 0u64
+    while i < result.cold_fallback.warnings.len() {
+        lines.push("cold_warning: ${result.cold_fallback.warnings[i]}")
+        i += 1u64
+    }
+    i = 0u64
+    while i < result.warnings.len() {
+        lines.push("warning: ${result.warnings[i]}")
+        i += 1u64
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn json_opt_str(mut w: std.json.Writer, name: str, value: Option<str>) {
+    if value is .Some(v) {
+        w.field_str(name, v)
+    } else {
+        w.field_null(name)
+    }
+}
+
+priv fn json_opt_bool(mut w: std.json.Writer, name: str, value: Option<bool>) {
+    if value is .Some(v) {
+        w.field_bool(name, v)
+    } else {
+        w.field_null(name)
+    }
+}
+
+priv fn json_str_array(mut w: std.json.Writer, name: str, values: Vec<str>) {
+    w.key(name)
+    w.begin_array()
+    let i: u64 = 0u64
+    while i < values.len() {
+        w.str(values[i])
+        i += 1u64
+    }
+    w.end_array()
+}
+
+priv fn json_u64_array(mut w: std.json.Writer, name: str, values: Vec<u64>) {
+    w.key(name)
+    w.begin_array()
+    let i: u64 = 0u64
+    while i < values.len() {
+        w.u64(values[i])
+        i += 1u64
+    }
+    w.end_array()
+}
+
+pub fn result_to_json(result: CheckResult) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("runner", result.runner)
+    json_opt_str(mut w, "root", result.root)
+    w.field_str("lane", result.lane)
+    w.field_str("lane_name", result.lane_name)
+    json_opt_str(mut w, "prepare_script_path", result.prepare_script_path)
+    w.field_bool("static_only", result.static_only)
+
+    w.key("scratch")
+    w.begin_object()
+    w.field_str("lane", result.scratch.lane)
+    w.field_str("lane_name", result.scratch.lane_name)
+    json_opt_str(mut w, "prepare_script", result.scratch.prepare_script)
+    json_opt_str(mut w, "contract", result.scratch.contract)
+    json_opt_str(mut w, "kind", result.scratch.kind)
+    json_str_array(mut w, "hardcoded_lanes", result.scratch.hardcoded_lanes)
+    json_opt_bool(mut w, "lane_matches_hardcoded", result.scratch.lane_matches_hardcoded)
+    json_opt_bool(mut w, "relocatable", result.scratch.relocatable)
+    json_str_array(mut w, "blocking", result.scratch.blocking)
+    json_str_array(mut w, "warnings", result.scratch.warnings)
+    json_str_array(mut w, "notes", result.scratch.notes)
+    w.end_object()
+
+    w.key("cold_fallback")
+    w.begin_object()
+    json_u64_array(mut w, "provision_lines", result.cold_fallback.provision_lines)
+    json_u64_array(mut w, "warm_check_lines", result.cold_fallback.warm_check_lines)
+    json_u64_array(mut w, "guarded_warm_lines", result.cold_fallback.guarded_warm_lines)
+    w.key("rejected_warm_lines")
+    w.begin_array()
+    let ri: u64 = 0u64
+    while ri < result.cold_fallback.rejected_warm_lines.len() {
+        w.begin_object()
+        w.field_u64("line", result.cold_fallback.rejected_warm_lines[ri].line)
+        w.field_str("reason", result.cold_fallback.rejected_warm_lines[ri].reason)
+        w.end_object()
+        ri += 1u64
+    }
+    w.end_array()
+    w.field_bool("warm_preflight_guarded_before_provision", result.cold_fallback.warm_preflight_guarded_before_provision)
+    w.field_bool("isolated_provisioner_view", result.cold_fallback.isolated_provisioner_view)
+    w.field_bool("log_no_fallback_guard", result.cold_fallback.log_no_fallback_guard)
+    w.key("provisioner")
+    w.begin_object()
+    json_opt_str(mut w, "path", result.cold_fallback.provisioner.path)
+    w.field_bool("exists", result.cold_fallback.provisioner.exists)
+    w.field_bool("cold_build_branch", result.cold_fallback.provisioner.cold_build_branch)
+    w.field_bool("warm_only_supported", result.cold_fallback.provisioner.warm_only_supported)
+    w.field_bool("writes_shared_bloodos_dirs", result.cold_fallback.provisioner.writes_shared_bloodos_dirs)
+    json_opt_str(mut w, "sha256", result.cold_fallback.provisioner.sha256)
+    w.end_object()
+    w.field_str("mode", result.cold_fallback.mode)
+    json_str_array(mut w, "blocking", result.cold_fallback.blocking)
+    json_str_array(mut w, "warnings", result.cold_fallback.warnings)
+    json_str_array(mut w, "notes", result.cold_fallback.notes)
+    w.end_object()
+
+    json_str_array(mut w, "unsupported_syntax", result.unsupported_syntax)
+    json_str_array(mut w, "blocking_reasons", result.blocking_reasons)
+    json_str_array(mut w, "warnings", result.warnings)
+    w.field_bool("ready", result.ready)
+    w.end_object()
+    let compact: str = w.finish()
+    let pretty: str = try {
+        std.json.format_pretty(compact)?
+    } catch {
+        std.json.Bad { .. } => compact.clone(),
+    }
+    pretty
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args: Vec<str> = std.os.args()
+    if args.len() == 0u64 {
+        std.sys.Stdio.eprintln("runner_precheck: missing command; only static 'check' is supported")
+        return 2u8
+    }
+    let first: str = args[0u64].clone()
+    if first == "-h" || first == "--help" {
+        std.sys.Stdio.eprintln("usage: runner_precheck check RUNNER [--root ROOT] [--lane LANE] [--json]")
+        return 0u8
+    }
+    if first != "check" {
+        let label: str = if std.path.is_abs(first) { path_base(first) } else { first.clone() }
+        std.sys.Stdio.eprintln("runner_precheck: unsupported command '$label'; only static 'check' is supported")
+        return 2u8
+    }
+
+    let runner_arg: Option<str> = Option.None
+    let root_arg: Option<str> = Option.None
+    let lane_arg: Option<str> = Option.None
+    let json_mode: bool = false
+    let parse_ok: bool = true
+    let i: u64 = 1u64
+    while i < args.len() && parse_ok {
+        let a: str = args[i].clone()
+        if a == "--json" {
+            json_mode = true
+            i += 1u64
+        } else if a == "--root" {
+            if i + 1u64 < args.len() {
+                root_arg = Option.Some(args[i + 1u64].clone())
+                i += 2u64
+            } else {
+                parse_ok = false
+            }
+        } else if a == "--lane" {
+            if i + 1u64 < args.len() {
+                lane_arg = Option.Some(args[i + 1u64].clone())
+                i += 2u64
+            } else {
+                parse_ok = false
+            }
+        } else if a.starts_with("--root=") {
+            root_arg = Option.Some(a[7u64..a.len()].clone())
+            i += 1u64
+        } else if a.starts_with("--lane=") {
+            lane_arg = Option.Some(a[7u64..a.len()].clone())
+            i += 1u64
+        } else if a.starts_with("-") {
+            parse_ok = false
+        } else if runner_arg is .None {
+            runner_arg = Option.Some(a.clone())
+            i += 1u64
+        } else {
+            parse_ok = false
+        }
+    }
+    if !parse_ok || runner_arg is .None {
+        if runner_arg is .None {
+            std.sys.Stdio.eprintln("runner_precheck: check requires RUNNER")
+        } else {
+            std.sys.Stdio.eprintln("runner_precheck: invalid check arguments")
+        }
+        return 2u8
+    }
+    let runner_path: str = if runner_arg is .Some(v) { v.clone() } else { "".clone() }
+    let result: CheckResult = try {
+        analyze_runner(runner_path, root_arg, lane_arg)?
+    } catch {
+        std.sys.IoError { kind, .. } => {
+            let label: str = diag_input_path(runner_path, root_arg)
+            let detail: str = std.sys.IoKind.message(kind)
+            std.sys.Stdio.eprintln("runner_precheck: cannot read runner $label: $detail")
+            return 2u8
+        },
+    }
+    let out: str = if json_mode {
+        result_to_json(result)
+    } else {
+        format_human(result)
+    }
+    let ok: bool = try {
+        std.sys.Stdio.write_out("$out\n")?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !ok {
+        return 2u8
+    }
+    if result.ready {
+        0u8
+    } else {
+        1u8
+    }
+}

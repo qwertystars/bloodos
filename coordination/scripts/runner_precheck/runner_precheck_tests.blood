@@ -1,0 +1,684 @@
+/// Staged native Blood tests for the static-only runner checker.
+namespace runner_precheck.tests;
+
+priv struct CaseFixture {
+    root: str,
+    runner: str,
+    lane: str,
+    provisioner: str,
+}
+
+priv struct Variant {
+    name: str,
+    category: str,
+    runner: str,
+    prepare: Option<str>,
+    prepare_subdir: str,
+    ready: bool,
+    blocker: Option<str>,
+}
+
+priv fn write_fixture(path: str, content: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent: str = std.path.parent(path) ?? "/"
+    std.sys.Fs.make_dir_all(parent)?
+    std.sys.write_text(path, content)?
+}
+
+priv fn compose(parts: Vec<str>) -> str {
+    std.text.join(parts, "\n")
+}
+
+priv fn common() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("#!/bin/bash")
+    lines.push("set -euo pipefail")
+    lines.push(r#"SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)""#)
+    lines.push(r#"BASE="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd -P)""#)
+    lines.push(r#"ROOT="$(CDPATH= cd -- "$BASE/../.." && pwd -P)""#)
+    lines.push(r#"ANCHOR="$ROOT""#)
+    lines.push(r#"TOOL="${BLOODOS_TOOLCHAIN:-$ROOT/.bloodos/toolchains/bloodos-toolchain}""#)
+    std.text.join(lines, "\n")
+}
+
+priv fn guard() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push(r#"WARM_CACHE="$(python3 -B "$BASE/tools/check_warm_cache.py" \"#)
+    lines.push(r#"    --root "$ROOT" --base "$BASE" --anchor "$ANCHOR" --tool "$TOOL")" || exit 2"#)
+    std.text.join(lines, "\n")
+}
+
+priv fn scratch_only() -> str {
+    r#"SCRATCH="$ROOT/.bloodos/work/candidate-lane/.gated-scratch""#
+}
+
+priv fn mkdir_scratch() -> str {
+    r#"mkdir -p -m 0700 "$SCRATCH""#
+}
+
+priv fn isolated() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push(r#"SAFE_OUT="$SCRATCH/toolchain-cache""#)
+    lines.push(r#"mkdir -p -m 0700 "$SAFE_OUT""#)
+    lines.push(r#"ln -s "$WARM_CACHE" "$SAFE_OUT/$(basename -- "$WARM_CACHE")""#)
+    lines.push(r#"PROV="$( BLOODOS_PATCHED_TOOLCHAIN="$SAFE_OUT" \"#)
+    lines.push(r#"    bash "$BASE/toolchain/scripts/provision_patched_toolchain.sh" )" || exit 2"#)
+    std.text.join(lines, "\n")
+}
+
+priv fn isolated_without_provision() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push(r#"SAFE_OUT="$SCRATCH/toolchain-cache""#)
+    lines.push(r#"mkdir -p -m 0700 "$SAFE_OUT""#)
+    lines.push(r#"ln -s "$WARM_CACHE" "$SAFE_OUT/$(basename -- "$WARM_CACHE")""#)
+    std.text.join(lines, "\n")
+}
+
+priv fn unisolated_provision() -> str {
+    r#"PROV="$( bash "$BASE/toolchain/scripts/provision_patched_toolchain.sh" )" || exit 2"#
+}
+
+priv fn synthetic_provisioner() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("#!/usr/bin/env bash")
+    lines.push("set -euo pipefail")
+    lines.push(r#""$SEED_BLOOD" build --dev blood.drive.main -o "$tmp/blood""#)
+    lines.push(r#""$tmp/blood" build --std-store "$tmp/std-store""#)
+    lines.push(r#"mv "$tmp" "$out""#)
+    lines.push(r#"TMP_BASE="$ROOT/.bloodos/tmp""#)
+    lines.push(r#"CACHE_BASE="$ROOT/.bloodos/cache""#)
+    lines.push(r#"mkdir -p -m 0700 "$TMP_BASE" "$CACHE_BASE""#)
+    std.text.join(lines, "\n")
+}
+
+priv fn derived_prepare() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("#!/bin/bash")
+    lines.push("set -euo pipefail")
+    lines.push(r#"SCR="$1""#)
+    lines.push(r#"SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)""#)
+    lines.push(r#"LANE="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd -P)""#)
+    lines.push(r#"EXPECTED="$LANE/.gated-scratch""#)
+    lines.push(r#"if [ "$SCR" != "$EXPECTED" ]; then"#)
+    lines.push("    exit 2")
+    lines.push("fi")
+    lines.push(r#"mkdir -p -m 0700 "$SCR""#)
+    std.text.join(lines, "\n")
+}
+
+priv fn hardcoded_prepare() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("#!/bin/bash")
+    lines.push("set -euo pipefail")
+    lines.push(r#"SCR="$1""#)
+    lines.push(r#"case "$SCR" in"#)
+    lines.push(r#"    */.bloodos/work/candidate-lane/.gated-scratch) ;;"#)
+    lines.push("    *) exit 2;;")
+    lines.push("esac")
+    lines.push(r#"mkdir -p -m 0700 "$SCR""#)
+    std.text.join(lines, "\n")
+}
+
+priv fn root_work_prepare() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("#!/bin/bash")
+    lines.push("set -euo pipefail")
+    lines.push(r#"SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)""#)
+    lines.push(r#". "$SCRIPT_DIR/cache_guard.sh""#)
+    lines.push(r#"ROOT="${1:-}""#)
+    lines.push(r#"WORK="${2:-}""#)
+    lines.push(r#"[ -n "$ROOT" ] && [ -n "$WORK" ] || exit 2"#)
+    lines.push(r#"case "$WORK" in"#)
+    lines.push(r#"    "$ROOT/.bloodos/tmp/"*|"$ROOT/.bloodos/work/"*)"#)
+    lines.push(r#"        rel="${WORK#"$ROOT/.bloodos/"}"#)
+    lines.push("        case \"$rel\" in */*) ;; *) exit 2;; esac")
+    lines.push("        ;;")
+    lines.push("    *) exit 2;;")
+    lines.push("esac")
+    lines.push(r#"cache_guard_work_tree "$ROOT" "$WORK""#)
+    std.text.join(lines, "\n")
+}
+
+priv fn derived_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(r#"LANE="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd -P)""#)
+    parts.push(r#"SCR="$LANE/.gated-scratch""#)
+    parts.push(r#"bash "$LANE/scripts/prepare_scratch.sh" "$SCR""#)
+    compose(parts)
+}
+
+priv fn hardcoded_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(r#"SCR="$ROOT/.bloodos/work/candidate-lane/.gated-scratch""#)
+    parts.push(r#"bash "$ROOT/.bloodos/work/candidate-lane/scripts/prepare_scratch.sh" "$SCR""#)
+    compose(parts)
+}
+
+priv fn root_work_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    parts.push(r#"WORK="$ROOT/.bloodos/work/candidate-work""#)
+    parts.push(r#"bash "$BASE/tools/prepare_scratch.sh" "$ROOT" "$WORK" || exit 2"#)
+    compose(parts)
+}
+
+priv fn control_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    compose(parts)
+}
+
+priv fn unknown_scratch_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(r#"WORK_BASE="${BLOODOS_WORK_BASE:-$ROOT/.bloodos/work}""#)
+    parts.push(r#"SCRATCH="$WORK_BASE/candidate-lane/.gated-scratch""#)
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    compose(parts)
+}
+
+priv fn split_prepare() -> str {
+    let lines: Vec<str> = Vec.new()
+    lines.push("#!/bin/bash")
+    lines.push("set -euo pipefail")
+    lines.push(r#"SCR="$1""#)
+    lines.push(r#"BASE="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)""#)
+    lines.push(r#"LANE_ID="candidate-lane""#)
+    lines.push(r#"EXPECTED="$BASE/.bloodos/work/$LANE_ID/.gated-scratch""#)
+    lines.push(r#"[ "$SCR" = "$EXPECTED" ] || exit 2"#)
+    lines.push(r#"mkdir -p -m 0700 "$SCR""#)
+    std.text.join(lines, "\n")
+}
+
+priv fn split_prepare_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    parts.push(r#"bash "$LANE/scripts/prepare_scratch.sh" "$SCRATCH""#)
+    compose(parts)
+}
+
+priv fn indirect_provisioner_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(r#"PROV_KIND="${PROV_KIND:-patched}""#)
+    parts.push(r#"PROVISIONER="$ROOT/toolchain/scripts/provision_${PROV_KIND}_toolchain.sh""#)
+    parts.push(r#"PROV="$( BLOODOS_PATCHED_TOOLCHAIN="$SAFE_OUT" bash "$PROVISIONER" )" || exit 2"#)
+    parts.push(isolated_without_provision())
+    compose(parts)
+}
+
+priv fn decorative_isolated_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(r#"echo 'SAFE_OUT="$SCRATCH/toolchain-cache"'"#)
+    parts.push(r#"echo 'ln -s "$WARM_CACHE" "$SAFE_OUT/$(basename -- "$WARM_CACHE")"'"#)
+    parts.push(r#"echo 'BLOODOS_PATCHED_TOOLCHAIN="$SAFE_OUT"'"#)
+    parts.push(unisolated_provision())
+    compose(parts)
+}
+
+priv fn commented_guard_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(r#"# WARM_CACHE="$(python3 -B "$BASE/tools/check_warm_cache.py" \"#)
+    parts.push(r#"#     --root "$ROOT" --base "$BASE" --anchor "$ANCHOR" --tool "$TOOL")" || exit 2"#)
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    compose(parts)
+}
+
+priv fn heredoc_guard_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(r#"cat <<'EOF' >/dev/null"#)
+    parts.push(guard())
+    parts.push("EOF")
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    compose(parts)
+}
+
+priv fn noop_quoted_guard_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(r#": 'WARM_CACHE="$(python3 -B "$BASE/tools/check_warm_cache.py" \"#)
+    parts.push(r#"    --root "$ROOT" --base "$BASE" --anchor "$ANCHOR" --tool "$TOOL")" || exit 2'"#)
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    compose(parts)
+}
+
+priv fn unchecked_guard_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(r#"WARM_CACHE="$(python3 -B "$BASE/tools/check_warm_cache.py" \"#)
+    parts.push(r#"    --root "$ROOT" --base "$BASE" --anchor "$ANCHOR" --tool "$TOOL" || true)" || exit 2"#)
+    parts.push(r#"[ -d "$WARM_CACHE" ] || WARM_CACHE="$BASE/.bloodos/toolchains/decoy-warm-cache""#)
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    compose(parts)
+}
+
+priv fn changed_cache_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(r#"WARM_CACHE="$BASE/.bloodos/toolchains/other-unverified-cache""#)
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    compose(parts)
+}
+
+priv fn changed_tool_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(r#"DECOY_TOOL="$BASE/.bloodos/toolchains/decoy-toolchain""#)
+    parts.push(r#"WARM_CACHE="$(python3 -B "$BASE/tools/check_warm_cache.py" \"#)
+    parts.push(r#"    --root "$ROOT" --base "$BASE" --anchor "$ANCHOR" --tool "$DECOY_TOOL")" || exit 2"#)
+    parts.push(scratch_only())
+    parts.push(mkdir_scratch())
+    parts.push(isolated())
+    compose(parts)
+}
+
+priv fn inline_contained_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(r#"bloodos_norm_work_path() { :; }"#)
+    parts.push(r#"bloodos_resolve_work_override() { :; }"#)
+    parts.push(r#"case "$WORK" in "$root/.bloodos/tmp/"*|"$root/.bloodos/work/"*) ;; esac"#)
+    parts.push(r#"[ ! -L "$rp" ] || exit 2"#)
+    parts.push(isolated())
+    compose(parts)
+}
+
+priv fn inline_literal_runner() -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(common())
+    parts.push(guard())
+    parts.push(r#"SCRATCH="$ROOT/.bloodos/work/candidate-lane""#)
+    compose(parts)
+}
+
+priv fn build_case(
+    sandbox: str,
+    name: str,
+    runner_text: str,
+    prepare: Option<str>,
+    prepare_subdir: str,
+) -> CaseFixture needs { std.sys.Fs } fails { std.sys.IoError } {
+    let case_dir: str = std.path.join(sandbox, name)
+    let root: str = std.path.join(case_dir, "root")
+    let lane: str = std.path.join(std.path.join(std.path.join(root, ".bloodos"), "work"), "candidate-lane")
+    let runner_path: str = std.path.join(std.path.join(lane, "scripts"), "run_gated.sh")
+    write_fixture(runner_path, runner_text)?
+    if prepare is .Some(prep_text) {
+        let prep_dir: str = std.path.join(lane, prepare_subdir)
+        let prep_path: str = std.path.join(prep_dir, "prepare_scratch.sh")
+        write_fixture(prep_path, prep_text)?
+    }
+    let prov_path: str = std.path.join(std.path.join(std.path.join(root, "toolchain"), "scripts"), "provision_patched_toolchain.sh")
+    write_fixture(prov_path, synthetic_provisioner())?
+    CaseFixture { root, runner: runner_path, lane, provisioner: prov_path }
+}
+
+priv fn variants() -> Vec<Variant> {
+    let cases: Vec<Variant> = Vec.new()
+    cases.push(Variant {
+        name: "control_supported_guarded_isolated",
+        category: "control",
+        runner: control_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: true,
+        blocker: Option.None,
+    })
+    cases.push(Variant {
+        name: "unknown_scratch_variable_path",
+        category: "unknown_source_shapes",
+        runner: unknown_scratch_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("unsupported_scratch_guard_unclassified"),
+    })
+    cases.push(Variant {
+        name: "unknown_prepare_guard_split_lane_name",
+        category: "unknown_source_shapes",
+        runner: split_prepare_runner(),
+        prepare: Option.Some(split_prepare()),
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("unsupported_prepare_scratch_guard_shape"),
+    })
+    cases.push(Variant {
+        name: "unknown_indirect_provisioner",
+        category: "unknown_source_shapes",
+        runner: indirect_provisioner_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("unsupported_provisioner_invocation_shape"),
+    })
+    cases.push(Variant {
+        name: "unknown_decorative_isolated_strings",
+        category: "unknown_source_shapes",
+        runner: decorative_isolated_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("unsupported_provisioner_isolation_shape"),
+    })
+    cases.push(Variant {
+        name: "commented_guard_plain_hash_control",
+        category: "commented_guards",
+        runner: commented_guard_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("unguarded_provisioner_cold_fallback_reachable"),
+    })
+    cases.push(Variant {
+        name: "commented_guard_heredoc_data",
+        category: "commented_guards",
+        runner: heredoc_guard_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("unsupported_inert_warm_guard_context"),
+    })
+    cases.push(Variant {
+        name: "commented_guard_noop_quoted_string",
+        category: "commented_guards",
+        runner: noop_quoted_guard_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("unsupported_warm_preflight_shape"),
+    })
+    cases.push(Variant {
+        name: "unchecked_guard_return_status",
+        category: "unchecked_return_status",
+        runner: unchecked_guard_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("guard_failure_masked"),
+    })
+    cases.push(Variant {
+        name: "changed_cache_path_reassignment",
+        category: "changed_cache_path",
+        runner: changed_cache_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("unsupported_changed_warm_cache_path"),
+    })
+    cases.push(Variant {
+        name: "changed_cache_path_guard_tool_var",
+        category: "changed_cache_path",
+        runner: changed_tool_runner(),
+        prepare: Option.None,
+        prepare_subdir: "scripts",
+        ready: false,
+        blocker: Option.Some("guard_tool_path_mismatch"),
+    })
+    cases
+}
+
+priv fn reasons_contain(reasons: Vec<str>, needle: str) -> bool {
+    let i: u64 = 0u64
+    while i < reasons.len() {
+        if reasons[i].contains(needle) {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn any_unsupported(reasons: Vec<str>) -> bool {
+    let i: u64 = 0u64
+    while i < reasons.len() {
+        if reasons[i].starts_with("unsupported_") {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn assert_relative_result(res: CheckResult, root: str, sandbox: str) {
+    assert !std.path.is_abs(res.runner)
+    assert !std.path.is_abs(res.lane)
+    if res.root is .Some(r) {
+        assert !std.path.is_abs(r)
+    }
+    if res.prepare_script_path is .Some(p) {
+        assert !std.path.is_abs(p)
+    }
+    let dumped: str = result_to_json(res)
+    let human: str = format_human(res)
+    let home_prefix: str = std.text.concat("/", "home/")
+    assert !dumped.contains(root) && !dumped.contains(sandbox) && !dumped.contains(home_prefix)
+    assert !human.contains(root) && !human.contains(sandbox) && !human.contains(home_prefix)
+}
+
+test "false-ready classes are blocked with explicit unsupported syntax" {
+    provide { std.sys.MemFs } {
+        let sandbox: str = "/sandbox/variants"
+        let cases: Vec<Variant> = variants()
+        let covered: Vec<str> = Vec.new()
+        let i: u64 = 0u64
+        while i < cases.len() {
+            let c = cases[i]
+            let fx: CaseFixture = build_case(sandbox, c.name, c.runner, c.prepare, c.prepare_subdir)?
+            let res: CheckResult = analyze_runner(fx.runner, Option.Some(fx.root), Option.None)?
+            assert res.static_only
+            assert res.ready == c.ready
+            if c.blocker is .Some(needle) {
+                assert reasons_contain(res.blocking_reasons, needle)
+            }
+            if c.ready {
+                assert res.unsupported_syntax.len() == 0u64
+                assert res.cold_fallback.mode == "warm-guarded-isolated-provisioner-view"
+            } else {
+                if !res.unsupported_syntax.is_empty() {
+                    let cat: str = c.category.clone()
+                    if !vec_contains_str(covered, cat) {
+                        covered.push(cat)
+                    }
+                }
+                assert res.unsupported_syntax.len() > 0u64
+                assert any_unsupported(res.blocking_reasons)
+            }
+            assert_relative_result(res, fx.root, sandbox)
+            i += 1u64
+        }
+        assert covered.len() == 4u64
+        assert vec_contains_str(covered, "unknown_source_shapes")
+        assert vec_contains_str(covered, "commented_guards")
+        assert vec_contains_str(covered, "unchecked_return_status")
+        assert vec_contains_str(covered, "changed_cache_path")
+    }
+}
+
+test "CLI JSON and relative diagnostics use pinned Env Fs Stdio APIs" {
+    provide { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture } {
+        let sandbox: str = "/sandbox/cli"
+        let fx: CaseFixture = build_case(sandbox, "relative-diag", control_runner(), Option.None, "scripts")?
+        std.sys.Env.Test.push_arg("check")
+        std.sys.Env.Test.push_arg(fx.runner)
+        std.sys.Env.Test.push_arg("--root")
+        std.sys.Env.Test.push_arg(fx.root)
+        std.sys.Env.Test.push_arg("--json")
+        let rc: u8 = main()
+        assert rc == 0u8
+        let out: str = std.sys.Stdio.Capture.stdout_text()?
+        let home_prefix: str = std.text.concat("/", "home/")
+        assert !out.contains(fx.root) && !out.contains(sandbox) && !out.contains(home_prefix)
+        assert out.contains("\"static_only\"")
+        let out_bytes: Vec<u8> = std.bytes.of_str(out)
+        let cur = std.json.Cursor.new(out_bytes.view_of())
+        let parsed_runner: str = cur.field("runner")?.as_str()?
+        let parsed_ready: bool = cur.field("ready")?.as_bool()?
+        assert !std.path.is_abs(parsed_runner)
+        assert parsed_ready
+
+        std.sys.Stdio.Capture.clear_stdout()
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Env.Test.clear_args()
+        let missing: str = std.path.join(sandbox, "missing runner with spaces.sh")
+        std.sys.Env.Test.push_arg("check")
+        std.sys.Env.Test.push_arg(missing)
+        std.sys.Env.Test.push_arg("--root")
+        std.sys.Env.Test.push_arg(fx.root)
+        let rc_missing: u8 = main()
+        assert rc_missing == 2u8
+        let err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert err.contains("missing runner with spaces.sh")
+        assert !err.contains(sandbox) && !err.contains(fx.root) && !err.contains(home_prefix)
+
+        std.sys.Stdio.Capture.clear_stderr()
+        std.sys.Env.Test.clear_args()
+        std.sys.Env.Test.push_arg("probe-scratch")
+        std.sys.Env.Test.push_arg(missing)
+        let rc_probe: u8 = main()
+        assert rc_probe == 2u8
+        let probe_err: str = std.sys.Stdio.Capture.stderr_text()?
+        assert probe_err.contains("unsupported command")
+        assert probe_err.contains("only static 'check' is supported")
+        assert !probe_err.contains(sandbox) && !probe_err.contains(fx.root)
+    }
+}
+
+test "static mode does not execute target text or create sentinels" {
+    provide { std.sys.MemFs } {
+        let sandbox: str = "/sandbox/noexec"
+        let runner_parts: Vec<str> = Vec.new()
+        runner_parts.push(common())
+        runner_parts.push(r#"touch "$BASE/SENTINEL_RUNNER""#)
+        runner_parts.push(guard())
+        runner_parts.push(scratch_only())
+        runner_parts.push(mkdir_scratch())
+        runner_parts.push(isolated())
+        let sentinel_runner: str = compose(runner_parts)
+        let prep_parts: Vec<str> = Vec.new()
+        prep_parts.push("#!/bin/bash")
+        prep_parts.push(r#"touch "$BASE/SENTINEL_PREPARE""#)
+        prep_parts.push(r#"mkdir -p -m 0700 "$1""#)
+        let sentinel_prepare: str = compose(prep_parts)
+        let fx: CaseFixture = build_case(sandbox, "no-exec", sentinel_runner, Option.Some(sentinel_prepare), "scripts")?
+        let prov_parts: Vec<str> = Vec.new()
+        prov_parts.push(synthetic_provisioner())
+        prov_parts.push(r#"touch "$ROOT/SENTINEL_PROVISIONER""#)
+        let sentinel_prov: str = compose(prov_parts)
+        write_fixture(fx.provisioner, sentinel_prov)?
+        let before_runner: str = std.sys.Fs.read_text(fx.runner)?
+        let res: CheckResult = analyze_runner(fx.runner, Option.Some(fx.root), Option.None)?
+        assert res.static_only
+        assert std.sys.Fs.read_text(fx.runner)? == before_runner
+        assert !std.sys.Fs.exists(std.path.join(fx.root, "SENTINEL_RUNNER"))?
+        assert !std.sys.Fs.exists(std.path.join(fx.root, "SENTINEL_PREPARE"))?
+        assert !std.sys.Fs.exists(std.path.join(fx.root, "SENTINEL_PROVISIONER"))?
+    }
+}
+
+test "derived scratch guard is accepted and hardcoded guard is refused" {
+    provide { std.sys.MemFs } {
+        let sandbox: str = "/sandbox/scratch"
+        let fx: CaseFixture = build_case(sandbox, "derived", derived_runner(), Option.Some(derived_prepare()), "scripts")?
+        let res: CheckResult = analyze_runner(fx.runner, Option.Some(fx.root), Option.None)?
+        assert res.scratch.kind == Option.Some("derived-lane-path")
+        assert res.scratch.relocatable == Option.Some(true)
+        assert res.scratch.blocking.len() == 0u64
+        assert res.ready
+
+        let fx2: CaseFixture = build_case(sandbox, "hardcoded", hardcoded_runner(), Option.Some(hardcoded_prepare()), "scripts")?
+        let res2: CheckResult = analyze_runner(fx2.runner, Option.Some(fx2.root), Option.None)?
+        assert res2.scratch.kind == Option.Some("hardcoded-lane-path")
+        assert res2.scratch.relocatable == Option.Some(false)
+        assert reasons_contain(res2.blocking_reasons, "hardcoded_scratch_guard_not_relocatable")
+        assert !res2.ready
+    }
+}
+
+test "root-work prepare helper is accepted and missing prepare is explicit" {
+    provide { std.sys.MemFs } {
+        let sandbox: str = "/sandbox/rootwork"
+        let fx: CaseFixture = build_case(sandbox, "root-work", root_work_runner(), Option.Some(root_work_prepare()), "tools")?
+        write_fixture(std.path.join(std.path.join(fx.lane, "tools"), "cache_guard.sh"), "cache_guard_work_tree() { :; }\n")?
+        let res: CheckResult = analyze_runner(fx.runner, Option.Some(fx.root), Option.None)?
+        assert res.ready
+        assert res.scratch.contract == Option.Some("root-work")
+        assert res.scratch.kind == Option.Some("root-work-containment")
+        assert res.scratch.relocatable == Option.Some(true)
+        assert res.prepare_script_path == Option.Some(".bloodos/work/candidate-lane/tools/prepare_scratch.sh")
+        assert res.unsupported_syntax.len() == 0u64
+
+        let fx2: CaseFixture = build_case(sandbox, "missing-prepare", root_work_runner(), Option.None, "scripts")?
+        let res2: CheckResult = analyze_runner(fx2.runner, Option.Some(fx2.root), Option.None)?
+        assert !res2.ready
+        assert res2.prepare_script_path is .None
+        assert reasons_contain(res2.blocking_reasons, "unsupported_prepare_scratch_missing")
+        assert reasons_contain(res2.unsupported_syntax, "unsupported_prepare_scratch_missing")
+    }
+}
+
+test "inline containment and literal classifications keep known modes" {
+    provide { std.sys.MemFs } {
+        let sandbox: str = "/sandbox/inline"
+        let fx: CaseFixture = build_case(sandbox, "contained", inline_contained_runner(), Option.None, "scripts")?
+        let res: CheckResult = analyze_runner(fx.runner, Option.Some(fx.root), Option.None)?
+        assert res.ready
+        assert res.scratch.kind == Option.Some("inline-contained-work-override")
+        assert res.scratch.relocatable == Option.Some(true)
+        assert res.cold_fallback.mode == "warm-guarded-isolated-provisioner-view"
+
+        let fx2: CaseFixture = build_case(sandbox, "literal", inline_literal_runner(), Option.None, "scripts")?
+        let res2: CheckResult = analyze_runner(fx2.runner, Option.Some(fx2.root), Option.None)?
+        assert res2.ready
+        assert res2.scratch.kind == Option.Some("inline-root-relative")
+        assert res2.cold_fallback.mode == "direct-warm-no-provisioner"
+    }
+}
+
+test "find_checkout_root walks markers upward and stops when missing" {
+    provide { std.sys.MemFs } {
+        write_fixture("/tree/PROJECT.md", "project\n")?
+        write_fixture("/tree/coordination/AGENTS.md", "agents\n")?
+        let found: Option<str> = find_checkout_root("/tree/a/b")
+        assert found == Option.Some("/tree")
+        let missing: Option<str> = find_checkout_root("/empty/a/b")
+        assert missing is .None
+    }
+}
