@@ -37,12 +37,26 @@ The policy functions map to the retired gate as follows:
 | `scope_unit_name` | `scope_unit_name` prefix validation and fixed per-user scope name |
 | `parse_caller_layout`, `validate_caller_uid_slice_record` | `_caller_uid_slice_record` real systemd user slice/service/scope layout checks |
 | `verify_child_scope_limits` | `verify_child_limits` expected scope and exact trimmed raw limit-string checks (leading zeros/alternate spellings refused) |
+| `build_parent_launch_env`, `sanitize_child_env` | `SERIAL_ENV`, `heavy_child_env_defaults` and `strip_child_systemd_connection_env`. Preserve manager connection variables for launch and strip them in the helper. |
+| `validate_child_runtime_dir` | Check host-supplied directory type, ownership and mode observations before using the private runtime path. |
 | `HANDSHAKE_SCHEMA`, `HANDSHAKE_NONCE_HEX_LENGTH`, `HEAVY_JOB_HANDSHAKE_MAX_BYTES`, `HEAVY_JOB_READY_TIMEOUT_SECONDS`, `HEAVY_JOB_RELEASE_WAIT_SECONDS`, `HEAVY_JOB_RELEASE_WRITE_TIMEOUT_SECONDS`, `EXIT_SCOPE_UNAVAILABLE` | Readiness handshake schema/type/nonce/frame/timeout boundaries and `ScopeUnavailableError` exit code |
 | `validate_handshake_nonce`, `validate_handshake_payload_size`, `validate_scope_handshake_fds`, `checked_scope_handshake_fds` | Nonce regex `[0-9a-f]{32}`, 1024-byte frame bound, and distinct child descriptors in `3..=i32::MAX` before conversion to the host ABI. Open state, ownership and pipe direction require host verification. |
 | `validate_scope_ready_message`, `validate_scope_release_message`, `build_scope_ready_message`, `build_scope_release_message` | `_await_scope_ready`/`_await_scope_release` payload token checks and `_send_scope_ready`/`_send_scope_release` payload fields (without JSON serialization) |
 | `child_exit_refusal_code` | `ScopeChildExitError` safe exit-code preservation: observed `1..=255` preserved, otherwise `77` |
 | `advance_parent_handshake`, `parent_release_message` | Ordered parent gates from `run_heavy_job` and `_verify_pinned_scope_limits`: ready -> pin -> limits/identity -> monitor attach with observed PIDs -> pre-release identity -> release; release action exists only at `ReadyToRelease`; state fields are `priv` so external callers cannot forge readiness/release state |
 | `advance_child_handshake` | `_run_inside_scope` child gates: ready write -> await release -> exact release nonce/cgroup validation -> payload exec permission; parent loss, timeout, mismatch, malformed paths, and early exec fail closed; state fields are `priv` so external callers cannot forge exec permission |
+
+`child_env_tests.blood` covers parent and child settings, duplicate keys,
+serial settings, input and output size limits, connection-variable stripping
+and runtime directory checks. Beyond the historical settings, the parent
+pins `BLOOD_JOBS=1`, `BLOOD_THREADS=1`, `BLOOD_JOBSERVER=0` and
+`BLOOD_JOBSERVER_SLOTS=1`. The child verifies all four. The slot override
+takes precedence over `BLOOD_JOBS` in the pinned compiler's
+`compiler/drive_core/jobserver.blood`. These settings do not constrain
+arbitrary programs that ignore them.
+The host must establish checkout containment and real UID, open and verify
+the directory without following links, and apply the resulting environment.
+The pure policy cannot establish filesystem identity or change `envp`.
 
 Boundary regressions in `admission_tests.blood` mirror historical test cases:
 5 GiB reserve and 9 GiB admission exact/one-byte-short host and ancestor
@@ -122,7 +136,7 @@ Historical test anchors:
   argument order and refusals. The host must independently establish the real
   UID and trusted paths, check support for `--expand-environment=no`, and
   verify installed limits before release. Lock ownership, helper execution,
-  serial environment mutation, child env defaults/stripping,
+  applying the environment to the launched process,
   private runtime directory creation, and path filesystem defenses
   (`O_NOFOLLOW`, symlink/ownership checks) are not ported here.
 - **Handshake model only, no pipe/process enforcement.** The handshake module

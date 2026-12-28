@@ -1,0 +1,939 @@
+/// Boundary regressions for the pure deterministic child-environment policy.
+///
+/// These tests are deterministic policy tests only: no host environment,
+/// filesystem, symlinks, directories, scopes, locks, processes, signals, or
+/// execs are touched, and no compiler, booted-OS, isolation, or enforcement
+/// claim is made.
+namespace heavy_job.child_env_tests;
+
+priv fn entry(key: str, value: str) -> heavy_job.EnvEntry {
+    heavy_job.EnvEntry { key: key.clone(), value: value.clone() }
+}
+
+priv fn numbered_entries(count: u64) -> Vec<heavy_job.EnvEntry> {
+    let out: Vec<heavy_job.EnvEntry> = Vec.new()
+    let i: u64 = 0u64
+    while i < count {
+        out.push(entry("K${i}".clone(), "v".clone()))
+        i += 1u64
+    }
+    out
+}
+
+priv fn large_boundary_value() -> str {
+    std.text.repeat("v", heavy_job.MAX_ENV_VALUE_BYTES - 1u64)
+}
+
+priv fn aggregate_boundary_env() -> Vec<heavy_job.EnvEntry> {
+    let value: str = large_boundary_value()
+    let out: Vec<heavy_job.EnvEntry> = Vec.new()
+    out.push(entry("A".clone(), value.clone()))
+    out.push(entry("B".clone(), value.clone()))
+    out.push(entry("C".clone(), value.clone()))
+    out.push(entry("D".clone(), value.clone()))
+    out
+}
+
+priv fn env_bytes(entries: Vec<heavy_job.EnvEntry>) -> u64 {
+    let total: u64 = 0u64
+    let i: u64 = 0u64
+    while i < entries.len() {
+        total += entries[i].key.len() + entries[i].value.len()
+        i += 1u64
+    }
+    total
+}
+
+priv fn has_key(entries: Vec<heavy_job.EnvEntry>, key: str) -> bool {
+    let i: u64 = 0u64
+    while i < entries.len() {
+        if entries[i].key == key {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn has_value(entries: Vec<heavy_job.EnvEntry>, key: str, value: str) -> bool {
+    let i: u64 = 0u64
+    while i < entries.len() {
+        if entries[i].key == key && entries[i].value == value {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn same_env(a: Vec<heavy_job.EnvEntry>, b: Vec<heavy_job.EnvEntry>) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < a.len() {
+        if a[i].key != b[i].key || a[i].value != b[i].value {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn paths_error_matches(root: str, want: heavy_job.ChildEnvError) -> bool {
+    match (try heavy_job.child_env_paths(root)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn apply_error_matches(
+    inherited: Vec<heavy_job.EnvEntry>,
+    overrides: Vec<heavy_job.EnvEntry>,
+    want: heavy_job.ChildEnvError,
+) -> bool {
+    match (try heavy_job.apply_env_overrides(inherited, overrides)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn strip_error_matches(
+    entries: Vec<heavy_job.EnvEntry>,
+    want: heavy_job.ChildEnvError,
+) -> bool {
+    match (try heavy_job.strip_child_systemd_connection_env(entries)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn sanitize_error_matches(
+    inherited: Vec<heavy_job.EnvEntry>,
+    root: str,
+    want: heavy_job.ChildEnvError,
+) -> bool {
+    match (try heavy_job.sanitize_child_env(inherited, root)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn runtime_obs(
+    exists: bool,
+    is_symlink: bool,
+    is_directory: bool,
+    mode: u64,
+    owner_uid: u64,
+) -> heavy_job.RuntimeDirObservation {
+    heavy_job.RuntimeDirObservation {
+        exists: exists,
+        is_symlink: is_symlink,
+        is_directory: is_directory,
+        mode: mode,
+        owner_uid: owner_uid,
+    }
+}
+
+priv fn runtime_error_matches(
+    observation: heavy_job.RuntimeDirObservation,
+    expected_uid: u64,
+    want: heavy_job.ChildEnvError,
+) -> bool {
+    match (try heavy_job.validate_child_runtime_dir(observation, expected_uid)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+test "serial env defaults and checkout paths match historical policy" {
+    // Historical seven serial keys plus current native rules (four extras).
+    assert heavy_job.SERIAL_ENV_COUNT == 11u64
+    assert heavy_job.CHILD_DEFAULT_ENV_COUNT == 5u64
+    assert heavy_job.CHILD_STRIPPED_ENV_EXACT_COUNT == 2u64
+    assert heavy_job.CHILD_STRIPPED_ENV_PREFIX_COUNT == 2u64
+    assert heavy_job.CHILD_RUNTIME_DIR_MODE == 448u64
+    assert heavy_job.CHILD_ENV_DBUS_SESSION_BUS_ADDRESS == "DBUS_SESSION_BUS_ADDRESS"
+    assert heavy_job.CHILD_ENV_XDG_RUNTIME_DIR == "XDG_RUNTIME_DIR"
+    assert heavy_job.CHILD_ENV_DBUS_PREFIX == "DBUS_"
+    assert heavy_job.CHILD_ENV_SYSTEMD_PREFIX == "SYSTEMD_"
+
+    let serial = heavy_job.serial_env_overrides()
+    assert serial.len() == heavy_job.SERIAL_ENV_COUNT
+    assert has_value(serial, "MAKEFLAGS".clone(), "-j1".clone())
+    assert has_value(serial, "MFLAGS".clone(), "-j1".clone())
+    assert has_value(serial, "CMAKE_BUILD_PARALLEL_LEVEL".clone(), "1".clone())
+    assert has_value(serial, "CARGO_BUILD_JOBS".clone(), "1".clone())
+    assert has_value(serial, "GOMAXPROCS".clone(), "1".clone())
+    assert has_value(serial, "BLOODOS_BUILD_JOBS".clone(), "1".clone())
+    assert has_value(serial, "BLOODOS_HEAVY_SERIAL".clone(), "1".clone())
+    assert has_value(serial, "BLOOD_JOBS".clone(), "1".clone())
+    assert has_value(serial, "BLOOD_THREADS".clone(), "1".clone())
+    assert has_value(serial, "BLOOD_JOBSERVER".clone(), "0".clone())
+    assert has_value(serial, "BLOOD_JOBSERVER_SLOTS".clone(), "1".clone())
+    let empty: Vec<heavy_job.EnvEntry> = Vec.new()
+    let applied = heavy_job.apply_env_overrides(empty, serial)?
+    assert applied.len() == heavy_job.SERIAL_ENV_COUNT
+    assert has_value(applied, "BLOODOS_HEAVY_SERIAL".clone(), "1".clone())
+    assert has_value(applied, "BLOOD_JOBS".clone(), "1".clone())
+    assert has_value(applied, "BLOOD_THREADS".clone(), "1".clone())
+    assert has_value(applied, "BLOOD_JOBSERVER".clone(), "0".clone())
+    assert has_value(applied, "BLOOD_JOBSERVER_SLOTS".clone(), "1".clone())
+
+    let paths = heavy_job.child_env_paths("/work checkout")?
+    assert paths.home == "/work checkout/.bloodos/work/heavy-job/home"
+    assert paths.tmp == "/work checkout/.bloodos/tmp/heavy-job"
+    assert paths.cache == "/work checkout/.bloodos/cache/heavy-job"
+    assert paths.runtime == "/work checkout/.bloodos/work/heavy-job/run"
+
+    let root_paths = heavy_job.child_env_paths("/")?
+    assert root_paths.home == "/.bloodos/work/heavy-job/home"
+    assert root_paths.tmp == "/.bloodos/tmp/heavy-job"
+    assert root_paths.cache == "/.bloodos/cache/heavy-job"
+    assert root_paths.runtime == "/.bloodos/work/heavy-job/run"
+
+    let defaults = heavy_job.child_env_defaults("/work checkout")?
+    assert defaults.len() == heavy_job.CHILD_DEFAULT_ENV_COUNT
+    assert has_value(defaults, "HOME".clone(), paths.home.clone())
+    assert has_value(defaults, "TMPDIR".clone(), paths.tmp.clone())
+    assert has_value(defaults, "TMP".clone(), paths.tmp.clone())
+    assert has_value(defaults, "TEMP".clone(), paths.tmp.clone())
+    assert has_value(defaults, "XDG_CACHE_HOME".clone(), paths.cache.clone())
+
+    assert paths_error_matches("", heavy_job.ChildEnvError.InvalidCheckoutRoot)
+    assert paths_error_matches("relative", heavy_job.ChildEnvError.InvalidCheckoutRoot)
+    assert paths_error_matches("/trailing/", heavy_job.ChildEnvError.InvalidCheckoutRoot)
+    assert paths_error_matches("/a//b", heavy_job.ChildEnvError.InvalidCheckoutRoot)
+    assert paths_error_matches("/a/./b", heavy_job.ChildEnvError.InvalidCheckoutRoot)
+    assert paths_error_matches("/a/../b", heavy_job.ChildEnvError.InvalidCheckoutRoot)
+    assert paths_error_matches("bad\0root", heavy_job.ChildEnvError.InvalidCheckoutRoot)
+}
+
+test "parent launch env pins serial/defaults but preserves systemd runtime hints" {
+    let inherited: Vec<heavy_job.EnvEntry> = Vec.new()
+    inherited.push(entry("PATH".clone(), "/usr/bin".clone()))
+    inherited.push(entry("HOME".clone(), "/nonexistent/host-home".clone()))
+    inherited.push(entry("TMPDIR".clone(), "/nonexistent/host-tmp".clone()))
+    inherited.push(entry("TMP".clone(), "/nonexistent/host-tmp".clone()))
+    inherited.push(entry("TEMP".clone(), "/nonexistent/host-tmp".clone()))
+    inherited.push(entry("XDG_CACHE_HOME".clone(), "/nonexistent/host-cache".clone()))
+    inherited.push(entry("MAKEFLAGS".clone(), "-j99".clone()))
+    inherited.push(entry("BLOODOS_HEAVY_SERIAL".clone(), "0".clone()))
+    inherited.push(entry("BLOOD_JOBS".clone(), "99".clone()))
+    inherited.push(entry("BLOOD_THREADS".clone(), "99".clone()))
+    inherited.push(entry("BLOOD_JOBSERVER".clone(), "1".clone()))
+    inherited.push(entry("BLOOD_JOBSERVER_SLOTS".clone(), "99".clone()))
+    inherited.push(entry("XDG_RUNTIME_DIR".clone(), "/run/user/4242".clone()))
+    inherited.push(entry(
+        "DBUS_SESSION_BUS_ADDRESS".clone(),
+        "unix:path=/run/user/4242/bus".clone(),
+    ))
+    inherited.push(entry("SYSTEMD_EXEC_PID".clone(), "123".clone()))
+    inherited.push(entry("CUSTOM_KEY".clone(), "kept".clone()))
+
+    let parent = heavy_job.build_parent_launch_env(inherited, "/srv/checkout")?
+    let paths = heavy_job.child_env_paths("/srv/checkout")?
+    assert has_value(parent, "HOME".clone(), paths.home.clone())
+    assert has_value(parent, "TMPDIR".clone(), paths.tmp.clone())
+    assert has_value(parent, "TMP".clone(), paths.tmp.clone())
+    assert has_value(parent, "TEMP".clone(), paths.tmp.clone())
+    assert has_value(parent, "XDG_CACHE_HOME".clone(), paths.cache.clone())
+    assert has_value(parent, "MAKEFLAGS".clone(), "-j1".clone())
+    assert has_value(parent, "MFLAGS".clone(), "-j1".clone())
+    assert has_value(parent, "CMAKE_BUILD_PARALLEL_LEVEL".clone(), "1".clone())
+    assert has_value(parent, "CARGO_BUILD_JOBS".clone(), "1".clone())
+    assert has_value(parent, "GOMAXPROCS".clone(), "1".clone())
+    assert has_value(parent, "BLOODOS_BUILD_JOBS".clone(), "1".clone())
+    assert has_value(parent, "BLOODOS_HEAVY_SERIAL".clone(), "1".clone())
+    assert has_value(parent, "BLOOD_JOBS".clone(), "1".clone())
+    assert has_value(parent, "BLOOD_THREADS".clone(), "1".clone())
+    assert has_value(parent, "BLOOD_JOBSERVER".clone(), "0".clone())
+    assert has_value(parent, "BLOOD_JOBSERVER_SLOTS".clone(), "1".clone())
+    assert has_value(parent, "PATH".clone(), "/usr/bin".clone())
+    assert has_value(parent, "CUSTOM_KEY".clone(), "kept".clone())
+    assert has_value(parent, "XDG_RUNTIME_DIR".clone(), "/run/user/4242".clone())
+    assert has_value(
+        parent,
+        "DBUS_SESSION_BUS_ADDRESS".clone(),
+        "unix:path=/run/user/4242/bus".clone(),
+    )
+    assert has_value(parent, "SYSTEMD_EXEC_PID".clone(), "123".clone())
+
+    // The same entries in reverse order produce the same deterministic output.
+    let reversed: Vec<heavy_job.EnvEntry> = Vec.new()
+    let i: u64 = 0u64
+    while i < inherited.len() {
+        let index: u64 = inherited.len() - 1u64 - i
+        reversed.push(entry(
+            inherited[index].key.clone(),
+            inherited[index].value.clone(),
+        ))
+        i += 1u64
+    }
+    let parent_reversed = heavy_job.build_parent_launch_env(reversed, "/srv/checkout")?
+    assert same_env(parent, parent_reversed)
+}
+
+test "strip removes exact and prefixed systemd/dbus hints with sorted names" {
+    let env: Vec<heavy_job.EnvEntry> = Vec.new()
+    env.push(entry("PATH".clone(), "/usr/bin".clone()))
+    env.push(entry(
+        "DBUS_SESSION_BUS_ADDRESS".clone(),
+        "unix:path=/run/user/1000/bus".clone(),
+    ))
+    env.push(entry(
+        "DBUS_STARTER_ADDRESS".clone(),
+        "unix:path=/run/user/1000/bus".clone(),
+    ))
+    env.push(entry("XDG_RUNTIME_DIR".clone(), "/run/user/1000".clone()))
+    env.push(entry("SYSTEMD_EXEC_PID".clone(), "123".clone()))
+    env.push(entry("SYSTEMD_INVOCATION_ID".clone(), "abc".clone()))
+    env.push(entry("HOME".clone(), "/safe/home".clone()))
+    let stripped = heavy_job.strip_child_systemd_connection_env(env)?
+
+    let removed = [
+        "DBUS_SESSION_BUS_ADDRESS",
+        "DBUS_STARTER_ADDRESS",
+        "SYSTEMD_EXEC_PID",
+        "SYSTEMD_INVOCATION_ID",
+        "XDG_RUNTIME_DIR",
+    ]
+    assert stripped.removed_keys.len() == 5u64
+    let i: u64 = 0u64
+    while i < removed.len() {
+        assert stripped.removed_keys[i] == removed[i]
+        i += 1u64
+    }
+    assert stripped.entries.len() == 2u64
+    assert has_value(stripped.entries, "PATH".clone(), "/usr/bin".clone())
+    assert has_value(stripped.entries, "HOME".clone(), "/safe/home".clone())
+    assert !has_key(stripped.entries, "DBUS_SESSION_BUS_ADDRESS".clone())
+    assert !has_key(stripped.entries, "XDG_RUNTIME_DIR".clone())
+
+    let boundaries: Vec<heavy_job.EnvEntry> = Vec.new()
+    boundaries.push(entry("DBUS".clone(), "v".clone()))
+    boundaries.push(entry("DBUS_".clone(), "v".clone()))
+    boundaries.push(entry("DBUS_X".clone(), "v".clone()))
+    boundaries.push(entry("SYSTEMD".clone(), "v".clone()))
+    boundaries.push(entry("SYSTEMD_".clone(), "v".clone()))
+    boundaries.push(entry("SYSTEMD_X".clone(), "v".clone()))
+    boundaries.push(entry("systemd_x".clone(), "v".clone()))
+    boundaries.push(entry("xdg_runtime_dir".clone(), "v".clone()))
+    boundaries.push(entry("XDG_RUNTIME_DIR_EXTRA".clone(), "v".clone()))
+    boundaries.push(entry("DBUS_SESSION_BUS_ADDRESS".clone(), "".clone()))
+    let boundary_result = heavy_job.strip_child_systemd_connection_env(boundaries)?
+    let expected_removed = [
+        "DBUS_",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "DBUS_X",
+        "SYSTEMD_",
+        "SYSTEMD_X",
+    ]
+    assert boundary_result.removed_keys.len() == expected_removed.len()
+    let r: u64 = 0u64
+    while r < expected_removed.len() {
+        assert boundary_result.removed_keys[r] == expected_removed[r]
+        r += 1u64
+    }
+    let expected_kept = [
+        "DBUS",
+        "SYSTEMD",
+        "XDG_RUNTIME_DIR_EXTRA",
+        "systemd_x",
+        "xdg_runtime_dir",
+    ]
+    assert boundary_result.entries.len() == expected_kept.len()
+    let k: u64 = 0u64
+    while k < expected_kept.len() {
+        assert boundary_result.entries[k].key == expected_kept[k]
+        assert boundary_result.entries[k].value == "v"
+        k += 1u64
+    }
+}
+
+test "child sanitization verifies serial env, strips hints and sets private runtime dir" {
+    let root = "/checkout"
+    let inherited: Vec<heavy_job.EnvEntry> = Vec.new()
+    inherited.push(entry("PATH".clone(), "/usr/bin".clone()))
+    inherited.push(entry("HOME".clone(), "/host/home".clone()))
+    inherited.push(entry("TMPDIR".clone(), "/host/tmp".clone()))
+    inherited.push(entry("TMP".clone(), "/host/tmp".clone()))
+    inherited.push(entry("TEMP".clone(), "/host/tmp".clone()))
+    inherited.push(entry("XDG_CACHE_HOME".clone(), "/host/cache".clone()))
+    inherited.push(entry("DBUS_SESSION_BUS_ADDRESS".clone(), "unix:path=/bus".clone()))
+    inherited.push(entry("DBUS_STARTER_ADDRESS".clone(), "unix:path=/bus".clone()))
+    inherited.push(entry("DBUS".clone(), "kept-exact-nonprefix".clone()))
+    inherited.push(entry("XDG_RUNTIME_DIR".clone(), "/run/user/1000".clone()))
+    inherited.push(entry("SYSTEMD_EXEC_PID".clone(), "123".clone()))
+    inherited.push(entry("SYSTEMD_INVOCATION_ID".clone(), "abc".clone()))
+    inherited.push(entry("CUSTOM_KEY".clone(), "kept".clone()))
+
+    let parent = heavy_job.build_parent_launch_env(inherited, root)?
+    let sanitized = heavy_job.sanitize_child_env(parent, root)?
+    let paths = heavy_job.child_env_paths(root)?
+
+    assert has_value(sanitized.entries, "PATH".clone(), "/usr/bin".clone())
+    assert has_value(sanitized.entries, "CUSTOM_KEY".clone(), "kept".clone())
+    assert has_value(sanitized.entries, "DBUS".clone(), "kept-exact-nonprefix".clone())
+    assert has_value(sanitized.entries, "HOME".clone(), paths.home.clone())
+    assert has_value(sanitized.entries, "TMPDIR".clone(), paths.tmp.clone())
+    assert has_value(sanitized.entries, "TMP".clone(), paths.tmp.clone())
+    assert has_value(sanitized.entries, "TEMP".clone(), paths.tmp.clone())
+    assert has_value(sanitized.entries, "XDG_CACHE_HOME".clone(), paths.cache.clone())
+    assert has_value(sanitized.entries, "XDG_RUNTIME_DIR".clone(), paths.runtime.clone())
+    assert has_value(sanitized.entries, "MAKEFLAGS".clone(), "-j1".clone())
+    assert has_value(sanitized.entries, "MFLAGS".clone(), "-j1".clone())
+    assert has_value(
+        sanitized.entries,
+        "CMAKE_BUILD_PARALLEL_LEVEL".clone(),
+        "1".clone(),
+    )
+    assert has_value(sanitized.entries, "CARGO_BUILD_JOBS".clone(), "1".clone())
+    assert has_value(sanitized.entries, "GOMAXPROCS".clone(), "1".clone())
+    assert has_value(sanitized.entries, "BLOODOS_BUILD_JOBS".clone(), "1".clone())
+    assert has_value(sanitized.entries, "BLOODOS_HEAVY_SERIAL".clone(), "1".clone())
+    assert has_value(sanitized.entries, "BLOOD_JOBS".clone(), "1".clone())
+    assert has_value(sanitized.entries, "BLOOD_THREADS".clone(), "1".clone())
+    assert has_value(sanitized.entries, "BLOOD_JOBSERVER".clone(), "0".clone())
+    assert has_value(sanitized.entries, "BLOOD_JOBSERVER_SLOTS".clone(), "1".clone())
+    assert !has_key(sanitized.entries, "DBUS_SESSION_BUS_ADDRESS".clone())
+    assert !has_key(sanitized.entries, "DBUS_STARTER_ADDRESS".clone())
+    assert !has_key(sanitized.entries, "SYSTEMD_EXEC_PID".clone())
+    assert !has_key(sanitized.entries, "SYSTEMD_INVOCATION_ID".clone())
+    assert !has_value(sanitized.entries, "HOME".clone(), "/host/home".clone())
+    assert !has_value(sanitized.entries, "XDG_RUNTIME_DIR".clone(), "/run/user/1000".clone())
+
+    let expected_removed = [
+        "DBUS_SESSION_BUS_ADDRESS",
+        "DBUS_STARTER_ADDRESS",
+        "SYSTEMD_EXEC_PID",
+        "SYSTEMD_INVOCATION_ID",
+        "XDG_RUNTIME_DIR",
+    ]
+    assert sanitized.removed_keys.len() == expected_removed.len()
+    let i: u64 = 0u64
+    while i < expected_removed.len() {
+        assert sanitized.removed_keys[i] == expected_removed[i]
+        i += 1u64
+    }
+
+    // With only serial entries present, sanitization adds defaults/runtime and
+    // removes nothing; no inherited systemd hints are fabricated.
+    let serial = heavy_job.serial_env_overrides()
+    let minimal = heavy_job.sanitize_child_env(serial, root)?
+    assert minimal.removed_keys.len() == 0u64
+    assert has_value(minimal.entries, "HOME".clone(), paths.home.clone())
+    assert has_value(minimal.entries, "XDG_RUNTIME_DIR".clone(), paths.runtime.clone())
+    assert has_value(minimal.entries, "BLOODOS_HEAVY_SERIAL".clone(), "1".clone())
+    assert has_value(minimal.entries, "BLOOD_JOBS".clone(), "1".clone())
+    assert has_value(minimal.entries, "BLOOD_THREADS".clone(), "1".clone())
+    assert has_value(minimal.entries, "BLOOD_JOBSERVER".clone(), "0".clone())
+    assert has_value(minimal.entries, "BLOOD_JOBSERVER_SLOTS".clone(), "1".clone())
+}
+
+test "sanitize refuses missing or mismatched serial env and duplicate input keys" {
+    let root = "/checkout"
+    let serial = heavy_job.serial_env_overrides()
+
+    let truncated: Vec<heavy_job.EnvEntry> = Vec.new()
+    let i: u64 = 0u64
+    while i < 6u64 {
+        truncated.push(entry(serial[i].key.clone(), serial[i].value.clone()))
+        i += 1u64
+    }
+    assert sanitize_error_matches(
+        truncated,
+        root,
+        heavy_job.ChildEnvError.SerialEnvMissing {
+            key: "BLOODOS_HEAVY_SERIAL".clone(),
+        },
+    )
+
+    let wrong: Vec<heavy_job.EnvEntry> = Vec.new()
+    let j: u64 = 0u64
+    while j < serial.len() {
+        let key: str = serial[j].key.clone()
+        let value: str = if key == "MAKEFLAGS" {
+            "-j2".clone()
+        } else {
+            serial[j].value.clone()
+        }
+        wrong.push(entry(key, value))
+        j += 1u64
+    }
+    assert sanitize_error_matches(
+        wrong,
+        root,
+        heavy_job.ChildEnvError.SerialEnvMismatch {
+            key: "MAKEFLAGS".clone(),
+            expected: "-j1".clone(),
+            observed: "-j2".clone(),
+        },
+    )
+
+    let missing_mflags: Vec<heavy_job.EnvEntry> = Vec.new()
+    let m: u64 = 0u64
+    while m < serial.len() {
+        if serial[m].key != "MFLAGS" {
+            missing_mflags.push(entry(serial[m].key.clone(), serial[m].value.clone()))
+        }
+        m += 1u64
+    }
+    assert sanitize_error_matches(
+        missing_mflags,
+        root,
+        heavy_job.ChildEnvError.SerialEnvMissing { key: "MFLAGS".clone() },
+    )
+
+    // Current native serial keys must each be present with the exact value,
+    // including hostile override omissions and one-off value changes.
+    let native_keys = [
+        "BLOOD_JOBS",
+        "BLOOD_THREADS",
+        "BLOOD_JOBSERVER",
+        "BLOOD_JOBSERVER_SLOTS",
+    ]
+    let n: u64 = 0u64
+    while n < native_keys.len() {
+        let target: str = native_keys[n].clone()
+        let expected: str = if target == "BLOOD_JOBSERVER" {
+            "0".clone()
+        } else {
+            "1".clone()
+        }
+        let observed: str = if target == "BLOOD_JOBSERVER" {
+            "1".clone()
+        } else {
+            "0".clone()
+        }
+        let omitted_native: Vec<heavy_job.EnvEntry> = Vec.new()
+        let o: u64 = 0u64
+        while o < serial.len() {
+            if serial[o].key != target {
+                omitted_native.push(entry(serial[o].key.clone(), serial[o].value.clone()))
+            }
+            o += 1u64
+        }
+        assert sanitize_error_matches(
+            omitted_native,
+            root,
+            heavy_job.ChildEnvError.SerialEnvMissing { key: target.clone() },
+        )
+        let wrong_native: Vec<heavy_job.EnvEntry> = Vec.new()
+        let w: u64 = 0u64
+        while w < serial.len() {
+            let value: str = if serial[w].key == target {
+                observed.clone()
+            } else {
+                serial[w].value.clone()
+            }
+            wrong_native.push(entry(serial[w].key.clone(), value))
+            w += 1u64
+        }
+        assert sanitize_error_matches(
+            wrong_native,
+            root,
+            heavy_job.ChildEnvError.SerialEnvMismatch {
+                key: target.clone(),
+                expected: expected.clone(),
+                observed: observed.clone(),
+            },
+        )
+        n += 1u64
+    }
+
+    let duplicated = heavy_job.serial_env_overrides()
+    duplicated.push(entry("HOME".clone(), "/a".clone()))
+    duplicated.push(entry("HOME".clone(), "/b".clone()))
+    assert sanitize_error_matches(
+        duplicated,
+        root,
+        heavy_job.ChildEnvError.DuplicateInheritedKey {
+            key: "HOME".clone(),
+            first_index: 11u64,
+            duplicate_index: 12u64,
+        },
+    )
+
+    assert sanitize_error_matches(
+        serial,
+        "relative-root",
+        heavy_job.ChildEnvError.InvalidCheckoutRoot,
+    )
+}
+
+test "override application rejects duplicates and invalid entries deterministically" {
+    let inherited: Vec<heavy_job.EnvEntry> = Vec.new()
+    inherited.push(entry("PATH".clone(), "/usr/bin".clone()))
+    inherited.push(entry("HOME".clone(), "/old".clone()))
+    let overrides: Vec<heavy_job.EnvEntry> = Vec.new()
+    overrides.push(entry("HOME".clone(), "/new".clone()))
+    overrides.push(entry("EXTRA".clone(), "1".clone()))
+    let merged = heavy_job.apply_env_overrides(inherited, overrides)?
+    assert merged.len() == 3u64
+    assert merged[0u64].key == "EXTRA"
+    assert merged[1u64].key == "HOME"
+    assert merged[1u64].value == "/new"
+    assert merged[2u64].key == "PATH"
+    assert has_value(merged, "PATH".clone(), "/usr/bin".clone())
+    assert !has_value(merged, "HOME".clone(), "/old".clone())
+
+    let dup_overrides: Vec<heavy_job.EnvEntry> = Vec.new()
+    dup_overrides.push(entry("HOME".clone(), "/one".clone()))
+    dup_overrides.push(entry("HOME".clone(), "/two".clone()))
+    assert apply_error_matches(
+        inherited,
+        dup_overrides,
+        heavy_job.ChildEnvError.DuplicateOverrideKey {
+            key: "HOME".clone(),
+            first_index: 0u64,
+            duplicate_index: 1u64,
+        },
+    )
+
+    let dup_inherited: Vec<heavy_job.EnvEntry> = Vec.new()
+    dup_inherited.push(entry("PATH".clone(), "/a".clone()))
+    dup_inherited.push(entry("PATH".clone(), "/b".clone()))
+    let no_overrides: Vec<heavy_job.EnvEntry> = Vec.new()
+    assert apply_error_matches(
+        dup_inherited,
+        no_overrides,
+        heavy_job.ChildEnvError.DuplicateInheritedKey {
+            key: "PATH".clone(),
+            first_index: 0u64,
+            duplicate_index: 1u64,
+        },
+    )
+
+    let bad_keys = ["", "A=B", "A\0B"]
+    for bad_key in bad_keys {
+        let bad: Vec<heavy_job.EnvEntry> = Vec.new()
+        bad.push(entry(bad_key.clone(), "v".clone()))
+        assert apply_error_matches(
+            bad,
+            no_overrides,
+            heavy_job.ChildEnvError.InvalidEntryKey { index: 0u64 },
+        )
+    }
+    let bad_value: Vec<heavy_job.EnvEntry> = Vec.new()
+    bad_value.push(entry("A".clone(), "bad\0value".clone()))
+    assert apply_error_matches(
+        bad_value,
+        no_overrides,
+        heavy_job.ChildEnvError.InvalidEntryValue { index: 0u64 },
+    )
+    assert strip_error_matches(
+        bad_value,
+        heavy_job.ChildEnvError.InvalidEntryValue { index: 0u64 },
+    )
+
+    // Input ordering does not change the sorted result.
+    let ordered_a: Vec<heavy_job.EnvEntry> = Vec.new()
+    ordered_a.push(entry("B".clone(), "2".clone()))
+    ordered_a.push(entry("A".clone(), "1".clone()))
+    let ordered_b: Vec<heavy_job.EnvEntry> = Vec.new()
+    ordered_b.push(entry("A".clone(), "1".clone()))
+    ordered_b.push(entry("B".clone(), "2".clone()))
+    let one_override: Vec<heavy_job.EnvEntry> = Vec.new()
+    one_override.push(entry("C".clone(), "3".clone()))
+    let result_a = heavy_job.apply_env_overrides(ordered_a, one_override)?
+    let result_b = heavy_job.apply_env_overrides(ordered_b, one_override)?
+    assert same_env(result_a, result_b)
+    assert result_a.len() == 3u64
+    assert result_a[0u64].key == "A"
+    assert result_a[1u64].key == "B"
+    assert result_a[2u64].key == "C"
+}
+
+test "environment bounds and checkout path bound enforce exact limits before work" {
+    assert heavy_job.MAX_ENV_ENTRIES == 1024u64
+    assert heavy_job.MAX_ENV_KEY_BYTES == 1024u64
+    assert heavy_job.MAX_ENV_VALUE_BYTES == 65536u64
+    assert heavy_job.MAX_ENV_TOTAL_BYTES == 262144u64
+    assert heavy_job.MAX_CHECKOUT_ROOT_BYTES == 4096u64
+
+    // Checkout root exact byte boundary passes; one extra byte refuses.
+    let prefix_run: str = std.text.repeat("a", heavy_job.MAX_CHECKOUT_ROOT_BYTES - 1u64)
+    let max_root: str = "/${prefix_run}"
+    let max_root_paths = heavy_job.child_env_paths(max_root)?
+    assert max_root_paths.runtime == "${max_root}/.bloodos/work/heavy-job/run"
+    let over_run: str = std.text.repeat("a", heavy_job.MAX_CHECKOUT_ROOT_BYTES)
+    let too_long_root: str = "/${over_run}"
+    assert paths_error_matches(
+        too_long_root,
+        heavy_job.ChildEnvError.CheckoutRootTooLong {
+            bytes: heavy_job.MAX_CHECKOUT_ROOT_BYTES + 1u64,
+            max_bytes: heavy_job.MAX_CHECKOUT_ROOT_BYTES,
+        },
+    )
+
+    let empty: Vec<heavy_job.EnvEntry> = Vec.new()
+
+    // Entry count exact boundary passes; over limit refuses even with duplicates
+    // present, proving count bounds precede quadratic duplicate detection.
+    let exact_count = numbered_entries(heavy_job.MAX_ENV_ENTRIES)
+    let exact_applied = heavy_job.apply_env_overrides(exact_count, empty)?
+    assert exact_applied.len() == heavy_job.MAX_ENV_ENTRIES
+
+    let dup_many: Vec<heavy_job.EnvEntry> = Vec.new()
+    let d: u64 = 0u64
+    while d <= heavy_job.MAX_ENV_ENTRIES {
+        dup_many.push(entry("DUP".clone(), "v".clone()))
+        d += 1u64
+    }
+    assert apply_error_matches(
+        dup_many,
+        empty,
+        heavy_job.ChildEnvError.EnvEntryCountExceeded {
+            count: heavy_job.MAX_ENV_ENTRIES + 1u64,
+            max_entries: heavy_job.MAX_ENV_ENTRIES,
+        },
+    )
+
+    // Merged output count is bounded even when each input is valid.
+    let merged_one_new: Vec<heavy_job.EnvEntry> = Vec.new()
+    merged_one_new.push(entry("ZZ_NEW".clone(), "v".clone()))
+    assert apply_error_matches(
+        numbered_entries(heavy_job.MAX_ENV_ENTRIES),
+        merged_one_new,
+        heavy_job.ChildEnvError.EnvEntryCountExceeded {
+            count: heavy_job.MAX_ENV_ENTRIES + 1u64,
+            max_entries: heavy_job.MAX_ENV_ENTRIES,
+        },
+    )
+    let merged_exact = heavy_job.apply_env_overrides(
+        numbered_entries(heavy_job.MAX_ENV_ENTRIES - 1u64),
+        merged_one_new,
+    )?
+    assert merged_exact.len() == heavy_job.MAX_ENV_ENTRIES
+
+    // Key bytes exact boundary passes; one extra byte refuses.
+    let max_key_run: str = std.text.repeat("K", heavy_job.MAX_ENV_KEY_BYTES)
+    let max_key_entry: Vec<heavy_job.EnvEntry> = Vec.new()
+    max_key_entry.push(entry(max_key_run.clone(), "v".clone()))
+    let key_applied = heavy_job.apply_env_overrides(max_key_entry, empty)?
+    assert key_applied.len() == 1u64
+    assert key_applied[0u64].key == max_key_run
+
+    let over_key_run: str = std.text.repeat("K", heavy_job.MAX_ENV_KEY_BYTES + 1u64)
+    let over_key_entry: Vec<heavy_job.EnvEntry> = Vec.new()
+    over_key_entry.push(entry(over_key_run.clone(), "v".clone()))
+    assert apply_error_matches(
+        over_key_entry,
+        empty,
+        heavy_job.ChildEnvError.EnvKeyTooLong {
+            index: 0u64,
+            bytes: heavy_job.MAX_ENV_KEY_BYTES + 1u64,
+            max_bytes: heavy_job.MAX_ENV_KEY_BYTES,
+        },
+    )
+
+    // Value bytes exact boundary passes; one extra byte refuses.
+    let max_value_run: str = std.text.repeat("v", heavy_job.MAX_ENV_VALUE_BYTES)
+    let max_value_entry: Vec<heavy_job.EnvEntry> = Vec.new()
+    max_value_entry.push(entry("A".clone(), max_value_run.clone()))
+    let value_applied = heavy_job.apply_env_overrides(max_value_entry, empty)?
+    assert value_applied.len() == 1u64
+    assert value_applied[0u64].value.len() == heavy_job.MAX_ENV_VALUE_BYTES
+
+    let over_value_run: str = std.text.repeat("v", heavy_job.MAX_ENV_VALUE_BYTES + 1u64)
+    let over_value_entry: Vec<heavy_job.EnvEntry> = Vec.new()
+    over_value_entry.push(entry("A".clone(), over_value_run.clone()))
+    assert apply_error_matches(
+        over_value_entry,
+        empty,
+        heavy_job.ChildEnvError.EnvValueTooLong {
+            index: 0u64,
+            bytes: heavy_job.MAX_ENV_VALUE_BYTES + 1u64,
+            max_bytes: heavy_job.MAX_ENV_VALUE_BYTES,
+        },
+    )
+
+    // Aggregate key+value exact boundary passes; one extra byte refuses.
+    let agg_exact = aggregate_boundary_env()
+    let agg_applied = heavy_job.apply_env_overrides(agg_exact, empty)?
+    assert agg_applied.len() == 4u64
+    let agg_over = aggregate_boundary_env()
+    agg_over.push(entry("E".clone(), "".clone()))
+    assert apply_error_matches(
+        agg_over,
+        empty,
+        heavy_job.ChildEnvError.EnvTotalBytesExceeded {
+            bytes: heavy_job.MAX_ENV_TOTAL_BYTES + 1u64,
+            max_bytes: heavy_job.MAX_ENV_TOTAL_BYTES,
+        },
+    )
+
+    // Merged output aggregate bytes are bounded even when both sides fit.
+    let large_value: str = large_boundary_value()
+    let inherited3: Vec<heavy_job.EnvEntry> = Vec.new()
+    inherited3.push(entry("A".clone(), large_value.clone()))
+    inherited3.push(entry("B".clone(), large_value.clone()))
+    inherited3.push(entry("C".clone(), large_value.clone()))
+    let merged_fit: Vec<heavy_job.EnvEntry> = Vec.new()
+    merged_fit.push(entry("D".clone(), large_value.clone()))
+    let merged_fit_result = heavy_job.apply_env_overrides(inherited3, merged_fit)?
+    assert merged_fit_result.len() == 4u64
+    let merged_over: Vec<heavy_job.EnvEntry> = Vec.new()
+    merged_over.push(entry("D".clone(), large_value.clone()))
+    merged_over.push(entry("E".clone(), "x".clone()))
+    assert apply_error_matches(
+        inherited3,
+        merged_over,
+        heavy_job.ChildEnvError.EnvTotalBytesExceeded {
+            bytes: heavy_job.MAX_ENV_TOTAL_BYTES + 2u64,
+            max_bytes: heavy_job.MAX_ENV_TOTAL_BYTES,
+        },
+    )
+
+    // Sanitized final output count is bounded after adding the runtime key.
+    let inherited_count_edge = heavy_job.serial_env_overrides()
+    let count_extras = numbered_entries(
+        heavy_job.MAX_ENV_ENTRIES
+            - heavy_job.SERIAL_ENV_COUNT
+            - heavy_job.CHILD_DEFAULT_ENV_COUNT,
+    )
+    let ce: u64 = 0u64
+    while ce < count_extras.len() {
+        inherited_count_edge.push(entry(
+            count_extras[ce].key.clone(),
+            count_extras[ce].value.clone(),
+        ))
+        ce += 1u64
+    }
+    assert sanitize_error_matches(
+        inherited_count_edge,
+        "/c",
+        heavy_job.ChildEnvError.EnvEntryCountExceeded {
+            count: heavy_job.MAX_ENV_ENTRIES + 1u64,
+            max_entries: heavy_job.MAX_ENV_ENTRIES,
+        },
+    )
+
+    // Sanitized final output bytes are bounded after adding runtime path bytes.
+    let edge_root = "/c"
+    let edge_paths = heavy_job.child_env_paths(edge_root)?
+    let edge_defaults = heavy_job.child_env_defaults(edge_root)?
+    let runtime_bytes: u64 =
+        heavy_job.CHILD_ENV_XDG_RUNTIME_DIR.len() + edge_paths.runtime.len()
+    let target_with_defaults: u64 =
+        heavy_job.MAX_ENV_TOTAL_BYTES + 1u64 - runtime_bytes
+    let base_bytes: u64 = env_bytes(heavy_job.serial_env_overrides())
+        + env_bytes(edge_defaults)
+    let needed_extra: u64 = target_with_defaults - base_bytes
+    let inherited_byte_edge = heavy_job.serial_env_overrides()
+    let single_keys = ["A", "B", "C", "D", "E", "F"]
+    let extra_bytes: u64 = 0u64
+    let k: u64 = 0u64
+    while extra_bytes < needed_extra && k < single_keys.len() {
+        let key: str = single_keys[k].clone()
+        let room: u64 = needed_extra - extra_bytes
+        let max_entry_bytes: u64 = key.len() + heavy_job.MAX_ENV_VALUE_BYTES
+        let value_len: u64 = if room > max_entry_bytes {
+            heavy_job.MAX_ENV_VALUE_BYTES
+        } else {
+            room - key.len()
+        }
+        let value: str = std.text.repeat("v", value_len)
+        inherited_byte_edge.push(entry(key.clone(), value.clone()))
+        extra_bytes += key.len() + value_len
+        k += 1u64
+    }
+    assert extra_bytes == needed_extra
+    assert sanitize_error_matches(
+        inherited_byte_edge,
+        edge_root,
+        heavy_job.ChildEnvError.EnvTotalBytesExceeded {
+            bytes: heavy_job.MAX_ENV_TOTAL_BYTES + 1u64,
+            max_bytes: heavy_job.MAX_ENV_TOTAL_BYTES,
+        },
+    )
+}
+
+test "runtime dir policy requires private mode 0700, ownership and real directory" {
+    assert heavy_job.UID_SENTINEL == 4294967295u64
+    let valid = runtime_obs(true, false, true, 448u64, 1000u64)
+    heavy_job.validate_child_runtime_dir(valid, 1000u64)?
+    let max_valid_uid = 4294967294u64
+    heavy_job.validate_child_runtime_dir(
+        runtime_obs(true, false, true, 448u64, max_valid_uid),
+        max_valid_uid,
+    )?
+
+    // Observed/expected UID sentinel and above fail even when equal.
+    assert runtime_error_matches(
+        runtime_obs(true, false, true, 448u64, 4294967295u64),
+        4294967295u64,
+        heavy_job.ChildEnvError.RuntimeDirUidOutOfRange {
+            observed_uid: 4294967295u64,
+            expected_uid: 4294967295u64,
+        },
+    )
+    assert runtime_error_matches(
+        runtime_obs(true, false, true, 448u64, 4294967296u64),
+        4294967296u64,
+        heavy_job.ChildEnvError.RuntimeDirUidOutOfRange {
+            observed_uid: 4294967296u64,
+            expected_uid: 4294967296u64,
+        },
+    )
+    assert runtime_error_matches(
+        runtime_obs(true, false, true, 448u64, 4294967295u64),
+        1000u64,
+        heavy_job.ChildEnvError.RuntimeDirUidOutOfRange {
+            observed_uid: 4294967295u64,
+            expected_uid: 1000u64,
+        },
+    )
+    assert runtime_error_matches(
+        runtime_obs(true, false, true, 448u64, 1000u64),
+        4294967295u64,
+        heavy_job.ChildEnvError.RuntimeDirUidOutOfRange {
+            observed_uid: 1000u64,
+            expected_uid: 4294967295u64,
+        },
+    )
+    assert runtime_error_matches(
+        runtime_obs(true, false, true, 448u64, 0xffffffffffffffffu64),
+        0xffffffffffffffffu64,
+        heavy_job.ChildEnvError.RuntimeDirUidOutOfRange {
+            observed_uid: 0xffffffffffffffffu64,
+            expected_uid: 0xffffffffffffffffu64,
+        },
+    )
+
+    assert runtime_error_matches(
+        runtime_obs(false, false, false, 448u64, 1000u64),
+        1000u64,
+        heavy_job.ChildEnvError.RuntimeDirMissing,
+    )
+    assert runtime_error_matches(
+        runtime_obs(true, true, false, 448u64, 1000u64),
+        1000u64,
+        heavy_job.ChildEnvError.RuntimeDirSymlink,
+    )
+    assert runtime_error_matches(
+        runtime_obs(true, false, false, 448u64, 1000u64),
+        1000u64,
+        heavy_job.ChildEnvError.RuntimeDirNotDirectory,
+    )
+    let bad_modes = [493u64, 320u64, 504u64, 449u64, 2496u64]
+    for bad_mode in bad_modes {
+        assert runtime_error_matches(
+            runtime_obs(true, false, true, bad_mode, 1000u64),
+            1000u64,
+            heavy_job.ChildEnvError.RuntimeDirModeMismatch {
+                observed: bad_mode,
+                expected: 448u64,
+            },
+        )
+    }
+    assert runtime_error_matches(
+        runtime_obs(true, false, true, 448u64, 1001u64),
+        1000u64,
+        heavy_job.ChildEnvError.RuntimeDirOwnerMismatch {
+            observed_uid: 1001u64,
+            expected_uid: 1000u64,
+        },
+    )
+}

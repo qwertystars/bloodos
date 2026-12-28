@@ -1,0 +1,698 @@
+/// Pure deterministic child-environment sanitization policy ported from
+/// `coordination/scripts/heavy_job.py` at commit `fc74318^`: `SERIAL_ENV`,
+/// `CHILD_STRIPPED_SYSTEMD_ENV_EXACT`, `CHILD_STRIPPED_SYSTEMD_ENV_PREFIXES`,
+/// `heavy_child_env_defaults`, `heavy_child_runtime_dir` policy checks,
+/// `strip_child_systemd_connection_env`, and the parent/child environment
+/// order in `run_heavy_job` and `_run_inside_scope`.
+///
+/// Scope boundary: this module accepts explicit environment entries, a
+/// canonical checkout-root path string, and supplied runtime-directory
+/// observations. It reads no host environment, resolves no symlinks, creates
+/// no directories, mutates no process environment, launches no scope, and
+/// performs no I/O. Callers remain responsible for host filesystem defenses
+/// (`O_NOFOLLOW`/no-follow `lstat`, realpath containment, directory creation,
+/// ownership checks), applying the returned entries to a real child process,
+/// and enforcement.
+///
+/// Deliberate differences from historical Python parity, all fail-closed:
+/// - Serial env extends the historical seven keys with the current native
+///   gate rules `BLOOD_JOBS=1`, `BLOOD_THREADS=1`, `BLOOD_JOBSERVER=0`, and
+///   `BLOOD_JOBSERVER_SLOTS=1` (eleven total).
+/// - Environment count, single key/value bytes, aggregate key+value bytes,
+///   and checkout-root bytes are explicitly bounded before syntax scans,
+///   cloning, sorting, or quadratic duplicate/membership work, including the
+///   merged and sanitized output. Historical Python mappings were unbounded.
+/// - Duplicate input or override keys fail closed instead of last-value
+///   overwrite, and invalid POSIX key/value syntax fails closed.
+/// - Output is canonically key-sorted for determinism; historical Python
+///   mapping insertion order was not semantically significant to `execve`.
+/// - Runtime-directory observed/expected UIDs at or above the Linux `uid_t`
+///   sentinel (`4294967295`) fail closed even when they are equal.
+namespace heavy_job;
+
+/// Current serial environment has the historical seven entries plus four
+/// native-gate entries (eleven total).
+pub const SERIAL_ENV_COUNT: u64 = 11u64;
+/// Historical `heavy_child_env_defaults` returns five entries.
+pub const CHILD_DEFAULT_ENV_COUNT: u64 = 5u64;
+/// Exact stripped names from `CHILD_STRIPPED_SYSTEMD_ENV_EXACT`.
+pub const CHILD_STRIPPED_ENV_EXACT_COUNT: u64 = 2u64;
+/// Prefixes from `CHILD_STRIPPED_SYSTEMD_ENV_PREFIXES`.
+pub const CHILD_STRIPPED_ENV_PREFIX_COUNT: u64 = 2u64;
+/// Exact mode checked by `heavy_child_runtime_dir`: mode 0700.
+pub const CHILD_RUNTIME_DIR_MODE: u64 = 448u64;
+
+/// Explicit fail-closed policy bounds (not present in historical Python).
+/// Keep `MAX_ENV_ENTRIES` synchronized with the fixed selection-sort array in
+/// `sorted_env_entries` (1024 slots).
+pub const MAX_ENV_ENTRIES: u64 = 1024u64;
+pub const MAX_ENV_KEY_BYTES: u64 = 1024u64;
+pub const MAX_ENV_VALUE_BYTES: u64 = 65536u64;
+pub const MAX_ENV_TOTAL_BYTES: u64 = 262144u64;
+pub const MAX_CHECKOUT_ROOT_BYTES: u64 = 4096u64;
+/// Linux `uid_t` all-ones sentinel; values at or above it are invalid.
+pub const UID_SENTINEL: u64 = 4294967295u64;
+
+/// Exact stripped systemd/D-Bus environment names.
+pub const CHILD_ENV_DBUS_SESSION_BUS_ADDRESS: str = "DBUS_SESSION_BUS_ADDRESS";
+pub const CHILD_ENV_XDG_RUNTIME_DIR: str = "XDG_RUNTIME_DIR";
+/// Stripped systemd/D-Bus environment name prefixes.
+pub const CHILD_ENV_DBUS_PREFIX: str = "DBUS_";
+pub const CHILD_ENV_SYSTEMD_PREFIX: str = "SYSTEMD_";
+
+/// One environment mapping entry. Keys and values are validated for POSIX
+/// environment syntax and explicit byte bounds.
+@derive(Eq, Show)
+pub struct EnvEntry {
+    pub key: str,
+    pub value: str,
+}
+
+/// Checkout-local heavy-child paths derived from a canonical checkout root.
+@derive(Eq, Show)
+pub struct ChildEnvPaths {
+    pub home: str,
+    pub tmp: str,
+    pub cache: str,
+    pub runtime: str,
+}
+
+/// Observed private runtime-directory metadata supplied by the host after an
+/// `lstat`/no-follow check. The host must also prove containment under the
+/// checkout `.bloodos` tree and supply the real current/owner UIDs.
+@derive(Eq, Show, Copy)
+pub struct RuntimeDirObservation {
+    pub exists: bool,
+    pub is_symlink: bool,
+    pub is_directory: bool,
+    /// Permission bits (`stat.S_IMODE(st_mode)`), not raw file type bits.
+    pub mode: u64,
+    pub owner_uid: u64,
+}
+
+/// Result of stripping systemd/D-Bus connection environment hints.
+pub struct ChildEnvStrip {
+    pub entries: Vec<EnvEntry>,
+    pub removed_keys: Vec<str>,
+}
+
+/// Final sanitized child environment plus sorted removed key names.
+pub struct ChildEnvSanitized {
+    pub entries: Vec<EnvEntry>,
+    pub removed_keys: Vec<str>,
+}
+
+/// Typed child-environment policy refusals. Every failure refuses launch/exec.
+@derive(Eq, Show)
+pub enum ChildEnvError {
+    InvalidCheckoutRoot,
+    CheckoutRootTooLong {
+        bytes: u64,
+        max_bytes: u64,
+    },
+    EnvEntryCountExceeded {
+        count: u64,
+        max_entries: u64,
+    },
+    EnvKeyTooLong {
+        index: u64,
+        bytes: u64,
+        max_bytes: u64,
+    },
+    EnvValueTooLong {
+        index: u64,
+        bytes: u64,
+        max_bytes: u64,
+    },
+    EnvTotalBytesExceeded {
+        bytes: u64,
+        max_bytes: u64,
+    },
+    InvalidEntryKey { index: u64 },
+    InvalidEntryValue { index: u64 },
+    DuplicateInheritedKey {
+        key: str,
+        first_index: u64,
+        duplicate_index: u64,
+    },
+    DuplicateOverrideKey {
+        key: str,
+        first_index: u64,
+        duplicate_index: u64,
+    },
+    SerialEnvMissing { key: str },
+    SerialEnvMismatch {
+        key: str,
+        expected: str,
+        observed: str,
+    },
+    RuntimeDirMissing,
+    RuntimeDirSymlink,
+    RuntimeDirNotDirectory,
+    RuntimeDirModeMismatch { observed: u64, expected: u64 },
+    RuntimeDirUidOutOfRange {
+        observed_uid: u64,
+        expected_uid: u64,
+    },
+    RuntimeDirOwnerMismatch { observed_uid: u64, expected_uid: u64 },
+}
+
+priv fn has_nul_byte(value: str) -> bool {
+    let i: u64 = 0u64
+    while i < value.len() {
+        if value.byte(i) == 0u8 {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn validate_entry_key(key: str, index: u64) -> () fails { ChildEnvError } {
+    if key.len() == 0u64 {
+        fail ChildEnvError.InvalidEntryKey { index: index }
+    }
+    let i: u64 = 0u64
+    while i < key.len() {
+        let b: u8 = key.byte(i)
+        if b == 0u8 || b == 61u8 {
+            fail ChildEnvError.InvalidEntryKey { index: index }
+        }
+        i += 1u64
+    }
+}
+
+priv fn validate_entry_value(value: str, index: u64) -> () fails { ChildEnvError } {
+    if has_nul_byte(value) {
+        fail ChildEnvError.InvalidEntryValue { index: index }
+    }
+}
+
+/// Bound count, per-key, per-value, and aggregate key+value bytes before any
+/// syntax scan, clone, sort, or quadratic duplicate check.
+priv fn validate_env_bounds(entries: Vec<EnvEntry>) -> () fails { ChildEnvError } {
+    if entries.len() > MAX_ENV_ENTRIES {
+        fail ChildEnvError.EnvEntryCountExceeded {
+            count: entries.len(),
+            max_entries: MAX_ENV_ENTRIES,
+        }
+    }
+    let total: u64 = 0u64
+    let i: u64 = 0u64
+    while i < entries.len() {
+        let key_len: u64 = entries[i].key.len()
+        let value_len: u64 = entries[i].value.len()
+        if key_len > MAX_ENV_KEY_BYTES {
+            fail ChildEnvError.EnvKeyTooLong {
+                index: i,
+                bytes: key_len,
+                max_bytes: MAX_ENV_KEY_BYTES,
+            }
+        }
+        if value_len > MAX_ENV_VALUE_BYTES {
+            fail ChildEnvError.EnvValueTooLong {
+                index: i,
+                bytes: value_len,
+                max_bytes: MAX_ENV_VALUE_BYTES,
+            }
+        }
+        total += key_len + value_len
+        if total > MAX_ENV_TOTAL_BYTES {
+            fail ChildEnvError.EnvTotalBytesExceeded {
+                bytes: total,
+                max_bytes: MAX_ENV_TOTAL_BYTES,
+            }
+        }
+        i += 1u64
+    }
+}
+
+/// Validate bounds, entry syntax, and unique keys. Bounds run first; clones
+/// occur only when recording a duplicate-key refusal.
+priv fn validate_env_entries(
+    entries: Vec<EnvEntry>,
+    overrides: bool,
+) -> () fails { ChildEnvError } {
+    validate_env_bounds(entries)?
+    let i: u64 = 0u64
+    while i < entries.len() {
+        validate_entry_key(entries[i].key, i)?
+        validate_entry_value(entries[i].value, i)?
+        let j: u64 = 0u64
+        while j < i {
+            if entries[j].key == entries[i].key {
+                if overrides {
+                    fail ChildEnvError.DuplicateOverrideKey {
+                        key: entries[i].key.clone(),
+                        first_index: j,
+                        duplicate_index: i,
+                    }
+                }
+                fail ChildEnvError.DuplicateInheritedKey {
+                    key: entries[i].key.clone(),
+                    first_index: j,
+                    duplicate_index: i,
+                }
+            }
+            j += 1u64
+        }
+        i += 1u64
+    }
+}
+
+priv fn find_env_index(entries: Vec<EnvEntry>, key: str) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < entries.len() {
+        if entries[i].key == key {
+            return Option.Some(i)
+        }
+        i += 1u64
+    }
+    Option.None
+}
+
+priv fn has_env_key(entries: Vec<EnvEntry>, key: str) -> bool {
+    match find_env_index(entries, key) {
+        .Some(_) => true,
+        .None => false,
+    }
+}
+
+/// Bytewise lexicographic key order without cloning either string.
+priv fn entry_key_less(a: str, b: str) -> bool {
+    let limit: u64 = if a.len() < b.len() { a.len() } else { b.len() }
+    let i: u64 = 0u64
+    while i < limit {
+        let ab: u8 = a.byte(i)
+        let bb: u8 = b.byte(i)
+        if ab != bb {
+            return ab < bb
+        }
+        i += 1u64
+    }
+    a.len() < b.len()
+}
+
+/// Sort a validated, bounded unique-key entry list by key without cloning keys
+/// into a separate sort vector. Callers enforce `MAX_ENV_ENTRIES` first.
+priv fn sorted_env_entries(entries: Vec<EnvEntry>) -> Vec<EnvEntry> {
+    // Fixed-size `used` array: 1024 == MAX_ENV_ENTRIES (literal array length).
+    let used = [false; 1024]
+    let order: Vec<u64> = Vec.new()
+    while order.len() < entries.len() {
+        let best: u64 = 0u64
+        let found: bool = false
+        let i: u64 = 0u64
+        while i < entries.len() {
+            if !used[i] {
+                if !found || entry_key_less(entries[i].key, entries[best].key) {
+                    best = i
+                    found = true
+                }
+            }
+            i += 1u64
+        }
+        used[best] = true
+        order.push(best)
+    }
+    let out: Vec<EnvEntry> = Vec.new()
+    let k: u64 = 0u64
+    while k < order.len() {
+        let index: u64 = order[k]
+        out.push(EnvEntry {
+            key: entries[index].key.clone(),
+            value: entries[index].value.clone(),
+        })
+        k += 1u64
+    }
+    out
+}
+
+/// Current serial env: historical seven entries followed by current native
+/// gate entries. Order is fixed for deterministic missing/mismatch refusal.
+pub fn serial_env_overrides() -> Vec<EnvEntry> {
+    let out: Vec<EnvEntry> = Vec.new()
+    out.push(EnvEntry { key: "MAKEFLAGS", value: "-j1" })
+    out.push(EnvEntry { key: "MFLAGS", value: "-j1" })
+    out.push(EnvEntry {
+        key: "CMAKE_BUILD_PARALLEL_LEVEL",
+        value: "1",
+    })
+    out.push(EnvEntry { key: "CARGO_BUILD_JOBS", value: "1" })
+    out.push(EnvEntry { key: "GOMAXPROCS", value: "1" })
+    out.push(EnvEntry { key: "BLOODOS_BUILD_JOBS", value: "1" })
+    out.push(EnvEntry { key: "BLOODOS_HEAVY_SERIAL", value: "1" })
+    out.push(EnvEntry { key: "BLOOD_JOBS", value: "1" })
+    out.push(EnvEntry { key: "BLOOD_THREADS", value: "1" })
+    out.push(EnvEntry { key: "BLOOD_JOBSERVER", value: "0" })
+    out.push(EnvEntry {
+        key: "BLOOD_JOBSERVER_SLOTS",
+        value: "1",
+    })
+    out
+}
+
+/// Canonical absolute checkout-root check with lexical-only parsing bounded
+/// before splitting. The host must still resolve the real checkout, reject
+/// symlinked `.bloodos` components, and verify containment before creating or
+/// using these paths.
+priv fn validate_checkout_root(root: str) -> () fails { ChildEnvError } {
+    if root.len() > MAX_CHECKOUT_ROOT_BYTES {
+        fail ChildEnvError.CheckoutRootTooLong {
+            bytes: root.len(),
+            max_bytes: MAX_CHECKOUT_ROOT_BYTES,
+        }
+    }
+    if root.len() == 0u64 || root.byte(0u64) != 47u8 || has_nul_byte(root) {
+        fail ChildEnvError.InvalidCheckoutRoot
+    }
+    if root.len() > 1u64 {
+        if root.byte(root.len() - 1u64) == 47u8 || root.contains("//") {
+            fail ChildEnvError.InvalidCheckoutRoot
+        }
+        let parts: Vec<str> = std.text.split(root, "/")
+        let i: u64 = 0u64
+        while i < parts.len() {
+            if parts[i] == "." || parts[i] == ".." {
+                fail ChildEnvError.InvalidCheckoutRoot
+            }
+            i += 1u64
+        }
+    }
+}
+
+/// Derive historical checkout-local child paths under `<root>/.bloodos`.
+pub fn child_env_paths(checkout_root: str) -> ChildEnvPaths fails { ChildEnvError } {
+    validate_checkout_root(checkout_root)?
+    let base: str = if checkout_root == "/" {
+        "/.bloodos"
+    } else {
+        "${checkout_root}/.bloodos"
+    }
+    let home: str = "${base}/work/heavy-job/home"
+    let tmp: str = "${base}/tmp/heavy-job"
+    let cache: str = "${base}/cache/heavy-job"
+    let runtime: str = "${base}/work/heavy-job/run"
+    ChildEnvPaths {
+        home: home,
+        tmp: tmp,
+        cache: cache,
+        runtime: runtime,
+    }
+}
+
+/// Historical `heavy_child_env_defaults` overrides:
+/// HOME, TMPDIR, TMP, TEMP, and XDG_CACHE_HOME.
+pub fn child_env_default_overrides(paths: ChildEnvPaths) -> Vec<EnvEntry> {
+    let out: Vec<EnvEntry> = Vec.new()
+    out.push(EnvEntry { key: "HOME", value: paths.home.clone() })
+    out.push(EnvEntry { key: "TMPDIR", value: paths.tmp.clone() })
+    out.push(EnvEntry { key: "TMP", value: paths.tmp.clone() })
+    out.push(EnvEntry { key: "TEMP", value: paths.tmp.clone() })
+    out.push(EnvEntry {
+        key: "XDG_CACHE_HOME",
+        value: paths.cache.clone(),
+    })
+    out
+}
+
+/// Convenience wrapper matching `heavy_child_env_defaults(checkout_root)`:
+/// derives and validates paths, then returns the five default overrides.
+pub fn child_env_defaults(checkout_root: str) -> Vec<EnvEntry> fails { ChildEnvError } {
+    let paths = child_env_paths(checkout_root)?
+    child_env_default_overrides(paths)
+}
+
+/// Merge two already validated unique-key entry lists. Bounds for the merged
+/// output are computed before clones or sorting; merged count/size can exceed
+/// bounds even when each input list is individually within bounds.
+priv fn merge_env_overrides(
+    inherited: Vec<EnvEntry>,
+    overrides: Vec<EnvEntry>,
+) -> Vec<EnvEntry> fails { ChildEnvError } {
+    let merged_count: u64 = inherited.len()
+    let merged_bytes: u64 = 0u64
+    let i: u64 = 0u64
+    while i < inherited.len() {
+        let value_len: u64 = match find_env_index(overrides, inherited[i].key) {
+            .Some(override_index) => overrides[override_index].value.len(),
+            .None => inherited[i].value.len(),
+        }
+        merged_bytes += inherited[i].key.len() + value_len
+        i += 1u64
+    }
+    let j: u64 = 0u64
+    while j < overrides.len() {
+        if !has_env_key(inherited, overrides[j].key) {
+            merged_count += 1u64
+            merged_bytes += overrides[j].key.len() + overrides[j].value.len()
+        }
+        j += 1u64
+    }
+    if merged_count > MAX_ENV_ENTRIES {
+        fail ChildEnvError.EnvEntryCountExceeded {
+            count: merged_count,
+            max_entries: MAX_ENV_ENTRIES,
+        }
+    }
+    if merged_bytes > MAX_ENV_TOTAL_BYTES {
+        fail ChildEnvError.EnvTotalBytesExceeded {
+            bytes: merged_bytes,
+            max_bytes: MAX_ENV_TOTAL_BYTES,
+        }
+    }
+
+    let merged: Vec<EnvEntry> = Vec.new()
+    i = 0u64
+    while i < inherited.len() {
+        let value: str = match find_env_index(overrides, inherited[i].key) {
+            .Some(override_index) => overrides[override_index].value.clone(),
+            .None => inherited[i].value.clone(),
+        }
+        merged.push(EnvEntry {
+            key: inherited[i].key.clone(),
+            value: value,
+        })
+        i += 1u64
+    }
+    j = 0u64
+    while j < overrides.len() {
+        if !has_env_key(inherited, overrides[j].key) {
+            merged.push(EnvEntry {
+                key: overrides[j].key.clone(),
+                value: overrides[j].value.clone(),
+            })
+        }
+        j += 1u64
+    }
+    sorted_env_entries(merged)
+}
+
+/// Apply unique-key overrides to a unique-key inherited environment. Existing
+/// keys take the override value; new keys are appended, then output is sorted
+/// by key. Duplicate inherited keys or duplicate override keys fail closed;
+/// both inputs and the merged output obey explicit bounds.
+pub fn apply_env_overrides(
+    inherited: Vec<EnvEntry>,
+    overrides: Vec<EnvEntry>,
+) -> Vec<EnvEntry> fails { ChildEnvError } {
+    validate_env_entries(inherited, false)?
+    validate_env_entries(overrides, true)?
+    merge_env_overrides(inherited, overrides)
+}
+
+priv fn key_is_stripped(key: str) -> bool {
+    key == CHILD_ENV_DBUS_SESSION_BUS_ADDRESS
+        || key == CHILD_ENV_XDG_RUNTIME_DIR
+        || key.starts_with(CHILD_ENV_DBUS_PREFIX)
+        || key.starts_with(CHILD_ENV_SYSTEMD_PREFIX)
+}
+
+/// Port of `strip_child_systemd_connection_env`: remove exact
+/// `DBUS_SESSION_BUS_ADDRESS`/`XDG_RUNTIME_DIR` and every `DBUS_`/`SYSTEMD_`
+/// prefix match, returning sorted removed names and sorted retained entries.
+pub fn strip_child_systemd_connection_env(
+    entries: Vec<EnvEntry>,
+) -> ChildEnvStrip fails { ChildEnvError } {
+    validate_env_entries(entries, false)?
+    let kept: Vec<EnvEntry> = Vec.new()
+    let removed: Vec<str> = Vec.new()
+    let i: u64 = 0u64
+    while i < entries.len() {
+        if key_is_stripped(entries[i].key) {
+            removed.push(entries[i].key.clone())
+        } else {
+            kept.push(EnvEntry {
+                key: entries[i].key.clone(),
+                value: entries[i].value.clone(),
+            })
+        }
+        i += 1u64
+    }
+    removed.sort()
+    ChildEnvStrip {
+        entries: sorted_env_entries(kept),
+        removed_keys: removed,
+    }
+}
+
+/// Verify that every serial key is present with its exact value.
+priv fn verify_serial_env(entries: Vec<EnvEntry>) -> () fails { ChildEnvError } {
+    let serial = serial_env_overrides()
+    let i: u64 = 0u64
+    while i < serial.len() {
+        match find_env_index(entries, serial[i].key) {
+            .None => fail ChildEnvError.SerialEnvMissing {
+                key: serial[i].key.clone(),
+            },
+            .Some(index) => {
+                if entries[index].value != serial[i].value {
+                    fail ChildEnvError.SerialEnvMismatch {
+                        key: serial[i].key.clone(),
+                        expected: serial[i].value.clone(),
+                        observed: entries[index].value.clone(),
+                    }
+                }
+            }
+        }
+        i += 1u64
+    }
+}
+
+/// Parent-side launch environment: inherited entries plus fixed serial
+/// overrides plus checkout-local child defaults. Caller systemd runtime
+/// variables (`XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `SYSTEMD_*`) are
+/// preserved for `systemd-run --user`, matching historical `run_heavy_job`.
+pub fn build_parent_launch_env(
+    inherited: Vec<EnvEntry>,
+    checkout_root: str,
+) -> Vec<EnvEntry> fails { ChildEnvError } {
+    let paths = child_env_paths(checkout_root)?
+    validate_env_entries(inherited, false)?
+    let defaults = child_env_default_overrides(paths)
+    let serial = serial_env_overrides()
+    let overrides: Vec<EnvEntry> = Vec.new()
+    let i: u64 = 0u64
+    while i < serial.len() {
+        overrides.push(EnvEntry {
+            key: serial[i].key.clone(),
+            value: serial[i].value.clone(),
+        })
+        i += 1u64
+    }
+    let j: u64 = 0u64
+    while j < defaults.len() {
+        overrides.push(EnvEntry {
+            key: defaults[j].key.clone(),
+            value: defaults[j].value.clone(),
+        })
+        j += 1u64
+    }
+    validate_env_entries(overrides, true)?
+    merge_env_overrides(inherited, overrides)
+}
+
+/// Child-side sanitization matching `_run_inside_scope`: reject duplicate or
+/// oversized input keys, apply checkout-local defaults, require all serial
+/// entries exact (missing/mismatch refuses), strip systemd/D-Bus connection
+/// hints, then set `XDG_RUNTIME_DIR` to the private checkout runtime path.
+/// Final output count and aggregate bytes are bounded before sorting.
+pub fn sanitize_child_env(
+    inherited: Vec<EnvEntry>,
+    checkout_root: str,
+) -> ChildEnvSanitized fails { ChildEnvError } {
+    let paths = child_env_paths(checkout_root)?
+    validate_env_entries(inherited, false)?
+    let defaults = child_env_default_overrides(paths)
+    validate_env_entries(defaults, true)?
+    let with_defaults = merge_env_overrides(inherited, defaults)?
+    verify_serial_env(with_defaults)?
+    // Bound the final post-strip+runtime output before cloning or sorting it.
+    let kept_count: u64 = 0u64
+    let kept_bytes: u64 = 0u64
+    let i: u64 = 0u64
+    while i < with_defaults.len() {
+        if !key_is_stripped(with_defaults[i].key) {
+            kept_count += 1u64
+            kept_bytes += with_defaults[i].key.len() + with_defaults[i].value.len()
+        }
+        i += 1u64
+    }
+    let final_count: u64 = kept_count + 1u64
+    if final_count > MAX_ENV_ENTRIES {
+        fail ChildEnvError.EnvEntryCountExceeded {
+            count: final_count,
+            max_entries: MAX_ENV_ENTRIES,
+        }
+    }
+    let runtime_bytes: u64 = CHILD_ENV_XDG_RUNTIME_DIR.len() + paths.runtime.len()
+    let final_bytes: u64 = kept_bytes + runtime_bytes
+    if final_bytes > MAX_ENV_TOTAL_BYTES {
+        fail ChildEnvError.EnvTotalBytesExceeded {
+            bytes: final_bytes,
+            max_bytes: MAX_ENV_TOTAL_BYTES,
+        }
+    }
+    let kept: Vec<EnvEntry> = Vec.new()
+    let removed: Vec<str> = Vec.new()
+    i = 0u64
+    while i < with_defaults.len() {
+        if key_is_stripped(with_defaults[i].key) {
+            removed.push(with_defaults[i].key.clone())
+        } else {
+            kept.push(EnvEntry {
+                key: with_defaults[i].key.clone(),
+                value: with_defaults[i].value.clone(),
+            })
+        }
+        i += 1u64
+    }
+    removed.sort()
+    kept.push(EnvEntry {
+        key: CHILD_ENV_XDG_RUNTIME_DIR.clone(),
+        value: paths.runtime.clone(),
+    })
+    let entries = sorted_env_entries(kept)
+    ChildEnvSanitized {
+        entries: entries,
+        removed_keys: removed,
+    }
+}
+
+/// Pure `heavy_child_runtime_dir` policy: reject invalid Linux UID sentinel
+/// values (observed or expected, even when equal), then require the directory
+/// exists, is not a symlink, is a directory, has exact permissions 0700, and is
+/// owned by the current UID. The host must perform no-follow `lstat`,
+/// containment checks, and directory creation before supplying the observation.
+pub fn validate_child_runtime_dir(
+    observation: RuntimeDirObservation,
+    expected_uid: u64,
+) -> () fails { ChildEnvError } {
+    if expected_uid >= UID_SENTINEL || observation.owner_uid >= UID_SENTINEL {
+        fail ChildEnvError.RuntimeDirUidOutOfRange {
+            observed_uid: observation.owner_uid,
+            expected_uid: expected_uid,
+        }
+    }
+    if !observation.exists {
+        fail ChildEnvError.RuntimeDirMissing
+    }
+    if observation.is_symlink {
+        fail ChildEnvError.RuntimeDirSymlink
+    }
+    if !observation.is_directory {
+        fail ChildEnvError.RuntimeDirNotDirectory
+    }
+    if observation.mode != CHILD_RUNTIME_DIR_MODE {
+        fail ChildEnvError.RuntimeDirModeMismatch {
+            observed: observation.mode,
+            expected: CHILD_RUNTIME_DIR_MODE,
+        }
+    }
+    if observation.owner_uid != expected_uid {
+        fail ChildEnvError.RuntimeDirOwnerMismatch {
+            observed_uid: observation.owner_uid,
+            expected_uid: expected_uid,
+        }
+    }
+}
