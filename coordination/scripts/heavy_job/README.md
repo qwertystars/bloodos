@@ -151,8 +151,9 @@ Historical test anchors:
   parsing plus finite/non-negative checks, so NaN/Infinity fail closed.
   Runtime delta evaluation explicitly refuses non-finite elapsed values
   (`PsiDeltaError.NonFiniteElapsed`) rather than letting NaN comparisons pass;
-  missing elapsed returns no delta decision, matching the historical early
-  return before counter comparison.
+  missing elapsed between observations fails with `MissingElapsed` after
+  checking both counters for regression. This tightens the historical early
+  return. Collect the first baseline separately before calling the evaluator.
 - **Lexical path check only.** `canonical_cgroup_rel` validates bytes/lexical
   shape, including ASCII controls/space and Unicode `White_Space` scalars
   (U+0085, U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F,

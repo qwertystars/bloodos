@@ -381,9 +381,12 @@ pub struct PsiDeltaReason {
     pub metric: PsiDeltaMetric,
 }
 
-/// Runtime PSI delta/counter failures; both fail closed.
+/// Runtime PSI timing and counter failures all fail closed.
 @derive(Eq, Show, Copy)
 pub enum PsiDeltaError {
+    MissingElapsed {
+        source: PsiDeltaSource,
+    },
     CounterRegression {
         source: PsiDeltaSource,
         section: PsiSection,
@@ -395,7 +398,7 @@ pub enum PsiDeltaError {
 
 /// One runtime PSI delta decision. `immediate` mirrors the historical
 /// fast-stall stop signal; `max_delta_percent` mirrors historical
-/// max(some_pct, full_pct), and is zero for absent/non-positive intervals.
+/// max(some_pct, full_pct), and is zero for non-positive intervals.
 pub struct PsiDeltaAssessment {
     pub reasons: Vec<PsiDeltaReason>,
     pub immediate: bool,

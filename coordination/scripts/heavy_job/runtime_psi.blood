@@ -9,7 +9,8 @@
 namespace heavy_job;
 
 /// Port of `_source_psi_delta_reason`:
-/// - missing elapsed interval yields no decision and zero max delta;
+/// - callers establish a baseline before comparing samples; missing timing
+///   between two samples is an observability failure;
 /// - either `some` or `full` total counter decreasing fails closed;
 /// - non-finite elapsed fails closed (explicit model hardening);
 /// - a non-positive interval flags only when either counter advanced at least
@@ -23,17 +24,6 @@ pub fn evaluate_psi_delta(
     previous_psi: PsiValues,
     elapsed_s: Option<f64>,
 ) -> PsiDeltaAssessment fails { PsiDeltaError } {
-    let elapsed: f64 = match elapsed_s {
-        .None => {
-            let no_reasons: Vec<PsiDeltaReason> = Vec.new()
-            return PsiDeltaAssessment {
-                reasons: no_reasons,
-                immediate: false,
-                max_delta_percent: 0.0,
-            }
-        }
-        .Some(value) => value,
-    }
     if sample_psi.some_total < previous_psi.some_total {
         fail PsiDeltaError.CounterRegression {
             source: source,
@@ -45,6 +35,12 @@ pub fn evaluate_psi_delta(
             source: source,
             section: PsiSection.Full,
         }
+    }
+    let elapsed: f64 = match elapsed_s {
+        .None => {
+            fail PsiDeltaError.MissingElapsed { source: source }
+        }
+        .Some(value) => value,
     }
     if !std.f64.is_finite(elapsed) {
         fail PsiDeltaError.NonFiniteElapsed { source: source }

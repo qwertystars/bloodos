@@ -40,16 +40,16 @@ test "runtime PSI delta constants and missing/non-positive intervals match polic
     let some_at_min = delta_psi(100000u64, 0u64)
     let full_at_min = delta_psi(0u64, 100000u64)
 
-    // Missing elapsed returns no decision and zero max delta.
-    let missing = heavy_job.evaluate_psi_delta(
+    // Two observations without timing must never produce a clean interval.
+    let missing = heavy_job.PsiDeltaError.MissingElapsed { source: host }
+    assert delta_error_matches(host, base, base, Option.None, missing)
+    assert delta_error_matches(
         host,
         delta_psi(500000u64, 400000u64),
         base,
         Option.None,
-    )?
-    assert !missing.immediate
-    assert missing.reasons.len() == 0u64
-    assert missing.max_delta_percent == 0.0
+        missing,
+    )
 
     // A non-positive interval only flags at the minimum counter delta; max delta stays zero.
     let zero_small = heavy_job.evaluate_psi_delta(host, below, base, Option.Some(0.0))?
@@ -173,6 +173,22 @@ test "runtime PSI counter regression fails closed for both sections and interval
     let cgroup = heavy_job.PsiDeltaSource.CallerCgroup { index: 3u64 }
     let job = heavy_job.PsiDeltaSource.JobScope
     let previous = delta_psi(500000u64, 500000u64)
+
+    // Loss of timing cannot mask a reset in either counter.
+    assert delta_error_matches(
+        cgroup, delta_psi(499999u64, 500000u64), previous, Option.None,
+        heavy_job.PsiDeltaError.CounterRegression {
+            source: cgroup,
+            section: heavy_job.PsiSection.Some,
+        },
+    )
+    assert delta_error_matches(
+        job, delta_psi(500000u64, 499999u64), previous, Option.None,
+        heavy_job.PsiDeltaError.CounterRegression {
+            source: job,
+            section: heavy_job.PsiSection.Full,
+        },
+    )
 
     // One-microsecond decrease in some or full total fails closed.
     assert delta_error_matches(
