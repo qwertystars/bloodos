@@ -1028,6 +1028,21 @@ test "child scope limit verification requires canonical expected scope and exact
     assert verified.scope == "bloodos-heavy-1000.scope"
     assert verified.memory_current == heavy_job.CurrentObservation.Present(4096u64)
 
+    let high_path = "user.slice/user-4294967294.slice/user@4294967294.service/bloodos-heavy-4294967294.scope"
+    let high = heavy_job.verify_child_scope_limits(
+        4294967294u64, "bloodos-heavy-4294967294.scope", high_path, exact,
+    )?
+    assert high.cgroup == high_path
+    assert (try heavy_job.verify_child_scope_limits(
+        1000u64, "bloodos-heavy-4294967294.scope", high_path, exact,
+    )) is .Err(heavy_job.ChildLimitError.WrongScope)
+    let sentinel = "user.slice/user-4294967295.slice/user@4294967295.service/bloodos-heavy-4294967295.scope"
+    assert (try heavy_job.parse_caller_layout(sentinel, 4294967295u64))
+        is .Err(heavy_job.LayoutError.UidMismatch)
+    assert (try heavy_job.verify_child_scope_limits(
+        4294967295u64, "bloodos-heavy-4294967295.scope", sentinel, exact,
+    )) is .Err(heavy_job.ChildLimitError.WrongScope)
+
     // Raw limit files are trimmed before exact text comparison.
     let trimmed = child_observation(
         Option.Some(" 4294967296\n".clone()),

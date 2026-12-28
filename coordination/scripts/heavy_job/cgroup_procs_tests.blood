@@ -20,8 +20,22 @@ test "attachment requires a complete snapshot containing the expected helper onc
         is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
     assert (try heavy_job.verify_child_membership(42i32, "42\nbad\n", true))
         is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
-    let excess = std.text.repeat("1\n", heavy_job.SCOPE_TASKS_MAX)
-    assert (try heavy_job.verify_child_membership(42i32, "42\n${excess}", true))
+    assert (try heavy_job.verify_child_membership(42i32, "41\n42\n41\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(0i32, "42\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(-1i32, "42\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(42i32, " \t\n", true))
+        is .Err(heavy_job.HandshakeError.NoObservedChildPids)
+    let snapshot: str = ""
+    let pid = 1u64
+    while pid <= heavy_job.SCOPE_TASKS_MAX {
+        snapshot = "${snapshot}${pid}\n"
+        pid += 1u64
+    }
+    heavy_job.verify_child_membership(256i32, snapshot, true)?
+    assert (try heavy_job.verify_child_membership(256i32, "${snapshot}257\n", true))
         is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
 }
 

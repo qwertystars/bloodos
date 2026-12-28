@@ -153,7 +153,9 @@ Historical test anchors:
   closure and monitoring remain unwired.
 - **Process membership.** `verify_child_membership` checks the complete
   `cgroup.procs` text at monitor attachment. The expected helper PID must
-  appear once at attachment and again before release. Both observations
+  appear once at attachment and again before release. The raw parser preserves
+  duplicates. Admission refuses any repeated PID because migration or PID
+  reuse can make the snapshot ambiguous. Both observations
   require EOF and the pinned path after `canonical_cgroup_rel` removes
   an optional single leading slash. `proc_stat.blood`
   reads field 22 after the final comm delimiter from bounded input. The
