@@ -191,24 +191,36 @@ priv fn child_awaiting_release(
     )?
 }
 
+priv fn ready_budget() -> heavy_job.HandshakeDeadline fails { heavy_job.HandshakeError } {
+    heavy_job.start_handshake_deadline(heavy_job.HandshakeTimeoutStage.ReadyWait, Option.Some(0u64))?
+}
+
+priv fn release_budget() -> heavy_job.HandshakeDeadline fails { heavy_job.HandshakeError } {
+    heavy_job.start_handshake_deadline(heavy_job.HandshakeTimeoutStage.ReleaseWait, Option.Some(0u64))?
+}
+
 test "native wire frames bind the observed bytes to the correct transition" {
     let child = heavy_job.child_handshake_start(nonce_a(), scope_rel())?
     let ready = heavy_job.child_ready_line(child)?
     let parent = heavy_job.parent_handshake_start(nonce_a())?
-    let received = heavy_job.receive_ready_line(parent, ready, true)?
+    let first = ready_budget()?
+    let received = heavy_job.receive_ready_line(parent, ready, true, mut first, Option.Some(1u64))?
     assert received.stage == heavy_job.ParentHandshakeStage.ReadyReceived
     assert received.child_cgroup == scope_rel()
     assert (try heavy_job.parent_release_line(received)) is .Err(_)
     let permitted = parent_ready_to_release(nonce_a())?
     let release = heavy_job.parent_release_line(permitted)?
     let waiting = child_awaiting_release(nonce_a())?
-    let verified = heavy_job.receive_release_line(waiting, release, true)?
+    let second = release_budget()?
+    let verified = heavy_job.receive_release_line(waiting, release, true, mut second, Option.Some(1u64))?
     assert verified.stage == heavy_job.ChildHandshakeStage.ReleaseVerified
     let stale = child_awaiting_release(nonce_b())?
-    assert (try heavy_job.receive_release_line(stale, release, true))
+    let third = release_budget()?
+    assert (try heavy_job.receive_release_line(stale, release, true, mut third, Option.Some(1u64)))
         is .Err(heavy_job.HandshakeError.InvalidWireFrame)
     let wrong = child_awaiting_release(nonce_a())?
-    assert (try heavy_job.receive_release_line(wrong, ready, true))
+    let fourth = release_budget()?
+    assert (try heavy_job.receive_release_line(wrong, ready, true, mut fourth, Option.Some(1u64)))
         is .Err(heavy_job.HandshakeError.InvalidWireFrame)
 }
 
@@ -216,19 +228,54 @@ test "native wire rejects missing EOF, duplicate keys, invalid UTF8 and stale to
     let child = heavy_job.child_handshake_start(nonce_a(), scope_rel())?
     let ready = heavy_job.child_ready_line(child)?
     let pending = heavy_job.parent_handshake_start(nonce_a())?
-    assert (try heavy_job.receive_ready_line(pending, ready, false))
+    let first = ready_budget()?
+    assert (try heavy_job.receive_ready_line(pending, ready, false, mut first, Option.Some(1u64)))
         is .Err(heavy_job.HandshakeError.InvalidWireFrame)
     let stale = heavy_job.parent_handshake_start(nonce_b())?
-    assert (try heavy_job.receive_ready_line(stale, ready, true))
+    let second = ready_budget()?
+    assert (try heavy_job.receive_ready_line(stale, ready, true, mut second, Option.Some(1u64)))
         is .Err(heavy_job.HandshakeError.InvalidWireFrame)
     let duplicate = "{\"cgroup\":\"a\",\"cgroup\":\"b\",\"nonce\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"schema\":1,\"type\":\"heavy_job_scope_ready\"}\n"
     let parent = heavy_job.parent_handshake_start(nonce_a())?
-    assert (try heavy_job.receive_ready_line(parent, duplicate, true))
+    let third = ready_budget()?
+    assert (try heavy_job.receive_ready_line(parent, duplicate, true, mut third, Option.Some(1u64)))
         is .Err(heavy_job.HandshakeError.InvalidWireFrame)
     let malformed = [255u8, 10u8]
     let fresh = heavy_job.parent_handshake_start(nonce_a())?
-    assert (try heavy_job.receive_ready_line(fresh, malformed, true))
+    let fourth = ready_budget()?
+    assert (try heavy_job.receive_ready_line(fresh, malformed, true, mut fourth, Option.Some(1u64)))
         is .Err(heavy_job.HandshakeError.InvalidWireFrame)
+}
+
+test "partial reads cannot extend the original deadline or revive a timed out frame" {
+    let budget = ready_budget()?
+    let stage = heavy_job.HandshakeTimeoutStage.ReadyWait
+    let left = heavy_job.remaining_handshake_ns(mut budget, stage, Option.Some(14999999999u64))?
+    assert left == 1u64
+    let child = heavy_job.child_handshake_start(nonce_a(), scope_rel())?
+    let ready = heavy_job.child_ready_line(child)?
+    let parent = heavy_job.parent_handshake_start(nonce_a())?
+    assert (try heavy_job.receive_ready_line(parent, ready, true, mut budget, Option.Some(15000000000u64)))
+        is .Err(heavy_job.HandshakeError.Timeout { .. })
+    assert (try heavy_job.remaining_handshake_ns(mut budget, stage, Option.Some(1u64)))
+        is .Err(heavy_job.HandshakeError.InvalidDeadline)
+}
+
+test "clock loss, overflow, regression and stage substitution refuse" {
+    let write = heavy_job.HandshakeTimeoutStage.ReleaseWrite
+    assert (try heavy_job.start_handshake_deadline(write, Option.Some(std.u64.MAX)))
+        is .Err(heavy_job.HandshakeError.InvalidClock)
+    let budget = heavy_job.start_handshake_deadline(write, Option.Some(42u64))?
+    let left = heavy_job.remaining_handshake_ns(mut budget, write, Option.Some(43u64))?
+    assert left == 4999999999u64
+    assert (try heavy_job.remaining_handshake_ns(mut budget, write, Option.Some(42u64)))
+        is .Err(heavy_job.HandshakeError.InvalidClock)
+    let absent = heavy_job.start_handshake_deadline(write, Option.Some(0u64))?
+    assert (try heavy_job.remaining_handshake_ns(mut absent, write, Option.None))
+        is .Err(heavy_job.HandshakeError.InvalidClock)
+    let wrong = release_budget()?
+    assert (try heavy_job.remaining_handshake_ns(mut wrong, write, Option.Some(1u64)))
+        is .Err(heavy_job.HandshakeError.InvalidDeadline)
 }
 
 test "handshake constants, frame bounds, fds, nonce, and safe child exit codes match policy" {

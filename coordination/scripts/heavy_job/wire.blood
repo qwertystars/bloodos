@@ -38,7 +38,10 @@ priv fn wire_text(data: [u8], eof: bool) -> str fails { HandshakeError } {
 /// State supplies the nonce. No caller-supplied decoded fields or length.
 pub fn receive_ready_line(
     state: ParentHandshakeState, data: [u8], eof: bool,
+    mut budget: HandshakeDeadline, observed_ns: Option<u64>,
 ) -> ParentHandshakeState fails { HandshakeError } {
+    let _ = remaining_handshake_ns(mut budget, HandshakeTimeoutStage.ReadyWait, observed_ns)?
+    budget.stopped = true
     let text = wire_text(data, eof)?
     let prefix = "{\"cgroup\":"
     let suffix = ",\"nonce\":\"${state.nonce}\",\"schema\":${HANDSHAKE_SCHEMA},\"type\":\"heavy_job_scope_ready\"}\n"
@@ -60,7 +63,10 @@ pub fn receive_ready_line(
 
 pub fn receive_release_line(
     state: ChildHandshakeState, data: [u8], eof: bool,
+    mut budget: HandshakeDeadline, observed_ns: Option<u64>,
 ) -> ChildHandshakeState fails { HandshakeError } {
+    let _ = remaining_handshake_ns(mut budget, HandshakeTimeoutStage.ReleaseWait, observed_ns)?
+    budget.stopped = true
     let text = wire_text(data, eof)?
     let expected = wire_line(state.cgroup.clone(), state.nonce.clone(), "heavy_job_scope_release")?
     if text != expected { fail HandshakeError.InvalidWireFrame }

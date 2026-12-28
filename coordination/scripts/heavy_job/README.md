@@ -140,7 +140,10 @@ Historical test anchors:
   JSON is accepted, with keys in cgroup, nonce, schema, type order.
   The receiver derives length from the bytes and nonce from its state.
   `handshake_tests.blood` has synthetic round trips and refusal cases.
-  Host I/O remains unwired.
+  Start one `HandshakeDeadline` per operation. Check `remaining_handshake_ns`
+  on every retry and use the same budget for final receive after EOF. Calling
+  either receive function consumes its budget, even on malformed input.
+  Clock acquisition, write completion checks and host I/O remain unwired.
 - **Handshake model only, no pipe/process enforcement.** The handshake module
   models decoded payload validation and pure parent/child state transitions.
   `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
