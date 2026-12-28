@@ -12,17 +12,17 @@
 /// Package boundary: the tracked `heavy_job` package remains pure (`caps: []`,
 /// empty FFI, no host I/O). This sibling `heavy_job_host` package depends on it
 /// through a read-only path dependency and uses only its public methods:
-/// `heavy_job.parse_child_argv`, `heavy_job.child_fds`,
+/// `heavy_job.parse_spawned_child_argv`, `heavy_job.child_fds`,
 /// `heavy_job.child_nonce`, `heavy_job.child_command_index`,
 /// `heavy_job.scope_ready_fd`, and `heavy_job.scope_release_fd`.
 ///
-/// ChildArgs visibility: PR #6 commit `93c1f87` makes `heavy_job.ChildArgs`
+/// ChildArgs visibility: PR #6 commit `fa278ba` makes `heavy_job.ChildArgs`
 /// fields `fds`, `nonce`, and `command_index` private and exposes
 /// `heavy_job.child_fds(args)`, `heavy_job.child_nonce(args)`, and
 /// `heavy_job.child_command_index(args)`. This adapter consumes only those
 /// public accessors and never reads or constructs the private fields. The
 /// checkout branch itself is not updated here; integration must include the
-/// `93c1f87` heavy_job contract alongside these host files.
+/// `fa278ba` heavy_job contract alongside these host files.
 ///
 /// Missing `std` prerequisites (local app5 candidates read only; not present
 /// in the pinned `v0.0.23` std-store/signature): `std.os.current_uid()`
@@ -77,7 +77,7 @@ pub enum ChildLockError {
     InvalidUidSentinel { uid: u32 },
     /// Real and effective UIDs differ, so lock identity would be ambiguous.
     AmbiguousCredentials { real_uid: u32, effective_uid: u32 },
-    /// `heavy_job.parse_child_argv` rejected the helper/UID/nonce/fd/command
+    /// `heavy_job.parse_spawned_child_argv` rejected the helper/UID/nonce/fd/command
     /// layout.
     InvalidChildArgs { error: heavy_job.ChildArgError },
     /// Empty, NUL-containing, or not the fixed UID-derived lock name.
@@ -205,7 +205,7 @@ pub fn current_child_lock_name() -> str fails { ChildLockError } {
 
 /// Pure credential + checked-child-argv integration used by acquisition and
 /// tests. The UID and fixed lock name are derived from observed real/effective
-/// credentials; `heavy_job.parse_child_argv` must accept the fixed UID-derived
+/// credentials; `heavy_job.parse_spawned_child_argv` must accept the fixed UID-derived
 /// lock name, helper, handshake descriptors, nonce, and payload layout. The
 /// checked descriptors come only from `heavy_job.child_fds(args)`.
 priv fn prepare_checked_child_argv(
@@ -219,7 +219,7 @@ priv fn prepare_checked_child_argv(
     if validate_child_lock_name(uid, name.clone()) is Option.Some(error) {
         fail error
     }
-    let args: heavy_job.ChildArgs = heavy_job.parse_child_argv(
+    let args: heavy_job.ChildArgs = heavy_job.parse_spawned_child_argv(
         uid,
         trusted_helper,
         argv,
@@ -316,7 +316,7 @@ pub fn acquire_child_lock(
 /// after successful payload `exec` the process is replaced and the inherited
 /// descriptor stays open until the payload and descendants close or exit.
 pub fn release_child_lock(move held: ChildLock) needs { std.os.Libc } {
-    let ChildLock { lock, args: _, uid: _, lock_name: _ } = held
+    let ChildLock { lock, args: _, uid: _, lock_name: _ } = move held
     std.os.close_quiet(move lock)
 }
 

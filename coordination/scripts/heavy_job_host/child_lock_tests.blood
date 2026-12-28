@@ -267,6 +267,12 @@ test "public child lock acquisition refuses malformed argv or ambiguous credenti
 }
 
 test "child lock fd conflict predicate rejects stdio and checked pipe aliases" {
+    for fd in [-1i32, 0i32, 1i32, 2i32, 3i32, 4i32] {
+        assert heavy_job_host.child_lock_fd_conflicts(fd, 3i32, 4i32)
+    }
+    for fd in [5i32, 6i32, 7i32] {
+        assert !heavy_job_host.child_lock_fd_conflicts(fd, 3i32, 4i32)
+    }
     assert heavy_job_host.child_lock_fd_conflicts(-1i32, 7i32, 5i32)
     assert heavy_job_host.child_lock_fd_conflicts(0i32, 7i32, 5i32)
     assert heavy_job_host.child_lock_fd_conflicts(1i32, 7i32, 5i32)
@@ -311,10 +317,7 @@ priv fn child_lock_prepare_error_matches(
 }
 
 test "checked child argv uses resolved real UID fixed lock name and descriptors" {
-    let fds = heavy_job.checked_scope_handshake_fds(
-        Option.Some(7i64),
-        Option.Some(5i64),
-    )?
+    let fds = heavy_job.scope_spawn_fds()?
     let nonce = "0123456789abcdef0123456789abcdef"
     let command = ["/tool", "--unit=other", ""]
     let plan = heavy_job.build_fixed_scope_argv(
@@ -334,20 +337,34 @@ test "checked child argv uses resolved real UID fixed lock name and descriptors"
         )?
     assert uid == 42u64
     assert name == default_child_lock_name(42u64)
-    assert ready_fd == 7i32
-    assert release_fd == 5i32
+    assert ready_fd == 3i32
+    assert release_fd == 4i32
     let checked_fds: heavy_job.ScopeHandshakeFds = heavy_job.child_fds(args)
-    assert heavy_job.scope_ready_fd(checked_fds) == 7i32
-    assert heavy_job.scope_release_fd(checked_fds) == 5i32
+    assert heavy_job.scope_ready_fd(checked_fds) == 3i32
+    assert heavy_job.scope_release_fd(checked_fds) == 4i32
     assert heavy_job.child_nonce(args) == nonce
     assert heavy_job.child_command_index(args) == 13u64
 }
 
+test "reject parent slots and swapped or partially wrong child targets before bind" {
+    let ready = [7i64, 4i64, 3i64, 5i64]
+    let release = [5i64, 3i64, 5i64, 4i64]
+    for i in 0..ready.len() {
+        let fds = heavy_job.checked_scope_handshake_fds(
+            Option.Some(ready[i]), Option.Some(release[i]),
+        )?
+        let plan = heavy_job.build_fixed_scope_argv(
+            42u64, "/gate", fds, "0123456789abcdef0123456789abcdef", ["/tool"],
+        )?
+        assert child_lock_prepare_error_matches(
+            Option.Some(42u32), Option.Some(42u32), "/gate", plan.view_of()[16u64..],
+            ChildLockError.InvalidChildArgs { error: heavy_job.ChildArgError.InvalidDescriptors },
+        )
+    }
+}
+
 test "checked child argv rejects credential and argv mismatches before lock acquisition" {
-    let fds = heavy_job.checked_scope_handshake_fds(
-        Option.Some(7i64),
-        Option.Some(5i64),
-    )?
+    let fds = heavy_job.scope_spawn_fds()?
     let nonce = "0123456789abcdef0123456789abcdef"
     let plan = heavy_job.build_fixed_scope_argv(
         42u64,
@@ -420,8 +437,8 @@ test "checked child argv rejects credential and argv mismatches before lock acqu
     let wrong_lock_name = [
         "/gate", "__scope-exec", "--lock-name",
         "bloodos-coordination-heavy-job-uid-43",
-        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "7",
-        "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "3",
+        "--release-fd", "4", "--nonce", "0123456789abcdef0123456789abcdef",
         "--", "/tool",
     ]
     assert child_lock_prepare_error_matches(
@@ -437,8 +454,8 @@ test "checked child argv rejects credential and argv mismatches before lock acqu
     let suffixed_lock_name = [
         "/gate", "__scope-exec", "--lock-name",
         "bloodos-coordination-heavy-job-uid-42-extra",
-        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "7",
-        "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "3",
+        "--release-fd", "4", "--nonce", "0123456789abcdef0123456789abcdef",
         "--", "/tool",
     ]
     assert child_lock_prepare_error_matches(
@@ -454,8 +471,8 @@ test "checked child argv rejects credential and argv mismatches before lock acqu
     let bad_descriptors = [
         "/gate", "__scope-exec", "--lock-name",
         "bloodos-coordination-heavy-job-uid-42",
-        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "07",
-        "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "03",
+        "--release-fd", "4", "--nonce", "0123456789abcdef0123456789abcdef",
         "--", "/tool",
     ]
     assert child_lock_prepare_error_matches(
@@ -471,8 +488,8 @@ test "checked child argv rejects credential and argv mismatches before lock acqu
     let duplicate_descriptors = [
         "/gate", "__scope-exec", "--lock-name",
         "bloodos-coordination-heavy-job-uid-42",
-        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "5",
-        "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "4",
+        "--release-fd", "4", "--nonce", "0123456789abcdef0123456789abcdef",
         "--", "/tool",
     ]
     assert child_lock_prepare_error_matches(
@@ -554,10 +571,7 @@ test "named child lock is inheritable exclusive releases and creates no filesyst
         }
         assert second == Option.Some(ChildLockError.LockBusy)
 
-        let fds = heavy_job.checked_scope_handshake_fds(
-            Option.Some(7i64),
-            Option.Some(5i64),
-        )?
+        let fds = heavy_job.scope_spawn_fds()?
         let nonce = "0123456789abcdef0123456789abcdef"
         let plan = heavy_job.build_fixed_scope_argv(
             42u64,
@@ -582,8 +596,8 @@ test "named child lock is inheritable exclusive releases and creates no filesyst
         }
         assert child_lock_uid(lock) == 42u64
         assert child_lock_name(lock) == name
-        assert child_lock_ready_fd(lock) == 7i32
-        assert child_lock_release_fd(lock) == 5i32
+        assert child_lock_ready_fd(lock) == 3i32
+        assert child_lock_release_fd(lock) == 4i32
         assert child_lock_nonce(lock) == nonce
         assert child_lock_command_index(lock) == 13u64
         assert !child_lock_test_fd_is_cloexec(child_lock_raw_fd(lock))?

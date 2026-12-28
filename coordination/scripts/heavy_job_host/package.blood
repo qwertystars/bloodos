@@ -1,3 +1,8 @@
+/// Parent plans must use `heavy_job.scope_spawn_fds()` (ready writer 3,
+/// release reader 4). The helper validates these targets before binding.
+/// FD 5 is valid for a lock acquired after spawn. Future payload exec must
+/// close only the two pipe targets and retain the lock; wiring is pending.
+///
 /// Host-only adapter for UID-derived abstract Unix socket child lock
 /// acquisition and lifetime, wired to the tracked pure `heavy_job` policy
 /// package.
@@ -5,7 +10,7 @@
 /// The tracked `heavy_job` package stays pure (`caps: []`, empty FFI, no host
 /// I/O). This sibling package owns only the host lock adapter: it imports
 /// `heavy_job` through a read-only path dependency for checked child argv and
-/// handshake descriptor validation, consuming the PR #6 `93c1f87` public
+/// handshake descriptor validation, consuming the PR #6 `fa278ba` public
 /// `child_fds`/`child_nonce`/`child_command_index` accessors rather than
 /// private `ChildArgs` fields, and uses `std.os.Libc` (`ffi: Ffi {}` per
 /// `docs/guide/ffi.md:3`) for the Linux abstract socket bind/fcntl/close.
