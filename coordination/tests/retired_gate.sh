@@ -66,11 +66,6 @@ fail=0
 ok() { pass=$((pass + 1)); printf 'PASS %s\n' "$1"; }
 bad() { fail=$((fail + 1)); printf 'FAIL %s\n' "$1"; }
 
-# Names that must never be invoked, even by a mutated script. The QEMU stub is
-# included in the stub directory so a mutated boot runner also cannot reach a
-# real emulator, but only compiler/Python invocations are treated as failures.
-forbidden_stub_regex='.'
-
 TARGETS=("boot/test.sh")
 if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     while IFS= read -r rel; do
@@ -165,7 +160,10 @@ setup_iso() {
             ;;
         *)
             sed '/^#/d; /^$/d' "$prefix" >"$iso/guard" || return 1
-            grep -Exq 'set -(u|eu|euo pipefail)' <(head -1 "$iso/guard") || return 1
+            git -C "$REPO_ROOT" show "0edc41d:$rel" >"$iso/reference" || return 1
+            local options
+            options=$(awk '/^set -/ {print; exit}' "$iso/reference")
+            [[ -n $options && $(head -1 "$iso/guard") == "$options" ]] || return 1
             sed -i '1d' "$iso/guard" || return 1
             ;;
     esac
@@ -398,8 +396,8 @@ for rel in "${TARGETS[@]}"; do
     else
         ok "mutation catches removed exit-77 guard: $rel (mutant status $rc)"
     fi
-    if grep -Eq "$forbidden_stub_regex" "$log" 2>/dev/null; then
-        bad "mutant invokes no compiler/Python stub: $rel ($(tr '\n' ' ' < "$log"))"
+    if [ -s "$log" ]; then
+        bad "mutant invoked a stub: $rel ($(tr '\n' ' ' < "$log"))"
     else
         ok "mutant invokes no compiler/Python stub: $rel"
     fi
@@ -442,8 +440,8 @@ for spec in \
     else
         ok "static-only mutation is caught: $rel (mutant status $rc)"
     fi
-    if grep -Eq "$forbidden_stub_regex" "$log" 2>/dev/null; then
-        bad "static-only mutant invokes no compiler/Python stub: $rel ($(tr '\n' ' ' < "$log"))"
+    if [ -s "$log" ]; then
+        bad "static-only mutant invoked a stub: $rel ($(tr '\n' ' ' < "$log"))"
     else
         ok "static-only mutant invokes no compiler/Python stub: $rel"
     fi
