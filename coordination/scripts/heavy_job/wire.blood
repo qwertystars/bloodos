@@ -19,23 +19,30 @@ pub fn child_ready_line(state: ChildHandshakeState) -> str fails { HandshakeErro
     wire_line(state.cgroup.clone(), state.nonce.clone(), "heavy_job_scope_ready")?
 }
 
-/// Prepare the one release line. The mutable state enters `ReleasePrepared`,
-/// so a second call cannot regenerate a potentially sent release.
-pub fn parent_release_line(mut state: ParentHandshakeState) -> str fails { HandshakeError } {
-    let line = prepared_release_line(state)?
-    state.stage = ParentHandshakeStage.ReleasePrepared
-    line
+/// One prepared release owns the parent state exclusively. The host may read
+/// its line for the single write attempt; only consuming this token can finish.
+pub linear struct PreparedRelease {
+    priv state: ParentHandshakeState,
+    priv line: str,
 }
 
-priv fn prepared_release_line(state: ParentHandshakeState) -> str fails { HandshakeError } {
-    let stage: ParentHandshakeStage = state.stage
-    if stage != ParentHandshakeStage.ReadyToRelease
-        && stage != ParentHandshakeStage.ReleasePrepared
-    {
-        fail HandshakeError.EarlyReleaseRefused { stage: stage }
-    }
-    let message = build_scope_release_message(state.nonce.clone(), state.child_cgroup.clone())?
-    wire_line(message.cgroup.clone(), message.nonce.clone(), "heavy_job_scope_release")?
+/// Prepare the one release line by consuming the release-ready state.
+/// A second preparation requires another state, which callers cannot forge.
+pub fn parent_release_line(move state: ParentHandshakeState) -> PreparedRelease
+    fails { HandshakeError }
+{
+    let message = parent_release_message(state)?
+    let line = wire_line(message.cgroup.clone(), message.nonce.clone(), "heavy_job_scope_release")?
+    PreparedRelease { state: move state, line: line }
+}
+
+pub fn prepared_release_text(prepared: PreparedRelease) -> str {
+    prepared.line.clone()
+}
+
+/// Cancel before any write attempt. The consumed parent state cannot prepare again.
+pub fn abandon_prepared_release(move prepared: PreparedRelease) {
+    let PreparedRelease { state: _, line: _ } = prepared
 }
 
 /// The host submits the whole line in one nonblocking Linux pipe write
@@ -73,14 +80,9 @@ pub fn finish_ready_write(
 /// A release attempted on the pipe cannot be withdrawn. After any ambiguous
 /// result retain the monitor and reconcile the owned scope; never resend.
 pub fn finish_release_write(
-    mut state: ParentHandshakeState, observation: PipeWriteObservation, mut budget: HandshakeDeadline,
+    move prepared: PreparedRelease, observation: PipeWriteObservation, mut budget: HandshakeDeadline,
 ) -> ParentHandshakeState fails { HandshakeError } {
-    if state.stage != ParentHandshakeStage.ReleasePrepared {
-        fail HandshakeError.UnexpectedParentEvent { stage: state.stage }
-    }
-    let expected = prepared_release_line(state)?
-    // The host has already attempted the write when reporting this observation.
-    state.stage = ParentHandshakeStage.ReleaseAttempted
+    let expected = prepared.line.clone()
     let count = match (try verify_pipe_write(
         expected, observation, mut budget, HandshakeTimeoutStage.ReleaseWrite,
     )) {
@@ -90,9 +92,9 @@ pub fn finish_release_write(
     validate_handshake_payload_size(count)?
     ParentHandshakeState {
         stage: ParentHandshakeStage.Released,
-        helper: state.helper,
-        nonce: state.nonce.clone(),
-        child_cgroup: state.child_cgroup.clone(),
+        helper: prepared.state.helper,
+        nonce: prepared.state.nonce.clone(),
+        child_cgroup: prepared.state.child_cgroup.clone(),
     }
 }
 
