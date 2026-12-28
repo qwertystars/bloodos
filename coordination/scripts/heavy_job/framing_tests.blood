@@ -1,0 +1,40 @@
+namespace heavy_job.framing_tests;
+
+test "handshake completion requires one newline and writer closure" {
+    let frame = [123u8, 125u8, 10u8, 123u8, 125u8, 10u8]
+    let i: u64 = 0u64
+    while i < 3u64 {
+        let progress = heavy_job.inspect_handshake_frame(frame[0u64..i], false)?
+        assert progress == heavy_job.FrameProgress.ReadMore
+        i += 1u64
+    }
+    let pending = heavy_job.inspect_handshake_frame(frame[0u64..3u64], false)?
+    assert pending == heavy_job.FrameProgress.AwaitEof
+    let done = heavy_job.inspect_handshake_frame(frame[0u64..3u64], true)?
+    assert done == heavy_job.FrameProgress.Complete { payload_bytes: 2u64 }
+    assert (try heavy_job.inspect_handshake_frame(frame[0u64..4u64], false))
+        is .Err(heavy_job.FrameError.TrailingData)
+    assert (try heavy_job.inspect_handshake_frame(frame, true))
+        is .Err(heavy_job.FrameError.TrailingData)
+    assert (try heavy_job.inspect_handshake_frame(frame[0u64..0u64], true))
+        is .Err(heavy_job.FrameError.Empty)
+    assert (try heavy_job.inspect_handshake_frame(frame[2u64..3u64], true))
+        is .Err(heavy_job.FrameError.Empty)
+    assert (try heavy_job.inspect_handshake_frame(frame[0u64..2u64], true))
+        is .Err(heavy_job.FrameError.Truncated)
+}
+
+test "wire cap includes LF and raw controls are forbidden" {
+    let data = [65u8; 1025]
+    assert (try heavy_job.inspect_handshake_frame(data[0u64..1024u64], false))
+        is .Err(heavy_job.FrameError.TooLarge)
+    data[1024u64] = 10u8
+    assert (try heavy_job.inspect_handshake_frame(data, true))
+        is .Err(heavy_job.FrameError.TooLarge)
+    data[1023u64] = 10u8
+    let done = heavy_job.inspect_handshake_frame(data[0u64..1024u64], true)?
+    assert done == heavy_job.FrameProgress.Complete { payload_bytes: 1023u64 }
+    data[0u64] = 0u8
+    assert (try heavy_job.inspect_handshake_frame(data[0u64..1024u64], true))
+        is .Err(heavy_job.FrameError.RawControl)
+}

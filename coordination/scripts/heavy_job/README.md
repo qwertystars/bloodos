@@ -125,6 +125,15 @@ Historical test anchors:
   serial environment mutation, child env defaults/stripping,
   private runtime directory creation, and path filesystem defenses
   (`O_NOFOLLOW`, symlink/ownership checks) are not ported here.
+- **Native pipe framing.** `inspect_handshake_frame` checks the accumulated
+  prefix on each read. Close all duplicate writers and close the ready writer
+  **before** waiting for release, unlike the retired `_run_inside_scope`.
+  Close the release writer immediately after sending. After LF, probe for
+  one more byte under the original deadline even at the byte cap. Reject
+  any extra byte. Only actual EOF after LF permits decoding. Pass the total
+  wire length including LF to the transition checks. Raw controls inside
+  the line are refused. `framing_tests.blood` covers split and duplicate
+  records, EOF, truncation and the byte limit. Host I/O remains unwired.
 - **Handshake model only, no pipe/process enforcement.** The handshake module
   models decoded payload validation and pure parent/child state transitions.
   `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
@@ -135,7 +144,7 @@ Historical test anchors:
   exec-ready state. This privacy rule is compiler-enforced and is not
   runtime-tested in the static-only authoring pass. Callers must still perform
   and pass in pipe/fd creation and closing,
-  `select`/partial-write/full-frame I/O, newline/trailing-data framing, JSON
+  `select`/partial-write/full-frame I/O, framing integration, JSON
   encode/decode and object shape checks, monotonic timeout measurements,
   child-exit observation/reaping, actual cgroup pinning, kernel limit reads,
   monitor attachment/PID observation, pinned-scope identity checks, and payload
