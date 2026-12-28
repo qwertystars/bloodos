@@ -433,11 +433,12 @@ pub struct ChildScopeObservation {
     pub memory_current: CurrentObservation,
 }
 
-/// Verified child scope identity and limits.
+/// Constructed only by the limit verifier. Host observations still require
+/// a live identity check against the pinned cgroup.
 pub struct ChildLimitsVerified {
-    pub cgroup: str,
-    pub scope: str,
-    pub memory_current: CurrentObservation,
+    priv cgroup: str,
+    priv scope: str,
+    priv memory_current: CurrentObservation,
 }
 
 /// Handshake message type labels mapped to historical JSON `"type"` strings.
@@ -468,6 +469,7 @@ pub enum HandshakeCgroupField {
 @derive(Eq, Show, Copy)
 pub enum HandshakeCgroupRelation {
     PinnedVsReady,
+    LimitsVsPinned,
     ReleaseVsExpected,
 }
 
@@ -602,6 +604,7 @@ pub enum ParentHandshakeEvent {
     PinFailed,
     LimitsVerified {
         identity_matches: bool,
+        limits: ChildLimitsVerified,
     },
     LimitsFailed,
     MonitorAttached {

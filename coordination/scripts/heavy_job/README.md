@@ -151,7 +151,11 @@ Historical test anchors:
   Never resend an ambiguous release. Raw transition events remain policy
   inputs for tests. Clock acquisition, descriptor ownership, actual writes,
   closure and monitoring remain unwired.
-- **Handshake model only, no pipe/process enforcement.** The handshake module
+- **Handshake model only, no pipe/process enforcement.** The parent requires
+  a `ChildLimitsVerified` result for the exact pinned path and an observed
+  `memory.current` before monitor attachment. The host must obtain fresh
+  observations from the pinned directory and independently detect replacement
+  at the same path. The handshake module
   models decoded payload validation and pure parent/child state transitions.
   `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
   pinned Blood visibility rule (`research/blood/REPORT.md` source snapshot

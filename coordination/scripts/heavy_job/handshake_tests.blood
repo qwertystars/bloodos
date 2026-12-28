@@ -148,13 +148,34 @@ priv fn parent_pinned(
     )?
 }
 
+priv fn limits_event(
+    path: str, matches: bool, current: heavy_job.CurrentObservation,
+) -> heavy_job.ParentHandshakeEvent fails { heavy_job.HandshakeError } {
+    let observation = heavy_job.ChildScopeObservation {
+        memory_max: Option.Some(heavy_job.SCOPE_MEMORY_MAX_TEXT.clone()),
+        memory_high: Option.Some(heavy_job.SCOPE_MEMORY_HIGH_TEXT.clone()),
+        memory_swap_max: Option.Some(heavy_job.SCOPE_MEMORY_SWAP_MAX_TEXT.clone()),
+        pids_max: Option.Some(heavy_job.SCOPE_TASKS_MAX_TEXT.clone()),
+        memory_current: current,
+    }
+    let checked = match (try heavy_job.verify_child_scope_limits(
+        1000u64, "bloodos-heavy-1000.scope", path, observation,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => fail heavy_job.HandshakeError.LimitsFailed,
+    }
+    heavy_job.ParentHandshakeEvent.LimitsVerified {
+        identity_matches: matches, limits: checked,
+    }
+}
+
 priv fn parent_limits_verified(
     nonce: str,
 ) -> heavy_job.ParentHandshakeState fails { heavy_job.HandshakeError } {
     let pinned = parent_pinned(nonce)?
     heavy_job.advance_parent_handshake(
         pinned,
-        heavy_job.ParentHandshakeEvent.LimitsVerified { identity_matches: true },
+        limits_event(scope_rel(), true, heavy_job.CurrentObservation.Present(4096u64))?,
     )?
 }
 
@@ -478,7 +499,7 @@ test "parent readiness handshake orders pin limits monitor attach before release
     )
     assert parent_error_matches(
         parent_ready_received(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.LimitsVerified { identity_matches: true },
+        limits_event(scope_rel(), true, heavy_job.CurrentObservation.Present(4096u64))?,
         heavy_job.HandshakeError.UnexpectedParentEvent {
             stage: heavy_job.ParentHandshakeStage.ReadyReceived,
         },
@@ -639,10 +660,26 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
     )
     assert parent_error_matches(
         parent_pinned(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.LimitsVerified { identity_matches: false },
+        limits_event(scope_rel(), false, heavy_job.CurrentObservation.Present(4096u64))?,
         heavy_job.HandshakeError.IdentityChanged {
             gate: heavy_job.HandshakeIdentityGate.BeforeLimits,
         },
+    )
+    // Same UID and basename, but the observed limits belong to another path.
+    assert parent_error_matches(
+        parent_pinned(nonce.clone())?,
+        limits_event(
+            "user.slice/user-1000.slice/user@1000.service/app.slice/bloodos-heavy-1000.scope",
+            true, heavy_job.CurrentObservation.Present(4096u64),
+        )?,
+        heavy_job.HandshakeError.CgroupMismatch {
+            relation: heavy_job.HandshakeCgroupRelation.LimitsVsPinned,
+        },
+    )
+    assert parent_error_matches(
+        parent_pinned(nonce.clone())?,
+        limits_event(scope_rel(), true, heavy_job.CurrentObservation.Missing)?,
+        heavy_job.HandshakeError.LimitsFailed,
     )
     assert parent_error_matches(
         parent_limits_verified(nonce.clone())?,

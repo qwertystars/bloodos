@@ -306,11 +306,19 @@ pub fn advance_parent_handshake(
         }
         .Pinned => {
             match event {
-                .LimitsVerified { identity_matches } => {
+                .LimitsVerified { identity_matches, limits } => {
                     if !identity_matches {
                         fail HandshakeError.IdentityChanged {
                             gate: HandshakeIdentityGate.BeforeLimits,
                         }
+                    }
+                    if limits.cgroup != child_cgroup {
+                        fail HandshakeError.CgroupMismatch {
+                            relation: HandshakeCgroupRelation.LimitsVsPinned,
+                        }
+                    }
+                    if limits.memory_current is .Missing {
+                        fail HandshakeError.LimitsFailed
                     }
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.LimitsVerified,
