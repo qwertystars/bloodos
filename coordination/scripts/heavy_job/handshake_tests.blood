@@ -512,6 +512,24 @@ test "handshake constants, frame bounds, fds, nonce, and safe child exit codes m
     assert heavy_job.child_exit_refusal_code(Option.None) == 77i64
 }
 
+test "handshake accessors expose read-only state without accepting invalid input" {
+    let parent = parent_ready_received(nonce_a())?
+    assert heavy_job.parent_handshake_stage(parent) == heavy_job.ParentHandshakeStage.ReadyReceived
+    assert heavy_job.parent_handshake_child_cgroup(parent) == scope_rel()
+    assert heavy_job.parent_handshake_nonce(parent) == nonce_a()
+
+    let child = child_awaiting_release(nonce_b())?
+    assert heavy_job.child_handshake_stage(child) == heavy_job.ChildHandshakeStage.AwaitingRelease
+    assert heavy_job.child_handshake_cgroup(child) == scope_rel()
+    assert heavy_job.child_handshake_nonce(child) == nonce_b()
+
+    let start = heavy_job.parent_handshake_start(nonce_a())?
+    assert heavy_job.parent_handshake_stage(start) == heavy_job.ParentHandshakeStage.AwaitingReady
+    assert heavy_job.parent_handshake_child_cgroup(start).len() == 0u64
+    assert (try heavy_job.parent_handshake_start("bad"))
+        is .Err(heavy_job.HandshakeError.InvalidNonce)
+}
+
 test "parent readiness handshake orders pin limits monitor attach before release" {
     let nonce = nonce_a()
     let start = heavy_job.parent_handshake_start(nonce.clone())?
