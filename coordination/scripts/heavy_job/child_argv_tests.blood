@@ -7,10 +7,15 @@ test "child accepts only the expected helper and real UID, preserving payload fl
     let plan = heavy_job.build_fixed_scope_argv(42u64, "/gate", fds, nonce, args)?
     let argv = plan.view_of()[16u64..]
     let child = heavy_job.parse_child_argv(42u64, "/gate", argv)?
-    assert heavy_job.scope_ready_fd(child.fds) == 7i32
-    assert heavy_job.scope_release_fd(child.fds) == 5i32
-    assert child.nonce == nonce
-    assert child.command_index == 13u64
+    assert heavy_job.scope_ready_fd(heavy_job.child_fds(child)) == 7i32
+    assert heavy_job.scope_release_fd(heavy_job.child_fds(child)) == 5i32
+    assert heavy_job.child_nonce(child) == nonce
+    let start = heavy_job.child_command_index(child)
+    assert start == 13u64
+    assert argv.len() - start == args.len()
+    for i in 0..args.len() {
+        assert argv[start + i] == args[i]
+    }
     assert (try heavy_job.parse_child_argv(43u64, "/gate", argv))
         is .Err(heavy_job.ChildArgError.InvalidLayout)
     assert (try heavy_job.parse_child_argv(42u64, "/other", argv))
@@ -23,11 +28,35 @@ test "child refuses noncanonical, aliased and out of range descriptors" {
     for bad in ["", "07", "+7", " 7", "7x", "2", "5", "2147483648", "10000000000"] {
         let argv = [
             "/gate", "__scope-exec", "--lock-name", "bloodos-coordination-heavy-job-uid-42",
-            "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", bad,
+            "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", bad.clone(),
             "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
             "--", "/tool",
         ]
         assert (try heavy_job.parse_child_argv(42u64, "/gate", argv))
             is .Err(heavy_job.ChildArgError.InvalidDescriptors)
+    }
+}
+
+test "child refuses modified helper options and command boundary" {
+    for index in [0u64, 1u64, 2u64, 3u64, 4u64, 5u64, 6u64, 8u64, 9u64, 10u64, 11u64, 12u64, 13u64] {
+        let argv = [
+            "/gate", "__scope-exec", "--lock-name", "bloodos-coordination-heavy-job-uid-42",
+            "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "7",
+            "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+            "--", "/tool",
+        ]
+        argv[index] = "invalid"
+        let expected = if index == 9u64 {
+            heavy_job.ChildArgError.InvalidDescriptors
+        } else if index == 11u64 || index == 13u64 {
+            heavy_job.ChildArgError.InvalidPlan
+        } else {
+            heavy_job.ChildArgError.InvalidLayout
+        }
+        let refused = match (try heavy_job.parse_child_argv(42u64, "/gate", argv)) {
+            .Ok(_) => false,
+            .Err(error) => error == expected,
+        }
+        assert refused
     }
 }

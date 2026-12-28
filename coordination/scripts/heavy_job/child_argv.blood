@@ -7,10 +7,23 @@ pub enum ChildArgError {
     InvalidPlan,
 }
 
+/// Private fields prevent other packages from constructing unchecked results.
 pub struct ChildArgs {
-    fds: ScopeHandshakeFds,
-    nonce: str,
-    command_index: u64,
+    priv fds: ScopeHandshakeFds,
+    priv nonce: str,
+    priv command_index: u64,
+}
+
+pub fn child_fds(args: ChildArgs) -> ScopeHandshakeFds {
+    args.fds
+}
+
+pub fn child_nonce(args: ChildArgs) -> str {
+    args.nonce.clone()
+}
+
+pub fn child_command_index(args: ChildArgs) -> u64 {
+    args.command_index
 }
 
 priv fn child_fd_number(text: str) -> i64 fails { ChildArgError } {
@@ -53,8 +66,8 @@ pub fn parse_child_argv(real_uid: u64, trusted_helper: str, argv: [str])
         .Ok(value) => value,
         .Err(_) => fail ChildArgError.InvalidPlan,
     }
-    if plan.len() < argv.len() { fail ChildArgError.InvalidLayout }
-    let start = plan.len() - argv.len()
+    let start = 16u64
+    if plan.len() < start || plan.len() - start != argv.len() { fail ChildArgError.InvalidLayout }
     let i: u64 = 0u64
     while i < command_index {
         if plan[start + i] != argv[i] { fail ChildArgError.InvalidLayout }

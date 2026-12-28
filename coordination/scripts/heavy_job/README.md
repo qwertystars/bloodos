@@ -116,6 +116,17 @@ Historical test anchors:
   attribution, monitor loop/stop reasons, teardown, and bounded diagnostics
   remain out of scope. `evaluate_psi_delta` covers only the pure elapsed/delta
   and counter-regression decision, not sample collection or stopping.
+- **Helper arguments.** `parse_child_argv` takes the slice starting at
+  launch index 16: `helper __scope-exec --lock-name NAME --scope-unit UNIT
+  --ready-fd FD --release-fd FD --nonce TOKEN -- COMMAND ...`. It compares
+  the prefix with the parent plan and returns private-field `ChildArgs`.
+  `child_fds`, `child_nonce` and `child_command_index` expose the checked
+  slots, token and payload offset (13 in that same slice). `ChildArgError`
+  maps parent encoder failures, including bad nonce, to `InvalidPlan`.
+  `child_argv_tests.blood` covers prefix changes and literal payloads.
+  Hosts must authenticate the executable, UID and pipe endpoints, bind the
+  nonce to the current handshake and retain the original immutable argv.
+  Parsing does not execute the command or acquire the lock.
 - **Launch plan only.** `build_fixed_scope_argv` constructs arguments for a
   native helper using checked descriptor numbers, a validated nonce, a fixed
   UID-derived lock name and decimal limits. `scope_argv_tests.blood` checks
