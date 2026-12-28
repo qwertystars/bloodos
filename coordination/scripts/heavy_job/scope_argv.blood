@@ -1,0 +1,89 @@
+/// Pure launch plan. The host must authenticate the helper and real UID,
+/// pin executable identities, and supply owned handshake pipes.
+namespace heavy_job;
+
+@derive(Eq, Show, Copy)
+pub enum LaunchError {
+    InvalidUid,
+    InvalidHelper,
+    InvalidNonce,
+    InvalidScope,
+    EmptyCommand,
+    InvalidArgument { index: u64 },
+}
+
+priv fn launch_has_nul(value: str) -> bool {
+    let i: u64 = 0u64
+    while i < value.len() {
+        if value.byte(i) == 0u8 { return true }
+        i += 1u64
+    }
+    false
+}
+
+/// Fixed systemd scope, no shell, no interpreter and no lock override.
+/// Both executable paths must be absolute; this is a lexical check only.
+pub fn build_fixed_scope_argv(
+    uid: u64,
+    helper: str,
+    fds: ScopeHandshakeFds,
+    nonce: str,
+    command: [str],
+) -> Vec<str> fails { LaunchError } {
+    // Linux uid_t excludes the all-ones sentinel.
+    if uid >= 4294967295u64 { fail LaunchError.InvalidUid }
+    if !helper.starts_with("/") || helper.len() < 2u64 || launch_has_nul(helper.clone()) {
+        fail LaunchError.InvalidHelper
+    }
+    let token: str = match (try validate_handshake_nonce(nonce)) {
+        .Ok(value) => value,
+        .Err(_) => fail LaunchError.InvalidNonce,
+    }
+    let unit: str = match (try scope_unit_name("bloodos-heavy", uid)) {
+        .Ok(value) => value,
+        .Err(_) => fail LaunchError.InvalidScope,
+    }
+    let ready = scope_ready_fd(fds)
+    let release = scope_release_fd(fds)
+    if command.len() == 0u64 { fail LaunchError.EmptyCommand }
+    let argv: Vec<str> = Vec.new()
+    argv.push("/usr/bin/systemd-run")
+    argv.push("--user")
+    argv.push("--scope")
+    argv.push("--collect")
+    argv.push("--quiet")
+    argv.push("--expand-environment=no")
+    argv.push("--unit=${unit}")
+    argv.push("-p")
+    argv.push("MemoryHigh=${SCOPE_MEMORY_HIGH_TEXT}")
+    argv.push("-p")
+    argv.push("MemoryMax=${SCOPE_MEMORY_MAX_TEXT}")
+    argv.push("-p")
+    argv.push("MemorySwapMax=${SCOPE_MEMORY_SWAP_MAX_TEXT}")
+    argv.push("-p")
+    argv.push("TasksMax=${SCOPE_TASKS_MAX_TEXT}")
+    argv.push("--")
+    argv.push(helper)
+    argv.push("__scope-exec")
+    argv.push("--lock-name")
+    argv.push("bloodos-coordination-heavy-job-uid-${uid}")
+    argv.push("--scope-unit")
+    argv.push("${unit}.scope")
+    argv.push("--ready-fd")
+    argv.push("${ready}")
+    argv.push("--release-fd")
+    argv.push("${release}")
+    argv.push("--nonce")
+    argv.push(token)
+    argv.push("--")
+    let i: u64 = 0u64
+    while i < command.len() {
+        let arg = command[i].clone()
+        if launch_has_nul(arg.clone()) || (i == 0u64 && (!arg.starts_with("/") || arg.len() < 2u64)) {
+            fail LaunchError.InvalidArgument { index: i }
+        }
+        argv.push(arg)
+        i += 1u64
+    }
+    argv
+}

@@ -1,0 +1,42 @@
+namespace heavy_job.scope_argv_tests;
+
+test "native scope argv preserves limit values, pipe order and literal payload arguments" {
+    let fds = heavy_job.checked_scope_handshake_fds(Option.Some(7i64), Option.Some(5i64))?
+    let nonce = "0123456789abcdef0123456789abcdef"
+    let args = ["/work/tool", "--unit=other", "two words", ""]
+    let argv = heavy_job.build_fixed_scope_argv(42u64, "/work/gate", fds, nonce, args)?
+    let expected = [
+        "/usr/bin/systemd-run", "--user", "--scope", "--collect", "--quiet",
+        "--expand-environment=no", "--unit=bloodos-heavy-42",
+        "-p", "MemoryHigh=3221225472", "-p", "MemoryMax=4294967296",
+        "-p", "MemorySwapMax=0", "-p", "TasksMax=256", "--",
+        "/work/gate", "__scope-exec", "--lock-name", "bloodos-coordination-heavy-job-uid-42",
+        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "7",
+        "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+        "--", "/work/tool", "--unit=other", "two words", "",
+    ]
+    assert argv.len() == expected.len()
+    let i: u64 = 0u64
+    while i < argv.len() {
+        assert argv[i] == expected[i]
+        i += 1u64
+    }
+}
+
+test "scope launch rejects invalid identity, paths, nonce and embedded NUL" {
+    let fds = heavy_job.checked_scope_handshake_fds(Option.Some(3i64), Option.Some(4i64))?
+    let nonce = "0123456789abcdef0123456789abcdef"
+    let args = ["/work/tool"]
+    assert (try heavy_job.build_fixed_scope_argv(4294967295u64, "/gate", fds, nonce, args))
+        is .Err(heavy_job.LaunchError.InvalidUid)
+    assert (try heavy_job.build_fixed_scope_argv(1u64, "gate", fds, nonce, args))
+        is .Err(heavy_job.LaunchError.InvalidHelper)
+    assert (try heavy_job.build_fixed_scope_argv(1u64, "/gate", fds, "bad", args))
+        is .Err(heavy_job.LaunchError.InvalidNonce)
+    let relative = ["tool"]
+    assert (try heavy_job.build_fixed_scope_argv(1u64, "/gate", fds, nonce, relative))
+        is .Err(heavy_job.LaunchError.InvalidArgument { index: 0u64 })
+    let malformed = ["/tool", "bad\0arg"]
+    assert (try heavy_job.build_fixed_scope_argv(1u64, "/gate", fds, nonce, malformed))
+        is .Err(heavy_job.LaunchError.InvalidArgument { index: 1u64 })
+}

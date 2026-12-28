@@ -116,8 +116,13 @@ Historical test anchors:
   attribution, monitor loop/stop reasons, teardown, and bounded diagnostics
   remain out of scope. `evaluate_psi_delta` covers only the pure elapsed/delta
   and counter-regression decision, not sample collection or stopping.
-- **No launch/environment policy.** Scope launch flags, abstract-lock
-  naming/ownership, serial environment mutation, child env defaults/stripping,
+- **Launch plan only.** `build_fixed_scope_argv` constructs arguments for a
+  native helper using checked descriptor numbers, a validated nonce, a fixed
+  UID-derived lock name and decimal limits. `scope_argv_tests.blood` checks
+  argument order and refusals. The host must independently establish the real
+  UID and trusted paths, check support for `--expand-environment=no`, and
+  verify installed limits before release. Lock ownership, helper execution,
+  serial environment mutation, child env defaults/stripping,
   private runtime directory creation, and path filesystem defenses
   (`O_NOFOLLOW`, symlink/ownership checks) are not ported here.
 - **Handshake model only, no pipe/process enforcement.** The handshake module
