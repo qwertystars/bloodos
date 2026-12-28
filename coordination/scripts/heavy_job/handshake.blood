@@ -43,12 +43,26 @@ pub fn validate_handshake_payload_size(size_bytes: u64) -> () fails { HandshakeE
     }
 }
 
-/// Port of the child fd check in `_run_inside_scope`: both inherited fds must
-/// be present, >= 3, and distinct.
-pub fn validate_scope_handshake_fds(
+/// Numeric slots only. The host must still check ownership and pipe direction.
+@derive(Copy)
+pub struct ScopeHandshakeFds {
+    priv ready: i32,
+    priv release: i32,
+}
+
+pub fn scope_ready_fd(fds: ScopeHandshakeFds) -> i32 {
+    fds.ready
+}
+
+pub fn scope_release_fd(fds: ScopeHandshakeFds) -> i32 {
+    fds.release
+}
+
+/// Narrow only after checking the raw descriptor range used by std.os.Fd.
+pub fn checked_scope_handshake_fds(
     ready_fd: Option<i64>,
     release_fd: Option<i64>,
-) -> () fails { HandshakeError } {
+) -> ScopeHandshakeFds fails { HandshakeError } {
     let ready: i64 = match ready_fd {
         .Some(value) => value,
         .None => fail HandshakeError.InvalidFileDescriptors,
@@ -57,9 +71,21 @@ pub fn validate_scope_handshake_fds(
         .Some(value) => value,
         .None => fail HandshakeError.InvalidFileDescriptors,
     }
-    if ready < 3i64 || release < 3i64 || ready == release {
+    let max_fd: i64 = std.i32.MAX.to_i64()
+    if ready < 3i64 || release < 3i64 || ready == release
+        || ready > max_fd || release > max_fd
+    {
         fail HandshakeError.InvalidFileDescriptors
     }
+    ScopeHandshakeFds { ready: ready.to_i32(), release: release.to_i32() }
+}
+
+/// Validation-only entry point for callers that do not need the numeric slots.
+pub fn validate_scope_handshake_fds(
+    ready_fd: Option<i64>,
+    release_fd: Option<i64>,
+) -> () fails { HandshakeError } {
+    let _ = checked_scope_handshake_fds(ready_fd, release_fd)?
 }
 
 /// Port of the payload checks in `_await_scope_ready`: schema 1, ready type,

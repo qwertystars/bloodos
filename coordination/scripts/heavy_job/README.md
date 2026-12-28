@@ -31,14 +31,14 @@ The policy functions map to the retired gate as follows:
 | `parse_self_cgroup_v2` | `_proc_self_cgroup_v2` |
 | `parse_memory_pressure` | `_parse_pressure_text` |
 | `evaluate_psi_absolute`, `evaluate_initial_pressure` | `_psi_absolute_reasons`, `_caller_chain_psi_reasons`, `_initial_pressure_reasons` policy |
-| `evaluate_psi_delta` | `_source_psi_delta_reason` runtime fast-stall delta, immediate-stop signal, non-positive interval, and PSI total counter-regression fail-closed decisions |
+| `evaluate_psi_delta` | `_source_psi_delta_reason` runtime fast-stall delta, immediate-stop signal, non-positive or missing elapsed interval, and PSI total counter-regression fail-closed decisions. Intentional tightening: `Option.None` elapsed refuses `MissingElapsed` after counter checks instead of returning no decision; pass a timestamped baseline. |
 | `evaluate_memory_admission` | `preflight_memory` policy: validated canonical caller path, canonical continuous caller-to-root ancestor chain with path-derived `"."` root (empty/rootless/mislabeled/malformed chains refused), reserve, host MemAvailable, non-root controls, finite ancestor headroom, root namespace exception |
 | `canonical_cgroup_rel` | `_canonical_cgroup_rel` lexical checks, including ASCII controls/space and Unicode whitespace scalar refusal |
 | `scope_unit_name` | `scope_unit_name` prefix validation and fixed per-user scope name |
 | `parse_caller_layout`, `validate_caller_uid_slice_record` | `_caller_uid_slice_record` real systemd user slice/service/scope layout checks |
 | `verify_child_scope_limits` | `verify_child_limits` expected scope and exact trimmed raw limit-string checks (leading zeros/alternate spellings refused) |
 | `HANDSHAKE_SCHEMA`, `HANDSHAKE_NONCE_HEX_LENGTH`, `HEAVY_JOB_HANDSHAKE_MAX_BYTES`, `HEAVY_JOB_READY_TIMEOUT_SECONDS`, `HEAVY_JOB_RELEASE_WAIT_SECONDS`, `HEAVY_JOB_RELEASE_WRITE_TIMEOUT_SECONDS`, `EXIT_SCOPE_UNAVAILABLE` | Readiness handshake schema/type/nonce/frame/timeout boundaries and `ScopeUnavailableError` exit code |
-| `validate_handshake_nonce`, `validate_handshake_payload_size`, `validate_scope_handshake_fds` | Nonce regex `[0-9a-f]{32}`, 1024-byte frame bound, and child fd presence/distinctness checks |
+| `validate_handshake_nonce`, `validate_handshake_payload_size`, `validate_scope_handshake_fds`, `checked_scope_handshake_fds` | Nonce regex `[0-9a-f]{32}`, 1024-byte frame bound, and distinct child descriptors in `3..=i32::MAX` before conversion to the host ABI. Open state, ownership and pipe direction require host verification. |
 | `validate_scope_ready_message`, `validate_scope_release_message`, `build_scope_ready_message`, `build_scope_release_message` | `_await_scope_ready`/`_await_scope_release` payload token checks and `_send_scope_ready`/`_send_scope_release` payload fields (without JSON serialization) |
 | `child_exit_refusal_code` | `ScopeChildExitError` safe exit-code preservation: observed `1..=255` preserved, otherwise `77` |
 | `advance_parent_handshake`, `parent_release_message` | Ordered parent gates from `run_heavy_job` and `_verify_pinned_scope_limits`: ready -> pin -> limits/identity -> monitor attach with observed PIDs -> pre-release identity -> release; release action exists only at `ReadyToRelease`; state fields are `priv` so external callers cannot forge readiness/release state |
@@ -57,7 +57,7 @@ with exact decimal string checks (leading zeros, plus signs, `max`, missing
 files, and alternate spellings refused).
 
 Boundary regressions in `runtime_psi_tests.blood` cover the runtime PSI delta
-policy: 10% and 100,000 us constants, absent elapsed interval, zero/negative
+policy: 10% and 100,000 us constants, missing-elapsed refusal and regression precedence, zero/negative
 intervals with exact minimum-delta boundaries, positive-interval minimum-delta
 and percent-threshold exact/just-below/above boundaries, equality as unsafe,
 independent some/full reasons and max-delta percent, one-microsecond total
@@ -116,8 +116,18 @@ Historical test anchors:
   attribution, monitor loop/stop reasons, teardown, and bounded diagnostics
   remain out of scope. `evaluate_psi_delta` covers only the pure elapsed/delta
   and counter-regression decision, not sample collection or stopping.
-- **No launch/environment policy.** Scope launch flags, abstract-lock
-  naming/ownership, serial environment mutation, child env defaults/stripping,
+- **Launch plan only.** `build_fixed_scope_argv` constructs arguments for a
+  native helper using checked descriptor numbers, a validated nonce, a fixed
+  UID-derived lock name and decimal limits. Decimal
+  `MemoryHigh=3221225472`/`MemoryMax=4294967296` replace the historical
+  `3G`/`4G` spellings while matching the same cgroup bytes. The helper CLI is
+  `HELPER __scope-exec --lock-name NAME --scope-unit UNIT --ready-fd FD
+  --release-fd FD --nonce TOKEN -- COMMAND ...`; there is no `--lock-file`
+  override. `scope_argv_tests.blood` checks order, maximum UID, literal payload
+  values and refusals. The host must independently establish the real
+  UID and trusted paths, check support for `--expand-environment=no`, and
+  verify installed limits before release. Lock ownership, helper execution,
+  serial environment mutation, child env defaults/stripping,
   private runtime directory creation, and path filesystem defenses
   (`O_NOFOLLOW`, symlink/ownership checks) are not ported here.
 - **Handshake model only, no pipe/process enforcement.** The handshake module
@@ -151,8 +161,9 @@ Historical test anchors:
   parsing plus finite/non-negative checks, so NaN/Infinity fail closed.
   Runtime delta evaluation explicitly refuses non-finite elapsed values
   (`PsiDeltaError.NonFiniteElapsed`) rather than letting NaN comparisons pass;
-  missing elapsed returns no delta decision, matching the historical early
-  return before counter comparison.
+  missing elapsed between observations fails with `MissingElapsed` after
+  checking both counters for regression. This tightens the historical early
+  return. Collect the first baseline separately before calling the evaluator.
 - **Lexical path check only.** `canonical_cgroup_rel` validates bytes/lexical
   shape, including ASCII controls/space and Unicode `White_Space` scalars
   (U+0085, U+00A0, U+1680, U+2000..U+200A, U+2028, U+2029, U+202F, U+205F,
