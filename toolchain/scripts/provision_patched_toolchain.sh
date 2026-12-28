@@ -5,12 +5,12 @@
 # All extracted source, cache, compiler output, and the sealed std-store stay under the
 # private toolchain cache (or BLOODOS_PATCHED_TOOLCHAIN). The result is reusable only for
 # the exact pinned patch + source + seed hashes and verified compiler/std-store hashes
-# recorded in its stamp file. Source/seed/dependency pins are fixed constants below; the
+# checked below (legacy stamps can omit the store hash). Source/seed/dependency pins are fixed; the
 # script fails closed on any mismatch before a build or cache reuse.
 #
 # Usage (from anywhere in the repository):
 #   toolchain/scripts/provision_patched_toolchain.sh
-#   eval "$(toolchain/scripts/provision_patched_toolchain.sh)"   # exports BLOOD, BLOOD_STD_STORE
+# Output is data. Never evaluate paths as shell commands.
 set -euo pipefail
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
@@ -134,8 +134,12 @@ need_file "$TARBALL" "Blood source tarball (set BLOOD_SOURCE_TARBALL)"
 need_file "$SEED_ARCHIVE" "Blood seed archive (set BLOOD_SEED_ARCHIVE)"
 [ -x "$SEED_BLOOD" ] || die "missing pinned Blood v0.0.23 seed compiler $SEED_BLOOD (set BLOOD_SEED_COMPILER)"
 [ -x "$CLANG_BIN/clang" ] || die "missing temporary host Clang at $CLANG_BIN (set BLOOD_TEMP_CLANG_BIN)"
-[ -x "$CLANG_BIN/lld" ] || die "missing temporary host LLD at $CLANG_BIN"
-[ -e "$CLANG_BIN/ld.lld" ] || die "missing temporary host ld.lld in $CLANG_BIN"
+[ -f "$CLANG_BIN/lld" ] && [ ! -L "$CLANG_BIN/lld" ] && [ -x "$CLANG_BIN/lld" ] ||
+    die "expected regular executable LLD"
+# Clang resolves the driver name ld.lld. Require the same file whose bytes
+# are pinned below, including when the package uses a relative symlink.
+[[ "$CLANG_BIN/ld.lld" -ef "$CLANG_BIN/lld" ]] ||
+    die "ld.lld does not resolve to pinned LLD"
 
 # Verify all pinned inputs/dependencies before trusting or building anything.
 check_hash "$PATCH" "$PINNED_PATCH_SHA" "patch"
@@ -154,6 +158,11 @@ legacy_key="${PINNED_PATCH_SHA:0:16}-${PINNED_TARBALL_SHA:0:16}"
 
 validate_cache_dir() {
     local dir="$1"
+    local part
+    for part in "$dir" "$dir/blood" "$dir/std-store" "$dir/std-store/sysroot.k2" "$dir/stamp"; do
+        [ ! -L "$part" ] || return 1
+    done
+    [ -f "$dir/blood" ] && [ -f "$dir/std-store/sysroot.k2" ] && [ -f "$dir/stamp" ] || return 1
     [ -x "$dir/blood" ] && [ -r "$dir/std-store/sysroot.k2" ] && [ -r "$dir/stamp" ] || return 1
     grep -qx "patch_sha256=$PINNED_PATCH_SHA" "$dir/stamp" || return 1
     grep -qx "source_tarball_sha256=$PINNED_TARBALL_SHA" "$dir/stamp" || return 1
@@ -177,6 +186,11 @@ for candidate in "$OUT_BASE/$key" "$OUT_BASE/$legacy_key"; do
         exit 0
     fi
 done
+
+# Cache lookup cannot authorize a cold compiler build. Keep the cold path
+# dormant until a reviewed gate can establish ownership before execution.
+printf '%s\n' 'provision_patched_toolchain: heavy gate retired; cold build refused' >&2
+exit 77
 
 out="$OUT_BASE/$key"
 mkdir -p "$OUT_BASE"
