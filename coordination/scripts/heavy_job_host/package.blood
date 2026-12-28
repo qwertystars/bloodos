@@ -1,0 +1,32 @@
+/// Host-only adapter for UID-derived abstract Unix socket child lock
+/// acquisition and lifetime, wired to the tracked pure `heavy_job` policy
+/// package.
+///
+/// The tracked `heavy_job` package stays pure (`caps: []`, empty FFI, no host
+/// I/O). This sibling package owns only the host lock adapter: it imports
+/// `heavy_job` through a read-only path dependency for checked child argv and
+/// handshake descriptor validation, consuming the PR #6 `93c1f87` public
+/// `child_fds`/`child_nonce`/`child_command_index` accessors rather than
+/// private `ChildArgs` fields, and uses `std.os.Libc` (`ffi: Ffi {}` per
+/// `docs/guide/ffi.md:3`) for the Linux abstract socket bind/fcntl/close.
+///
+/// Missing std prerequisites (source candidates only; not in pinned v0.0.23
+/// std-store/signature): `std.os.current_uid()` (`getuid(2)`, real UID) and
+/// `std.os.unix_abstract_bind_inheritable(name)` (Linux abstract address bind
+/// that clears `FD_CLOEXEC`). Both must be integrated into `std` and the
+/// sealed std-store rebuilt before this package compiles; package FFI is not
+/// used to bypass the missing std API. No filesystem mutation, process launch,
+/// signal, scope change, or payload execution is performed here.
+Package {
+    name: "heavy_job_host",
+    src: ".",
+    caps: [],
+    ffi: Ffi {},
+    deps: [
+        Dep {
+            name: "heavy_job",
+            source: .Path { path: "../heavy_job" },
+            caps: [],
+        }
+    ],
+}

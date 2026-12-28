@@ -1,0 +1,660 @@
+/// Source-stage tests for the separate `heavy_job_host` UID-derived abstract
+/// child lock adapter and its wiring to the tracked pure `heavy_job` package,
+/// including consumption of the PR #6 `ChildArgs` accessors (`child_fds`,
+/// `child_nonce`, `child_command_index`).
+///
+/// These tests are uncompiled and unexecuted in the static-only authoring pass.
+/// Linux host tests use unique abstract names for bind/exclusivity/lifetime
+/// and descriptor-conflict checks so they never acquire the real per-UID gate
+/// lock as a side effect. Pure tests cover fixed name/UID boundaries,
+/// credential refusals, checked argv mismatches, FD conflict predicate, errno
+/// mapping, and non-Linux refusal. These tests require the additive
+/// `std.os.current_uid` and `std.os.unix_abstract_bind_inheritable` candidates
+/// to be integrated and the std-store rebuilt before compilation; no compiler,
+/// booted-OS, security, or enforcement claim is made.
+namespace heavy_job_host.child_lock_tests;
+
+priv fn child_lock_uid_error(
+    real_uid: Option<u32>,
+    effective_uid: Option<u32>,
+) -> Option<heavy_job_host.ChildLockError> {
+    try {
+        let _: u64 = heavy_job_host.resolve_child_uid(real_uid, effective_uid)?
+        Option.None
+    } catch {
+        error => Option.Some(error)
+    }
+}
+
+test "child lock names and validation match historical UID boundaries" {
+    assert heavy_job_host.CHILD_LOCK_PREFIX ==
+        "bloodos-coordination-heavy-job-uid-"
+    assert heavy_job_host.CHILD_LOCK_ADDRESS_MAX_BYTES == 107u64
+    assert heavy_job_host.CHILD_LOCK_NAME_MAX_BYTES == 106u64
+    assert heavy_job_host.CHILD_LOCK_ADDRESS_MAX_BYTES ==
+        heavy_job_host.CHILD_LOCK_NAME_MAX_BYTES + 1u64
+
+    assert heavy_job_host.default_child_lock_name(0u64) ==
+        "bloodos-coordination-heavy-job-uid-0"
+    assert heavy_job_host.default_child_lock_name(1000u64) ==
+        "bloodos-coordination-heavy-job-uid-1000"
+    assert heavy_job_host.default_child_lock_name(4294967295u64) ==
+        "bloodos-coordination-heavy-job-uid-4294967295"
+    assert heavy_job_host.default_child_lock_name(std.u64.MAX) ==
+        "bloodos-coordination-heavy-job-uid-18446744073709551615"
+    let max_uid_name: str = heavy_job_host.default_child_lock_name(std.u64.MAX)
+    assert max_uid_name.len <= heavy_job_host.CHILD_LOCK_NAME_MAX_BYTES
+
+    assert heavy_job_host.validate_child_lock_name(
+        1000u64,
+        heavy_job_host.default_child_lock_name(1000u64),
+    ) is Option.None
+    assert heavy_job_host.validate_child_lock_name(
+        1000u64,
+        heavy_job_host.default_child_lock_name(1001u64),
+    ) == Option.Some(heavy_job_host.ChildLockError.InvalidLockName)
+    assert heavy_job_host.validate_child_lock_name(1000u64, "") ==
+        Option.Some(heavy_job_host.ChildLockError.InvalidLockName)
+    assert heavy_job_host.validate_child_lock_name(
+        1000u64,
+        "bloodos-coordination-heavy-job-uid-1000-extra",
+    ) == Option.Some(heavy_job_host.ChildLockError.InvalidLockName)
+    assert heavy_job_host.validate_child_lock_name(
+        1000u64,
+        "bloodos-coordination-heavy-job-uid-1000\0",
+    ) == Option.Some(heavy_job_host.ChildLockError.InvalidLockName)
+    assert heavy_job_host.validate_child_lock_name(
+        1000u64,
+        "other-prefix-1000",
+    ) == Option.Some(heavy_job_host.ChildLockError.InvalidLockName)
+    assert heavy_job_host.validate_child_lock_name(
+        1000u64,
+        " bloodos-coordination-heavy-job-uid-1000",
+    ) == Option.Some(heavy_job_host.ChildLockError.InvalidLockName)
+
+    assert heavy_job_host.validate_abstract_child_lock_name("") ==
+        Option.Some(heavy_job_host.ChildLockError.InvalidLockName)
+    assert heavy_job_host.validate_abstract_child_lock_name("bad\0name") ==
+        Option.Some(heavy_job_host.ChildLockError.InvalidLockName)
+
+    let long_nul: str = "x\0"
+    for _ in 0..120 { long_nul.push("x") }
+    assert heavy_job_host.validate_abstract_child_lock_name(long_nul) ==
+        Option.Some(heavy_job_host.ChildLockError.InvalidLockName)
+
+    let max_name: str = ""
+    for _ in 0..heavy_job_host.CHILD_LOCK_NAME_MAX_BYTES { max_name.push("n") }
+    assert heavy_job_host.validate_abstract_child_lock_name(
+        max_name.clone(),
+    ) is Option.None
+    max_name.push("n")
+    assert heavy_job_host.validate_abstract_child_lock_name(max_name) ==
+        Option.Some(heavy_job_host.ChildLockError.LockNameTooLong)
+}
+
+test "child lock credential resolver refuses missing mismatched and sentinel UIDs" {
+    let zero: u64 = heavy_job_host.resolve_child_uid(
+        Option.Some(0u32),
+        Option.Some(0u32),
+    )?
+    assert zero == 0u64
+    let user: u64 = heavy_job_host.resolve_child_uid(
+        Option.Some(1000u32),
+        Option.Some(1000u32),
+    )?
+    assert user == 1000u64
+    let high_valid: u64 = heavy_job_host.resolve_child_uid(
+        Option.Some(4294967294u32),
+        Option.Some(4294967294u32),
+    )?
+    assert high_valid == 4294967294u64
+
+    assert child_lock_uid_error(Option.None, Option.Some(1000u32)) ==
+        Option.Some(heavy_job_host.ChildLockError.RealUidUnavailable)
+    assert child_lock_uid_error(Option.None, Option.None) ==
+        Option.Some(heavy_job_host.ChildLockError.RealUidUnavailable)
+    assert child_lock_uid_error(Option.Some(1000u32), Option.None) ==
+        Option.Some(heavy_job_host.ChildLockError.EffectiveUidUnavailable)
+    assert child_lock_uid_error(Option.Some(0u32), Option.Some(1000u32)) ==
+        Option.Some(heavy_job_host.ChildLockError.AmbiguousCredentials {
+            real_uid: 0u32,
+            effective_uid: 1000u32,
+        })
+    assert child_lock_uid_error(Option.Some(1000u32), Option.Some(0u32)) ==
+        Option.Some(heavy_job_host.ChildLockError.AmbiguousCredentials {
+            real_uid: 1000u32,
+            effective_uid: 0u32,
+        })
+    assert child_lock_uid_error(
+        Option.Some(std.u32.MAX),
+        Option.Some(std.u32.MAX),
+    ) == Option.Some(heavy_job_host.ChildLockError.InvalidUidSentinel {
+        uid: std.u32.MAX,
+    })
+    assert child_lock_uid_error(
+        Option.Some(1000u32),
+        Option.Some(std.u32.MAX),
+    ) == Option.Some(heavy_job_host.ChildLockError.InvalidUidSentinel {
+        uid: std.u32.MAX,
+    })
+    assert child_lock_uid_error(
+        Option.Some(std.u32.MAX),
+        Option.Some(1000u32),
+    ) == Option.Some(heavy_job_host.ChildLockError.InvalidUidSentinel {
+        uid: std.u32.MAX,
+    })
+}
+
+test "current child UID and lock name derive from process credentials without caller input" {
+    if std.os.target() is .Linux | .MacOs {
+        let real: Option<u32> = std.os.current_uid()
+        let effective: Option<u32> = std.os.current_euid()
+        match real {
+            Option.Some(r) => {
+                match effective {
+                    Option.Some(e) => {
+                        if r == e && r != std.u32.MAX {
+                            let uid: u64 = heavy_job_host.current_child_uid()?
+                            assert uid == r.to_u64()
+                            let name: str = heavy_job_host.current_child_lock_name()?
+                            assert name == heavy_job_host.default_child_lock_name(uid)
+                            assert name.starts_with(heavy_job_host.CHILD_LOCK_PREFIX)
+                            assert name.len <= heavy_job_host.CHILD_LOCK_NAME_MAX_BYTES
+                        } else {
+                            let refused: Option<heavy_job_host.ChildLockError> = try {
+                                let _: u64 = heavy_job_host.current_child_uid()?
+                                Option.None
+                            } catch {
+                                error => Option.Some(error)
+                            }
+                            let expected: heavy_job_host.ChildLockError =
+                                if r == std.u32.MAX {
+                                    heavy_job_host.ChildLockError.InvalidUidSentinel {
+                                        uid: r,
+                                    }
+                                } else if e == std.u32.MAX {
+                                    heavy_job_host.ChildLockError.InvalidUidSentinel {
+                                        uid: e,
+                                    }
+                                } else {
+                                    heavy_job_host.ChildLockError.AmbiguousCredentials {
+                                        real_uid: r,
+                                        effective_uid: e,
+                                    }
+                                }
+                            assert refused == Option.Some(expected)
+                        }
+                    },
+                    Option.None => {
+                        let refused: Option<heavy_job_host.ChildLockError> = try {
+                            let _: u64 = heavy_job_host.current_child_uid()?
+                            Option.None
+                        } catch {
+                            error => Option.Some(error)
+                        }
+                        assert refused == Option.Some(
+                            heavy_job_host.ChildLockError.EffectiveUidUnavailable,
+                        )
+                    },
+                }
+            },
+            Option.None => {
+                let refused: Option<heavy_job_host.ChildLockError> = try {
+                    let _: u64 = heavy_job_host.current_child_uid()?
+                    Option.None
+                } catch {
+                    error => Option.Some(error)
+                }
+                assert refused == Option.Some(
+                    heavy_job_host.ChildLockError.RealUidUnavailable,
+                )
+            },
+        }
+    } else {
+        let refused: Option<heavy_job_host.ChildLockError> = try {
+            let _: u64 = heavy_job_host.current_child_uid()?
+            Option.None
+        } catch {
+            error => Option.Some(error)
+        }
+        assert refused == Option.Some(
+            heavy_job_host.ChildLockError.RealUidUnavailable,
+        )
+    }
+}
+
+test "public child lock acquisition refuses malformed argv or ambiguous credentials before binding" {
+    let expected: heavy_job_host.ChildLockError =
+        if std.os.target() is .Linux | .MacOs {
+            match std.os.current_uid() {
+                Option.None => heavy_job_host.ChildLockError.RealUidUnavailable,
+                Option.Some(r) => {
+                    match std.os.current_euid() {
+                        Option.None =>
+                            heavy_job_host.ChildLockError.EffectiveUidUnavailable,
+                        Option.Some(e) => if r == std.u32.MAX {
+                            heavy_job_host.ChildLockError.InvalidUidSentinel { uid: r }
+                        } else if e == std.u32.MAX {
+                            heavy_job_host.ChildLockError.InvalidUidSentinel { uid: e }
+                        } else if r != e {
+                            heavy_job_host.ChildLockError.AmbiguousCredentials {
+                                real_uid: r,
+                                effective_uid: e,
+                            }
+                        } else {
+                            heavy_job_host.ChildLockError.InvalidChildArgs {
+                                error: heavy_job.ChildArgError.InvalidLayout,
+                            }
+                        },
+                    }
+                },
+            }
+        } else {
+            heavy_job_host.ChildLockError.RealUidUnavailable
+        }
+    provide { std.os.Libc } {
+        let truncated = ["/gate"]
+        let refused: Option<heavy_job_host.ChildLockError> = try {
+            let held: heavy_job_host.ChildLock =
+                heavy_job_host.acquire_child_lock("/gate", truncated)?
+            heavy_job_host.release_child_lock(move held)
+            Option.None
+        } catch {
+            error => Option.Some(error)
+        }
+        assert refused == Option.Some(expected)
+    }
+}
+
+test "child lock fd conflict predicate rejects stdio and checked pipe aliases" {
+    assert heavy_job_host.child_lock_fd_conflicts(-1i32, 7i32, 5i32)
+    assert heavy_job_host.child_lock_fd_conflicts(0i32, 7i32, 5i32)
+    assert heavy_job_host.child_lock_fd_conflicts(1i32, 7i32, 5i32)
+    assert heavy_job_host.child_lock_fd_conflicts(2i32, 7i32, 5i32)
+    assert heavy_job_host.child_lock_fd_conflicts(5i32, 7i32, 5i32)
+    assert heavy_job_host.child_lock_fd_conflicts(7i32, 7i32, 5i32)
+    assert heavy_job_host.child_lock_fd_conflicts(3i32, 3i32, 5i32)
+    assert heavy_job_host.child_lock_fd_conflicts(3i32, 7i32, 3i32)
+    assert heavy_job_host.child_lock_fd_conflicts(5i32, 5i32, 5i32)
+    assert !heavy_job_host.child_lock_fd_conflicts(3i32, 7i32, 5i32)
+    assert !heavy_job_host.child_lock_fd_conflicts(4i32, 7i32, 5i32)
+    assert !heavy_job_host.child_lock_fd_conflicts(6i32, 7i32, 5i32)
+    assert !heavy_job_host.child_lock_fd_conflicts(8i32, 7i32, 5i32)
+    assert !heavy_job_host.child_lock_fd_conflicts(4i32, 5i32, 5i32)
+}
+
+namespace heavy_job_host;
+
+/// POSIX `F_GETFD` (1 on Linux and macOS).
+priv const CHILD_LOCK_TEST_F_GETFD: i32 = 1;
+
+priv fn child_lock_test_fd_is_cloexec(raw: i32) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    (std.os.Libc.fcntl(raw, CHILD_LOCK_TEST_F_GETFD, 0i32)? & std.os.FD_CLOEXEC) != 0
+}
+
+priv fn child_lock_prepare_error_matches(
+    real_uid: Option<u32>,
+    effective_uid: Option<u32>,
+    trusted_helper: str,
+    argv: [str],
+    want: ChildLockError,
+) -> bool {
+    match (try prepare_checked_child_argv(
+        real_uid,
+        effective_uid,
+        trusted_helper,
+        argv,
+    )) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+test "checked child argv uses resolved real UID fixed lock name and descriptors" {
+    let fds = heavy_job.checked_scope_handshake_fds(
+        Option.Some(7i64),
+        Option.Some(5i64),
+    )?
+    let nonce = "0123456789abcdef0123456789abcdef"
+    let command = ["/tool", "--unit=other", ""]
+    let plan = heavy_job.build_fixed_scope_argv(
+        42u64,
+        "/gate",
+        fds,
+        nonce,
+        command,
+    )?
+    let argv = plan.view_of()[16u64..]
+    let (uid, name, args, ready_fd, release_fd): (u64, str, heavy_job.ChildArgs, i32, i32) =
+        prepare_checked_child_argv(
+            Option.Some(42u32),
+            Option.Some(42u32),
+            "/gate",
+            argv,
+        )?
+    assert uid == 42u64
+    assert name == default_child_lock_name(42u64)
+    assert ready_fd == 7i32
+    assert release_fd == 5i32
+    let checked_fds: heavy_job.ScopeHandshakeFds = heavy_job.child_fds(args)
+    assert heavy_job.scope_ready_fd(checked_fds) == 7i32
+    assert heavy_job.scope_release_fd(checked_fds) == 5i32
+    assert heavy_job.child_nonce(args) == nonce
+    assert heavy_job.child_command_index(args) == 13u64
+}
+
+test "checked child argv rejects credential and argv mismatches before lock acquisition" {
+    let fds = heavy_job.checked_scope_handshake_fds(
+        Option.Some(7i64),
+        Option.Some(5i64),
+    )?
+    let nonce = "0123456789abcdef0123456789abcdef"
+    let plan = heavy_job.build_fixed_scope_argv(
+        42u64,
+        "/gate",
+        fds,
+        nonce,
+        ["/tool"],
+    )?
+    let argv = plan.view_of()[16u64..]
+
+    assert child_lock_prepare_error_matches(
+        Option.None,
+        Option.Some(42u32),
+        "/gate",
+        argv,
+        ChildLockError.RealUidUnavailable,
+    )
+    assert child_lock_prepare_error_matches(
+        Option.Some(42u32),
+        Option.None,
+        "/gate",
+        argv,
+        ChildLockError.EffectiveUidUnavailable,
+    )
+    assert child_lock_prepare_error_matches(
+        Option.Some(42u32),
+        Option.Some(43u32),
+        "/gate",
+        argv,
+        ChildLockError.AmbiguousCredentials {
+            real_uid: 42u32,
+            effective_uid: 43u32,
+        },
+    )
+    assert child_lock_prepare_error_matches(
+        Option.Some(std.u32.MAX),
+        Option.Some(std.u32.MAX),
+        "/gate",
+        argv,
+        ChildLockError.InvalidUidSentinel { uid: std.u32.MAX },
+    )
+    assert child_lock_prepare_error_matches(
+        Option.Some(43u32),
+        Option.Some(43u32),
+        "/gate",
+        argv,
+        ChildLockError.InvalidChildArgs {
+            error: heavy_job.ChildArgError.InvalidLayout,
+        },
+    )
+    assert child_lock_prepare_error_matches(
+        Option.Some(42u32),
+        Option.Some(42u32),
+        "/other",
+        argv,
+        ChildLockError.InvalidChildArgs {
+            error: heavy_job.ChildArgError.InvalidLayout,
+        },
+    )
+    assert child_lock_prepare_error_matches(
+        Option.Some(42u32),
+        Option.Some(42u32),
+        "/gate",
+        argv[..13u64],
+        ChildLockError.InvalidChildArgs {
+            error: heavy_job.ChildArgError.InvalidLayout,
+        },
+    )
+
+    let wrong_lock_name = [
+        "/gate", "__scope-exec", "--lock-name",
+        "bloodos-coordination-heavy-job-uid-43",
+        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "7",
+        "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+        "--", "/tool",
+    ]
+    assert child_lock_prepare_error_matches(
+        Option.Some(42u32),
+        Option.Some(42u32),
+        "/gate",
+        wrong_lock_name,
+        ChildLockError.InvalidChildArgs {
+            error: heavy_job.ChildArgError.InvalidLayout,
+        },
+    )
+
+    let suffixed_lock_name = [
+        "/gate", "__scope-exec", "--lock-name",
+        "bloodos-coordination-heavy-job-uid-42-extra",
+        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "7",
+        "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+        "--", "/tool",
+    ]
+    assert child_lock_prepare_error_matches(
+        Option.Some(42u32),
+        Option.Some(42u32),
+        "/gate",
+        suffixed_lock_name,
+        ChildLockError.InvalidChildArgs {
+            error: heavy_job.ChildArgError.InvalidLayout,
+        },
+    )
+
+    let bad_descriptors = [
+        "/gate", "__scope-exec", "--lock-name",
+        "bloodos-coordination-heavy-job-uid-42",
+        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "07",
+        "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+        "--", "/tool",
+    ]
+    assert child_lock_prepare_error_matches(
+        Option.Some(42u32),
+        Option.Some(42u32),
+        "/gate",
+        bad_descriptors,
+        ChildLockError.InvalidChildArgs {
+            error: heavy_job.ChildArgError.InvalidDescriptors,
+        },
+    )
+
+    let duplicate_descriptors = [
+        "/gate", "__scope-exec", "--lock-name",
+        "bloodos-coordination-heavy-job-uid-42",
+        "--scope-unit", "bloodos-heavy-42.scope", "--ready-fd", "5",
+        "--release-fd", "5", "--nonce", "0123456789abcdef0123456789abcdef",
+        "--", "/tool",
+    ]
+    assert child_lock_prepare_error_matches(
+        Option.Some(42u32),
+        Option.Some(42u32),
+        "/gate",
+        duplicate_descriptors,
+        ChildLockError.InvalidChildArgs {
+            error: heavy_job.ChildArgError.InvalidDescriptors,
+        },
+    )
+}
+
+test "child lock errno mapping keeps busy unsupported invalid names and raw codes" {
+    assert map_child_lock_errno(std.os.EADDRINUSE) == ChildLockError.LockBusy
+    assert map_child_lock_errno(std.os.EINVAL) == ChildLockError.InvalidLockName
+    assert map_child_lock_errno(std.os.ENAMETOOLONG) ==
+        ChildLockError.LockNameTooLong
+    assert map_child_lock_errno(std.os.ENOSYS) == ChildLockError.LockUnsupported
+    assert map_child_lock_errno(13i32) ==
+        ChildLockError.LockAcquireFailed { code: 13i32 }
+}
+
+test "named child lock refuses invalid and overlong names before host bind" {
+    if !std.os.linux() { return }
+    provide { std.os.Libc } {
+        let invalid: Option<ChildLockError> = try {
+            let fd: std.os.Fd = acquire_named_child_lock("")?
+            std.os.close_quiet(move fd)
+            Option.None
+        } catch {
+            error => Option.Some(error)
+        }
+        assert invalid == Option.Some(ChildLockError.InvalidLockName)
+
+        let with_nul: Option<ChildLockError> = try {
+            let fd: std.os.Fd = acquire_named_child_lock("bad\0name")?
+            std.os.close_quiet(move fd)
+            Option.None
+        } catch {
+            error => Option.Some(error)
+        }
+        assert with_nul == Option.Some(ChildLockError.InvalidLockName)
+
+        let max_name: str = ""
+        for _ in 0..CHILD_LOCK_NAME_MAX_BYTES { max_name.push("n") }
+        max_name.push("n")
+        let too_long: Option<ChildLockError> = try {
+            let fd: std.os.Fd = acquire_named_child_lock(max_name.clone())?
+            std.os.close_quiet(move fd)
+            Option.None
+        } catch {
+            error => Option.Some(error)
+        }
+        assert too_long == Option.Some(ChildLockError.LockNameTooLong)
+    }
+}
+
+test "named child lock is inheritable exclusive releases and creates no filesystem entry" {
+    if !std.os.linux() { return }
+    provide { std.os.Libc } {
+        let pid: i32 = std.os.current_pid().to_i32()
+        let name: str = "heavy_child_lock_inherit_${pid}"
+        let pathish: str = "/tmp/${name}"
+        let st0: std.sys.CStat = std.sys.zero_stat()
+        assert std.os.lstat_code(pathish, mut st0) == std.os.ENOENT
+
+        let held: std.os.Fd = acquire_named_child_lock(name.clone())?
+        assert !child_lock_test_fd_is_cloexec(held.borrow().raw_fd())?
+        let st1: std.sys.CStat = std.sys.zero_stat()
+        assert std.os.lstat_code(pathish, mut st1) == std.os.ENOENT
+
+        let second: Option<ChildLockError> = try {
+            let fd: std.os.Fd = acquire_named_child_lock(name.clone())?
+            std.os.close_quiet(move fd)
+            Option.None
+        } catch {
+            error => Option.Some(error)
+        }
+        assert second == Option.Some(ChildLockError.LockBusy)
+
+        let fds = heavy_job.checked_scope_handshake_fds(
+            Option.Some(7i64),
+            Option.Some(5i64),
+        )?
+        let nonce = "0123456789abcdef0123456789abcdef"
+        let plan = heavy_job.build_fixed_scope_argv(
+            42u64,
+            "/gate",
+            fds,
+            nonce,
+            ["/tool"],
+        )?
+        let argv = plan.view_of()[16u64..]
+        let (uid, _expected_name, args, _ready_fd, _release_fd): (u64, str, heavy_job.ChildArgs, i32, i32) =
+            prepare_checked_child_argv(
+                Option.Some(42u32),
+                Option.Some(42u32),
+                "/gate",
+                argv,
+            )?
+        let lock = ChildLock {
+            lock: held,
+            args: args,
+            uid: uid,
+            lock_name: name.clone(),
+        }
+        assert child_lock_uid(lock) == 42u64
+        assert child_lock_name(lock) == name
+        assert child_lock_ready_fd(lock) == 7i32
+        assert child_lock_release_fd(lock) == 5i32
+        assert child_lock_nonce(lock) == nonce
+        assert child_lock_command_index(lock) == 13u64
+        assert !child_lock_test_fd_is_cloexec(child_lock_raw_fd(lock))?
+        release_child_lock(move lock)
+
+        let again: std.os.Fd = acquire_named_child_lock(name.clone())?
+        assert !child_lock_test_fd_is_cloexec(again.borrow().raw_fd())?
+        std.os.close_quiet(move again)
+
+        let st2: std.sys.CStat = std.sys.zero_stat()
+        assert std.os.lstat_code(pathish, mut st2) == std.os.ENOENT
+    }
+}
+
+test "bound lock conflicting with checked pipes closes safely and releases name" {
+    if !std.os.linux() { return }
+    provide { std.os.Libc } {
+        let pid: i32 = std.os.current_pid().to_i32()
+        let name: str = "heavy_child_lock_conflict_${pid}"
+
+        let held: std.os.Fd = acquire_named_child_lock(name.clone())?
+        let raw: i32 = held.borrow().raw_fd()
+        let ready_collision: Option<ChildLockError> = try {
+            let checked: std.os.Fd =
+                verify_bound_child_lock(move held, raw, raw + 1i32)?
+            std.os.close_quiet(move checked)
+            Option.None
+        } catch {
+            error => Option.Some(error)
+        }
+        assert ready_collision == Option.Some(ChildLockError.InvalidLockDescriptor {
+            raw_fd: raw,
+            ready_fd: raw,
+            release_fd: raw + 1i32,
+        })
+
+        let held2: std.os.Fd = acquire_named_child_lock(name.clone())?
+        let raw2: i32 = held2.borrow().raw_fd()
+        let release_collision: Option<ChildLockError> = try {
+            let checked: std.os.Fd =
+                verify_bound_child_lock(move held2, raw2 + 1i32, raw2)?
+            std.os.close_quiet(move checked)
+            Option.None
+        } catch {
+            error => Option.Some(error)
+        }
+        assert release_collision == Option.Some(ChildLockError.InvalidLockDescriptor {
+            raw_fd: raw2,
+            ready_fd: raw2 + 1i32,
+            release_fd: raw2,
+        })
+
+        let held3: std.os.Fd = acquire_named_child_lock(name.clone())?
+        let raw3: i32 = held3.borrow().raw_fd()
+        let kept: std.os.Fd =
+            verify_bound_child_lock(move held3, raw3 + 1i32, raw3 + 2i32)?
+        assert kept.borrow().raw_fd() == raw3
+        std.os.close_quiet(move kept)
+    }
+}
+
+test "named child lock reports unsupported on non-Linux targets" {
+    if std.os.linux() { return }
+    provide { std.os.Libc } {
+        let unsupported: Option<ChildLockError> = try {
+            let fd: std.os.Fd = acquire_named_child_lock("x")?
+            std.os.close_quiet(move fd)
+            Option.None
+        } catch {
+            error => Option.Some(error)
+        }
+        assert unsupported == Option.Some(ChildLockError.LockUnsupported)
+    }
+}
