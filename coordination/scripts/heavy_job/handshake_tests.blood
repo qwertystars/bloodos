@@ -492,6 +492,16 @@ test "handshake constants, frame bounds, fds, nonce, and safe child exit codes m
         is .Err(heavy_job.HandshakeError.InvalidFileDescriptors)
     assert (try heavy_job.validate_scope_handshake_fds(Option.Some(3i64), Option.Some(3i64)))
         is .Err(heavy_job.HandshakeError.InvalidFileDescriptors)
+    assert (try heavy_job.validate_scope_handshake_fds(Option.Some(3i64), Option.Some(2i64)))
+        is .Err(heavy_job.HandshakeError.InvalidFileDescriptors)
+    assert (try heavy_job.validate_scope_handshake_fds(Option.Some(3i64), Option.Some(2147483648i64)))
+        is .Err(heavy_job.HandshakeError.InvalidFileDescriptors)
+    assert (try heavy_job.checked_scope_handshake_fds(Option.Some(3i64), Option.Some(4294967295i64)))
+        is .Err(heavy_job.HandshakeError.InvalidFileDescriptors)
+    let release_upper = heavy_job.checked_scope_handshake_fds(
+        Option.Some(3i64), Option.Some(2147483647i64),
+    )?
+    assert heavy_job.scope_release_fd(release_upper) == std.i32.MAX
 
     assert heavy_job.child_exit_refusal_code(Option.Some(1i64)) == 1i64
     assert heavy_job.child_exit_refusal_code(Option.Some(78i64)) == 78i64

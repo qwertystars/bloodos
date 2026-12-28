@@ -59,13 +59,17 @@
       "layers": ["L1"],
       "severity": "high",
       "status": "open_pending_fix_recheck",
-      "summary": "The 0x100 leaf used an RX predicate instead of the exact identity mapping emitted by the boot tool. Generic payload checks inspected only present pages and allowed missing executable mappings. Both mutations passed before their respective corrections. No incorrect mapping was observed in the pinned v3 image.",
+      "summary": "The 0x100 leaf used an RX predicate instead of the exact identity mapping emitted by the boot tool. Generic payload checks inspected only present pages and allowed missing executable mappings. The static checker also accepted an ELF entry redirect within the RX page because it checked page permissions but not ELF type, machine, version or entry. These mutations passed before correction. No incorrect mapping was observed in the pinned v3 image.",
       "source_ids": [],
       "evidence": [{"path":"boot/tests/hardening/check_emitted_wx.sh","contains":"identity RX mapping required"},{"path":"coordination/HEALTH.md","heading":"Boot image identity"}],
       "tests": [
         {"path":"boot/tests/hardening/boot_identity_test.sh","contains":"boot RX frame substitution rejected","state":"present"},
         {"path":"boot/tests/hardening/boot_identity_test.sh","contains":"missing payload RX mapping rejected","state":"present"},
-        {"path":"boot/tests/hardening/boot_identity_test.sh","contains":"page-table segment flag drift rejected","state":"present"}
+        {"path":"boot/tests/hardening/boot_identity_test.sh","contains":"page-table segment flag drift rejected","state":"present"},
+        {"path":"boot/tests/hardening/boot_identity_test.sh","contains":"ELF header change at offset 16 rejected","state":"present"},
+        {"path":"boot/tests/hardening/boot_identity_test.sh","contains":"ELF header change at offset 18 rejected","state":"present"},
+        {"path":"boot/tests/hardening/boot_identity_test.sh","contains":"ELF header change at offset 20 rejected","state":"present"},
+        {"path":"boot/tests/hardening/boot_identity_test.sh","contains":"ELF header change at offset 24 rejected","state":"present"}
       ],
       "closure_criteria": ["Independently verify the positive and mutated fixtures and repeat against a freshly emitted gated image."],
       "related": ["RC-BOOT-V3-01"]

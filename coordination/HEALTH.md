@@ -82,7 +82,13 @@ now checks the pinned image and requires the specific identity diagnostic
 on that mutation. A second mutation removed the first executable payload page;
 the generic checker at `beca2a4` accepted it as a hole. The checker now
 compares every payload PTE with the two payload PT_LOADs and verifies the
-four fixed bootstrap segments. Other emitter layouts need separate controls.
+four fixed bootstrap segments. A mutation setting ELF entry from `0x100010`
+to the page header at `0x100000` also passed the checker on 2026-12-28,
+while page permissions remained executable. The checker now checks ELF
+ET_EXEC, EM_386, EV_CURRENT and entry `0x100010`; the four new header
+mutations reject under `bash boot/tests/hardening/boot_identity_test.sh`.
+This is a local static check, not an independent or guest result. Other
+emitter layouts need separate controls.
 `bash boot/hardening-fixtures/validate_fixtures.sh` checks
 fixture structure. Neither test executes a guest.
 

@@ -31,7 +31,7 @@ The policy functions map to the retired gate as follows:
 | `parse_self_cgroup_v2` | `_proc_self_cgroup_v2` |
 | `parse_memory_pressure` | `_parse_pressure_text` |
 | `evaluate_psi_absolute`, `evaluate_initial_pressure` | `_psi_absolute_reasons`, `_caller_chain_psi_reasons`, `_initial_pressure_reasons` policy |
-| `evaluate_psi_delta` | `_source_psi_delta_reason` runtime fast-stall delta, immediate-stop signal, non-positive interval, and PSI total counter-regression fail-closed decisions |
+| `evaluate_psi_delta` | `_source_psi_delta_reason` runtime fast-stall delta, immediate-stop signal, non-positive or missing elapsed interval, and PSI total counter-regression fail-closed decisions. Intentional tightening: `Option.None` elapsed refuses `MissingElapsed` after counter checks instead of returning no decision; pass a timestamped baseline. |
 | `evaluate_memory_admission` | `preflight_memory` policy: validated canonical caller path, canonical continuous caller-to-root ancestor chain with path-derived `"."` root (empty/rootless/mislabeled/malformed chains refused), reserve, host MemAvailable, non-root controls, finite ancestor headroom, root namespace exception |
 | `canonical_cgroup_rel` | `_canonical_cgroup_rel` lexical checks, including ASCII controls/space and Unicode whitespace scalar refusal |
 | `scope_unit_name` | `scope_unit_name` prefix validation and fixed per-user scope name |
@@ -57,7 +57,7 @@ with exact decimal string checks (leading zeros, plus signs, `max`, missing
 files, and alternate spellings refused).
 
 Boundary regressions in `runtime_psi_tests.blood` cover the runtime PSI delta
-policy: 10% and 100,000 us constants, absent elapsed interval, zero/negative
+policy: 10% and 100,000 us constants, missing-elapsed refusal and regression precedence, zero/negative
 intervals with exact minimum-delta boundaries, positive-interval minimum-delta
 and percent-threshold exact/just-below/above boundaries, equality as unsafe,
 independent some/full reasons and max-delta percent, one-microsecond total
@@ -118,8 +118,13 @@ Historical test anchors:
   and counter-regression decision, not sample collection or stopping.
 - **Launch plan only.** `build_fixed_scope_argv` constructs arguments for a
   native helper using checked descriptor numbers, a validated nonce, a fixed
-  UID-derived lock name and decimal limits. `scope_argv_tests.blood` checks
-  argument order and refusals. The host must independently establish the real
+  UID-derived lock name and decimal limits. Decimal
+  `MemoryHigh=3221225472`/`MemoryMax=4294967296` replace the historical
+  `3G`/`4G` spellings while matching the same cgroup bytes. The helper CLI is
+  `HELPER __scope-exec --lock-name NAME --scope-unit UNIT --ready-fd FD
+  --release-fd FD --nonce TOKEN -- COMMAND ...`; there is no `--lock-file`
+  override. `scope_argv_tests.blood` checks order, maximum UID, literal payload
+  values and refusals. The host must independently establish the real
   UID and trusted paths, check support for `--expand-environment=no`, and
   verify installed limits before release. Lock ownership, helper execution,
   serial environment mutation, child env defaults/stripping,

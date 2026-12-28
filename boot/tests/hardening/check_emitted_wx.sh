@@ -37,6 +37,10 @@ hx() { printf '0x%016x' "$1"; }
 img_hex="$(xxd -p "$image" | tr -d '\n')"
 [ "${#img_hex}" -ge 104 ] || fail "image too short to be ELF32"
 [ "${img_hex:0:12}" = "7f454c460101" ] || fail "not ELF32 little-endian"
+# The first 16 bytes of the RX page hold Multiboot data and padding.
+# Page permissions alone cannot establish where execution begins.
+[ "${img_hex:32:16}" = "0200030001000000" ] || fail "expected ELF32 ET_EXEC EM_386 EV_CURRENT"
+[ "${img_hex:48:8}" = "10001000" ] || fail "expected ELF32 entry 0x100010"
 
 NX_MASK=$((0x8000000000000000))
 P_BIT=1

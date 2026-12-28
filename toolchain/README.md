@@ -13,11 +13,13 @@ needed for guest-clean direct x64 payloads and boot memory slices.
 - `toolchain/patches/blood-freestanding.patch` — single patch against the pinned Blood
   source snapshot (`blood-main-full.tar.gz` SHA-256
   `18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178`).
-- `toolchain/scripts/provision_patched_toolchain.sh` — fixed-digest verifier/provisioner:
-  verifies pinned tarball/seed/patch/temporary Clang-LLD/debs, extracts into checkout private
-  scratch, applies the patch, builds `blood.drive.main`, and seals the matching `std-store`.
-  Cache reuse rehashes actual compiler and `std-store/sysroot.k2` bytes against fixed pins;
-  the current legacy cache key/stamp does not contain every verified digest.
+- `toolchain/scripts/provision_patched_toolchain.sh` — fixed-digest verifier and dormant
+  cold-provisioning script: verifies pinned tarball/seed/patch/temporary Clang-LLD/debs and
+  rehashes cache artifacts. Its cold extraction, patch application, build and sealing path
+  currently exits 77 unconditionally after input checks; it cannot produce a new toolchain
+  until a reviewed Blood-native gate replaces that block. Cache reuse rehashes actual
+  compiler and `std-store/sysroot.k2` bytes against fixed pins; the current legacy cache
+  key/stamp does not contain every verified digest.
 - `toolchain/PROVENANCE.md` — patch summary, fixed pins/cache validation, invocation,
   removal and dependency boundaries (full diff lives in `toolchain/patches/blood-freestanding.patch`).
 - `toolchain/LICENSE.blood` — upstream Blood MIT license.
@@ -79,19 +81,22 @@ reserved PTE bit 40 at 0x500000) generate fixed synthetic QEMU fault controls.
   `XDG_CACHE_HOME` inside the allowed scratch or the checkout env). Nothing is installed
   system-wide.
 - Provisioning verifies fixed digests for the patch, source tarball, seed archive/extracted
-  compiler, temporary Clang/LLD binaries and debs before using a cache or building, then
-  checks the built compiler and sealed `std-store/sysroot.k2` against fixed pins. Cache reuse
-  separately rehashes the actual compiler and sysroot bytes against those pins; the current
+  compiler, temporary Clang/LLD binaries and debs before using a cache. Cache reuse
+  separately rehashes the actual compiler and sysroot bytes against fixed pins; the current
   legacy cache key covers only patch/tarball prefixes and its legacy stamp omits the sysroot
   field (see [`toolchain/PROVENANCE.md`](PROVENANCE.md)). `ld.lld` must resolve to the
-  pinned `lld` file. A cold cache miss is refused with exit 77. Provisioning
-  output lives under `$TOOL/freestanding-toolchain/<key>/`; the source tarball defaults to
+  pinned `lld` file. Cold cache misses and the dormant cold-build path are refused with exit
+  77; built-output pins are historical, not a current build check. Provisioning output lives
+  under `$TOOL/freestanding-toolchain/<key>/`; the source tarball defaults to
   `$TOOL/source/blood-main-full.tar.gz` (explicit `BLOOD_SOURCE_TARBALL` overrides it).
 - Cold provisioning completion and duration are unproven: preserved
   [`verification/boot/compiler-memory/README.md`](../verification/boot/compiler-memory/README.md)
   records a timeout and stopped diagnostics with no cold compiler/std-store digest. Only the
-  existing warm cache artifacts are pinned and currently verified; do not state a cold
-  timing or claim reproducible cold builds.
+  existing warm cache artifacts can be checked on invocation with
+  `bash toolchain/scripts/check_provision_refusals.sh`; local run on 2026-12-28 reported
+  `PASS: warm lookup, cold refusal, symlink refusal and linker identity`. This host-only
+  check does not execute a compiler. Do not state a cold timing or claim reproducible
+  cold builds.
 - The guest payload/image are self-contained static ELF files with no libc/dynamic section,
   no Clang/LLVM code, and no foreign boot code. Removal of host dependencies becomes
   possible once a self-hosted Blood compiler/emitter does not need the seed/temporary Clang.
