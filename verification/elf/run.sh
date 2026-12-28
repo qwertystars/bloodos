@@ -6,6 +6,8 @@
 # - never executes Ubuntu package payloads, maintainer scripts, or extracted binaries
 # - never edits components/elf/ or the host system, never commits
 set -euo pipefail
+printf '%s\n' 'heavy gate retired; see coordination/HEALTH.md' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

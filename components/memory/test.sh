@@ -1,7 +1,16 @@
 #!/bin/bash
 # Reproducible verification for components/memory (host-process tests + standalone direct-x64
 # build/run). This does not boot a guest; guest handoff is documented in README.md.
+#
+# The retired Python coordination heavy-job gate and its marker acceptance were removed
+# with the public Python tree. No reviewed Blood-native gate replacement exists yet, so
+# this entry point fails closed unconditionally with exit 77 before any compiler/toolchain
+# or heavy execution. There is no environment-variable or marker bypass; the underlying
+# verification suite below is preserved unchanged for a future reviewed gate.
 set -eu
+
+printf '%s\n' 'memory/test: heavy gate retired; no reviewed Blood-native replacement; refusing to run (exit 77)' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

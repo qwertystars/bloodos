@@ -5,6 +5,8 @@
 # an already-verified heavy-job scope. This lane no longer invokes Python gate
 # code directly. Logs are written only under verification/introspection/evidence-recheck/.
 set -euo pipefail
+printf '%s\n' 'heavy gate retired; see coordination/HEALTH.md' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

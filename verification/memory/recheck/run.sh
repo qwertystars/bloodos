@@ -5,6 +5,8 @@
 # (verification/memory/evidence and verification/memory/recheck/evidence) are
 # preserved untouched; this run writes to verification/memory/recheck/evidence-v2/.
 set -euo pipefail
+printf '%s\n' 'heavy gate retired; see coordination/HEALTH.md' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

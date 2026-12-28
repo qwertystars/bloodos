@@ -80,6 +80,23 @@ rules are in [`evaluation/AGENTS.md`](evaluation/AGENTS.md) and
 
 ## Verify locally
 
+See [engineering health and open findings](coordination/HEALTH.md) before
+interpreting historical test results. From a full clone, reproduce the
+[static CI checks](.github/workflows/static-verification.yml) with Bash,
+Git, jq, xxd and standard Linux utilities. Use a reviewed checkout:
+
+```sh
+bash coordination/tests/health.sh
+bash coordination/tests/verification_refusals.sh
+bash coordination/tests/retired_gate.sh
+bash boot/hardening-fixtures/validate_fixtures.sh
+bash boot/tests/hardening/boot_identity_test.sh
+```
+
+`bash coordination/scripts/health.sh HEAD` lists evidence gaps for the
+committed revision. A green static check does not establish a current build,
+guest execution, compiler trust or release readiness.
+
 The public-tree host Python validator, orchestration runner, and heavy-job gate
 were retired on 2026-12-27 so the repository contains **zero Python files**.
 Historical evidence and instructions remain below; heavy execution and full

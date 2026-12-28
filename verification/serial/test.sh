@@ -6,7 +6,16 @@
 # checkout .bloodos/{tmp,cache}/bloodos-serial-verify-*/ and are removed on exit.
 # No component source, serial-port hardware, verification evidence, or shared
 # toolchain cache is accessed or modified.
+#
+# The retired Python coordination heavy-job gate and its marker acceptance were removed
+# with the public Python tree. No reviewed Blood-native gate replacement exists yet, so
+# this entry point fails closed unconditionally with exit 77 before any scratch write or
+# external tool invocation. There is no environment-variable or marker bypass; the
+# underlying verification suite below is preserved unchanged for a future reviewed gate.
 set -euo pipefail
+
+printf '%s\n' 'verification/serial/test: heavy gate retired; no reviewed Blood-native replacement; refusing to run (exit 77)' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

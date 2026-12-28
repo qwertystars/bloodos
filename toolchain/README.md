@@ -1,6 +1,6 @@
 # toolchain/ — Blood boot image emitter and freestanding compiler patch
 
-`toolchain/` owns the Blood-written host emitter and the reproducible compiler/std patch
+`toolchain/` owns the Blood-written host emitter and the pinned compiler/std patch
 needed for guest-clean direct x64 payloads and boot memory slices.
 
 ## Exact paths
@@ -13,9 +13,13 @@ needed for guest-clean direct x64 payloads and boot memory slices.
 - `toolchain/patches/blood-freestanding.patch` — single patch against the pinned Blood
   source snapshot (`blood-main-full.tar.gz` SHA-256
   `18d244b5a0ae0c4ce81bee1432f41c2b8928bfb10f2713931ef7b0a049e77178`).
-- `toolchain/scripts/provision_patched_toolchain.sh` — verifies the pinned tarball/seed,
-  extracts into checkout private scratch, applies the patch, builds `blood.drive.main`, seals
-  the matching `std-store`, and stamps the cache with patch/source/seed/compiler hashes.
+- `toolchain/scripts/provision_patched_toolchain.sh` — fixed-digest verifier and dormant
+  cold-provisioning script: verifies pinned tarball/seed/patch/temporary Clang-LLD/debs and
+  rehashes cache artifacts. Its cold extraction, patch application, build and sealing path
+  currently exits 77 unconditionally after input checks; it cannot produce a new toolchain
+  until a reviewed Blood-native gate replaces that block. Cache reuse rehashes actual
+  compiler and `std-store/sysroot.k2` bytes against fixed pins; the current legacy cache
+  key/stamp does not contain every verified digest.
 - `toolchain/PROVENANCE.md` — patch summary, fixed pins/cache validation, invocation,
   removal and dependency boundaries (full diff lives in `toolchain/patches/blood-freestanding.patch`).
 - `toolchain/LICENSE.blood` — upstream Blood MIT license.
@@ -76,32 +80,46 @@ reserved PTE bit 40 at 0x500000) generate fixed synthetic QEMU fault controls.
   `BLOOD_CACHE_DIR` inside the git worktree (the pinned compiler rejects it; use
   `XDG_CACHE_HOME` inside the allowed scratch or the checkout env). Nothing is installed
   system-wide.
-- Provisioning verifies fixed hashes for the patch, source tarball, seed archive/extracted
-  compiler, temporary Clang/LLD binaries and debs, built compiler, and sealed
-  `std-store/sysroot.k2` before cache reuse or build output commitment. Provisioning output
-  lives under `$TOOL/freestanding-toolchain/<key>/`; the pinned source tarball is cached at
-  `$TOOL/source/blood-main-full.tar.gz` (or overridden by `BLOOD_SOURCE_TARBALL`).
+- Provisioning verifies fixed digests for the patch, source tarball, seed archive/extracted
+  compiler, temporary Clang/LLD binaries and debs before using a cache. Cache reuse
+  separately rehashes the actual compiler and sysroot bytes against fixed pins; the current
+  legacy cache key covers only patch/tarball prefixes and its legacy stamp omits the sysroot
+  field (see [`toolchain/PROVENANCE.md`](PROVENANCE.md)). `ld.lld` must resolve to the
+  pinned `lld` file. Cold cache misses and the dormant cold-build path are refused with exit
+  77; built-output pins are historical, not a current build check. Provisioning output lives
+  under `$TOOL/freestanding-toolchain/<key>/`; the source tarball defaults to
+  `$TOOL/source/blood-main-full.tar.gz` (explicit `BLOOD_SOURCE_TARBALL` overrides it).
+- Cold provisioning completion and duration are unproven: preserved
+  [`verification/boot/compiler-memory/README.md`](../verification/boot/compiler-memory/README.md)
+  records a timeout and stopped diagnostics with no cold compiler/std-store digest. Only the
+  existing warm cache artifacts can be checked on invocation with
+  `bash toolchain/scripts/check_provision_refusals.sh`; local run on 2026-12-28 reported
+  `PASS: warm lookup, cold refusal, symlink refusal and linker identity`. This host-only
+  check does not execute a compiler. Do not state a cold timing or claim reproducible
+  cold builds.
 - The guest payload/image are self-contained static ELF files with no libc/dynamic section,
   no Clang/LLVM code, and no foreign boot code. Removal of host dependencies becomes
   possible once a self-hosted Blood compiler/emitter does not need the seed/temporary Clang.
 
-## Commands
+## Commands and current gate status
 
-```sh
-# Reprovision (reuses a fully hash-verified stamped cache; ~10.5 min serial when cold)
-toolchain/scripts/provision_patched_toolchain.sh
-eval "$(toolchain/scripts/provision_patched_toolchain.sh)"
-
-# Supported acceptance entry point (self-gates through heavy_job.py without nesting)
-cd <checkout>
-./boot/test.sh
-```
-
-`boot/test.sh` pins QEMU 10.2.1, requires the byte-identical pinned
+The public Python heavy-job gate was retired on 2026-12-27 and is absent; heavy execution
+remains blocked/deferred until a reviewed Blood-native replacement is implemented and
+independently verified. Do not invoke or advertise the retired Python gate, wrap it, repeat
+retired commands, or bypass the block. Current `boot/test.sh` fails closed with exit 77
+before scratch writes or external tool calls and is not a runnable acceptance path. The
+preserved suite still pins QEMU 10.2.1, requires the byte-identical pinned
 `components/memory/memory.blood` mirror, checks v3 artifact hashes in
-`boot/expected-sha256sums.v3`, and publishes only to `boot/out/v3/`. Preserved
-`boot/out/` v2 artifacts/pins, `boot/evidence/v2-*`, and `boot/evidence/v2-source/` remain
-unchanged. Legacy `boot/out/legacy-v1/` and `boot/evidence/legacy-v1/` artifacts
-intentionally contain v1 syscall tails and are historical evidence only. See
-`boot/README.md`, `boot/V3-INTEGRATION-HANDOFF.md`, `boot/V2-RUNTIME-FOLLOWUP.md`,
-`toolchain/PROVENANCE.md`, and `toolchain/AGENTS.md` for remaining issues and ownership rules.
+`boot/expected-sha256sums.v3`, and is designed to publish only to `boot/out/v3/` when a
+reviewed replacement gate re-enables it. Provisioning invocation and cache-key/stamp versus
+actual digest-check details are documented in
+[`toolchain/PROVENANCE.md`](PROVENANCE.md); cold provisioning completion/timing is unproven
+and must not be claimed. Preserved `boot/out/` v2 artifacts/pins, `boot/evidence/v2-*`, and
+`boot/evidence/v2-source/` remain unchanged. Legacy `boot/out/legacy-v1/` and
+`boot/evidence/legacy-v1/` artifacts intentionally contain v1 syscall tails and are
+historical evidence only. Prior independent v3 static/warm-runtime review is recorded at
+[`verification/boot/v3/REPORT.md`](../verification/boot/v3/REPORT.md); it is historical
+evidence (with retired Python checkers), not a rerun of the current shell-only suite. See
+[`boot/README.md`](../boot/README.md), `boot/V3-INTEGRATION-HANDOFF.md` (preserved historical
+handoff), `boot/V2-RUNTIME-FOLLOWUP.md`, [`toolchain/PROVENANCE.md`](PROVENANCE.md), and
+[`toolchain/AGENTS.md`](AGENTS.md) for remaining issues and ownership rules.

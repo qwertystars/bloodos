@@ -4,6 +4,8 @@
 # The retired Python runtime_check.py additionally ran GDB probes and all
 # synthetic status cases; those independent checks are not reproduced here.
 set -uo pipefail
+printf '%s\n' 'heavy gate retired; see coordination/HEALTH.md' >&2
+exit 77
 
 ISO="${1:?usage: runtime_check.sh ISOLATED_ROOT KEEP_WORK_DIR EXPECTED_PINS}"
 WORK="${2:?usage: runtime_check.sh ISOLATED_ROOT KEEP_WORK_DIR EXPECTED_PINS}"

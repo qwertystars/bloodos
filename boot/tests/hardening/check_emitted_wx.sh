@@ -10,6 +10,7 @@
 #
 # Shell replacement for the retired check_emitted_wx.py.
 set -u
+export LC_ALL=C
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
     echo "usage: check_emitted_wx.sh IMAGE [--fixture-payload]" >&2
@@ -36,6 +37,10 @@ hx() { printf '0x%016x' "$1"; }
 img_hex="$(xxd -p "$image" | tr -d '\n')"
 [ "${#img_hex}" -ge 104 ] || fail "image too short to be ELF32"
 [ "${img_hex:0:12}" = "7f454c460101" ] || fail "not ELF32 little-endian"
+# The first 16 bytes of the RX page hold Multiboot data and padding.
+# Page permissions alone cannot establish where execution begins.
+[ "${img_hex:32:16}" = "0200030001000000" ] || fail "expected ELF32 ET_EXEC EM_386 EV_CURRENT"
+[ "${img_hex:48:8}" = "10001000" ] || fail "expected ELF32 entry 0x100010"
 
 NX_MASK=$((0x8000000000000000))
 P_BIT=1
@@ -59,6 +64,9 @@ u_at_off() {
 phoff="$(u_at_off 28 4)"
 phent="$(u_at_off 42 2)"
 phnum="$(u_at_off 44 2)"
+if ((phent != 32 || phnum != 6 || phoff != 52 || phoff + phnum * phent > ${#img_hex}/2)); then
+    fail "invalid v3 program header table"
+fi
 seg_count=0
 declare -a seg_va=() seg_off=() seg_size=() seg_flags=()
 for ((i = 0; i < phnum; i++)); do
@@ -72,6 +80,12 @@ for ((i = 0; i < phnum; i++)); do
     p_ms="$(u_at_off $((base + 20)) 4)"
     p_fl="$(u_at_off $((base + 24)) 4)"
     p_al="$(u_at_off $((base + 28)) 4)"
+    if ((p_fs == 0 || p_off < PAGE || p_off + p_fs > ${#img_hex}/2)); then
+        fail "PT_LOAD $i is empty or outside file"
+    fi
+    if ((i > 0 && p_off < seg_off[i-1] + seg_size[i-1])); then
+        fail "PT_LOAD $i overlaps or precedes previous load"
+    fi
     if [ "$p_va" -ne "$p_pa" ] || [ "$p_fs" -ne "$p_ms" ] \
         || [ $((p_off % PAGE)) -ne 0 ] || [ "$p_al" -ne "$PAGE" ]; then
         fail "bad PT_LOAD $i: off=$p_off va=$p_va pa=$p_pa filesz=$p_fs memsz=$p_ms flags=$p_fl align=$p_al"
@@ -83,6 +97,15 @@ for ((i = 0; i < phnum; i++)); do
     seg_count=$((seg_count + 1))
 done
 [ "$seg_count" -eq 6 ] || fail "expected 6 PT_LOADs, got $seg_count"
+# This checker is for the pinned v3 layout and its two-load fixture only.
+# Bind the four fixed segments before interpreting any physical address.
+fixed_va=(0x100000 0x1000000 0x2001000 0x2010000)
+fixed_size=(0x3000 0x7000 0x7000 0x4000)
+fixed_flags=(5 6 6 6)
+for ((i=0; i<4; i++)); do
+    ((seg_va[i] == fixed_va[i] && seg_size[i] == fixed_size[i] && seg_flags[i] == fixed_flags[i])) ||
+        fail "unexpected bootstrap PT_LOAD $i"
+done
 
 VAL=0
 read_addr_le() {
@@ -239,8 +262,10 @@ for ((i = 0; i < 512; i++)); do
     paddr=$((i * PAGE))
     if ((i == 0x100)); then
         check_leaf "$e" "PT_BOOT[0x100]" "$boot_rw" "$boot_nx"
-        if ((e & RW_BIT)) || ((e & NX_MASK)); then
-            fail "PT_BOOT[0x100] must be RX $(hx "$e")"
+        # The emitter maps the entry page to itself. RX alone could alias
+        # a writable data frame through a second virtual address.
+        if ((e != (paddr | P_BIT))); then
+            fail "PT_BOOT[0x100] identity RX mapping required, got $(hx "$e")"
         fi
     elif ((i == 0x101)); then
         want=$((paddr | 3 | NX_MASK))
@@ -305,11 +330,34 @@ pt_payload=$((PT + 4 * PAGE))
 table_context 2
 payload_rw=$CTX_RW
 payload_nx=$CTX_NX
+# Derive expected frames from the emitted ELF, independently of the PTEs.
+# The fixed v3 layout has four bootstrap loads and two payload loads.
+declare -a expected_pte=()
+executable_payload=0
+for ((s = 4; s < 6; s++)); do
+    va=${seg_va[s]}
+    end=$((va + seg_size[s]))
+    if ((va < 0x400000 || va % PAGE != 0 || end > 0x600000)); then
+        fail "invalid payload PT_LOAD $s range"
+    fi
+    case "${seg_flags[s]}" in
+        4) flags=$((P_BIT | NX_MASK)) ;;
+        5) flags=$P_BIT; executable_payload=1 ;;
+        *) fail "invalid payload PT_LOAD $s flags" ;;
+    esac
+    for ((addr = va; addr < end; addr += PAGE)); do
+        idx=$(((addr - 0x400000) / PAGE))
+        [[ ! -v expected_pte[idx] ]] || fail "overlapping payload page $idx"
+        expected_pte[idx]=$((addr | flags))
+    done
+done
+((executable_payload)) || fail "missing executable payload segment"
 if [ "$fixture_payload" -eq 1 ]; then
     for ((i = 0; i < 512; i++)); do
         read_addr_le $((pt_payload + i * 8)) 8
         e=$VAL
         where="PT_PAYLOAD[$i]"
+        ((e == ${expected_pte[i]:-0})) || fail "$where expected fixture PT_LOAD mapping"
         if [ "$i" -eq 0 ]; then
             check_leaf "$e" "$where" "$payload_rw" "$payload_nx"
             want=$((0x400000 | 1 | NX_MASK))
@@ -332,6 +380,8 @@ else
     for ((i = 0; i < 512; i++)); do
         read_addr_le $((pt_payload + i * 8)) 8
         e=$VAL
+        want=${expected_pte[i]:-0}
+        ((e == want)) || fail "PT_PAYLOAD[$i] expected $(hx "$want"), got $(hx "$e")"
         if [ "$e" -eq 0 ]; then continue; fi
         where="PT_PAYLOAD[$i]"
         check_leaf "$e" "$where" "$payload_rw" "$payload_nx"

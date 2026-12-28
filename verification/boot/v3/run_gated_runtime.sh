@@ -11,6 +11,8 @@
 # .bloodos/work/python-retired/verification-misc/. The source checkout is never
 # modified.
 set -euo pipefail
+printf '%s\n' 'heavy gate retired; see coordination/HEALTH.md' >&2
+exit 77
 
 SELF_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)"
 SCRIPT="$SELF_DIR/$(basename -- "$0")"

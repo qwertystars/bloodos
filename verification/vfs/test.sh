@@ -7,7 +7,19 @@
 # and are removed on exit. No component, verification evidence, real Git
 # metadata, or shared toolchain cache is modified. The independent suite uses
 # only in-memory bounded VFS fixtures and performs no host filesystem probes.
+#
+# The retired Python coordination heavy-job gate and its marker acceptance were removed
+# with the public Python tree. No reviewed Blood-native gate replacement exists yet, so
+# the heavy path fails closed unconditionally with exit 77 before any scratch write or
+# external tool invocation. There is no environment-variable or marker bypass for the
+# heavy path; the explicit BLOODOS_VFS_VERIFY_STATIC_ONLY=1 shell-only static mode is
+# preserved, and the underlying suite below is preserved unchanged for a future reviewed gate.
 set -euo pipefail
+
+if [ "${BLOODOS_VFS_VERIFY_STATIC_ONLY:-0}" != "1" ]; then
+    printf '%s\n' 'verification/vfs/test: heavy gate retired; no reviewed Blood-native replacement; refusing to run (exit 77)' >&2
+    exit 77
+fi
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

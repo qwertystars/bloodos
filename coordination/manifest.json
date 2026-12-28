@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "type": "coordination_manifest",
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "purpose": "Single entry point for the machine-readable root cause register, dependency graph, repository registry, status, temporary dependency removal plan, release criteria, and validation assets.",
   "ownership": {
     "central_writer": "coordination/ lane",
@@ -12,11 +12,42 @@
     "rule": "Other lanes produce evidence under their own paths; coordination indexes evidence and tests instead of duplicating live counts."
   },
   "policy": {
+    "retirement": "retired_in is a deletion commit. Its parent holds the historical path. These records and Python evidence pointers describe past contracts only; they cannot satisfy current verification.",
     "inventory_regeneration_pending": false,
     "count_policy": "Live metrics are referenced by path and selector, never copied as authoritative snapshot totals into this directory.",
     "architecture_policy": "Architecture selection is assigned to a separate lane; this directory records criteria, dependencies, and current evidence only."
   },
   "artifacts": [
+    {
+      "id": "health_regression",
+      "path": "coordination/tests/health.sh",
+      "type": "validation_tests",
+      "role": "Committed-tree inventory and retirement relationships"
+    },
+    {
+      "id": "gate_refusal_regression",
+      "path": "coordination/tests/retired_gate.sh",
+      "type": "validation_tests",
+      "role": "Boot and component guard prefix and mutation controls"
+    },
+    {
+      "id": "verification_refusal_regression",
+      "path": "coordination/tests/verification_refusals.sh",
+      "type": "validation_tests",
+      "role": "Static verification runner refusal checks"
+    },
+    {
+      "id": "engineering_health",
+      "path": "coordination/HEALTH.md",
+      "type": "coordination_guide",
+      "role": "Consolidation evidence, unresolved debt and verification boundaries"
+    },
+    {
+      "id": "health_query",
+      "path": "coordination/scripts/health.sh",
+      "type": "host_diagnostic",
+      "role": "Read-only revision path comparison; cannot certify a build"
+    },
     {
       "id": "readme",
       "path": "coordination/README.md",
@@ -61,12 +92,14 @@
     },
     {
       "id": "validator",
+      "retired_in": "fc74318",
       "path": "coordination/scripts/validate.py",
       "type": "validation_script",
       "role": "Stdlib-only offline validator for coordination artifacts and links"
     },
     {
       "id": "validator_tests",
+      "retired_in": "fc74318",
       "path": "coordination/tests/test_coordination.py",
       "type": "validation_tests",
       "role": "Positive and negative tests for the coordination validator"
@@ -79,24 +112,28 @@
     },
     {
       "id": "orchestrator",
+      "retired_in": "fc74318",
       "path": "coordination/scripts/orchestrate.py",
       "type": "orchestration_script",
       "role": "Stdlib-only isolated build/test orchestration engine with fail-closed preserved-v2/current-v3/legacy-v1 role and pin anti-substitution checks and fault-injection self-test"
     },
     {
       "id": "profile_generator",
+      "retired_in": "fc74318",
       "path": "coordination/scripts/generate_profiles.py",
       "type": "profile_generator_script",
       "role": "Stdlib-only public/hydrated profile matrix generator plus read-only explicit Git-tree public snapshot hashing and validation (contained Git object reads, SHA-256 object IDs, symlink/gitlink refusal, regular-file mode metadata, strict live-vs-snapshot scope separation)"
     },
     {
       "id": "orchestration_tests",
+      "retired_in": "fc74318",
       "path": "coordination/tests/test_orchestration.py",
       "type": "orchestration_tests",
       "role": "Tests for orchestration config, isolation, prerequisite statuses, bounded timeout, public snapshot/live profile parity, explicit Git-tree snapshot checks, and boot artifact fail-closed checks"
     },
     {
       "id": "profile_snapshot_review_tests",
+      "retired_in": "fc74318",
       "path": "coordination/tests/test_profile_snapshot_review.py",
       "type": "validation_tests",
       "role": "Lightweight regression tests for SHA-256/SHA-1 Git tree parity, symlink/path containment, mode metadata, atomic output writes, live/snapshot scope separation, and CLI misuse rejection"
@@ -163,12 +200,14 @@
     },
     {
       "id": "heavy_job_runner",
+      "retired_in": "fc74318",
       "path": "coordination/scripts/heavy_job.py",
       "type": "heavy_job_runner",
       "role": "Opt-in memory-bounded serialized heavy build/test runner: UID-wide abstract-socket lock, 5 GiB/cgroup preflight, fixed transient user scope with MemoryHigh=3G/MemoryMax=4G/MemorySwapMax=0/TasksMax=256, serial child env/private XDG_CACHE_HOME, canonical-cgroup readiness handshake before execvp, continuous caller/job/sibling PSI/cgroup/swap and outside-job aggregate monitoring with PID/starttime attribution, fail-closed bounded teardown, and validated owned-cgroup/pidfd stop (synthetic/lightweight evidence only; no live pressure claim)"
     },
     {
       "id": "heavy_job_tests",
+      "retired_in": "fc74318",
       "path": "coordination/tests/test_heavy_job.py",
       "type": "heavy_job_tests",
       "role": "Lightweight tests for heavy-job preflight failure, lock conflict, harmless child cgroup verification, fail-closed scope/readiness/teardown checks, and synthetic outside-scope aggregate/PID attribution regressions (no live pressure/scope claim)"
@@ -187,12 +226,14 @@
     },
     {
       "id": "journal_guest_profiles_tests",
+      "retired_in": "fc74318",
       "path": "coordination/tests/test_guest_profiles.py",
       "type": "validation_tests",
       "role": "Lightweight anti-substitution, closure, containment, warm-cache-only refusal, source-hash identity, gate nesting, public/hydrated profile parity, explicit no-QEMU-success/no-recovery labels, and decoder-publication regeneration tests for boot/journal-guest-v1"
     },
     {
       "id": "heavy_job_aggregate_tests",
+      "retired_in": "fc74318",
       "path": "coordination/tests/test_heavy_job_aggregate.py",
       "type": "heavy_job_aggregate_tests",
       "role": "Focused synthetic regressions for heavy-job outside-scope aggregate accounting, sibling-cgroup observation, PID/starttime/ancestry attribution, readiness handshake, canonical paths, and fail-closed teardown/stop (lightweight synthetic fixtures only; no live pressure, scope, build, or boot claim)"
@@ -265,6 +306,7 @@
     },
     {
       "id": "boot_vfs_guest_v1_verify_public_evidence",
+      "retired_in": "72a4baf",
       "path": "boot/vfs-guest-v1/evidence/attempt4/verify_public_evidence.py",
       "type": "boot_vfs_guest_attempt4_public_verifier",
       "role": "Public evidence verifier (0755): pins publication anchors/attestation/inspection/results/disassembly/overlay/rerun hashes in code, validates public files, recomputes geometry/handoff/inspection and relocation/path bounds, and fails closed on tamper; external candidate-manifest hashing remains required"
@@ -283,12 +325,14 @@
     },
     {
       "id": "verification_boot_stack_analysis_tests",
+      "retired_in": "8bdee50",
       "path": "verification/boot/stack-analysis/tests/test_stack_analysis.py",
       "type": "stack_analysis_tests",
       "role": "Portable regression tests for stack-analysis lane anchors, deterministic fixture generation, fixture expectations, dedup contract, public pins, canary/static separation, clean-checkout portability, and fail-closed tamper controls"
     },
     {
       "id": "verification_boot_stack_analysis_verifier",
+      "retired_in": "8bdee50",
       "path": "verification/boot/stack-analysis/verify.py",
       "type": "stack_analysis_verifier",
       "role": "Host-static offline verifier over pinned public payloads and generated fixtures; preserves static UNKNOWN and canary separation"

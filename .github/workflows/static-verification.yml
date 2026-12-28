@@ -1,0 +1,34 @@
+name: Static verification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: static-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The retirement tests compare historical Git trees, including deletion parents.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify register references and historical controls
+        run: bash coordination/tests/health.sh
+      - name: Verify retirement guards without a compiler
+        run: |
+          bash coordination/tests/verification_refusals.sh
+          bash coordination/tests/retired_gate.sh
+      - name: Check archived v3 image and mutation controls
+        run: |
+          bash boot/hardening-fixtures/validate_fixtures.sh
+          bash boot/tests/hardening/boot_identity_test.sh
