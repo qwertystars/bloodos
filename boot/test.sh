@@ -364,6 +364,14 @@ else
     bad "image emitter determinism"
 fi
 
+# Check the actual candidate as well as the fixed synthetic payload.
+if "$ROOT/boot/tests/hardening/check_emitted_wx.sh" "$S/boot-image.elf" >"$S/wx-real.log" 2>&1; then
+    ok "real image static identity, W^X and handoff"
+else
+    bad "real image static identity, W^X and handoff"
+    cat "$S/wx-real.log" >&2
+fi
+
 # 8b. Fixed synthetic payload static W^X/page-table/GDT-TSS-IDT/handoff check.
 if "$S/boot-emit" "$ROOT/boot/hardening-fixtures/synthetic_payload.elf" "$S/wx-fixture-image.elf" >"$S/wx-fixture-emit.log" 2>&1 \
     && "$ROOT/boot/tests/hardening/check_emitted_wx.sh" "$S/wx-fixture-image.elf" --fixture-payload >"$S/wx-fixture-check.log" 2>&1; then

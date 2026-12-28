@@ -67,8 +67,9 @@ The revised mutation test clips before the compiler body, checks the allowed
 prefix (including historical static-only code at `0edc41d`), pins empty local
 tool paths and requires a specific sentinel on guard removal. Any other failure
 is an error. This is a host regression for reviewed scripts, not a sandbox for
-untrusted input. Review changed prefixes before execution. Independent review
-of the isolation boundary and future process-level enforcement remain required.
+untrusted input. Review changed prefixes before execution. Independent source
+review confirmed clipping and the static prefix comparison; process-level
+observation is still outstanding.
 
 ## Boot image identity
 
@@ -78,7 +79,11 @@ supervisor identity mappings. The checker accepted a synthetic change of
 the RX frame to the neighboring data frame at `0edc41d`, because it only
 checked permissions there. `bash boot/tests/hardening/boot_identity_test.sh`
 now checks the pinned image and requires the specific identity diagnostic
-on that mutation. `bash boot/hardening-fixtures/validate_fixtures.sh` checks
+on that mutation. A second mutation removed the first executable payload page;
+the generic checker at `beca2a4` accepted it as a hole. The checker now
+compares every payload PTE with the two payload PT_LOADs and verifies the
+four fixed bootstrap segments. Other emitter layouts need separate controls.
+`bash boot/hardening-fixtures/validate_fixtures.sh` checks
 fixture structure. Neither test executes a guest.
 
 The largest inspected image is [boot v3](../verification/boot/v3/REPORT.md):

@@ -23,3 +23,24 @@ if [[ $rc != 1 || $out != *'PT_BOOT[0x100] identity'* ]]; then
     exit 1
 fi
 echo 'PASS: boot RX frame substitution rejected'
+
+# First RX payload leaf in the pinned image. A missing mapping cannot be
+# excused as a hole: readelf -l places this page in the executable PT_LOAD.
+cp boot/out/v3/boot-image.elf "$image"
+offset=$((0x4000 + 4 * 4096 + 2 * 8))
+[[ $(xxd -p -s "$offset" -l 8 "$image") == 0120400000000000 ]] || exit 2
+dd if=/dev/zero of="$image" bs=1 seek="$offset" count=8 conv=notrunc status=none
+rc=0
+out=$(bash "$checker" "$image" 2>&1) || rc=$?
+if [[ $rc != 1 || $out != *'PT_PAYLOAD[2] expected'* ]]; then
+    printf 'Expected missing RX refusal, got rc=%s: %s\n' "$rc" "$out" >&2
+    exit 1
+fi
+echo 'PASS: missing payload RX mapping rejected'
+
+cp boot/out/v3/boot-image.elf "$image"
+printf '\x04' | dd of="$image" bs=1 seek=$((52+32+24)) conv=notrunc status=none
+rc=0
+out=$(bash "$checker" "$image" 2>&1) || rc=$?
+[[ $rc == 1 && $out == *'unexpected bootstrap PT_LOAD 1'* ]] || exit 1
+echo 'PASS: page-table segment flag drift rejected'
