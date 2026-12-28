@@ -1,5 +1,15 @@
 namespace heavy_job;
 
+/// Child-side targets after the spawn actions, independent of parent FD numbers.
+pub const READY_CHILD_FD: i32 = 3i32;
+pub const RELEASE_CHILD_FD: i32 = 4i32;
+
+pub fn scope_spawn_fds() -> ScopeHandshakeFds fails { HandshakeError } {
+    checked_scope_handshake_fds(
+        Option.Some(READY_CHILD_FD.to_i64()), Option.Some(RELEASE_CHILD_FD.to_i64()),
+    )?
+}
+
 @derive(Eq, Show, Copy)
 pub enum ChildArgError {
     InvalidLayout,
@@ -24,6 +34,17 @@ pub fn child_nonce(args: ChildArgs) -> str {
 
 pub fn child_command_index(args: ChildArgs) -> u64 {
     args.command_index
+}
+
+/// Use at the scope helper boundary before binding the lock or touching a pipe.
+pub fn parse_spawned_child_argv(real_uid: u64, trusted_helper: str, argv: [str])
+    -> ChildArgs fails { ChildArgError }
+{
+    let args = parse_child_argv(real_uid, trusted_helper, argv)?
+    if scope_ready_fd(args.fds) != READY_CHILD_FD || scope_release_fd(args.fds) != RELEASE_CHILD_FD {
+        fail ChildArgError.InvalidDescriptors
+    }
+    args
 }
 
 priv fn child_fd_number(text: str) -> i64 fails { ChildArgError } {

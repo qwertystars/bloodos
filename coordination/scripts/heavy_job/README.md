@@ -116,6 +116,11 @@ Historical test anchors:
   attribution, monitor loop/stop reasons, teardown, and bounded diagnostics
   remain out of scope. `evaluate_psi_delta` covers only the pure elapsed/delta
   and counter-regression decision, not sample collection or stopping.
+- **Child pipe targets.** Build the launch plan with `scope_spawn_fds()`.
+  The spawn adapter must map the ready writer to child FD 3 and release
+  reader to child FD 4. Use `parse_spawned_child_argv` at helper entry to
+  enforce that order before acquiring the lock. Actual endpoint type,
+  ownership, direction and inheritance require separate host checks.
 - **Helper arguments.** `parse_child_argv` takes the slice starting at
   launch index 16: `helper __scope-exec --lock-name NAME --scope-unit UNIT
   --ready-fd FD --release-fd FD --nonce TOKEN -- COMMAND ...`. It compares

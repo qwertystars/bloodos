@@ -1,5 +1,23 @@
 namespace heavy_job.child_argv_tests;
 
+test "spawn boundary accepts only the child readiness and release targets in order" {
+    let command = ["/tool"]
+    let nonce = "0123456789abcdef0123456789abcdef"
+    let fds = heavy_job.scope_spawn_fds()?
+    let plan = heavy_job.build_fixed_scope_argv(42u64, "/gate", fds, nonce, command)?
+    let checked = heavy_job.parse_spawned_child_argv(42u64, "/gate", plan.view_of()[16u64..])?
+    assert heavy_job.scope_ready_fd(heavy_job.child_fds(checked)) == 3i32
+    assert heavy_job.scope_release_fd(heavy_job.child_fds(checked)) == 4i32
+    let swapped = heavy_job.checked_scope_handshake_fds(Option.Some(4i64), Option.Some(3i64))?
+    let reversed = heavy_job.build_fixed_scope_argv(42u64, "/gate", swapped, nonce, command)?
+    assert (try heavy_job.parse_spawned_child_argv(42u64, "/gate", reversed.view_of()[16u64..]))
+        is .Err(heavy_job.ChildArgError.InvalidDescriptors)
+    let parent = heavy_job.checked_scope_handshake_fds(Option.Some(7i64), Option.Some(5i64))?
+    let wrong = heavy_job.build_fixed_scope_argv(42u64, "/gate", parent, nonce, command)?
+    assert (try heavy_job.parse_spawned_child_argv(42u64, "/gate", wrong.view_of()[16u64..]))
+        is .Err(heavy_job.ChildArgError.InvalidDescriptors)
+}
+
 test "child accepts only the expected helper and real UID, preserving payload flags" {
     let fds = heavy_job.checked_scope_handshake_fds(Option.Some(7i64), Option.Some(5i64))?
     let nonce = "0123456789abcdef0123456789abcdef"
