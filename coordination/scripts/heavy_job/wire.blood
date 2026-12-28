@@ -19,8 +19,22 @@ pub fn child_ready_line(state: ChildHandshakeState) -> str fails { HandshakeErro
     wire_line(state.cgroup.clone(), state.nonce.clone(), "heavy_job_scope_ready")?
 }
 
-pub fn parent_release_line(state: ParentHandshakeState) -> str fails { HandshakeError } {
-    let message = parent_release_message(state)?
+/// Prepare the one release line. The mutable state enters `ReleasePrepared`,
+/// so a second call cannot regenerate a potentially sent release.
+pub fn parent_release_line(mut state: ParentHandshakeState) -> str fails { HandshakeError } {
+    let line = prepared_release_line(state)?
+    state.stage = ParentHandshakeStage.ReleasePrepared
+    line
+}
+
+priv fn prepared_release_line(state: ParentHandshakeState) -> str fails { HandshakeError } {
+    let stage: ParentHandshakeStage = state.stage
+    if stage != ParentHandshakeStage.ReadyToRelease
+        && stage != ParentHandshakeStage.ReleasePrepared
+    {
+        fail HandshakeError.EarlyReleaseRefused { stage: stage }
+    }
+    let message = build_scope_release_message(state.nonce.clone(), state.child_cgroup.clone())?
     wire_line(message.cgroup.clone(), message.nonce.clone(), "heavy_job_scope_release")?
 }
 
@@ -59,16 +73,26 @@ pub fn finish_ready_write(
 /// A release attempted on the pipe cannot be withdrawn. After any ambiguous
 /// result retain the monitor and reconcile the owned scope; never resend.
 pub fn finish_release_write(
-    state: ParentHandshakeState, observation: PipeWriteObservation, mut budget: HandshakeDeadline,
+    mut state: ParentHandshakeState, observation: PipeWriteObservation, mut budget: HandshakeDeadline,
 ) -> ParentHandshakeState fails { HandshakeError } {
-    let expected = parent_release_line(state)?
+    if state.stage != ParentHandshakeStage.ReleasePrepared {
+        fail HandshakeError.UnexpectedParentEvent { stage: state.stage }
+    }
+    let expected = prepared_release_line(state)?
+    // The host has already attempted the write when reporting this observation.
+    state.stage = ParentHandshakeStage.ReleaseAttempted
     let count = match (try verify_pipe_write(
         expected, observation, mut budget, HandshakeTimeoutStage.ReleaseWrite,
     )) {
         .Ok(value) => value,
         .Err(_) => fail HandshakeError.ReleaseOutcomeUnknown,
     }
-    advance_parent_handshake(state, ParentHandshakeEvent.ReleaseWritten { frame_bytes: count })?
+    validate_handshake_payload_size(count)?
+    ParentHandshakeState {
+        stage: ParentHandshakeStage.Released,
+        nonce: state.nonce.clone(),
+        child_cgroup: state.child_cgroup.clone(),
+    }
 }
 
 priv fn wire_text(data: [u8], eof: bool) -> str fails { HandshakeError } {

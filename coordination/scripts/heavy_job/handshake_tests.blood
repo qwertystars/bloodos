@@ -213,33 +213,63 @@ test "ready writer must close after exactly one full frame" {
         is .Err(heavy_job.HandshakeError.IncompletePipeWrite)
 }
 
-test "release completion binds exact bytes and treats late writes as ambiguous" {
+test "release attempts cannot be prepared or reported twice" {
     let stage = heavy_job.HandshakeTimeoutStage.ReleaseWrite
     let state = parent_ready_to_release(nonce_a())?
-    let line = heavy_job.parent_release_line(state)?
+    let line = heavy_job.parent_release_line(mut state)?
+    assert state.stage == heavy_job.ParentHandshakeStage.ReleasePrepared
+    assert (try heavy_job.parent_release_line(mut state)) is .Err(
+        heavy_job.HandshakeError.EarlyReleaseRefused {
+            stage: heavy_job.ParentHandshakeStage.ReleasePrepared,
+        },
+    )
     let other = parent_ready_to_release(nonce_b())?
-    let swapped = heavy_job.parent_release_line(other)?
+    let swapped = heavy_job.parent_release_line(mut other)?
     assert swapped.len() == line.len()
     let wrong = heavy_job.PipeWriteObservation {
         submitted: swapped, written: line.len().to_i64(),
         writer_closed: true, completed_ns: Option.Some(1u64),
     }
     let first = heavy_job.start_handshake_deadline(stage, Option.Some(0u64))?
-    assert (try heavy_job.finish_release_write(state, wrong, mut first))
+    assert (try heavy_job.finish_release_write(mut state, wrong, mut first))
         is .Err(heavy_job.HandshakeError.ReleaseOutcomeUnknown)
-    let late = heavy_job.PipeWriteObservation {
+    assert state.stage == heavy_job.ParentHandshakeStage.ReleaseAttempted
+    assert (try heavy_job.parent_release_line(mut state)) is .Err(
+        heavy_job.HandshakeError.EarlyReleaseRefused {
+            stage: heavy_job.ParentHandshakeStage.ReleaseAttempted,
+        },
+    )
+    let exact = heavy_job.PipeWriteObservation {
         submitted: line.clone(), written: line.len().to_i64(),
+        writer_closed: true, completed_ns: Option.Some(1u64),
+    }
+    let retry = heavy_job.start_handshake_deadline(stage, Option.Some(0u64))?
+    assert (try heavy_job.finish_release_write(mut state, exact, mut retry)) is .Err(
+        heavy_job.HandshakeError.UnexpectedParentEvent {
+            stage: heavy_job.ParentHandshakeStage.ReleaseAttempted,
+        },
+    )
+
+    let late_state = parent_ready_to_release(nonce_a())?
+    let late_line = heavy_job.parent_release_line(mut late_state)?
+    let late = heavy_job.PipeWriteObservation {
+        submitted: late_line, written: line.len().to_i64(),
         writer_closed: true, completed_ns: Option.Some(5000000000u64),
     }
     let second = heavy_job.start_handshake_deadline(stage, Option.Some(0u64))?
-    assert (try heavy_job.finish_release_write(state, late, mut second))
+    assert (try heavy_job.finish_release_write(mut late_state, late, mut second))
         is .Err(heavy_job.HandshakeError.ReleaseOutcomeUnknown)
-    let exact = heavy_job.PipeWriteObservation {
-        submitted: line.clone(), written: line.len().to_i64(),
+    assert late_state.stage == heavy_job.ParentHandshakeStage.ReleaseAttempted
+
+    let sent_state = parent_ready_to_release(nonce_a())?
+    let sent_line = heavy_job.parent_release_line(mut sent_state)?
+    let sent_len = sent_line.len()
+    let exact_ok = heavy_job.PipeWriteObservation {
+        submitted: sent_line, written: sent_len.to_i64(),
         writer_closed: true, completed_ns: Option.Some(4999999999u64),
     }
     let third = heavy_job.start_handshake_deadline(stage, Option.Some(0u64))?
-    let sent = heavy_job.finish_release_write(state, exact, mut third)?
+    let sent = heavy_job.finish_release_write(mut sent_state, exact_ok, mut third)?
     assert sent.stage == heavy_job.ParentHandshakeStage.Released
 }
 
@@ -259,9 +289,9 @@ test "native wire frames bind the observed bytes to the correct transition" {
     let received = heavy_job.receive_ready_line(parent, ready, true, mut first, Option.Some(1u64))?
     assert received.stage == heavy_job.ParentHandshakeStage.ReadyReceived
     assert received.child_cgroup == scope_rel()
-    assert (try heavy_job.parent_release_line(received)) is .Err(_)
+    assert (try heavy_job.parent_release_line(mut received)) is .Err(_)
     let permitted = parent_ready_to_release(nonce_a())?
-    let release = heavy_job.parent_release_line(permitted)?
+    let release = heavy_job.parent_release_line(mut permitted)?
     let waiting = child_awaiting_release(nonce_a())?
     let second = release_budget()?
     let verified = heavy_job.receive_release_line(waiting, release, true, mut second, Option.Some(1u64))?
@@ -453,10 +483,17 @@ test "parent readiness handshake orders pin limits monitor attach before release
     assert release_message.nonce == nonce
     assert release_message.cgroup == scope_rel()
 
-    let released = heavy_job.advance_parent_handshake(
-        parent_ready_to_release(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.ReleaseWritten { frame_bytes: 1024u64 },
+    let releasable = parent_ready_to_release(nonce.clone())?
+    let release_attempt = heavy_job.parent_release_line(mut releasable)?
+    let release_len = release_attempt.len()
+    let exact_release = heavy_job.PipeWriteObservation {
+        submitted: release_attempt, written: release_len.to_i64(),
+        writer_closed: true, completed_ns: Option.Some(1u64),
+    }
+    let write_budget = heavy_job.start_handshake_deadline(
+        heavy_job.HandshakeTimeoutStage.ReleaseWrite, Option.Some(0u64),
     )?
+    let released = heavy_job.finish_release_write(mut releasable, exact_release, mut write_budget)?
     assert released.stage == heavy_job.ParentHandshakeStage.Released
     assert release_action_error_matches(
         released,
@@ -676,23 +713,17 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
     )
     assert parent_error_matches(
         parent_ready_to_release(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.ReleaseWritten { frame_bytes: 1024u64 },
+        heavy_job.HandshakeError.UnexpectedParentEvent {
+            stage: heavy_job.ParentHandshakeStage.ReadyToRelease,
+        },
+    )
+    let timed_out = parent_ready_to_release(nonce.clone())?
+    let _line = heavy_job.parent_release_line(mut timed_out)?
+    assert parent_error_matches(
+        timed_out,
         heavy_job.ParentHandshakeEvent.ReleaseWriteTimedOut,
-        heavy_job.HandshakeError.Timeout {
-            stage: heavy_job.HandshakeTimeoutStage.ReleaseWrite,
-        },
-    )
-    assert parent_error_matches(
-        parent_ready_to_release(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.ReleaseWritten { frame_bytes: 0u64 },
-        heavy_job.HandshakeError.EmptyHandshakeFrame,
-    )
-    assert parent_error_matches(
-        parent_ready_to_release(nonce)?,
-        heavy_job.ParentHandshakeEvent.ReleaseWritten { frame_bytes: 1025u64 },
-        heavy_job.HandshakeError.HandshakePayloadTooLarge {
-            size_bytes: 1025u64,
-            max_bytes: 1024u64,
-        },
+        heavy_job.HandshakeError.ReleaseOutcomeUnknown,
     )
 
     // The initial start state is never mutated by refusal paths.
