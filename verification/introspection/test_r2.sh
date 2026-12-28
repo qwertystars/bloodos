@@ -5,6 +5,8 @@
 # invokes Python/coordination gate code directly. Logs go under
 # verification/introspection/evidence-r2/ and historical files are untouched.
 set -euo pipefail
+printf '%s\n' 'heavy gate retired; see coordination/HEALTH.md' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

@@ -5,7 +5,16 @@
 # compiler and read-only component sources. All builds/tests run in a private scratch
 # directory under repo-local .bloodos/tmp/bloodos-introspection-verify-<pid>/ that is removed on
 # exit. Logs are written under verification/introspection/evidence/.
+#
+# The retired Python coordination heavy-job gate and its marker acceptance were removed
+# with the public Python tree. No reviewed Blood-native gate replacement exists yet, so
+# this entry point fails closed unconditionally with exit 77 before any scratch write or
+# external tool invocation. There is no environment-variable or marker bypass; the
+# underlying verification suite below is preserved unchanged for a future reviewed gate.
 set -euo pipefail
+
+printf '%s\n' 'verification/introspection/test: heavy gate retired; no reviewed Blood-native replacement; refusing to run (exit 77)' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

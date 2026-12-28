@@ -9,6 +9,8 @@
 # .bloodos/{tmp,cache}/verification-vm-* and are removed on exit. It never edits
 # components/vm, components/elf, components/memory, or Git metadata.
 set -euo pipefail
+printf '%s\n' 'heavy gate retired; see coordination/HEALTH.md' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {
