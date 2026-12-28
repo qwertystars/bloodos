@@ -1,0 +1,64 @@
+namespace heavy_job;
+
+@derive(Eq, Show, Copy)
+pub enum ChildArgError {
+    InvalidLayout,
+    InvalidDescriptors,
+    InvalidPlan,
+}
+
+pub struct ChildArgs {
+    fds: ScopeHandshakeFds,
+    nonce: str,
+    command_index: u64,
+}
+
+priv fn child_fd_number(text: str) -> i64 fails { ChildArgError } {
+    // Ten decimal digits fit i64. The shared checker enforces i32 bounds.
+    if text.len() == 0u64 || text.len() > 10u64 || text.byte(0u64) == 48u8 {
+        fail ChildArgError.InvalidDescriptors
+    }
+    let value: i64 = 0i64
+    let i: u64 = 0u64
+    while i < text.len() {
+        let b = text.byte(i)
+        if b < 48u8 || b > 57u8 { fail ChildArgError.InvalidDescriptors }
+        value = value * 10i64 + (b - 48u8).to_i64()
+        i += 1u64
+    }
+    value
+}
+
+/// argv starts at the helper executable. Supply real_uid and trusted_helper
+/// independently of argv. This checks syntax only; authenticate the parent,
+/// executable and pipe endpoints separately before using any descriptor.
+pub fn parse_child_argv(real_uid: u64, trusted_helper: str, argv: [str])
+    -> ChildArgs fails { ChildArgError }
+{
+    let command_index = 13u64
+    if argv.len() <= command_index || argv[12] != "--" {
+        fail ChildArgError.InvalidLayout
+    }
+    let ready = child_fd_number(argv[7].clone())?
+    let release = child_fd_number(argv[9].clone())?
+    let fds = match (try checked_scope_handshake_fds(Option.Some(ready), Option.Some(release))) {
+        .Ok(value) => value,
+        .Err(_) => fail ChildArgError.InvalidDescriptors,
+    }
+    // Reuse the parent encoder for the UID-derived names, flags, nonce and
+    // command validation. Only compare the fixed prefix; payload is opaque.
+    let plan = match (try build_fixed_scope_argv(
+        real_uid, trusted_helper, fds, argv[11].clone(), argv[command_index..],
+    )) {
+        .Ok(value) => value,
+        .Err(_) => fail ChildArgError.InvalidPlan,
+    }
+    if plan.len() < argv.len() { fail ChildArgError.InvalidLayout }
+    let start = plan.len() - argv.len()
+    let i: u64 = 0u64
+    while i < command_index {
+        if plan[start + i] != argv[i] { fail ChildArgError.InvalidLayout }
+        i += 1u64
+    }
+    ChildArgs { fds: fds, nonce: argv[11].clone(), command_index: command_index }
+}
