@@ -518,6 +518,7 @@ pub enum ChildHandshakeStage {
 /// destructure this struct, so external callers cannot forge a release-ready
 /// state. Same-package tests may read fields for assertions.
 pub struct ParentHandshakeState {
+    priv helper: Option<HelperIdentity>,
     priv stage: ParentHandshakeStage,
     priv nonce: str,
     priv child_cgroup: str,
@@ -611,6 +612,7 @@ pub enum ParentHandshakeEvent {
     LimitsFailed,
     MonitorAttached {
         pre_attach_identity_matches: bool,
+        stat: str,
         observed_cgroup: str,
         expected_pid: i32,
         procs: str,
@@ -619,6 +621,10 @@ pub enum ParentHandshakeEvent {
     MonitorAttachFailed,
     PreReleaseIdentityChecked {
         matches: bool,
+        observed_cgroup: str,
+        procs: str,
+        reached_eof: bool,
+        stat: str,
     },
     ReleaseWritten {
         frame_bytes: u64,

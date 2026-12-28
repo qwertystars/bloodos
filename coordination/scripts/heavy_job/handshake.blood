@@ -219,6 +219,7 @@ pub fn parent_handshake_start(nonce: str) -> ParentHandshakeState fails { Handsh
     let valid_nonce: str = validate_handshake_nonce(nonce)?
     ParentHandshakeState {
         stage: ParentHandshakeStage.AwaitingReady,
+        helper: Option.None,
         nonce: valid_nonce,
         child_cgroup: "".clone(),
     }
@@ -266,6 +267,7 @@ pub fn advance_parent_handshake(
                     )?
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.ReadyReceived,
+                        helper: Option.None,
                         nonce: nonce.clone(),
                         child_cgroup: child,
                     }
@@ -296,6 +298,7 @@ pub fn advance_parent_handshake(
                     }
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.Pinned,
+                        helper: Option.None,
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }
@@ -322,6 +325,7 @@ pub fn advance_parent_handshake(
                     }
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.LimitsVerified,
+                        helper: Option.None,
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }
@@ -334,6 +338,7 @@ pub fn advance_parent_handshake(
             match event {
                 .MonitorAttached {
                     pre_attach_identity_matches,
+                    stat,
                     observed_cgroup,
                     expected_pid,
                     procs,
@@ -350,6 +355,7 @@ pub fn advance_parent_handshake(
                     verify_child_membership(expected_pid, procs, reached_eof)?
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.MonitorAttached,
+                        helper: Option.Some(observed_helper(expected_pid, stat)?),
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }
@@ -360,14 +366,29 @@ pub fn advance_parent_handshake(
         }
         .MonitorAttached => {
             match event {
-                .PreReleaseIdentityChecked { matches } => {
+                .PreReleaseIdentityChecked { matches, observed_cgroup, procs, reached_eof, stat } => {
                     if !matches {
+                        fail HandshakeError.IdentityChanged {
+                            gate: HandshakeIdentityGate.BeforeRelease,
+                        }
+                    }
+                    let helper = match state.helper {
+                        .Some(value) => value,
+                        .None => fail HandshakeError.InvalidProcessSnapshot,
+                    }
+                    if observed_cgroup != child_cgroup {
+                        fail HandshakeError.InvalidProcessSnapshot
+                    }
+                    verify_child_membership(helper.pid, procs, reached_eof)?
+                    let current = observed_helper(helper.pid, stat)?
+                    if current != helper {
                         fail HandshakeError.IdentityChanged {
                             gate: HandshakeIdentityGate.BeforeRelease,
                         }
                     }
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.ReadyToRelease,
+                        helper: state.helper,
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }
@@ -381,6 +402,7 @@ pub fn advance_parent_handshake(
                     validate_handshake_payload_size(frame_bytes)?
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.Released,
+                        helper: state.helper,
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }

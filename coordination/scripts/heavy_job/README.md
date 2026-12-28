@@ -153,7 +153,12 @@ Historical test anchors:
   closure and monitoring remain unwired.
 - **Process membership.** `verify_child_membership` checks the complete
   `cgroup.procs` text at monitor attachment. The expected helper PID must
-  appear once in the pinned path's snapshot. The host must establish the
+  appear once at attachment and again before release. `proc_stat.blood`
+  reads field 22 after the final comm delimiter from bounded input. The
+  second observation must match the original PID and start time. See
+  `proc_stat_tests.blood` and the pre-release refusal cases. The host must
+  supply complete fresh stat reads and retain a validated pidfd: same-tick
+  PID reuse and races after observation remain possible. It must establish the
   helper's identity independently, read through EOF, and recheck identity
   before release. A PID match cannot establish ownership or prevent reuse.
   See `cgroup_procs_tests.blood` and the `MonitorAttached` refusal cases.

@@ -1,0 +1,180 @@
+/// Pure `/proc/<pid>/stat` PID/starttime parser.
+///
+/// Historical source: `_proc_starttime` and `_proc_ppid` in
+/// `coordination/scripts/heavy_job.py` at commit `fc74318^`. The historical
+/// `_proc_starttime` located the final `)` with `rfind` and split the fields
+/// after it, tolerating spaces, parentheses, and newlines inside `comm`.
+///
+/// Scope boundary: this module accepts already-read stat text and returns a
+/// typed record or refusal. It reads no host files, starts or inspects no
+/// process, sends no signal, and has no FFI. Callers remain responsible for
+/// host I/O, PID-reuse checks, and enforcement.
+///
+/// Linux writes `pid (comm) state ppid ... starttime ...`, where `comm` may
+/// contain spaces, parentheses, `)` bytes, tabs, newlines, and Unicode. The
+/// parser therefore finds the first `(` after the PID prefix and the *last*
+/// `)` in the whole text, never splitting on lines or on the first `)`.
+namespace heavy_job;
+
+priv const PROC_STAT_U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// `starttime` is field 22 of `/proc/<pid>/stat`. After the closing `)` of
+/// `comm`, field 3 (`state`) is token 0, so `starttime` is token index 19 and
+/// at least 20 tokens are required.
+pub const PROC_STAT_STARTTIME_FIELD_INDEX: u64 = 19u64;
+
+/// Fail-closed refusals for malformed `/proc/<pid>/stat` text.
+@derive(Eq, Show, Copy)
+pub enum ProcStatError {
+    StatTooLong,
+    /// No opening `(` delimiter follows the PID prefix.
+    MissingOpenParen,
+    /// PID prefix is not strictly `<digits><single ASCII space>`.
+    MalformedPid,
+    /// PID is zero, which is not a valid `/proc/<pid>` process identifier.
+    NonPositivePid,
+    /// PID does not fit in `u64`.
+    PidOverflow,
+    /// No closing `)` delimiter for the comm field exists.
+    MissingClosingParen,
+    /// Non-empty field text after `)` does not start with ASCII whitespace.
+    MissingFieldSeparator,
+    /// Fewer than 20 whitespace-separated tokens follow `)` (no starttime).
+    ShortStat,
+    /// Starttime token is not a strict unsigned decimal integer.
+    UnparseableStarttime,
+    /// Starttime token does not fit in `u64`.
+    StarttimeOverflow,
+}
+
+/// A comparison key, never authority to signal a process.
+@derive(Eq, Show, Copy)
+pub struct HelperIdentity {
+    priv pid: i32,
+    priv starttime: u64,
+}
+
+priv fn observed_helper(expected_pid: i32, stat: str) -> HelperIdentity fails { HandshakeError } {
+    if expected_pid <= 0i32 || !stat.ends_with("\n") {
+        fail HandshakeError.InvalidProcessSnapshot
+    }
+    let parsed = match (try parse_proc_stat(stat)) {
+        .Ok(value) => value,
+        .Err(_) => fail HandshakeError.InvalidProcessSnapshot,
+    }
+    if parsed.pid != expected_pid.to_u64() {
+        fail HandshakeError.InvalidProcessSnapshot
+    }
+    HelperIdentity { pid: expected_pid, starttime: parsed.starttime }
+}
+
+/// Parsed PID, exact comm contents, and starttime.
+@derive(Eq, Show)
+pub struct ProcStat {
+    pub pid: u64,
+    pub comm: str,
+    pub starttime: u64,
+}
+
+@derive(Eq, Show, Copy)
+priv enum ProcStatDecimalParse {
+    Valid(u64),
+    Malformed,
+    Overflow,
+}
+
+/// Strict unsigned decimal `u64`: non-empty, ASCII digits only, overflow refused.
+/// Unlike Python `int()`, accepts no sign or surrounding whitespace so malformed
+/// stat tokens fail closed.
+priv fn proc_stat_parse_decimal_u64(s: str) -> ProcStatDecimalParse {
+    if s.len() == 0u64 {
+        return ProcStatDecimalParse.Malformed
+    }
+    let value: u64 = 0u64
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b: u8 = s.byte(i)
+        if b < 48u8 || b > 57u8 {
+            return ProcStatDecimalParse.Malformed
+        }
+        let digit: u64 = (b - 48u8).to_u64()
+        if value > (PROC_STAT_U64_MAX - digit) / 10u64 {
+            return ProcStatDecimalParse.Overflow
+        }
+        value = value * 10u64 + digit
+        i += 1u64
+    }
+    ProcStatDecimalParse.Valid(value)
+}
+
+/// Parse `/proc/<pid>/stat` text into PID, exact `comm`, and starttime.
+///
+/// `comm` is the slice between the first `(` after the strict `<pid> ` prefix
+/// and the last `)` in the whole text, so embedded `)`, spaces, newlines, and
+/// parentheses never truncate or shift the trailing fields.
+pub fn parse_proc_stat(text: str) -> ProcStat fails { ProcStatError } {
+    if text.len() > 4096u64 { fail ProcStatError.StatTooLong }
+    let open: u64 = std.text.find_byte_in(text, 0u64, text.len(), 40u8)
+    if open == text.len() {
+        fail ProcStatError.MissingOpenParen
+    }
+    if open < 2u64 || text.byte(open - 1u64) != 32u8 {
+        fail ProcStatError.MalformedPid
+    }
+    let pid_digits: str = text[0u64..open - 1u64].clone()
+    let pid: u64 = match proc_stat_parse_decimal_u64(pid_digits) {
+        .Valid(value) => value,
+        .Malformed => fail ProcStatError.MalformedPid,
+        .Overflow => fail ProcStatError.PidOverflow,
+    }
+    if pid == 0u64 {
+        fail ProcStatError.NonPositivePid
+    }
+
+    // Scan bytes because '(' (40) and ')' (41) cannot occur inside a UTF-8
+    // multibyte sequence, so these positions are always character boundaries.
+    let close: u64 = text.len()
+    let i: u64 = text.len()
+    while i > open + 1u64 {
+        i -= 1u64
+        if text.byte(i) == 41u8 {
+            close = i
+            break
+        }
+    }
+    if close == text.len() {
+        fail ProcStatError.MissingClosingParen
+    }
+
+    let rest: str = text[close + 1u64..text.len()].clone()
+    if rest.len() > 0u64 && !std.text.is_ascii_space(rest.byte(0u64)) {
+        fail ProcStatError.MissingFieldSeparator
+    }
+    let fields: Vec<str> = std.text.split_whitespace(rest)
+    if fields.len() <= PROC_STAT_STARTTIME_FIELD_INDEX {
+        fail ProcStatError.ShortStat
+    }
+    let starttime_token: str = fields[PROC_STAT_STARTTIME_FIELD_INDEX].clone()
+    let starttime: u64 = match proc_stat_parse_decimal_u64(starttime_token) {
+        .Valid(value) => value,
+        .Malformed => fail ProcStatError.UnparseableStarttime,
+        .Overflow => fail ProcStatError.StarttimeOverflow,
+    }
+    ProcStat {
+        pid: pid,
+        comm: text[open + 1u64..close].clone(),
+        starttime: starttime,
+    }
+}
+
+/// Parse-only PID extraction; shares `parse_proc_stat` validation.
+pub fn parse_proc_pid(text: str) -> u64 fails { ProcStatError } {
+    let stat: ProcStat = parse_proc_stat(text)?
+    stat.pid
+}
+
+/// Parse-only starttime extraction; shares `parse_proc_stat` validation.
+pub fn parse_proc_starttime(text: str) -> u64 fails { ProcStatError } {
+    let stat: ProcStat = parse_proc_stat(text)?
+    stat.starttime
+}

@@ -10,6 +10,18 @@
 /// every state under test comes from the public constructors and transitions.
 namespace heavy_job.handshake_tests;
 
+priv fn helper_stat(ticks: u64) -> str {
+    let zeros = std.text.repeat(" 0", 17u64)
+    "42 (gate) S 1${zeros} ${ticks}\n"
+}
+
+priv fn release_check(matches: bool, procs: str, ticks: u64) -> heavy_job.ParentHandshakeEvent {
+    heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked {
+        matches: matches, observed_cgroup: scope_rel(), procs: procs,
+        reached_eof: true, stat: helper_stat(ticks),
+    }
+}
+
 priv fn nonce_a() -> str {
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
@@ -188,7 +200,7 @@ priv fn parent_monitor_attached(
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
             observed_cgroup: scope_rel(), expected_pid: 42i32,
-            procs: "41\n42\n", reached_eof: true,
+            procs: "41\n42\n", reached_eof: true, stat: helper_stat(900u64),
         },
     )?
 }
@@ -199,7 +211,7 @@ priv fn parent_ready_to_release(
     let attached = parent_monitor_attached(nonce)?
     heavy_job.advance_parent_handshake(
         attached,
-        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked { matches: true },
+        release_check(true, "42\n", 900u64),
     )?
 }
 
@@ -510,7 +522,7 @@ test "parent readiness handshake orders pin limits monitor attach before release
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
             observed_cgroup: scope_rel(), expected_pid: 42i32,
-            procs: "42\n", reached_eof: true,
+            procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
         },
         heavy_job.HandshakeError.UnexpectedParentEvent {
             stage: heavy_job.ParentHandshakeStage.Pinned,
@@ -518,7 +530,7 @@ test "parent readiness handshake orders pin limits monitor attach before release
     )
     assert parent_error_matches(
         parent_limits_verified(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked { matches: true },
+        release_check(true, "42\n", 900u64),
         heavy_job.HandshakeError.UnexpectedParentEvent {
             stage: heavy_job.ParentHandshakeStage.LimitsVerified,
         },
@@ -693,7 +705,7 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: false,
             observed_cgroup: scope_rel(), expected_pid: 42i32,
-            procs: "42\n", reached_eof: true,
+            procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
         },
         heavy_job.HandshakeError.IdentityChanged {
             gate: heavy_job.HandshakeIdentityGate.BeforeMonitorAttach,
@@ -704,7 +716,7 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
             observed_cgroup: scope_rel(), expected_pid: 42i32,
-            procs: "", reached_eof: true,
+            procs: "", reached_eof: true, stat: helper_stat(900u64),
         },
         heavy_job.HandshakeError.NoObservedChildPids,
     )
@@ -713,7 +725,7 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
             observed_cgroup: scope_rel(), expected_pid: 42i32,
-            procs: "41\n43\n", reached_eof: true,
+            procs: "41\n43\n", reached_eof: true, stat: helper_stat(900u64),
         },
         heavy_job.HandshakeError.ExpectedChildMissing,
     )
@@ -722,13 +734,25 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
             observed_cgroup: "other.scope", expected_pid: 42i32,
-            procs: "42\n", reached_eof: true,
+            procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
         },
         heavy_job.HandshakeError.InvalidProcessSnapshot,
     )
     assert parent_error_matches(
         parent_monitor_attached(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked { matches: false },
+        release_check(false, "42\n", 900u64),
+        heavy_job.HandshakeError.IdentityChanged {
+            gate: heavy_job.HandshakeIdentityGate.BeforeRelease,
+        },
+    )
+    assert parent_error_matches(
+        parent_monitor_attached(nonce.clone())?,
+        release_check(true, "43\n", 900u64),
+        heavy_job.HandshakeError.ExpectedChildMissing,
+    )
+    assert parent_error_matches(
+        parent_monitor_attached(nonce.clone())?,
+        release_check(true, "42\n", 901u64),
         heavy_job.HandshakeError.IdentityChanged {
             gate: heavy_job.HandshakeIdentityGate.BeforeRelease,
         },
