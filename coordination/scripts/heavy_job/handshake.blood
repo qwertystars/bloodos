@@ -246,6 +246,31 @@ pub fn child_handshake_start(
     }
 }
 
+/// Read-only views for host adapters. They cannot construct or mutate state.
+pub fn parent_handshake_stage(state: ParentHandshakeState) -> ParentHandshakeStage {
+    state.stage
+}
+
+pub fn parent_handshake_child_cgroup(state: ParentHandshakeState) -> str {
+    state.child_cgroup.clone()
+}
+
+pub fn parent_handshake_nonce(state: ParentHandshakeState) -> str {
+    state.nonce.clone()
+}
+
+pub fn child_handshake_stage(state: ChildHandshakeState) -> ChildHandshakeStage {
+    state.stage
+}
+
+pub fn child_handshake_cgroup(state: ChildHandshakeState) -> str {
+    state.cgroup.clone()
+}
+
+pub fn child_handshake_nonce(state: ChildHandshakeState) -> str {
+    state.nonce.clone()
+}
+
 /// Pure parent transition gate: ready -> pin -> limits -> monitor attach with
 /// pids -> pre-release identity -> release write. Any failure refuses and returns
 /// no next state; no release action is available before `ReadyToRelease`.
