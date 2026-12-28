@@ -364,12 +364,6 @@ pub fn advance_parent_handshake(
             }
         }
         .ReadyToRelease => fail HandshakeError.UnexpectedParentEvent { stage: stage },
-        .ReleasePrepared | .ReleaseAttempted => {
-            match event {
-                .ReleaseWriteTimedOut => fail HandshakeError.ReleaseOutcomeUnknown,
-                _ => fail HandshakeError.UnexpectedParentEvent { stage: stage },
-            }
-        }
         .Released => fail HandshakeError.UnexpectedParentEvent { stage: stage },
     }
 }
