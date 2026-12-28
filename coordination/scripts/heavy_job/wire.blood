@@ -24,6 +24,53 @@ pub fn parent_release_line(state: ParentHandshakeState) -> str fails { Handshake
     wire_line(message.cgroup.clone(), message.nonce.clone(), "heavy_job_scope_release")?
 }
 
+/// The host submits the whole line in one nonblocking Linux pipe write
+/// (1024 bytes maximum, below PIPE_BUF). Retry EAGAIN/EINTR only before
+/// any progress and under the same deadline. Never retry a short write.
+pub struct PipeWriteObservation {
+    pub submitted: str,
+    pub written: i64,
+    pub writer_closed: bool,
+    pub completed_ns: Option<u64>,
+}
+
+priv fn verify_pipe_write(
+    expected: str, observation: PipeWriteObservation,
+    mut budget: HandshakeDeadline, stage: HandshakeTimeoutStage,
+) -> u64 fails { HandshakeError } {
+    let _ = remaining_handshake_ns(mut budget, stage, observation.completed_ns)?
+    budget.stopped = true
+    if !observation.writer_closed || observation.submitted != expected
+        || observation.written != expected.len().to_i64()
+    {
+        fail HandshakeError.IncompletePipeWrite
+    }
+    expected.len()
+}
+
+pub fn finish_ready_write(
+    state: ChildHandshakeState, observation: PipeWriteObservation, mut budget: HandshakeDeadline,
+) -> ChildHandshakeState fails { HandshakeError } {
+    let expected = child_ready_line(state)?
+    let count = verify_pipe_write(expected, observation, mut budget, HandshakeTimeoutStage.ReadyWrite)?
+    advance_child_handshake(state, ChildHandshakeEvent.ReadyWritten { frame_bytes: count })?
+}
+
+/// A release attempted on the pipe cannot be withdrawn. After any ambiguous
+/// result retain the monitor and reconcile the owned scope; never resend.
+pub fn finish_release_write(
+    state: ParentHandshakeState, observation: PipeWriteObservation, mut budget: HandshakeDeadline,
+) -> ParentHandshakeState fails { HandshakeError } {
+    let expected = parent_release_line(state)?
+    let count = match (try verify_pipe_write(
+        expected, observation, mut budget, HandshakeTimeoutStage.ReleaseWrite,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => fail HandshakeError.ReleaseOutcomeUnknown,
+    }
+    advance_parent_handshake(state, ParentHandshakeEvent.ReleaseWritten { frame_bytes: count })?
+}
+
 priv fn wire_text(data: [u8], eof: bool) -> str fails { HandshakeError } {
     match (try inspect_handshake_frame(data, eof)) {
         .Ok(FrameProgress.Complete { .. }) => {}

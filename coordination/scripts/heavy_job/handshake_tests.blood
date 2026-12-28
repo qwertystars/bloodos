@@ -185,10 +185,62 @@ priv fn child_awaiting_release(
     nonce: str,
 ) -> heavy_job.ChildHandshakeState fails { heavy_job.HandshakeError } {
     let start = heavy_job.child_handshake_start(nonce.clone(), scope_rel())?
-    heavy_job.advance_child_handshake(
-        start,
-        heavy_job.ChildHandshakeEvent.ReadyWritten { frame_bytes: 128u64 },
-    )?
+    let line = heavy_job.child_ready_line(start)?
+    let budget = heavy_job.start_handshake_deadline(heavy_job.HandshakeTimeoutStage.ReadyWrite, Option.Some(0u64))?
+    heavy_job.finish_ready_write(start, heavy_job.PipeWriteObservation {
+        submitted: line.clone(), written: line.len().to_i64(),
+        writer_closed: true, completed_ns: Option.Some(1u64),
+    }, mut budget)?
+}
+
+test "ready writer must close after exactly one full frame" {
+    let stage = heavy_job.HandshakeTimeoutStage.ReadyWrite
+    let start = heavy_job.child_handshake_start(nonce_a(), scope_rel())?
+    let line = heavy_job.child_ready_line(start)?
+    let budget = heavy_job.start_handshake_deadline(stage, Option.Some(0u64))?
+    let short = heavy_job.PipeWriteObservation {
+        submitted: line.clone(), written: line.len().to_i64() - 1i64,
+        writer_closed: true, completed_ns: Option.Some(1u64),
+    }
+    assert (try heavy_job.finish_ready_write(start, short, mut budget))
+        is .Err(heavy_job.HandshakeError.IncompletePipeWrite)
+    let open = heavy_job.PipeWriteObservation {
+        submitted: line.clone(), written: line.len().to_i64(),
+        writer_closed: false, completed_ns: Option.Some(1u64),
+    }
+    let other = heavy_job.start_handshake_deadline(stage, Option.Some(0u64))?
+    assert (try heavy_job.finish_ready_write(start, open, mut other))
+        is .Err(heavy_job.HandshakeError.IncompletePipeWrite)
+}
+
+test "release completion binds exact bytes and treats late writes as ambiguous" {
+    let stage = heavy_job.HandshakeTimeoutStage.ReleaseWrite
+    let state = parent_ready_to_release(nonce_a())?
+    let line = heavy_job.parent_release_line(state)?
+    let other = parent_ready_to_release(nonce_b())?
+    let swapped = heavy_job.parent_release_line(other)?
+    assert swapped.len() == line.len()
+    let wrong = heavy_job.PipeWriteObservation {
+        submitted: swapped, written: line.len().to_i64(),
+        writer_closed: true, completed_ns: Option.Some(1u64),
+    }
+    let first = heavy_job.start_handshake_deadline(stage, Option.Some(0u64))?
+    assert (try heavy_job.finish_release_write(state, wrong, mut first))
+        is .Err(heavy_job.HandshakeError.ReleaseOutcomeUnknown)
+    let late = heavy_job.PipeWriteObservation {
+        submitted: line.clone(), written: line.len().to_i64(),
+        writer_closed: true, completed_ns: Option.Some(5000000000u64),
+    }
+    let second = heavy_job.start_handshake_deadline(stage, Option.Some(0u64))?
+    assert (try heavy_job.finish_release_write(state, late, mut second))
+        is .Err(heavy_job.HandshakeError.ReleaseOutcomeUnknown)
+    let exact = heavy_job.PipeWriteObservation {
+        submitted: line.clone(), written: line.len().to_i64(),
+        writer_closed: true, completed_ns: Option.Some(4999999999u64),
+    }
+    let third = heavy_job.start_handshake_deadline(stage, Option.Some(0u64))?
+    let sent = heavy_job.finish_release_write(state, exact, mut third)?
+    assert sent.stage == heavy_job.ParentHandshakeStage.Released
 }
 
 priv fn ready_budget() -> heavy_job.HandshakeDeadline fails { heavy_job.HandshakeError } {

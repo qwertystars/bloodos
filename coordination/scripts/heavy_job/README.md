@@ -143,7 +143,14 @@ Historical test anchors:
   Start one `HandshakeDeadline` per operation. Check `remaining_handshake_ns`
   on every retry and use the same budget for final receive after EOF. Calling
   either receive function consumes its budget, even on malformed input.
-  Clock acquisition, write completion checks and host I/O remain unwired.
+  Use `finish_ready_write` and `finish_release_write` with the exact
+  submitted bytes, signed write result, close result and completion time.
+  Require one atomic nonblocking Linux pipe write within `PIPE_BUF`.
+  After any release attempt keep monitoring even on error: timeout or
+  close failure cannot prove that the child did not receive the message.
+  Never resend an ambiguous release. Raw transition events remain policy
+  inputs for tests. Clock acquisition, descriptor ownership, actual writes,
+  closure and monitoring remain unwired.
 - **Handshake model only, no pipe/process enforcement.** The handshake module
   models decoded payload validation and pure parent/child state transitions.
   `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
