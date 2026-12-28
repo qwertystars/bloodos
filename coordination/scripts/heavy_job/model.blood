@@ -135,6 +135,7 @@ pub enum CgroupRole {
 /// Real systemd caller-layout refusals from `_caller_uid_slice_record`.
 @derive(Eq, Show, Copy)
 pub enum LayoutError {
+    MalformedPath,
     NotUserSliceLayout,
     InvalidUserSliceName,
     UidMismatch,
@@ -432,11 +433,12 @@ pub struct ChildScopeObservation {
     pub memory_current: CurrentObservation,
 }
 
-/// Verified child scope identity and limits.
+/// Constructed only by the limit verifier. Host observations still require
+/// a live identity check against the pinned cgroup.
 pub struct ChildLimitsVerified {
-    pub cgroup: str,
-    pub scope: str,
-    pub memory_current: CurrentObservation,
+    priv cgroup: str,
+    priv scope: str,
+    priv memory_current: CurrentObservation,
 }
 
 /// Handshake message type labels mapped to historical JSON `"type"` strings.
@@ -467,6 +469,7 @@ pub enum HandshakeCgroupField {
 @derive(Eq, Show, Copy)
 pub enum HandshakeCgroupRelation {
     PinnedVsReady,
+    LimitsVsPinned,
     ReleaseVsExpected,
 }
 
@@ -515,6 +518,7 @@ pub enum ChildHandshakeStage {
 /// destructure this struct, so external callers cannot forge a release-ready
 /// state. Same-package tests may read fields for assertions.
 pub struct ParentHandshakeState {
+    priv helper: Option<HelperIdentity>,
     priv stage: ParentHandshakeStage,
     priv nonce: str,
     priv child_cgroup: str,
@@ -570,6 +574,8 @@ pub enum HandshakeError {
     },
     MonitorAttachFailed,
     NoObservedChildPids,
+    InvalidProcessSnapshot,
+    ExpectedChildMissing,
     UnexpectedParentEvent {
         stage: ParentHandshakeStage,
     },
@@ -601,15 +607,24 @@ pub enum ParentHandshakeEvent {
     PinFailed,
     LimitsVerified {
         identity_matches: bool,
+        limits: ChildLimitsVerified,
     },
     LimitsFailed,
     MonitorAttached {
         pre_attach_identity_matches: bool,
-        observed_child_pids: u64,
+        stat: str,
+        observed_cgroup: str,
+        expected_pid: i32,
+        procs: str,
+        reached_eof: bool,
     },
     MonitorAttachFailed,
     PreReleaseIdentityChecked {
         matches: bool,
+        observed_cgroup: str,
+        procs: str,
+        reached_eof: bool,
+        stat: str,
     },
     ReleaseWritten {
         frame_bytes: u64,

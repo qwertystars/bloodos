@@ -10,6 +10,18 @@
 /// every state under test comes from the public constructors and transitions.
 namespace heavy_job.handshake_tests;
 
+priv fn helper_stat(ticks: u64) -> str {
+    let zeros = std.text.repeat(" 0", 17u64)
+    "42 (gate) S 1${zeros} ${ticks}\n"
+}
+
+priv fn release_check(matches: bool, procs: str, ticks: u64) -> heavy_job.ParentHandshakeEvent {
+    heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked {
+        matches: matches, observed_cgroup: scope_rel(), procs: procs,
+        reached_eof: true, stat: helper_stat(ticks),
+    }
+}
+
 priv fn nonce_a() -> str {
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 }
@@ -148,13 +160,34 @@ priv fn parent_pinned(
     )?
 }
 
+priv fn limits_event(
+    path: str, matches: bool, current: heavy_job.CurrentObservation,
+) -> heavy_job.ParentHandshakeEvent fails { heavy_job.HandshakeError } {
+    let observation = heavy_job.ChildScopeObservation {
+        memory_max: Option.Some(heavy_job.SCOPE_MEMORY_MAX_TEXT.clone()),
+        memory_high: Option.Some(heavy_job.SCOPE_MEMORY_HIGH_TEXT.clone()),
+        memory_swap_max: Option.Some(heavy_job.SCOPE_MEMORY_SWAP_MAX_TEXT.clone()),
+        pids_max: Option.Some(heavy_job.SCOPE_TASKS_MAX_TEXT.clone()),
+        memory_current: current,
+    }
+    let checked = match (try heavy_job.verify_child_scope_limits(
+        1000u64, "bloodos-heavy-1000.scope", path, observation,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => fail heavy_job.HandshakeError.LimitsFailed,
+    }
+    heavy_job.ParentHandshakeEvent.LimitsVerified {
+        identity_matches: matches, limits: checked,
+    }
+}
+
 priv fn parent_limits_verified(
     nonce: str,
 ) -> heavy_job.ParentHandshakeState fails { heavy_job.HandshakeError } {
     let pinned = parent_pinned(nonce)?
     heavy_job.advance_parent_handshake(
         pinned,
-        heavy_job.ParentHandshakeEvent.LimitsVerified { identity_matches: true },
+        limits_event(scope_rel(), true, heavy_job.CurrentObservation.Present(4096u64))?,
     )?
 }
 
@@ -166,9 +199,59 @@ priv fn parent_monitor_attached(
         limits,
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
-            observed_child_pids: 2u64,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "41\n42\n", reached_eof: true, stat: helper_stat(900u64),
         },
     )?
+}
+
+test "both parent observations accept one leading slash and reject incomplete snapshots" {
+    let limits = parent_limits_verified(nonce_a())?
+    let attached = heavy_job.advance_parent_handshake(
+        limits,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: true, observed_cgroup: scope_abs_rel(),
+            expected_pid: 42i32, procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
+        },
+    )?
+    let ready = heavy_job.advance_parent_handshake(
+        attached,
+        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked {
+            matches: true, observed_cgroup: scope_abs_rel(),
+            procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
+        },
+    )?
+    assert ready.stage == heavy_job.ParentHandshakeStage.ReadyToRelease
+    let zeros = std.text.repeat(" 0", 17u64)
+    for i in 0u64..8u64 {
+        let path = if i == 0u64 { "//user.slice" } else if i == 1u64 {
+            "other.scope"
+        } else { scope_rel() }
+        let stat = if i == 2u64 { "43 (gate) S 1${zeros} 900\n" }
+            else if i == 3u64 { "42 (gate) S 1${zeros} 900" }
+            else if i == 4u64 { "" }
+            else if i == 5u64 { "bad\n" }
+            else { helper_stat(900u64) }
+        let procs = if i == 6u64 { "42\n42\n" } else { "42\n" }
+        assert parent_error_matches(
+            limits,
+            heavy_job.ParentHandshakeEvent.MonitorAttached {
+                pre_attach_identity_matches: true, observed_cgroup: path.clone(),
+                expected_pid: 42i32, procs: procs.clone(), reached_eof: i != 7u64, stat: stat.clone(),
+            },
+            heavy_job.HandshakeError.InvalidProcessSnapshot,
+        )
+        assert parent_error_matches(
+            attached,
+            heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked {
+                matches: true, observed_cgroup: path, procs: procs, reached_eof: i != 7u64, stat: stat,
+            },
+            heavy_job.HandshakeError.InvalidProcessSnapshot,
+        )
+    }
+    assert parent_error_matches(
+        attached, release_check(true, "", 900u64), heavy_job.HandshakeError.NoObservedChildPids,
+    )
 }
 
 priv fn parent_ready_to_release(
@@ -177,7 +260,7 @@ priv fn parent_ready_to_release(
     let attached = parent_monitor_attached(nonce)?
     heavy_job.advance_parent_handshake(
         attached,
-        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked { matches: true },
+        release_check(true, "42\n", 900u64),
     )?
 }
 
@@ -519,7 +602,7 @@ test "parent readiness handshake orders pin limits monitor attach before release
     )
     assert parent_error_matches(
         parent_ready_received(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.LimitsVerified { identity_matches: true },
+        limits_event(scope_rel(), true, heavy_job.CurrentObservation.Present(4096u64))?,
         heavy_job.HandshakeError.UnexpectedParentEvent {
             stage: heavy_job.ParentHandshakeStage.ReadyReceived,
         },
@@ -528,7 +611,8 @@ test "parent readiness handshake orders pin limits monitor attach before release
         parent_pinned(nonce.clone())?,
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
-            observed_child_pids: 1u64,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
         },
         heavy_job.HandshakeError.UnexpectedParentEvent {
             stage: heavy_job.ParentHandshakeStage.Pinned,
@@ -536,7 +620,7 @@ test "parent readiness handshake orders pin limits monitor attach before release
     )
     assert parent_error_matches(
         parent_limits_verified(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked { matches: true },
+        release_check(true, "42\n", 900u64),
         heavy_job.HandshakeError.UnexpectedParentEvent {
             stage: heavy_job.ParentHandshakeStage.LimitsVerified,
         },
@@ -680,10 +764,26 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
     )
     assert parent_error_matches(
         parent_pinned(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.LimitsVerified { identity_matches: false },
+        limits_event(scope_rel(), false, heavy_job.CurrentObservation.Present(4096u64))?,
         heavy_job.HandshakeError.IdentityChanged {
             gate: heavy_job.HandshakeIdentityGate.BeforeLimits,
         },
+    )
+    // Same UID and basename, but the observed limits belong to another path.
+    assert parent_error_matches(
+        parent_pinned(nonce.clone())?,
+        limits_event(
+            "user.slice/user-1000.slice/user@1000.service/app.slice/bloodos-heavy-1000.scope",
+            true, heavy_job.CurrentObservation.Present(4096u64),
+        )?,
+        heavy_job.HandshakeError.CgroupMismatch {
+            relation: heavy_job.HandshakeCgroupRelation.LimitsVsPinned,
+        },
+    )
+    assert parent_error_matches(
+        parent_pinned(nonce.clone())?,
+        limits_event(scope_rel(), true, heavy_job.CurrentObservation.Missing)?,
+        heavy_job.HandshakeError.LimitsFailed,
     )
     assert parent_error_matches(
         parent_limits_verified(nonce.clone())?,
@@ -694,7 +794,8 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
         parent_limits_verified(nonce.clone())?,
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: false,
-            observed_child_pids: 1u64,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
         },
         heavy_job.HandshakeError.IdentityChanged {
             gate: heavy_job.HandshakeIdentityGate.BeforeMonitorAttach,
@@ -704,13 +805,44 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
         parent_limits_verified(nonce.clone())?,
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
-            observed_child_pids: 0u64,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "", reached_eof: true, stat: helper_stat(900u64),
         },
         heavy_job.HandshakeError.NoObservedChildPids,
     )
     assert parent_error_matches(
+        parent_limits_verified(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: true,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "41\n43\n", reached_eof: true, stat: helper_stat(900u64),
+        },
+        heavy_job.HandshakeError.ExpectedChildMissing,
+    )
+    assert parent_error_matches(
+        parent_limits_verified(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: true,
+            observed_cgroup: "other.scope", expected_pid: 42i32,
+            procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
+        },
+        heavy_job.HandshakeError.InvalidProcessSnapshot,
+    )
+    assert parent_error_matches(
         parent_monitor_attached(nonce.clone())?,
-        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked { matches: false },
+        release_check(false, "42\n", 900u64),
+        heavy_job.HandshakeError.IdentityChanged {
+            gate: heavy_job.HandshakeIdentityGate.BeforeRelease,
+        },
+    )
+    assert parent_error_matches(
+        parent_monitor_attached(nonce.clone())?,
+        release_check(true, "43\n", 900u64),
+        heavy_job.HandshakeError.ExpectedChildMissing,
+    )
+    assert parent_error_matches(
+        parent_monitor_attached(nonce.clone())?,
+        release_check(true, "42\n", 901u64),
         heavy_job.HandshakeError.IdentityChanged {
             gate: heavy_job.HandshakeIdentityGate.BeforeRelease,
         },

@@ -513,7 +513,11 @@ priv fn parse_user_slice_uid(part: str) -> Option<u64> {
 /// Port of the caller layout portion of `_caller_uid_slice_record`:
 /// `user.slice/user-<uid>.slice/user@<uid>.service/.../<name>.scope`.
 pub fn parse_caller_layout(caller_rel: str, uid: u64) -> CallerLayout fails { LayoutError } {
-    let rel: str = std.text.trim_matches(caller_rel, "/")
+    let rel: str = match (try canonical_cgroup_rel(caller_rel)) {
+        .Ok(value) => value,
+        .Err(_) => fail LayoutError.MalformedPath,
+    }
+    if uid >= 4294967295u64 { fail LayoutError.UidMismatch }
     let parts: Vec<str> = std.text.split(rel, "/")
     if parts.len() < 4u64 || parts[0u64] != "user.slice" {
         fail LayoutError.NotUserSliceLayout
@@ -532,7 +536,7 @@ pub fn parse_caller_layout(caller_rel: str, uid: u64) -> CallerLayout fails { La
     }
     let last: u64 = parts.len() - 1u64
     let last_name: str = parts[last].clone()
-    if !last_name.ends_with(".scope") {
+    if last_name == ".scope" || !last_name.ends_with(".scope") {
         fail LayoutError.NotScope
     }
     let uid_slice_path: str = "${parts[0u64]}/${parts[1u64]}"
@@ -913,18 +917,6 @@ pub fn evaluate_memory_admission(
     }
 }
 
-priv fn path_basename(path: str) -> str {
-    let last: u64 = 0u64
-    let i: u64 = 0u64
-    while i < path.len() {
-        if path.byte(i) == 47u8 {
-            last = i + 1u64
-        }
-        i += 1u64
-    }
-    path[last..path.len()].clone()
-}
-
 priv fn check_child_limit_text(
     field: ChildLimitField,
     observed: Option<str>,
@@ -945,11 +937,12 @@ priv fn check_child_limit_text(
 }
 
 /// Port of `verify_child_limits` policy (excluding host file reads): canonical
-/// child cgroup path, expected `.scope` basename, and exact trimmed kernel limit
+/// child cgroup path under the real UID's service, fixed scope and trimmed limit
 /// strings `memory.max=4294967296`, `memory.high=3221225472`,
 /// `memory.swap.max=0`, `pids.max=256`. Raw limit text is trimmed and compared
 /// exactly, so leading zeros, plus signs, and alternate spellings fail closed.
 pub fn verify_child_scope_limits(
+    real_uid: u64,
     expected_scope: str,
     child_cgroup_rel: str,
     observation: ChildScopeObservation,
@@ -963,7 +956,11 @@ pub fn verify_child_scope_limits(
     } else {
         "${expected_scope}.scope"
     }
-    if path_basename(canonical) != expected {
+    let layout = match (try parse_caller_layout(canonical.clone(), real_uid)) {
+        .Ok(value) => value,
+        .Err(_) => fail ChildLimitError.WrongScope,
+    }
+    if layout.scope_name != expected || expected != "bloodos-heavy-${real_uid}.scope" {
         fail ChildLimitError.WrongScope
     }
     check_child_limit_text(

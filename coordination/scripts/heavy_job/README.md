@@ -36,7 +36,7 @@ The policy functions map to the retired gate as follows:
 | `canonical_cgroup_rel` | `_canonical_cgroup_rel` lexical checks, including ASCII controls/space and Unicode whitespace scalar refusal |
 | `scope_unit_name` | `scope_unit_name` prefix validation and fixed per-user scope name |
 | `parse_caller_layout`, `validate_caller_uid_slice_record` | `_caller_uid_slice_record` real systemd user slice/service/scope layout checks |
-| `verify_child_scope_limits` | `verify_child_limits` expected scope and exact trimmed raw limit-string checks (leading zeros/alternate spellings refused) |
+| `verify_child_scope_limits` | Requires the observed real UID, matching user slice and service, fixed `bloodos-heavy-<uid>.scope` and exact trimmed limits. Unlike the historical basename check, a matching leaf outside that UID's hierarchy fails. Host-side cgroup identity pinning remains required. |
 | `HANDSHAKE_SCHEMA`, `HANDSHAKE_NONCE_HEX_LENGTH`, `HEAVY_JOB_HANDSHAKE_MAX_BYTES`, `HEAVY_JOB_READY_TIMEOUT_SECONDS`, `HEAVY_JOB_RELEASE_WAIT_SECONDS`, `HEAVY_JOB_RELEASE_WRITE_TIMEOUT_SECONDS`, `EXIT_SCOPE_UNAVAILABLE` | Readiness handshake schema/type/nonce/frame/timeout boundaries and `ScopeUnavailableError` exit code |
 | `validate_handshake_nonce`, `validate_handshake_payload_size`, `validate_scope_handshake_fds`, `checked_scope_handshake_fds` | Nonce regex `[0-9a-f]{32}`, 1024-byte frame bound, and distinct child descriptors in `3..=i32::MAX` before conversion to the host ABI. Open state, ownership and pipe direction require host verification. |
 | `validate_scope_ready_message`, `validate_scope_release_message`, `build_scope_ready_message`, `build_scope_release_message` | `_await_scope_ready`/`_await_scope_release` payload token checks and `_send_scope_ready`/`_send_scope_release` payload fields (without JSON serialization) |
@@ -176,7 +176,28 @@ Historical test anchors:
   release completion and timeout events. Actual close timing must be observed
   by the host before it reports completion. Clock acquisition, descriptor
   ownership, actual writes, closure and monitoring remain unwired.
-- **Handshake model only, no pipe/process enforcement.** The handshake module
+- **Process membership.** `verify_child_membership` checks the complete
+  `cgroup.procs` text at monitor attachment. The expected helper PID must
+  appear once at attachment and again before release. The raw parser preserves
+  duplicates. Admission refuses any repeated PID because migration or PID
+  reuse can make the snapshot ambiguous. Both observations
+  require EOF and the pinned path after `canonical_cgroup_rel` removes
+  an optional single leading slash. `proc_stat.blood`
+  reads field 22 after the final comm delimiter from bounded input. The
+  second observation must match the original PID and start time. See
+  `proc_stat_tests.blood` and the pre-release refusal cases. The host must
+  supply one fresh raw stat record including its final LF. The userspace
+  helper name is limited to 15 bytes; embedded LF is allowed only inside
+  that name. Retain a validated pidfd: same-tick
+  PID reuse and races after observation remain possible. It must establish the
+  helper's identity independently, read through EOF, and recheck identity
+  before release. A PID match cannot establish ownership or prevent reuse.
+  See `cgroup_procs_tests.blood` and the `MonitorAttached` refusal cases.
+- **Handshake model only, no pipe/process enforcement.** The parent requires
+  a `ChildLimitsVerified` result for the exact pinned path and an observed
+  `memory.current` before monitor attachment. The host must obtain fresh
+  observations from the pinned directory and independently detect replacement
+  at the same path. The handshake module
   models decoded payload validation and pure parent/child state transitions.
   `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
   pinned Blood visibility rule (`research/blood/REPORT.md` source snapshot

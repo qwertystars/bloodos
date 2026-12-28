@@ -1,0 +1,308 @@
+/// Native Blood boundary tests for the pure `/proc/<pid>/stat` parser.
+///
+/// Deterministic text-only policy tests: no host files, proc reads, clocks,
+/// processes, signals, or FFI are used. Native execution is deferred to the
+/// publisher/Blood-native gate; this authoring pass is static-only.
+namespace heavy_job.proc_stat_tests;
+
+/// Build the 19 tokens that precede starttime after `comm`:
+/// token 0 = state `S`, token 1 = ppid `1`, tokens 2..18 = 17 zeros.
+/// Callers append a starttime token to reach the required 20 tokens.
+priv fn proc_stat_fields_before_starttime() -> str {
+    let zeros: str = std.text.repeat(" 0", 17u64)
+    "S 1${zeros}\n"
+}
+
+priv fn proc_stat_tail(starttime_token: str) -> str {
+    let zeros: str = std.text.repeat(" 0", 17u64)
+    "S 1${zeros} ${starttime_token}\n"
+}
+
+priv fn proc_stat_with_tail(pid: u64, comm: str, tail: str) -> str {
+    "${pid} (${comm}) ${tail}"
+}
+
+priv fn proc_stat_text(pid: u64, comm: str, starttime_token: str) -> str {
+    let tail: str = proc_stat_tail(starttime_token)
+    proc_stat_with_tail(pid, comm, tail)
+}
+
+priv fn proc_stat_error_matches(text: str, want: heavy_job.ProcStatError) -> bool {
+    match (try heavy_job.parse_proc_stat(text)) {
+        .Ok(_) => false,
+        .Err(err) => err == want,
+    }
+}
+
+priv fn assert_proc_stat(
+    text: str,
+    want_pid: u64,
+    want_comm: str,
+    want_starttime: u64,
+) needs { std.r#test.Asserts } fails { heavy_job.ProcStatError } {
+    let parsed: heavy_job.ProcStat = heavy_job.parse_proc_stat(text)?
+    assert parsed.pid == want_pid
+    assert parsed.comm == want_comm
+    assert parsed.starttime == want_starttime
+    assert heavy_job.parse_proc_pid(text)? == want_pid
+    assert heavy_job.parse_proc_starttime(text)? == want_starttime
+}
+
+test "proc stat parses ordinary PID and starttime plus extra trailing fields" {
+    assert (try heavy_job.parse_proc_stat(std.text.repeat("x", 4097u64)))
+        is .Err(heavy_job.ProcStatError.StatTooLong)
+    let text: str = proc_stat_text(4242u64, "worker", "987654321")
+    assert_proc_stat(text, 4242u64, "worker", 987654321u64)?
+    assert heavy_job.PROC_STAT_STARTTIME_FIELD_INDEX == 19u64
+
+    // Boundary values: starttime 0 and u64 max are representable.
+    assert_proc_stat(
+        proc_stat_text(1u64, "init", "0"),
+        1u64,
+        "init",
+        0u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(18446744073709551615u64, "maxpid", "18446744073709551615"),
+        18446744073709551615u64,
+        "maxpid",
+        18446744073709551615u64,
+    )?
+
+    // Fields beyond starttime are tolerated and do not affect parsing.
+    let extended: str = proc_stat_with_tail(
+        77u64,
+        "extra",
+        "S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 55 66 77\n",
+    )
+    assert_proc_stat(extended, 77u64, "extra", 55u64)?
+}
+
+test "proc stat handles tricky comm with spaces, parens, newlines, and unicode" {
+    assert_proc_stat(
+        proc_stat_text(100u64, "hello world", "1000"),
+        100u64,
+        "hello world",
+        1000u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(101u64, "a(b)c", "1001"),
+        101u64,
+        "a(b)c",
+        1001u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(102u64, "()", "1002"),
+        102u64,
+        "()",
+        1002u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(103u64, "((x", "1003"),
+        103u64,
+        "((x",
+        1003u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(104u64, "foo))", "1004"),
+        104u64,
+        "foo))",
+        1004u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(105u64, "", "1005"),
+        105u64,
+        "",
+        1005u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(106u64, "line1\nline2", "1006"),
+        106u64,
+        "line1\nline2",
+        1006u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(107u64, "tab\there", "1007"),
+        107u64,
+        "tab\there",
+        1007u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(108u64, "h\u{00e9}llo", "1008"),
+        108u64,
+        "h\u{00e9}llo",
+        1008u64,
+    )?
+}
+
+test "proc stat comm with embedded ) cannot shift PID or starttime fields" {
+    // A first-')' parser would see the fake "S 999 123 (x" fields here.
+    let comm_a: str = "evil) S 99 (x"
+    assert_proc_stat(
+        proc_stat_text(4242u64, comm_a, "987654321"),
+        4242u64,
+        comm_a,
+        987654321u64,
+    )?
+
+    // A first-')' parser or line splitter would misparse this multiline comm.
+    let comm_b: str = "evil)\nS 99\n(x"
+    assert_proc_stat(
+        proc_stat_text(4243u64, comm_b, "123456789"),
+        4243u64,
+        comm_b,
+        123456789u64,
+    )?
+
+    // A comm consisting of one or several ')' still uses the final ')' delimiter.
+    assert_proc_stat(
+        proc_stat_text(4244u64, ")", "77"),
+        4244u64,
+        ")",
+        77u64,
+    )?
+    assert_proc_stat(
+        proc_stat_text(4245u64, ")))", "78"),
+        4245u64,
+        ")))",
+        78u64,
+    )?
+
+    // Delimiter adjacent to a comm ending in ')' remains unambiguous.
+    assert_proc_stat(
+        "999 (foo)) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 31415\n",
+        999u64,
+        "foo)",
+        31415u64,
+    )?
+}
+
+test "proc stat binds PID and start time to one bounded userspace record" {
+    let a = proc_stat_text(42u64, "a", "100")
+    let b = proc_stat_text(43u64, "b", "200")
+    let err = heavy_job.ProcStatError.InvalidRecordBoundary
+    assert proc_stat_error_matches("${a}${b}", err)
+    assert proc_stat_error_matches("${a}123\n", err)
+    assert proc_stat_error_matches(proc_stat_text(42u64, "a\0b", "100"), err)
+    assert proc_stat_error_matches(proc_stat_text(42u64, "1234567890123456", "100"), err)
+    let name = "123456789012345"
+    assert_proc_stat(proc_stat_text(42u64, name, "100"), 42u64, name, 100u64)?
+}
+
+test "proc stat refuses malformed PID prefixes and comm delimiters" {
+    assert proc_stat_error_matches(
+        "",
+        heavy_job.ProcStatError.MissingOpenParen,
+    )
+    assert proc_stat_error_matches(
+        "123 S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MissingOpenParen,
+    )
+    assert proc_stat_error_matches(
+        "(x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MalformedPid,
+    )
+    assert proc_stat_error_matches(
+        "abc (x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MalformedPid,
+    )
+    assert proc_stat_error_matches(
+        "123(x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MalformedPid,
+    )
+    assert proc_stat_error_matches(
+        "123  (x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MalformedPid,
+    )
+    assert proc_stat_error_matches(
+        "+123 (x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MalformedPid,
+    )
+    assert proc_stat_error_matches(
+        "-1 (x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MalformedPid,
+    )
+    assert proc_stat_error_matches(
+        " 123 (x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MalformedPid,
+    )
+    assert proc_stat_error_matches(
+        "0 (x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.NonPositivePid,
+    )
+    assert proc_stat_error_matches(
+        "18446744073709551616 (x) S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.PidOverflow,
+    )
+    assert proc_stat_error_matches(
+        "123 (unterminated S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MissingClosingParen,
+    )
+    assert proc_stat_error_matches(
+        "123 (unterminated",
+        heavy_job.ProcStatError.MissingClosingParen,
+    )
+}
+
+test "proc stat refuses missing field separator and short stat tails" {
+    assert proc_stat_error_matches(
+        "42 (x)S 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1\n",
+        heavy_job.ProcStatError.MissingFieldSeparator,
+    )
+    assert proc_stat_error_matches(
+        "42 (x)\n",
+        heavy_job.ProcStatError.ShortStat,
+    )
+    assert proc_stat_error_matches(
+        "42 (x)   \n",
+        heavy_job.ProcStatError.ShortStat,
+    )
+
+    // Exactly 19 tokens after ')' stop before starttime: refused.
+    let short_tail: str = proc_stat_fields_before_starttime()
+    assert proc_stat_error_matches(
+        proc_stat_with_tail(42u64, "x", short_tail),
+        heavy_job.ProcStatError.ShortStat,
+    )
+
+    // Exactly 20 tokens after ')' succeed at token index 19.
+    assert_proc_stat(
+        proc_stat_text(42u64, "x", "1"),
+        42u64,
+        "x",
+        1u64,
+    )?
+}
+
+test "proc stat refuses malformed or overflowing starttime tokens" {
+    assert proc_stat_error_matches(
+        proc_stat_text(7u64, "x", "not-a-number"),
+        heavy_job.ProcStatError.UnparseableStarttime,
+    )
+    assert proc_stat_error_matches(
+        proc_stat_text(7u64, "x", "-1"),
+        heavy_job.ProcStatError.UnparseableStarttime,
+    )
+    assert proc_stat_error_matches(
+        proc_stat_text(7u64, "x", "+1"),
+        heavy_job.ProcStatError.UnparseableStarttime,
+    )
+    assert proc_stat_error_matches(
+        proc_stat_text(7u64, "x", "12x"),
+        heavy_job.ProcStatError.UnparseableStarttime,
+    )
+    assert proc_stat_error_matches(
+        proc_stat_text(7u64, "x", "1.5"),
+        heavy_job.ProcStatError.UnparseableStarttime,
+    )
+    assert proc_stat_error_matches(
+        proc_stat_text(7u64, "x", "18446744073709551616"),
+        heavy_job.ProcStatError.StarttimeOverflow,
+    )
+
+    // Convenience extractors propagate the same typed refusals.
+    assert (try heavy_job.parse_proc_pid("bad")) is .Err(heavy_job.ProcStatError.MissingOpenParen)
+    assert (try heavy_job.parse_proc_starttime(
+        proc_stat_text(7u64, "x", "bad"),
+    )) is .Err(heavy_job.ProcStatError.UnparseableStarttime)
+}

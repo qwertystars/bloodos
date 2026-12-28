@@ -219,6 +219,7 @@ pub fn parent_handshake_start(nonce: str) -> ParentHandshakeState fails { Handsh
     let valid_nonce: str = validate_handshake_nonce(nonce)?
     ParentHandshakeState {
         stage: ParentHandshakeStage.AwaitingReady,
+        helper: Option.None,
         nonce: valid_nonce,
         child_cgroup: "".clone(),
     }
@@ -266,6 +267,7 @@ pub fn advance_parent_handshake(
                     )?
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.ReadyReceived,
+                        helper: Option.None,
                         nonce: nonce.clone(),
                         child_cgroup: child,
                     }
@@ -296,6 +298,7 @@ pub fn advance_parent_handshake(
                     }
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.Pinned,
+                        helper: Option.None,
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }
@@ -306,14 +309,23 @@ pub fn advance_parent_handshake(
         }
         .Pinned => {
             match event {
-                .LimitsVerified { identity_matches } => {
+                .LimitsVerified { identity_matches, limits } => {
                     if !identity_matches {
                         fail HandshakeError.IdentityChanged {
                             gate: HandshakeIdentityGate.BeforeLimits,
                         }
                     }
+                    if limits.cgroup != child_cgroup {
+                        fail HandshakeError.CgroupMismatch {
+                            relation: HandshakeCgroupRelation.LimitsVsPinned,
+                        }
+                    }
+                    if limits.memory_current is .Missing {
+                        fail HandshakeError.LimitsFailed
+                    }
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.LimitsVerified,
+                        helper: Option.None,
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }
@@ -326,18 +338,23 @@ pub fn advance_parent_handshake(
             match event {
                 .MonitorAttached {
                     pre_attach_identity_matches,
-                    observed_child_pids,
+                    stat,
+                    observed_cgroup,
+                    expected_pid,
+                    procs,
+                    reached_eof,
                 } => {
                     if !pre_attach_identity_matches {
                         fail HandshakeError.IdentityChanged {
                             gate: HandshakeIdentityGate.BeforeMonitorAttach,
                         }
                     }
-                    if observed_child_pids == 0u64 {
-                        fail HandshakeError.NoObservedChildPids
-                    }
+                    let identity = observed_helper(
+                        child_cgroup, observed_cgroup, expected_pid, procs, reached_eof, stat,
+                    )?
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.MonitorAttached,
+                        helper: Option.Some(identity),
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }
@@ -348,14 +365,27 @@ pub fn advance_parent_handshake(
         }
         .MonitorAttached => {
             match event {
-                .PreReleaseIdentityChecked { matches } => {
+                .PreReleaseIdentityChecked { matches, observed_cgroup, procs, reached_eof, stat } => {
                     if !matches {
+                        fail HandshakeError.IdentityChanged {
+                            gate: HandshakeIdentityGate.BeforeRelease,
+                        }
+                    }
+                    let helper = match state.helper {
+                        .Some(value) => value,
+                        .None => fail HandshakeError.InvalidProcessSnapshot,
+                    }
+                    let current = observed_helper(
+                        child_cgroup, observed_cgroup, helper.pid, procs, reached_eof, stat,
+                    )?
+                    if current != helper {
                         fail HandshakeError.IdentityChanged {
                             gate: HandshakeIdentityGate.BeforeRelease,
                         }
                     }
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.ReadyToRelease,
+                        helper: state.helper,
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }

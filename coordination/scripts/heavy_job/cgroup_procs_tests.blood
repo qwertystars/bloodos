@@ -1,0 +1,119 @@
+/// Native host model tests for the bounded pure Blood cgroup.procs parser.
+///
+/// These tests are deterministic parser-policy tests only: no host files,
+/// cgroups, processes, signals, scopes, locks, or clocks are touched, and no
+/// compiler or runtime claim is made in the authoring pass. They cover exact
+/// bounds, line/whitespace grammar, duplicate preservation, malformed/negative/
+/// zero/overflow refusals, and fail-closed strictness against Python-only
+/// integer and Unicode-whitespace spellings.
+namespace heavy_job.cgroup_procs_tests;
+
+test "attachment requires a complete snapshot containing the expected helper once" {
+    heavy_job.verify_child_membership(42i32, "41\n42\n", true)?
+    assert (try heavy_job.verify_child_membership(42i32, "42\n", false))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(42i32, "42", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(42i32, "42\n42\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(42i32, "42\n2147483648\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(42i32, "42\nbad\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(42i32, "41\n42\n41\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(0i32, "42\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(-1i32, "42\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+    assert (try heavy_job.verify_child_membership(42i32, " \t\n", true))
+        is .Err(heavy_job.HandshakeError.NoObservedChildPids)
+    let snapshot: str = ""
+    let pid = 1u64
+    while pid <= heavy_job.SCOPE_TASKS_MAX {
+        snapshot = "${snapshot}${pid}\n"
+        pid += 1u64
+    }
+    heavy_job.verify_child_membership(256i32, snapshot, true)?
+    assert (try heavy_job.verify_child_membership(256i32, "${snapshot}257\n", true))
+        is .Err(heavy_job.HandshakeError.InvalidProcessSnapshot)
+}
+
+test "cgroup.procs parser constants, empty input, and line/whitespace grammar" {
+    assert heavy_job.MAX_CGROUP_PROCS_BYTES == 262144u64
+    assert heavy_job.MAX_CGROUP_PROCS_PIDS == 4096u64
+
+    let empty = heavy_job.parse_cgroup_procs("")?
+    assert empty.len() == 0u64
+
+    let blank_lines = heavy_job.parse_cgroup_procs("\n\r\n \t \r\n\t\n")?
+    assert blank_lines.len() == 0u64
+
+    let pids = heavy_job.parse_cgroup_procs(
+        " 1111 \n\n\t2222\t\r\n3333\r4444",
+    )?
+    assert pids.len() == 4u64
+    assert pids[0u64] == 1111u64
+    assert pids[1u64] == 2222u64
+    assert pids[2u64] == 3333u64
+    assert pids[3u64] == 4444u64
+
+    // A trailing LF/CRLF/CR is optional, and CRLF must not create a fake PID.
+    let trailing_lf = heavy_job.parse_cgroup_procs("1111\n")?
+    assert trailing_lf.len() == 1u64 && trailing_lf[0u64] == 1111u64
+    let trailing_crlf = heavy_job.parse_cgroup_procs("1111\r\n")?
+    assert trailing_crlf.len() == 1u64 && trailing_crlf[0u64] == 1111u64
+    let trailing_cr = heavy_job.parse_cgroup_procs("1111\r")?
+    assert trailing_cr.len() == 1u64 && trailing_cr[0u64] == 1111u64
+}
+
+test "cgroup.procs parser preserves order, duplicates, leading zeros, and u64 max" {
+    let pids = heavy_job.parse_cgroup_procs(
+        "00042\n1\n18446744073709551615\n42\n1\n",
+    )?
+    assert pids.len() == 5u64
+    assert pids[0u64] == 42u64
+    assert pids[1u64] == 1u64
+    assert pids[2u64] == 18446744073709551615u64
+    assert pids[3u64] == 42u64
+    assert pids[4u64] == 1u64
+}
+
+test "cgroup.procs parser refuses non-positive, malformed, unicode, and overflowing tokens" {
+    assert (try heavy_job.parse_cgroup_procs("0\n")) is .Err(heavy_job.CgroupProcsError.NonPositivePid)
+    assert (try heavy_job.parse_cgroup_procs("-1\n")) is .Err(heavy_job.CgroupProcsError.NonPositivePid)
+    assert (try heavy_job.parse_cgroup_procs("-0\n")) is .Err(heavy_job.CgroupProcsError.NonPositivePid)
+    assert (try heavy_job.parse_cgroup_procs("-\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+    assert (try heavy_job.parse_cgroup_procs("+1\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+    assert (try heavy_job.parse_cgroup_procs("+\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+    assert (try heavy_job.parse_cgroup_procs("abc\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+    assert (try heavy_job.parse_cgroup_procs("12x\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+    assert (try heavy_job.parse_cgroup_procs("1 2\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+    assert (try heavy_job.parse_cgroup_procs("1_000\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+    assert (try heavy_job.parse_cgroup_procs("\u{00a0}1111\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+    assert (try heavy_job.parse_cgroup_procs("1111\u{00a0}\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+    assert (try heavy_job.parse_cgroup_procs("18446744073709551616\n")) is .Err(heavy_job.CgroupProcsError.PidOverflow)
+    assert (try heavy_job.parse_cgroup_procs("-18446744073709551616\n")) is .Err(heavy_job.CgroupProcsError.PidOverflow)
+    // A malformed later line fails the whole parse; no partial list escapes.
+    assert (try heavy_job.parse_cgroup_procs("1111\nbad\n")) is .Err(heavy_job.CgroupProcsError.UnparseablePid)
+}
+
+test "cgroup.procs parser enforces input byte and PID count bounds fail closed" {
+    let exact_bytes: str = std.text.repeat(" ", heavy_job.MAX_CGROUP_PROCS_BYTES)
+    let padded = heavy_job.parse_cgroup_procs(exact_bytes)?
+    assert padded.len() == 0u64
+
+    let over_bytes: str = std.text.repeat(" ", heavy_job.MAX_CGROUP_PROCS_BYTES + 1u64)
+    assert (try heavy_job.parse_cgroup_procs(over_bytes)) is .Err(heavy_job.CgroupProcsError.InputTooLong)
+    let over_bytes_bad: str = std.text.repeat("x", heavy_job.MAX_CGROUP_PROCS_BYTES + 1u64)
+    assert (try heavy_job.parse_cgroup_procs(over_bytes_bad)) is .Err(heavy_job.CgroupProcsError.InputTooLong)
+
+    let exact_pids: str = std.text.repeat("1\n", heavy_job.MAX_CGROUP_PROCS_PIDS)
+    let capped = heavy_job.parse_cgroup_procs(exact_pids)?
+    assert capped.len() == heavy_job.MAX_CGROUP_PROCS_PIDS
+    assert capped[0u64] == 1u64
+    assert capped[heavy_job.MAX_CGROUP_PROCS_PIDS - 1u64] == 1u64
+
+    let over_pids: str = std.text.repeat("1\n", heavy_job.MAX_CGROUP_PROCS_PIDS + 1u64)
+    assert (try heavy_job.parse_cgroup_procs(over_pids)) is .Err(heavy_job.CgroupProcsError.TooManyPids)
+}
