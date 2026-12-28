@@ -393,20 +393,10 @@ pub fn advance_parent_handshake(
                 _ => fail HandshakeError.UnexpectedParentEvent { stage: stage },
             }
         }
-        .ReadyToRelease => {
+        .ReadyToRelease => fail HandshakeError.UnexpectedParentEvent { stage: stage },
+        .ReleasePrepared | .ReleaseAttempted => {
             match event {
-                .ReleaseWritten { frame_bytes } => {
-                    validate_handshake_payload_size(frame_bytes)?
-                    ParentHandshakeState {
-                        stage: ParentHandshakeStage.Released,
-                        helper: state.helper,
-                        nonce: nonce.clone(),
-                        child_cgroup: child_cgroup.clone(),
-                    }
-                }
-                .ReleaseWriteTimedOut => fail HandshakeError.Timeout {
-                    stage: HandshakeTimeoutStage.ReleaseWrite,
-                },
+                .ReleaseWriteTimedOut => fail HandshakeError.ReleaseOutcomeUnknown,
                 _ => fail HandshakeError.UnexpectedParentEvent { stage: stage },
             }
         }

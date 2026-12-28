@@ -41,7 +41,7 @@ The policy functions map to the retired gate as follows:
 | `validate_handshake_nonce`, `validate_handshake_payload_size`, `validate_scope_handshake_fds`, `checked_scope_handshake_fds` | Nonce regex `[0-9a-f]{32}`, 1024-byte frame bound, and distinct child descriptors in `3..=i32::MAX` before conversion to the host ABI. Open state, ownership and pipe direction require host verification. |
 | `validate_scope_ready_message`, `validate_scope_release_message`, `build_scope_ready_message`, `build_scope_release_message` | `_await_scope_ready`/`_await_scope_release` payload token checks and `_send_scope_ready`/`_send_scope_release` payload fields (without JSON serialization) |
 | `child_exit_refusal_code` | `ScopeChildExitError` safe exit-code preservation: observed `1..=255` preserved, otherwise `77` |
-| `advance_parent_handshake`, `parent_release_message` | Ordered parent gates from `run_heavy_job` and `_verify_pinned_scope_limits`: ready -> pin -> limits/identity -> monitor attach with observed PIDs -> pre-release identity -> release; release action exists only at `ReadyToRelease`; state fields are `priv` so external callers cannot forge readiness/release state |
+| `advance_parent_handshake`, `parent_release_message` | Ordered parent gates from `run_heavy_job` and `_verify_pinned_scope_limits`: ready -> pin -> limits/identity -> monitor attach with observed PIDs -> pre-release identity -> release. `parent_release_line(mut state)` prepares one release and moves state to `ReleasePrepared`; only `finish_release_write` can advance through `ReleaseAttempted`. Raw release events cannot complete or retry a write. State fields are `priv`. |
 | `advance_child_handshake` | `_run_inside_scope` child gates: ready write -> await release -> exact release nonce/cgroup validation -> payload exec permission; parent loss, timeout, mismatch, malformed paths, and early exec fail closed; state fields are `priv` so external callers cannot forge exec permission |
 
 Boundary regressions in `admission_tests.blood` mirror historical test cases:
@@ -143,14 +143,18 @@ Historical test anchors:
   Start one `HandshakeDeadline` per operation. Check `remaining_handshake_ns`
   on every retry and use the same budget for final receive after EOF. Calling
   either receive function consumes its budget, even on malformed input.
-  Use `finish_ready_write` and `finish_release_write` with the exact
-  submitted bytes, signed write result, close result and completion time.
+  Call `parent_release_line(mut state)` once, then `finish_release_write(mut state, ...)`
+  with the exact submitted bytes, signed write result, close result and completion time.
+  An ambiguous write leaves `ReleaseAttempted`; preparation and reporting both refuse reuse.
+  Use `finish_ready_write` similarly for the child ready frame.
   Require one atomic nonblocking Linux pipe write within `PIPE_BUF`.
   After any release attempt keep monitoring even on error: timeout or
   close failure cannot prove that the child did not receive the message.
-  Never resend an ambiguous release. Raw transition events remain policy
-  inputs for tests. Clock acquisition, descriptor ownership, actual writes,
-  closure and monitoring remain unwired.
+  Never resend an ambiguous release. `advance_parent_handshake` rejects raw
+  release completion; timeout observations from prepared or attempted states
+  return `ReleaseOutcomeUnknown`. Actual close timing must be observed by the
+  host before it reports completion. Clock acquisition, descriptor ownership,
+  actual writes, closure and monitoring remain unwired.
 - **Process membership.** `verify_child_membership` checks the complete
   `cgroup.procs` text at monitor attachment. The expected helper PID must
   appear once at attachment and again before release. The raw parser preserves
@@ -182,7 +186,7 @@ Historical test anchors:
   exec-ready state. This privacy rule is compiler-enforced and is not
   runtime-tested in the static-only authoring pass. Callers must still perform
   and pass in pipe/fd creation and closing,
-  `select`/partial-write/full-frame I/O, wire integration, monotonic timeout measurements,
+  `select`/partial-write/full-frame I/O, monotonic timeout sampling,
   child-exit observation/reaping, actual cgroup pinning, kernel limit reads,
   monitor attachment/PID observation, pinned-scope identity checks, and payload
   execution. Parent loss is an explicit event mapped to a fail-closed refusal
