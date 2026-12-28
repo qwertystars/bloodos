@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "type": "root_cause_register",
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "policy": {
     "count_policy": "This register indexes evidence paths and selectors instead of copying live measured values. Inventory recheck closed the seven prior semantic/count/doc/test findings plus baseline scope and programmatic bootstrap preflight ordering; residual trust-anchor/provenance caveats, scoped component findings and architectural gaps stay indexed by status.",
-    "test_policy": "Present test entries are verified against the referenced file; required test entries name the missing coverage needed to close the root cause and cause validation to flag when they appear without a register update.",
+    "test_policy": "Present is a snapshot assertion. Reconcile against scripts/health.sh root_cause_gaps before use. Missing sources cannot satisfy current verification. Required denotes missing coverage.",
     "inventory_regeneration_pending": false,
     "pending_regeneration_ids": [],
     "status_legend": {
@@ -21,6 +21,51 @@
     }
   },
   "entries": [
+    {
+      "id": "RC-CONSOLIDATION-03",
+      "title": "Nested checkout discovery exposed the host compiler to a mutation test",
+      "category": "verification_infrastructure",
+      "layers": ["L7"],
+      "severity": "high",
+      "status": "open_pending_fix_recheck",
+      "summary": "A worker reported executing the compiler without admission during an early mutation run. Empty nested tool directories did not constrain outermost checkout selection. Results excluded. A truncated test prefix now ends in an explicit sentinel.",
+      "source_ids": [],
+      "evidence": [{"path":"coordination/HEALTH.md","heading":"Test isolation incident"},{"path":"components/pipe/test.sh","contains":"bloodos_checkout_root"}],
+      "tests": [{"path":"coordination/tests/retired_gate.sh","contains":"mutation must reach sentinel","state":"present"}],
+      "closure_criteria": ["Independently verify reachability limits, explicit scratch containment and zero unintended tool invocations under controlled observation."],
+      "related": ["RC-CONSOLIDATION-01"]
+    },
+    {
+      "id": "RC-CONSOLIDATION-01",
+      "title": "Build admission and verification lost during host-tool retirement",
+      "category": "verification_infrastructure",
+      "layers": ["L7"],
+      "severity": "high",
+      "status": "open",
+      "summary": "Host runners depended on caller discipline. Removal of the common gate before a qualified replacement left direct compiler paths and blocked the compiler needed to bootstrap its successor. Release, image and component verification all depend on it.",
+      "source_ids": [],
+      "evidence": [{"path":"coordination/HEALTH.md","heading":"Build admission"},{"path":"coordination/scripts/heavy_job/README.md"}],
+      "tests": [{"path":"coordination/tests/retired_gate.sh","contains":"BLOODOS_HEAVY_SERIAL","state":"present"}],
+      "closure_criteria": [
+        "Independently qualify a Blood-native bootstrap and gate including lock ownership, pressure, child release, stop and teardown refusal tests.",
+        "Verify every active heavy entry through the gate and regenerate profiles with independently tested Blood tooling."
+      ],
+      "related": []
+    },
+    {
+      "id": "RC-CONSOLIDATION-02",
+      "title": "Boot entry permission check did not establish physical frame identity",
+      "category": "boot_verification_finding",
+      "layers": ["L1"],
+      "severity": "high",
+      "status": "open_pending_fix_recheck",
+      "summary": "The 0x100 leaf alone used an RX predicate instead of the exact identity mapping emitted by the boot tool. A wrong frame passed static verification. This concerns checker coverage; no incorrect mapping was observed in the pinned v3 image.",
+      "source_ids": [],
+      "evidence": [{"path":"boot/tests/hardening/check_emitted_wx.sh","contains":"identity RX mapping required"},{"path":"coordination/HEALTH.md","heading":"Boot image identity"}],
+      "tests": [{"path":"boot/tests/hardening/boot_identity_test.sh","contains":"boot RX frame substitution rejected","state":"present"}],
+      "closure_criteria": ["Independently verify the positive and mutated fixtures and repeat against a freshly emitted gated image."],
+      "related": ["RC-BOOT-V3-01"]
+    },
     {
       "id": "RC-INV-01",
       "title": "Inventory graph materializes self-loops and self-matched conflict/replace/break clauses",

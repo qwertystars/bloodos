@@ -21,7 +21,7 @@ while coordination migrates.
   heading, JSON pointer, test symbol, or log) and its verification/closure test.
 - Top-level `coordination/*.json` artifacts must be indexed in
   [`manifest.json`](manifest.json); Markdown guides are link-checked by the
-  validator. Do not edit root-owned `PROJECT.md`, `AGENTS.md`, or `README.md`
+  retired validator only in historical snapshots. Do not edit root-owned `PROJECT.md`, `AGENTS.md`, or `README.md`
   from this lane.
 
 ## Scratch, resources, and mandatory heavy gate
@@ -39,7 +39,10 @@ while coordination migrates.
   real systemd `user.slice/user-<uid>.slice/user@<uid>.service/...` layout, a
   user systemd manager (`systemctl --user`, `systemd-run --user --scope
   --collect`), and QEMU 10.2.1 for boot acceptance.
-  [`scripts/heavy_job.py`](scripts/heavy_job.py) uses a UID-wide abstract Unix
+  Heavy execution is blocked. The following contract describes the retired
+  runner (`fc74318^:coordination/scripts/heavy_job.py`); the current
+  [policy sources](scripts/heavy_job/README.md) cannot enforce it.
+  The runner uses a UID-wide abstract Unix
   socket lock and fixed per-user transient `bloodos-heavy-<uid>.scope` with a
   4 GiB single-scope budget (`MemoryHigh=3G`, `MemoryMax=4G`,
   `MemorySwapMax=0`, `TasksMax=256`), a 5 GiB reserve (at least 9 GiB

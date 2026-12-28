@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "type": "implementation_and_compatibility_status",
-  "updated": "2026-12-27",
+  "updated": "2026-12-28",
   "scope_note": "Current evidence snapshot only. Counts and measured values live in the referenced artifacts and are deliberately not copied here. Pending regeneration and other lanes may change artifact details; update this file rather than treating stale prose as authoritative.",
   "target": {
     "distribution": "Ubuntu",
@@ -3145,6 +3145,18 @@
     ]
   },
   "component_models": {
+    "keyboard": {
+      "status": "actual_model_prototype",
+      "workstream_node": "keyboard-set1-model",
+      "source_path": "components/keyboard",
+      "implemented_scope": ["PC/AT translated Set 1 scancodes to key events and US ASCII policy."],
+      "verification_scope": ["Historical warm host VM and standalone demo. Source and log digests rechecked; no fresh execution."],
+      "remaining_verification_gaps": ["Controller I/O, IRQ delivery, guest console integration and hardware input remain unverified."],
+      "root_causes": ["RC-GAP-INTERFACE"],
+      "maturity": "host_model_only",
+      "evidence": [{"path":"components/keyboard/evidence/test-run.txt"},{"path":"components/keyboard/PROVENANCE.md"}],
+      "tests": [{"path":"components/keyboard/keyboard_tests.blood","symbol":"malformed prefixes recover and reprocess the next byte","state":"present"}]
+    },
     "policy": "Models listed here are actual runnable native Blood prototypes with explicit model-only scope and lane/independent verification evidence. Independent model-scope verification does not make them OS enforcement, booted-OS evidence, durability guarantees, mappings, security proofs, or release acceptance.",
     "sessions": {
       "status": "actual_model_prototype",

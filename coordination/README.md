@@ -12,6 +12,9 @@ dependency removal, and release criteria**. It does not choose an architecture
 (that is owned by a separate lane), does not claim the target exists, and does
 not copy live inventory counts.
 
+Start with [engineering health and unresolved findings](HEALTH.md).
+Treat older command blocks mentioning retired tools as historical only.
+
 ## Memory-safe heavy jobs
 
 The public-tree host Python heavy-job gate (`coordination/scripts/heavy_job.py`)
