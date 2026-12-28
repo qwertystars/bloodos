@@ -27,13 +27,13 @@ Linux standalone negative control is built in private scratch and never publishe
 | `boot/tests/overflow/main.blood` | Checked `u64` overflow through helper -> freestanding `ud2` trap stub |
 | `toolchain/boot_emit/main.blood` | Current v3 Blood-written multiboot ELF32 emitter, parser, W^X page tables, TSS/IDT, safe-fault handlers, fixture modes, handoff |
 | `toolchain/patches/blood-freestanding.patch` | Pinned compiler/std patch for `BLOOD_DEV_STANDALONE=freestanding` and guest slices |
-| `toolchain/scripts/provision_patched_toolchain.sh` | Reproducibly builds matching patched compiler + sealed `std-store` in checkout private cache |
+| `toolchain/scripts/provision_patched_toolchain.sh` | Fixed-digest verifier/owner path for matching patched compiler + sealed `std-store` in checkout private cache; legacy cache key/stamp vs actual compiler/sysroot rehash checks are documented in `toolchain/PROVENANCE.md`, and cold completion is unproven |
 | `boot/MEMORY-HANDOFF.md` | v3 layout, handoff ABI version 2, reserved ranges, guest allocator sequence |
 | `boot/tests/hardening/` | Shell-native emitted-WX checker, fixed synthetic probe generator, and QEMU status wrapper/regression (`*.sh`; retired Python copies are preserved outside the tracked tree under `.bloodos/work/python-retired/boot-root-hardening/`) |
 | `boot/hardening-fixtures/` | Fixed expectations (`wx_permissions.json`, `fault_abi.json`, `early_map_cases.json`, `synthetic_payload.elf`) and shell fixture validator (`validate_fixtures.sh`) |
 | `boot/hardening-specs/` | Target hardening specifications and QEMU/GDB control matrix |
-| `boot/evidence/v3-acceptance/` | Sanitized self-run isolated heavy-gate acceptance evidence (own checks, not independent review) |
-| `boot/test.sh` | Single self-gating v3 acceptance entry point; publishes only `boot/out/v3/` |
+| `boot/evidence/v3-acceptance/` | Preserved historical self-run isolated heavy-gate acceptance evidence (own checks, warm cache, not independent review or a current rerun) |
+| `boot/test.sh` | Preserved v3 verification suite; current entry point fails closed with exit 77 because the retired Python heavy-job gate has no reviewed Blood-native replacement (not runnable acceptance) |
 | `boot/out/v3/boot-image.elf` | v3 candidate deterministic multiboot ELF32 boot image |
 | `boot/out/v3/kernel-payload.elf` | v3 candidate Blood direct-x64 static ELF64 payload |
 | `boot/out/v3/SHA256SUMS` | v3 generated hashes |
@@ -60,39 +60,51 @@ Pinned hashes:
 - preserved v2 `boot/out/SHA256SUMS` / `boot/expected-sha256sums` file SHA-256
   `101e3b3b046b09c5eaaf6e1911b891bf732d42b42c9c14657efba507c57844f6`
 
-## Build and verification
+## Build and verification (current status: blocked)
 
-```sh
-cd <checkout>
-./boot/test.sh
-```
+The public Python heavy-job gate was retired on 2026-12-27 and no reviewed Blood-native
+replacement exists. Heavy execution and acceptance remain blocked/deferred. Current
+`boot/test.sh` fails closed with exit 77 before scratch writes or external tool calls; do not
+advertise it as runnable acceptance, wrap it through the retired Python gate, repeat retired
+commands, or claim a fresh heavy rerun.
 
-A direct `./boot/test.sh` invocation re-execs itself through
-`coordination/scripts/heavy_job.py run --`; when already inside the verified heavy-job
-scope it continues without nesting. `heavy_job.py run -- ./boot/test.sh` is also supported.
-`boot/test.sh` requires host QEMU `10.2.1`, the required byte-identical
-`components/memory/memory.blood` mirror, and fixed hash-pinned patch/source/seed/Clang/LLD
-inputs from the provisioning script to provision the matching compiler and sealed
-`std-store`. Checkout-local migration guards remain: `BLOODOS_WORKSPACE_ROOT` must be this
-checkout or an isolated checkout under `.bloodos/` (never `.bloodos/private`), and
-`BLOODOS_TOOLCHAIN`/`BLOODOS_BOOT_WORK` must resolve inside checkout `.bloodos/` without
-symlink/traversal/external paths. Scratch is under checkout-local `.bloodos/tmp/` with
-per-job caches; the pinned compiler rejects an explicit `BLOOD_CACHE_DIR` inside the git
-checkout, so `test.sh` unsets it and uses `XDG_CACHE_HOME="$S/cache"`. Provisioning details,
-fixed pins and the patch pointer are in `toolchain/PROVENANCE.md` (the full diff is
-`toolchain/patches/blood-freestanding.patch`).
+The preserved suite below (currently unreachable while the entry point fails closed) requires
+host QEMU `10.2.1`, the byte-identical `components/memory/memory.blood` mirror, and fixed
+hash-pinned patch/source/seed/Clang/LLD inputs from the provisioning script to provision the
+matching compiler and sealed `std-store`. Checkout-local migration guards remain:
+`BLOODOS_WORKSPACE_ROOT` must be this checkout or an isolated checkout under `.bloodos/`
+(never `.bloodos/private`), and `BLOODOS_TOOLCHAIN`/`BLOODOS_BOOT_WORK` must resolve inside
+checkout `.bloodos/` without symlink/traversal/external paths. Scratch is under
+checkout-local `.bloodos/tmp/` with per-job caches; the pinned compiler rejects an explicit
+`BLOOD_CACHE_DIR` inside the git checkout, so the preserved suite unsets it and uses
+`XDG_CACHE_HOME="$S/cache"`. Provisioning details, fixed pins, the legacy cache key/stamp
+caveat versus actual compiler/sysroot digest checks, and the patch pointer are in
+[`toolchain/PROVENANCE.md`](../toolchain/PROVENANCE.md) (the full diff is
+`toolchain/patches/blood-freestanding.patch`). Cold provisioning completion/timing is unproven:
+preserved
+[`verification/boot/compiler-memory/README.md`](../verification/boot/compiler-memory/README.md)
+records timeout/stopped diagnostics and no cold compiler/std-store digest; only warm cache
+digests are currently verified.
 
-`boot/test.sh` checks v3 artifacts against `boot/expected-sha256sums.v3` and publishes in
-checked stages only to `boot/out/v3/`. Preserved v2 files under `boot/out/`,
-`boot/expected-sha256sums`, and historical evidence are not overwritten. The heavy isolated
-acceptance was self-run under the verified heavy gate with the warm pinned toolchain:
-**87 PASS / 0 FAIL** for the pre-Python-retirement `boot/test.sh` and **53 PASS / 0 FAIL**
-for independent QEMU/GDB/process checks (`boot/evidence/v3-acceptance/SUMMARY.md`). Those
-are **our own checks**, not an independent review; the independent static review record
-currently available is `verification/boot/V2-STATIC-REVIEW.md` for v2 only, and independent
-v3 review is pending. The current shell-native `boot/test.sh` has fewer controls because
-the offline early-map Python reference model was retired (see the coverage note below); a
-fresh heavy rerun of the retooled suite is deferred/pending.
+The preserved suite checks v3 artifacts against `boot/expected-sha256sums.v3` and is designed
+to publish in checked stages only to `boot/out/v3/`. Preserved v2 files under `boot/out/`,
+`boot/expected-sha256sums`, and historical evidence are not overwritten.
+
+**Historical evidence (label distinctly):**
+
+- `boot/evidence/v3-acceptance/SUMMARY.md`: prior **own checks** from a historical warm-cache
+  run under the retired gate—87/0 for the pre-Python-retirement `boot/test.sh` and 53/0 for
+  independent QEMU/GDB/process checks; not independent review, not cold provisioning, and not
+  a rerun of the current suite.
+- [`verification/boot/v3/REPORT.md`](../verification/boot/v3/REPORT.md): prior **independent
+  static/warm-runtime review** (historical static 95/0; gated warm runtime 88/0 plus 81/81
+  checks) recorded before the Python retirement note. Its Python checkers were removed; the
+  retained shell checker is reduced/not reproduced, and this report is not a rerun of the
+  current shell-only suite. The current shell-only suite has reduced early-map coverage and
+  its fresh gated rerun remains blocked/pending.
+- `boot/V3-INTEGRATION-HANDOFF.md` is preserved historical handoff; its earlier statements
+  that independent v3 review is pending predate `verification/boot/v3/REPORT.md` and are not
+  rewritten.
 
 ## Boot chain and hardening
 
@@ -186,15 +198,21 @@ fresh heavy rerun of the retooled suite is deferred/pending.
   compiler-generated Blood logic; only the payload's Blood functions are compiled Blood.
 - Host building `boot-emit` and the source compiler still needs temporary extracted
   Clang/LLD (`toolchain/temp-deps/`) and host glibc/libLLVM; the guest artifacts do not.
-  Provisioning from source takes several minutes (~10.5 min serial `BLOOD_JOBS=1` when the
-  private cache is cold); subsequent `boot/test.sh` runs reuse the stamped cache.
+  Cache reuse is gated by fixed-input digest checks plus actual compiler and
+  `std-store/sysroot.k2` rehashing against pinned digests, even though the current legacy
+  cache key/stamp is incomplete (see `toolchain/PROVENANCE.md`). Cold provisioning completion
+  and duration are unproven; preserved `verification/boot/compiler-memory/` records timeout
+  and stopped diagnostics with no cold compiler/std-store digest, so do not claim a cold
+  timing or reproducible cold build.
 - The allocator is single-owner, the window is fixed at `0..128 MiB`, and frames returned to
   callers are not yet page-table-mapped/zeroed beyond the boot bridge's identity setup.
 - The mirror `boot/kernel/memory.blood` is pinned to the current `components/memory` source
-  hash and must be byte-identical; `boot/test.sh` fails if either side is missing or differs.
+  hash and must be byte-identical; the preserved suite fails if either side is missing or
+  differs.
 - Emitter read-size pre-allocation bounds, parser details, full guest QEMU early-map fixture
-  rejection harness, and independent v3 review remain open; historical v2 follow-up items are
-  recorded in `boot/V2-RUNTIME-FOLLOWUP.md`.
+  rejection harness, and a current gated rerun/independent review of the reduced shell-only
+  suite remain open (the prior independent v3 report is historical); historical v2 follow-up
+  items are recorded in `boot/V2-RUNTIME-FOLLOWUP.md`.
 - `boot/serial-guest-v1/` is an additive standalone overlay only: its warm-toolchain QEMU
   serial-guest acceptance is self-run (not independent review), preserves v3/v2/legacy pins,
   and makes no hardware UART/baud/IRQ/FIFO/DMA, booted-OS, concurrency, cold-rebuild, live

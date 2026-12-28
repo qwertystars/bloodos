@@ -2,7 +2,16 @@
 # Reproducible lane verification for components/introspection using the pinned Blood toolchain
 # and a private cache/scratch workspace. The staged workspace contains the unmodified real
 # components/sessions sources, so no policy model is duplicated in this lane.
+#
+# The retired Python coordination heavy-job gate and its marker acceptance were removed
+# with the public Python tree. No reviewed Blood-native gate replacement exists yet, so
+# this entry point fails closed unconditionally with exit 77 before any compiler/toolchain
+# or heavy execution. There is no environment-variable or marker bypass; the underlying
+# verification suite below is preserved unchanged for a future reviewed gate.
 set -euo pipefail
+
+printf '%s\n' 'introspection/test: heavy gate retired; no reviewed Blood-native replacement; refusing to run (exit 77)' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

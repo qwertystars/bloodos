@@ -3,7 +3,16 @@
 # Stages the actual journal + recovery component sources into a private workspace under
 # checkout .bloodos/tmp so the package dependency resolves without duplicating recovery code.
 # Does not touch the shared toolchain cache, recovery lane, or repo artifacts.
+#
+# The retired Python coordination heavy-job gate and its marker acceptance were removed
+# with the public Python tree. No reviewed Blood-native gate replacement exists yet, so
+# this entry point fails closed unconditionally with exit 77 before any compiler/toolchain
+# or heavy execution. There is no environment-variable or marker bypass; the underlying
+# verification suite below is preserved unchanged for a future reviewed gate.
 set -euo pipefail
+
+printf '%s\n' 'journal/test: heavy gate retired; no reviewed Blood-native replacement; refusing to run (exit 77)' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {

@@ -549,6 +549,14 @@ if [ "${BLOODOS_PIPE_STATIC_ONLY:-0}" = "1" ]; then
     exit 0
 fi
 
+# The retired Python coordination heavy-job gate and its marker acceptance were removed
+# with the public Python tree. No reviewed Blood-native gate replacement exists yet, so
+# this entry point fails closed unconditionally with exit 77 before any compiler/toolchain
+# or heavy execution. There is no environment-variable or marker bypass; the lightweight
+# static-only branch above and the underlying compiler/heavy suite below are preserved.
+printf '%s\n' 'pipe/test: heavy gate retired; no reviewed Blood-native replacement; refusing to run (exit 77)' >&2
+exit 77
+
 if [ ! -x "$BLOOD" ]; then
     echo "pipe/test: missing Blood compiler at $BLOOD" >&2
     exit 2

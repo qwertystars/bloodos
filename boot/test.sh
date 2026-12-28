@@ -6,7 +6,16 @@
 # pinned source tarball and toolchain/patches/blood-freestanding.patch, then builds the Blood
 # payloads and host emitter, runs QEMU positive/memory/trap/negative controls, hardens emitter
 # negative controls, compares pinned hashes, and publishes boot/out/v3/ artifacts.
+#
+# The retired Python coordination heavy-job gate and its marker acceptance were removed
+# with the public Python tree. No reviewed Blood-native gate replacement exists yet, so
+# this entry point fails closed unconditionally with exit 77 before any scratch write or
+# external tool invocation. There is no environment-variable or marker bypass; the
+# underlying verification suite below is preserved unchanged for a future reviewed gate.
 set -u
+
+printf '%s\n' 'boot/test: heavy gate retired; no reviewed Blood-native replacement; refusing to run (exit 77)' >&2
+exit 77
 
 BLOODOS_LABEL="${BLOODOS_LABEL:-bloodos-script}"
 bloodos_checkout_root() {
@@ -90,35 +99,6 @@ OUT="$ROOT/boot/out/v3"
 EXPECTED_HASHES="$ROOT/boot/expected-sha256sums.v3"
 MEMORY_COMPONENT="$ROOT/components/memory/memory.blood"
 EXPECTED_MEMORY_SHA="8ec4dc1f604be66ed940e603aa453ed261751b9b42adafbef9d2ed28fc96e125"
-# Direct invocation must run under the user-wide heavy-job gate. When already inside the
-# verified transient scope (runner set serial env and cgroup limits), continue without
-# nesting a second gate call. The coordination heavy_job.py gate is external/Python-owned
-# and is the sole Python entry invoked by this shell-native test script.
-heavy_gate_verified() {
-    [ "${BLOODOS_HEAVY_SERIAL:-}" = "1" ] || return 1
-    [ "${BLOODOS_BUILD_JOBS:-}" = "1" ] || return 1
-    local uid rel cg base
-    uid="$(id -u)"
-    rel="$(sed -n 's/^0:://p' /proc/self/cgroup 2>/dev/null | head -n 1)"
-    [ -n "$rel" ] || return 1
-    base="${rel##*/}"
-    [ "$base" = "bloodos-heavy-${uid}.scope" ] || return 1
-    cg="/sys/fs/cgroup/${rel#/}"
-    [ -d "$cg" ] || return 1
-    [ "$(cat "$cg/memory.max" 2>/dev/null)" = "4294967296" ] || return 1
-    [ "$(cat "$cg/memory.high" 2>/dev/null)" = "3221225472" ] || return 1
-    [ "$(cat "$cg/memory.swap.max" 2>/dev/null)" = "0" ] || return 1
-    [ "$(cat "$cg/pids.max" 2>/dev/null)" = "256" ] || return 1
-    return 0
-}
-if ! heavy_gate_verified; then
-    HEAVY_GATE="$ROOT/coordination/scripts/heavy_job.py"
-    if [ ! -f "$HEAVY_GATE" ]; then
-        echo "boot/test: missing heavy-job gate at $HEAVY_GATE; refusing direct heavy run" >&2
-        exit 2
-    fi
-    exec python3 -B "$HEAVY_GATE" run -- "$ROOT/boot/test.sh" "$@"
-fi
 
 S="$WORK/run-$$"
 STAGE=""
