@@ -354,7 +354,16 @@ test "native wire frames bind the observed bytes to the correct transition" {
     let received = heavy_job.receive_ready_line(parent, ready, true, mut first, Option.Some(1u64))?
     assert received.stage == heavy_job.ParentHandshakeStage.ReadyReceived
     assert received.child_cgroup == scope_rel()
-    assert (try heavy_job.parent_release_line(move received)) is .Err(_)
+    let early_refused = match (try heavy_job.parent_release_line(move received)) {
+        .Ok(prepared) => {
+            heavy_job.abandon_prepared_release(move prepared)
+            false
+        }
+        .Err(error) => error == heavy_job.HandshakeError.EarlyReleaseRefused {
+            stage: heavy_job.ParentHandshakeStage.ReadyReceived,
+        },
+    }
+    assert early_refused
     let permitted = parent_ready_to_release(nonce_a())?
     let prepared = heavy_job.parent_release_line(move permitted)?
     let release = heavy_job.prepared_release_text(prepared)
