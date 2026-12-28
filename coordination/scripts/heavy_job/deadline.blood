@@ -1,0 +1,46 @@
+/// One budget per pipe operation, including all retries and EOF probing.
+/// Timestamps must come from the same trusted monotonic clock.
+namespace heavy_job;
+
+pub struct HandshakeDeadline {
+    priv stage: HandshakeTimeoutStage,
+    priv last_ns: u64,
+    priv end_ns: u64,
+    priv stopped: bool,
+}
+
+pub fn start_handshake_deadline(
+    stage: HandshakeTimeoutStage, observed_ns: Option<u64>,
+) -> HandshakeDeadline fails { HandshakeError } {
+    let start = match observed_ns {
+        .Some(value) => value,
+        .None => fail HandshakeError.InvalidClock,
+    }
+    let duration: u64 = match stage {
+        .ReadyWait => 15000000000u64,
+        .ReleaseWait => 30000000000u64,
+        .ReadyWrite | .ReleaseWrite => 5000000000u64,
+    }
+    if start > U64_MAX - duration { fail HandshakeError.InvalidClock }
+    HandshakeDeadline { stage: stage, last_ns: start, end_ns: start + duration, stopped: false }
+}
+
+/// Check before blocking and after every wakeup. Refusal consumes the budget.
+pub fn remaining_handshake_ns(
+    mut budget: HandshakeDeadline, stage: HandshakeTimeoutStage, observed_ns: Option<u64>,
+) -> u64 fails { HandshakeError } {
+    if budget.stopped || stage != budget.stage {
+        budget.stopped = true
+        fail HandshakeError.InvalidDeadline
+    }
+    budget.stopped = true
+    let now = match observed_ns {
+        .Some(value) => value,
+        .None => fail HandshakeError.InvalidClock,
+    }
+    if now < budget.last_ns { fail HandshakeError.InvalidClock }
+    if now >= budget.end_ns { fail HandshakeError.Timeout { stage: stage } }
+    budget.last_ns = now
+    budget.stopped = false
+    budget.end_ns - now
+}

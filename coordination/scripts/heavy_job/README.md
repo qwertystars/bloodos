@@ -41,7 +41,7 @@ The policy functions map to the retired gate as follows:
 | `validate_handshake_nonce`, `validate_handshake_payload_size`, `validate_scope_handshake_fds`, `checked_scope_handshake_fds` | Nonce regex `[0-9a-f]{32}`, 1024-byte frame bound, and distinct child descriptors in `3..=i32::MAX` before conversion to the host ABI. Open state, ownership and pipe direction require host verification. |
 | `validate_scope_ready_message`, `validate_scope_release_message`, `build_scope_ready_message`, `build_scope_release_message` | `_await_scope_ready`/`_await_scope_release` payload token checks and `_send_scope_ready`/`_send_scope_release` payload fields (without JSON serialization) |
 | `child_exit_refusal_code` | `ScopeChildExitError` safe exit-code preservation: observed `1..=255` preserved, otherwise `77` |
-| `advance_parent_handshake`, `parent_release_message` | Ordered parent gates from `run_heavy_job` and `_verify_pinned_scope_limits`: ready -> pin -> limits/identity -> monitor attach with observed PIDs -> pre-release identity -> release; release action exists only at `ReadyToRelease`; state fields are `priv` so external callers cannot forge readiness/release state |
+| `advance_parent_handshake`, `parent_release_message`, `parent_release_line` | Ordered parent gates from `run_heavy_job` and `_verify_pinned_scope_limits`: ready -> pin -> limits/identity -> monitor attach with observed PIDs -> pre-release identity -> release. `parent_release_line(move state)` consumes state and returns a linear `PreparedRelease`; `prepared_release_text` borrows its line, `finish_release_write(move prepared, ...)` consumes it, and `abandon_prepared_release` cancels before a write. Raw release events cannot complete a write. State fields are `priv`. |
 | `advance_child_handshake` | `_run_inside_scope` child gates: ready write -> await release -> exact release nonce/cgroup validation -> payload exec permission; parent loss, timeout, mismatch, malformed paths, and early exec fail closed; state fields are `priv` so external callers cannot forge exec permission |
 
 Boundary regressions in `admission_tests.blood` mirror historical test cases:
@@ -130,6 +130,36 @@ Historical test anchors:
   serial environment mutation, child env defaults/stripping,
   private runtime directory creation, and path filesystem defenses
   (`O_NOFOLLOW`, symlink/ownership checks) are not ported here.
+- **Native pipe framing.** `inspect_handshake_frame` checks the accumulated
+  prefix on each read. Close all duplicate writers and close the ready writer
+  **before** waiting for release, unlike the retired `_run_inside_scope`.
+  Close the release writer immediately after sending. After LF, probe for
+  one more byte under the original deadline even at the byte cap. Reject
+  any extra byte. Only actual EOF after LF permits decoding. Pass the total
+  wire length including LF to the transition checks. Raw controls inside
+  the line are refused. `framing_tests.blood` covers split and duplicate
+  records, EOF, truncation and the byte limit. `wire.blood` connects the
+  frame check to the parent and child transitions. Use `child_ready_line`
+  and `parent_release_line` to send, `receive_ready_line` and
+  `receive_release_line` to receive. Only compact, byte-identical native
+  JSON is accepted, with keys in cgroup, nonce, schema, type order.
+  The receiver derives length from the bytes and nonce from its state.
+  `handshake_tests.blood` has synthetic round trips and refusal cases.
+  Start one `HandshakeDeadline` per operation. Check `remaining_handshake_ns`
+  on every retry and use the same budget for final receive after EOF. Calling
+  either receive function consumes its budget, even on malformed input.
+  Call `parent_release_line(move state)` once and read `prepared_release_text(prepared)`.
+  Then pass `finish_release_write(move prepared, ...)` the exact submitted bytes, signed
+  write result, close result and completion time. The linear token owns the parent state,
+  so an ambiguous failed write cannot be retried or re-prepared. Use `finish_ready_write`
+  similarly for the child ready frame.
+  Require one atomic nonblocking Linux pipe write within `PIPE_BUF`.
+  After any release attempt keep monitoring even on error: timeout or
+  close failure cannot prove that the child did not receive the message.
+  Never resend an ambiguous release. `advance_parent_handshake` rejects raw
+  release completion and timeout events. Actual close timing must be observed
+  by the host before it reports completion. Clock acquisition, descriptor
+  ownership, actual writes, closure and monitoring remain unwired.
 - **Handshake model only, no pipe/process enforcement.** The handshake module
   models decoded payload validation and pure parent/child state transitions.
   `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
@@ -140,8 +170,7 @@ Historical test anchors:
   exec-ready state. This privacy rule is compiler-enforced and is not
   runtime-tested in the static-only authoring pass. Callers must still perform
   and pass in pipe/fd creation and closing,
-  `select`/partial-write/full-frame I/O, newline/trailing-data framing, JSON
-  encode/decode and object shape checks, monotonic timeout measurements,
+  `select`/partial-write/full-frame I/O, monotonic timeout sampling,
   child-exit observation/reaping, actual cgroup pinning, kernel limit reads,
   monitor attachment/PID observation, pinned-scope identity checks, and payload
   execution. Parent loss is an explicit event mapped to a fail-closed refusal

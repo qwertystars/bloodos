@@ -1,0 +1,151 @@
+/// Dedicated native pipe protocol. Decode only the variable cgroup string;
+/// compare the entire record against the expected canonical JSON encoding.
+namespace heavy_job;
+
+priv fn wire_line(cgroup: str, nonce: str, tag: str) -> str fails { HandshakeError } {
+    if cgroup.len() > HEAVY_JOB_HANDSHAKE_MAX_BYTES {
+        fail HandshakeError.InvalidWireFrame
+    }
+    let path = std.json.encode(cgroup)
+    let line = "{\"cgroup\":${path},\"nonce\":\"${nonce}\",\"schema\":${HANDSHAKE_SCHEMA},\"type\":\"${tag}\"}\n"
+    validate_handshake_payload_size(line.len())?
+    line
+}
+
+pub fn child_ready_line(state: ChildHandshakeState) -> str fails { HandshakeError } {
+    if state.stage != ChildHandshakeStage.ReadyToSend {
+        fail HandshakeError.UnexpectedChildEvent { stage: state.stage }
+    }
+    wire_line(state.cgroup.clone(), state.nonce.clone(), "heavy_job_scope_ready")?
+}
+
+/// One prepared release owns the parent state exclusively. The host may read
+/// its line for the single write attempt; only consuming this token can finish.
+pub linear struct PreparedRelease {
+    priv state: ParentHandshakeState,
+    priv line: str,
+}
+
+/// Prepare the one release line by consuming the release-ready state.
+/// A second preparation requires another state, which callers cannot forge.
+pub fn parent_release_line(move state: ParentHandshakeState) -> PreparedRelease
+    fails { HandshakeError }
+{
+    let message = parent_release_message(state)?
+    let line = wire_line(message.cgroup.clone(), message.nonce.clone(), "heavy_job_scope_release")?
+    PreparedRelease { state: move state, line: line }
+}
+
+pub fn prepared_release_text(prepared: PreparedRelease) -> str {
+    prepared.line.clone()
+}
+
+/// Cancel before any write attempt. The consumed parent state cannot prepare again.
+pub fn abandon_prepared_release(move prepared: PreparedRelease) {
+    let PreparedRelease { state: _, line: _ } = prepared
+}
+
+/// The host submits the whole line in one nonblocking Linux pipe write
+/// (1024 bytes maximum, below PIPE_BUF). Retry EAGAIN/EINTR only before
+/// any progress and under the same deadline. Never retry a short write.
+pub struct PipeWriteObservation {
+    pub submitted: str,
+    pub written: i64,
+    pub writer_closed: bool,
+    pub completed_ns: Option<u64>,
+}
+
+priv fn verify_pipe_write(
+    expected: str, observation: PipeWriteObservation,
+    mut budget: HandshakeDeadline, stage: HandshakeTimeoutStage,
+) -> u64 fails { HandshakeError } {
+    let _ = remaining_handshake_ns(mut budget, stage, observation.completed_ns)?
+    budget.stopped = true
+    if !observation.writer_closed || observation.submitted != expected
+        || observation.written != expected.len().to_i64()
+    {
+        fail HandshakeError.IncompletePipeWrite
+    }
+    expected.len()
+}
+
+pub fn finish_ready_write(
+    state: ChildHandshakeState, observation: PipeWriteObservation, mut budget: HandshakeDeadline,
+) -> ChildHandshakeState fails { HandshakeError } {
+    let expected = child_ready_line(state)?
+    let count = verify_pipe_write(expected, observation, mut budget, HandshakeTimeoutStage.ReadyWrite)?
+    advance_child_handshake(state, ChildHandshakeEvent.ReadyWritten { frame_bytes: count })?
+}
+
+/// A release attempted on the pipe cannot be withdrawn. After any ambiguous
+/// result retain the monitor and reconcile the owned scope; never resend.
+pub fn finish_release_write(
+    move prepared: PreparedRelease, observation: PipeWriteObservation, mut budget: HandshakeDeadline,
+) -> ParentHandshakeState fails { HandshakeError } {
+    let PreparedRelease { state, line } = prepared
+    let expected = line.clone()
+    let count = match (try verify_pipe_write(
+        expected, observation, mut budget, HandshakeTimeoutStage.ReleaseWrite,
+    )) {
+        .Ok(value) => value,
+        .Err(_) => fail HandshakeError.ReleaseOutcomeUnknown,
+    }
+    validate_handshake_payload_size(count)?
+    ParentHandshakeState {
+        stage: ParentHandshakeStage.Released,
+        nonce: state.nonce.clone(),
+        child_cgroup: state.child_cgroup.clone(),
+    }
+}
+
+priv fn wire_text(data: [u8], eof: bool) -> str fails { HandshakeError } {
+    match (try inspect_handshake_frame(data, eof)) {
+        .Ok(FrameProgress.Complete { .. }) => {}
+        _ => fail HandshakeError.InvalidWireFrame,
+    }
+    match (try std.text.from_utf8_slice(data)) {
+        .Ok(text) => text,
+        .Err(_) => fail HandshakeError.InvalidWireFrame,
+    }
+}
+
+/// State supplies the nonce. No caller-supplied decoded fields or length.
+pub fn receive_ready_line(
+    state: ParentHandshakeState, data: [u8], eof: bool,
+    mut budget: HandshakeDeadline, observed_ns: Option<u64>,
+) -> ParentHandshakeState fails { HandshakeError } {
+    let _ = remaining_handshake_ns(mut budget, HandshakeTimeoutStage.ReadyWait, observed_ns)?
+    budget.stopped = true
+    let text = wire_text(data, eof)?
+    let prefix = "{\"cgroup\":"
+    let suffix = ",\"nonce\":\"${state.nonce}\",\"schema\":${HANDSHAKE_SCHEMA},\"type\":\"heavy_job_scope_ready\"}\n"
+    if data.len() <= prefix.len() + suffix.len() || !text.starts_with(prefix.clone()) {
+        fail HandshakeError.InvalidWireFrame
+    }
+    let end = data.len() - suffix.len()
+    let path = match (try std.json.decode_bytes<str>(data[prefix.len()..end])) {
+        .Ok(value) => value,
+        .Err(_) => fail HandshakeError.InvalidWireFrame,
+    }
+    let message = build_scope_ready_message(state.nonce.clone(), path)?
+    let expected = wire_line(message.cgroup.clone(), state.nonce.clone(), "heavy_job_scope_ready")?
+    if text != expected { fail HandshakeError.InvalidWireFrame }
+    advance_parent_handshake(state, ParentHandshakeEvent.ReadyFrame {
+        frame_bytes: data.len(), message: message,
+    })?
+}
+
+pub fn receive_release_line(
+    state: ChildHandshakeState, data: [u8], eof: bool,
+    mut budget: HandshakeDeadline, observed_ns: Option<u64>,
+) -> ChildHandshakeState fails { HandshakeError } {
+    let _ = remaining_handshake_ns(mut budget, HandshakeTimeoutStage.ReleaseWait, observed_ns)?
+    budget.stopped = true
+    let text = wire_text(data, eof)?
+    let expected = wire_line(state.cgroup.clone(), state.nonce.clone(), "heavy_job_scope_release")?
+    if text != expected { fail HandshakeError.InvalidWireFrame }
+    let message = build_scope_release_message(state.nonce.clone(), state.cgroup.clone())?
+    advance_child_handshake(state, ChildHandshakeEvent.ReleaseFrame {
+        frame_bytes: data.len(), message: message,
+    })?
+}

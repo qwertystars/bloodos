@@ -1,0 +1,45 @@
+/// One message per dedicated pipe. Inspect the complete accumulated prefix,
+/// never an isolated read. Only a zero-byte read from a nonempty read request
+/// means EOF; timeout and EAGAIN must not be reported as EOF.
+namespace heavy_job;
+
+@derive(Eq, Show, Copy)
+pub enum FrameProgress {
+    ReadMore,
+    AwaitEof,
+    Complete { payload_bytes: u64 },
+}
+
+@derive(Eq, Show, Copy)
+pub enum FrameError {
+    Empty,
+    Truncated,
+    TooLarge,
+    TrailingData,
+    RawControl,
+}
+
+/// The byte cap includes the final LF. A complete frame still requires
+/// strict JSON decoding and the appropriate ready/release message checks.
+pub fn inspect_handshake_frame(data: [u8], eof: bool) -> FrameProgress fails { FrameError } {
+    let size = data.len()
+    if size > HEAVY_JOB_HANDSHAKE_MAX_BYTES { fail FrameError.TooLarge }
+    let i: u64 = 0u64
+    while i < size {
+        let b = data[i]
+        if b == 10u8 {
+            if i == 0u64 { fail FrameError.Empty }
+            if i + 1u64 != size { fail FrameError.TrailingData }
+            if !eof { return FrameProgress.AwaitEof }
+            return FrameProgress.Complete { payload_bytes: i }
+        }
+        if b < 32u8 { fail FrameError.RawControl }
+        i += 1u64
+    }
+    if size == HEAVY_JOB_HANDSHAKE_MAX_BYTES { fail FrameError.TooLarge }
+    if eof {
+        if size == 0u64 { fail FrameError.Empty }
+        fail FrameError.Truncated
+    }
+    FrameProgress.ReadMore
+}
