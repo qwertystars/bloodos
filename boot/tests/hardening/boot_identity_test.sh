@@ -11,6 +11,21 @@ checker=boot/tests/hardening/check_emitted_wx.sh
 image=$scratch/image
 cp boot/out/v3/boot-image.elf "$image"
 bash "$checker" "$image"
+for field in 16 18 20 24; do
+    cp boot/out/v3/boot-image.elf "$image"
+    # At offset 24 this redirects entry to the same RX page's header.
+    printf '\x00' | dd of="$image" bs=1 seek="$field" conv=notrunc status=none
+    expected='expected ELF32 ET_EXEC EM_386 EV_CURRENT'
+    if [[ $field == 24 ]]; then expected='expected ELF32 entry 0x100010'; fi
+    rc=0
+    out=$(bash "$checker" "$image" 2>&1) || rc=$?
+    if [[ $rc != 1 || $out != *"$expected"* ]]; then
+        printf 'Unexpected result at ELF offset %s: rc=%s: %s\n' "$field" "$rc" "$out" >&2
+        exit 1
+    fi
+    echo "PASS: ELF header change at offset $field rejected"
+done
+cp boot/out/v3/boot-image.elf "$image"
 # Second PT_LOAD at file offset 0x4000; PT_BOOT is page 5.
 offset=$((0x4000 + 5 * 4096 + 0x100 * 8))
 [[ $(xxd -p -s "$offset" -l 8 "$image") == 0100100000000000 ]] || exit 2

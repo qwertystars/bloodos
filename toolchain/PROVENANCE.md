@@ -43,15 +43,18 @@ Cold provisioning completion and duration are not established: preserved
 [`verification/boot/compiler-memory/README.md`](../verification/boot/compiler-memory/README.md)
 and [`CHRONOLOGY.md`](../verification/boot/compiler-memory/CHRONOLOGY.md) record a timeout
 and stopped diagnostics with no cold compiler/std-store digest. Do not claim a cold timing
-or reproducible cold build; only the existing warm cache artifacts are pinned and currently
-verified.
+or reproducible cold build. The cold extraction/patch/build/seal path is dormant and exits
+77 unconditionally after input verification; built compiler and sysroot digest pins remain
+historical. On 2026-12-28,
+`bash toolchain/scripts/check_provision_refusals.sh` passed warm lookup, cold refusal,
+symlink refusal and linker identity locally. This host-only static check did not build.
 
-The script verifies fixed digests before trusting or building anything: the source tarball
+The script verifies fixed digests before trusting cache or inputs: the source tarball
 (`18d244b5…e77178`), patch (`c2db3cd7…c3e8e0`), seed archive (`22bc7b48…86ec9a`), extracted
 seed compiler (`94a976ef…d654`), temporary extracted Clang/LLD binaries and `.deb`
-archives, then the built compiler (`5b1a8e55…98749`) and sealed std-store sysroot
-(`d61d7221…216dc`). On cache reuse it verifies the stamp fields and separately rehashes the
-actual compiler and actual `std-store/sysroot.k2` bytes against those fixed pins.
+archives. On cache reuse it verifies the stamp fields and separately rehashes the actual
+compiler and actual `std-store/sysroot.k2` bytes against the historical pins
+(`5b1a8e55…98749`, `d61d7221…216dc`).
 
 Cache key/stamp caveat: the current cached directory uses the legacy key
 (`c2db3cd77746466d-18d244b5a0ae0c4c`, patch/tarball prefixes only) and its legacy stamp has
