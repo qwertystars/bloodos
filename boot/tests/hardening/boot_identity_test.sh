@@ -23,7 +23,13 @@ for field in 16 18 20 24; do
         printf 'Unexpected result at ELF offset %s: rc=%s: %s\n' "$field" "$rc" "$out" >&2
         exit 1
     fi
-    echo "PASS: ELF header change at offset $field rejected"
+    case $field in
+        16) echo 'PASS: ELF header change at offset 16 rejected' ;;
+        18) echo 'PASS: ELF header change at offset 18 rejected' ;;
+        20) echo 'PASS: ELF header change at offset 20 rejected' ;;
+        24) echo 'PASS: ELF header change at offset 24 rejected' ;;
+        *) exit 2 ;;
+    esac
 done
 cp boot/out/v3/boot-image.elf "$image"
 # Second PT_LOAD at file offset 0x4000; PT_BOOT is page 5.
