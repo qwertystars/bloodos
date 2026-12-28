@@ -187,7 +187,8 @@ priv fn parent_monitor_attached(
         limits,
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
-            observed_child_pids: 2u64,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "41\n42\n", reached_eof: true,
         },
     )?
 }
@@ -508,7 +509,8 @@ test "parent readiness handshake orders pin limits monitor attach before release
         parent_pinned(nonce.clone())?,
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
-            observed_child_pids: 1u64,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "42\n", reached_eof: true,
         },
         heavy_job.HandshakeError.UnexpectedParentEvent {
             stage: heavy_job.ParentHandshakeStage.Pinned,
@@ -690,7 +692,8 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
         parent_limits_verified(nonce.clone())?,
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: false,
-            observed_child_pids: 1u64,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "42\n", reached_eof: true,
         },
         heavy_job.HandshakeError.IdentityChanged {
             gate: heavy_job.HandshakeIdentityGate.BeforeMonitorAttach,
@@ -700,9 +703,28 @@ test "parent handshake refuses timeout peer close nonce malformed paths and fail
         parent_limits_verified(nonce.clone())?,
         heavy_job.ParentHandshakeEvent.MonitorAttached {
             pre_attach_identity_matches: true,
-            observed_child_pids: 0u64,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "", reached_eof: true,
         },
         heavy_job.HandshakeError.NoObservedChildPids,
+    )
+    assert parent_error_matches(
+        parent_limits_verified(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: true,
+            observed_cgroup: scope_rel(), expected_pid: 42i32,
+            procs: "41\n43\n", reached_eof: true,
+        },
+        heavy_job.HandshakeError.ExpectedChildMissing,
+    )
+    assert parent_error_matches(
+        parent_limits_verified(nonce.clone())?,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: true,
+            observed_cgroup: "other.scope", expected_pid: 42i32,
+            procs: "42\n", reached_eof: true,
+        },
+        heavy_job.HandshakeError.InvalidProcessSnapshot,
     )
     assert parent_error_matches(
         parent_monitor_attached(nonce.clone())?,

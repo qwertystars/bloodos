@@ -151,6 +151,12 @@ Historical test anchors:
   Never resend an ambiguous release. Raw transition events remain policy
   inputs for tests. Clock acquisition, descriptor ownership, actual writes,
   closure and monitoring remain unwired.
+- **Process membership.** `verify_child_membership` checks the complete
+  `cgroup.procs` text at monitor attachment. The expected helper PID must
+  appear once in the pinned path's snapshot. The host must establish the
+  helper's identity independently, read through EOF, and recheck identity
+  before release. A PID match cannot establish ownership or prevent reuse.
+  See `cgroup_procs_tests.blood` and the `MonitorAttached` refusal cases.
 - **Handshake model only, no pipe/process enforcement.** The parent requires
   a `ChildLimitsVerified` result for the exact pinned path and an observed
   `memory.current` before monitor attachment. The host must obtain fresh

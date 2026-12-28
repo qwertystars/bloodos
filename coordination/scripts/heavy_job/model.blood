@@ -573,6 +573,8 @@ pub enum HandshakeError {
     },
     MonitorAttachFailed,
     NoObservedChildPids,
+    InvalidProcessSnapshot,
+    ExpectedChildMissing,
     UnexpectedParentEvent {
         stage: ParentHandshakeStage,
     },
@@ -609,7 +611,10 @@ pub enum ParentHandshakeEvent {
     LimitsFailed,
     MonitorAttached {
         pre_attach_identity_matches: bool,
-        observed_child_pids: u64,
+        observed_cgroup: str,
+        expected_pid: i32,
+        procs: str,
+        reached_eof: bool,
     },
     MonitorAttachFailed,
     PreReleaseIdentityChecked {

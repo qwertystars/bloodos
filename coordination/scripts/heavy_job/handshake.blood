@@ -334,16 +334,20 @@ pub fn advance_parent_handshake(
             match event {
                 .MonitorAttached {
                     pre_attach_identity_matches,
-                    observed_child_pids,
+                    observed_cgroup,
+                    expected_pid,
+                    procs,
+                    reached_eof,
                 } => {
                     if !pre_attach_identity_matches {
                         fail HandshakeError.IdentityChanged {
                             gate: HandshakeIdentityGate.BeforeMonitorAttach,
                         }
                     }
-                    if observed_child_pids == 0u64 {
-                        fail HandshakeError.NoObservedChildPids
+                    if observed_cgroup != child_cgroup {
+                        fail HandshakeError.InvalidProcessSnapshot
                     }
+                    verify_child_membership(expected_pid, procs, reached_eof)?
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.MonitorAttached,
                         nonce: nonce.clone(),

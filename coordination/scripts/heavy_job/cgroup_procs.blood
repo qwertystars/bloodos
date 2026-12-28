@@ -1,0 +1,161 @@
+/// Bounded pure Blood parser for Linux cgroup v2 `cgroup.procs` text.
+///
+/// Historical traceability: ports the PID parsing policy in
+/// `_read_cgroup_procs_path` and `_collect_owned_pids` from
+/// `coordination/scripts/heavy_job.py` at commit `fc74318^` (removed by
+/// commit `fc74318`), with the historical `_try_read_dirfd_file` 262,144-byte
+/// read limit as the input bound. Those helpers read the file, decoded UTF-8,
+/// split lines, trimmed each line, skipped blank lines, rejected unparseable
+/// or non-positive PIDs, and collected PIDs for owned-scope and new-cgroup
+/// monitoring.
+///
+/// Scope boundary: this module parses only already-read text. It performs no
+/// file open/read, UTF-8 decode, directory scan, process observation, signal,
+/// cgroup operation, or FFI. It enforces two explicit bounds: input text
+/// length `<= MAX_CGROUP_PROCS_BYTES` and parsed PID count
+/// `<= MAX_CGROUP_PROCS_PIDS`; both overflow cases fail closed with typed
+/// errors rather than truncating or returning a partial list.
+///
+/// Grammar differences from the historical Python helpers are intentional
+/// and fail closed: tokens are ASCII decimal digits only; a leading `-` is
+/// recognized only to report `NonPositivePid`; `+`, underscores, non-ASCII
+/// digits, embedded whitespace, and Unicode whitespace wrappers are refused
+/// rather than accepted by Python `int()`/`str.strip()`. Lines end at LF or
+/// CR with CRLF accepted; blank/ASCII-space-only lines are skipped; ASCII
+/// space/tab/VT/FF around a token are trimmed. Leading zeros are accepted,
+/// matching the existing `parse_decimal_u64` helper convention. Duplicate
+/// PIDs are preserved in input order; callers needing the historical owned
+/// PID set/sorted result deduplicate and sort after combining files.
+namespace heavy_job;
+
+/// Historical `_try_read_dirfd_file` default bounded read limit for
+/// `cgroup.procs` (262,144 bytes). Inputs one byte larger fail closed before
+/// parsing.
+pub const MAX_CGROUP_PROCS_BYTES: u64 = 262144u64;
+
+/// Explicit model cap on PID entries parsed from one bounded `cgroup.procs`
+/// text. Historical helpers had no count cap beyond the byte read bound; this
+/// bound prevents result growth beyond a fixed allowance while comfortably
+/// covering owned-scope `/sys` reads (`SCOPE_TASKS_MAX` is 256). Entry
+/// `MAX_CGROUP_PROCS_PIDS + 1` fails closed with `TooManyPids`.
+pub const MAX_CGROUP_PROCS_PIDS: u64 = 4096u64;
+
+priv const CGROUP_PROCS_U64_MAX: u64 = 0xffffffffffffffffu64;
+
+/// Typed refusals from `parse_cgroup_procs`. Every failure returns no partial
+/// PID list.
+@derive(Eq, Show, Copy)
+pub enum CgroupProcsError {
+    InputTooLong,
+    TooManyPids,
+    UnparseablePid,
+    NonPositivePid,
+    PidOverflow,
+}
+
+priv fn cprocs_is_trim_space(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 11u8 || b == 12u8
+}
+
+/// Parses bounded cgroup.procs text into positive decimal PIDs in file order.
+///
+/// The documented bounds and strict token grammar are enforced before any PID
+/// is appended; a later malformed/overflowing/count-exceeding line causes the
+/// whole parse to fail with a typed error. Zero, negative values including
+/// `-0`, values above `u64`, malformed tokens, input above
+/// `MAX_CGROUP_PROCS_BYTES`, and more than `MAX_CGROUP_PROCS_PIDS` entries
+/// all fail closed.
+pub fn parse_cgroup_procs(text: str) -> Vec<u64> fails { CgroupProcsError } {
+    if text.len() > MAX_CGROUP_PROCS_BYTES {
+        fail CgroupProcsError.InputTooLong
+    }
+    let pids: Vec<u64> = Vec.new()
+    let i: u64 = 0u64
+    while i < text.len() {
+        let line_start: u64 = i
+        while i < text.len() {
+            let b: u8 = text.byte(i)
+            if b == 10u8 || b == 13u8 {
+                break
+            }
+            i += 1u64
+        }
+        let line_end: u64 = i
+        if i < text.len() {
+            let terminator: u8 = text.byte(i)
+            i += 1u64
+            if terminator == 13u8 && i < text.len() && text.byte(i) == 10u8 {
+                i += 1u64
+            }
+        }
+        let start: u64 = line_start
+        let end: u64 = line_end
+        while start < end && cprocs_is_trim_space(text.byte(start)) {
+            start += 1u64
+        }
+        while end > start && cprocs_is_trim_space(text.byte(end - 1u64)) {
+            end -= 1u64
+        }
+        if start == end {
+            continue
+        }
+        let negative: bool = false
+        let pos: u64 = start
+        if text.byte(pos) == 45u8 {
+            negative = true
+            pos += 1u64
+        }
+        if pos >= end {
+            fail CgroupProcsError.UnparseablePid
+        }
+        let value: u64 = 0u64
+        while pos < end {
+            let b: u8 = text.byte(pos)
+            if b < 48u8 || b > 57u8 {
+                fail CgroupProcsError.UnparseablePid
+            }
+            let digit: u64 = (b - 48u8).to_u64()
+            if value > (CGROUP_PROCS_U64_MAX - digit) / 10u64 {
+                fail CgroupProcsError.PidOverflow
+            }
+            value = value * 10u64 + digit
+            pos += 1u64
+        }
+        if negative || value == 0u64 {
+            fail CgroupProcsError.NonPositivePid
+        }
+        if pids.len() >= MAX_CGROUP_PROCS_PIDS {
+            fail CgroupProcsError.TooManyPids
+        }
+        pids.push(value)
+    }
+    pids
+}
+
+/// The host supplies the UID-scoped helper's PID and a complete bounded
+/// read from the pinned directory. Membership never grants signal rights.
+pub fn verify_child_membership(
+    expected_pid: i32, procs: str, reached_eof: bool,
+) -> () fails { HandshakeError } {
+    if !reached_eof || expected_pid <= 0i32 || procs.len() > MAX_CGROUP_PROCS_BYTES {
+        fail HandshakeError.InvalidProcessSnapshot
+    }
+    if procs.len() != 0u64 && !procs.ends_with("\n") {
+        fail HandshakeError.InvalidProcessSnapshot
+    }
+    let pids = match (try parse_cgroup_procs(procs)) {
+        .Ok(values) => values,
+        .Err(_) => fail HandshakeError.InvalidProcessSnapshot,
+    }
+    if pids.len() == 0u64 { fail HandshakeError.NoObservedChildPids }
+    if pids.len() > SCOPE_TASKS_MAX { fail HandshakeError.InvalidProcessSnapshot }
+    let found = false
+    for pid in pids {
+        if pid > std.i32.MAX.to_u64() { fail HandshakeError.InvalidProcessSnapshot }
+        if pid == expected_pid.to_u64() {
+            if found { fail HandshakeError.InvalidProcessSnapshot }
+            found = true
+        }
+    }
+    if !found { fail HandshakeError.ExpectedChildMissing }
+}
