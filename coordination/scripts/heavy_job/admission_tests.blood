@@ -102,7 +102,7 @@ priv fn child_error_matches(
     observation: heavy_job.ChildScopeObservation,
     want: heavy_job.ChildLimitError,
 ) -> bool {
-    match (try heavy_job.verify_child_scope_limits(expected_scope, child_rel, observation)) {
+    match (try heavy_job.verify_child_scope_limits(1000u64, expected_scope, child_rel, observation)) {
         .Ok(_) => false,
         .Err(err) => err == want,
     }
@@ -872,10 +872,19 @@ test "caller layout validation requires systemd user slice UID matching and scop
     assert layout.scope_name == "session-2.scope"
 
     let trimmed = heavy_job.parse_caller_layout(
-        "/user.slice/user-1000.slice/user@1000.service/session-2.scope/",
+        "/user.slice/user-1000.slice/user@1000.service/app.slice/session-2.scope",
         1000u64,
     )?
     assert trimmed.uid_slice_path == "user.slice/user-1000.slice"
+    assert (try heavy_job.parse_caller_layout(
+        "/user.slice/user-1000.slice/user@1000.service/session-2.scope/", 1000u64,
+    )) is .Err(heavy_job.LayoutError.MalformedPath)
+    assert (try heavy_job.parse_caller_layout(
+        "user.slice/user-1000.slice/user@1000.service/../session-2.scope", 1000u64,
+    )) is .Err(heavy_job.LayoutError.MalformedPath)
+    assert (try heavy_job.parse_caller_layout(
+        "user.slice/user-1000.slice/user@1000.service/.scope", 1000u64,
+    )) is .Err(heavy_job.LayoutError.NotScope)
 
     assert (try heavy_job.parse_caller_layout("system.slice/session-2.scope", 1000u64)) is .Err(heavy_job.LayoutError.NotUserSliceLayout)
     assert (try heavy_job.parse_caller_layout(
@@ -1010,6 +1019,7 @@ test "child scope limit verification requires canonical expected scope and exact
         Option.Some(heavy_job.SCOPE_TASKS_MAX_TEXT.clone()),
     )
     let verified = heavy_job.verify_child_scope_limits(
+        1000u64,
         "bloodos-heavy-1000.scope",
         "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
         exact,
@@ -1026,6 +1036,7 @@ test "child scope limit verification requires canonical expected scope and exact
         Option.Some(" 256 ".clone()),
     )
     let trimmed_verified = heavy_job.verify_child_scope_limits(
+        1000u64,
         "bloodos-heavy-1000.scope",
         "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
         trimmed,
@@ -1034,11 +1045,28 @@ test "child scope limit verification requires canonical expected scope and exact
 
     // A missing .scope suffix is normalized, matching historical verify_child_limits.
     let normalized = heavy_job.verify_child_scope_limits(
+        1000u64,
         "bloodos-heavy-1000",
         "user.slice/user-1000.slice/user@1000.service/bloodos-heavy-1000.scope",
         exact,
     )?
     assert normalized.scope == "bloodos-heavy-1000.scope"
+
+    assert child_error_matches(
+        "bloodos-heavy-1000.scope",
+        "user.slice/user-1001.slice/user@1001.service/app.slice/bloodos-heavy-1000.scope",
+        exact, heavy_job.ChildLimitError.WrongScope,
+    )
+    assert child_error_matches(
+        "bloodos-heavy-1000.scope",
+        "system.slice/bloodos-heavy-1000.scope",
+        exact, heavy_job.ChildLimitError.WrongScope,
+    )
+    assert child_error_matches(
+        "other.scope",
+        "user.slice/user-1000.slice/user@1000.service/other.scope",
+        exact, heavy_job.ChildLimitError.WrongScope,
+    )
 
     assert child_error_matches(
         "bloodos-heavy-other.scope",
