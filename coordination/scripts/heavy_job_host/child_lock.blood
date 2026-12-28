@@ -1,0 +1,360 @@
+/// Host-only real UID-derived abstract Unix socket child lock acquisition bound
+/// to the tracked pure `heavy_job` checked child argv.
+///
+/// Historical traceability: ports the child-held lock identity/lifetime from
+/// `coordination/scripts/heavy_job.py` at commit `fc74318^` (removed by
+/// `fc74318`): `default_abstract_lock_name` (`:258-265`), fixed-name/107-byte
+/// validation and `AF_UNIX` `SOCK_STREAM` bind with `EADDRINUSE` busy refusal
+/// (`:2791-2812`), and `acquire_child_held_lock` clearing close-on-exec so the
+/// descriptor stays open across payload `exec` (`:2866-2880`, called at
+/// `:3226-3236`).
+///
+/// Package boundary: the tracked `heavy_job` package remains pure (`caps: []`,
+/// empty FFI, no host I/O). This sibling `heavy_job_host` package depends on it
+/// through a read-only path dependency and uses only its public methods:
+/// `heavy_job.parse_spawned_child_argv`, `heavy_job.child_fds`,
+/// `heavy_job.child_nonce`, `heavy_job.child_command_index`,
+/// `heavy_job.scope_ready_fd`, and `heavy_job.scope_release_fd`.
+///
+/// ChildArgs visibility: PR #6 commit `fa278ba` makes `heavy_job.ChildArgs`
+/// fields `fds`, `nonce`, and `command_index` private and exposes
+/// `heavy_job.child_fds(args)`, `heavy_job.child_nonce(args)`, and
+/// `heavy_job.child_command_index(args)`. This adapter consumes only those
+/// public accessors and never reads or constructs the private fields. The
+/// checkout branch itself is not updated here; integration must include the
+/// `fa278ba` heavy_job contract alongside these host files.
+///
+/// Missing `std` prerequisites (local app5 candidates read only; not present
+/// in the pinned `v0.0.23` std-store/signature): `std.os.current_uid()`
+/// (`getuid(2)`, real UID) and `std.os.unix_abstract_bind_inheritable(name)`
+/// (Linux abstract-namespace bind that clears `FD_CLOEXEC`). Both must be
+/// integrated into `std` and the sealed std-store rebuilt before compilation;
+/// package FFI is not used to bypass missing std APIs. Existing pinned
+/// dependencies are `std.os.current_euid`, `std.os.Fd`, `std.os.close_quiet`,
+/// `std.os.Libc` (`needs`; package manifest `ffi: Ffi {}`), and
+/// `std.os.Errno`/`EADDRINUSE`/`EINVAL`/`ENAMETOOLONG`/`ENOSYS`.
+///
+/// Exclusivity limitation: clearing `FD_CLOEXEC` keeps the bound abstract
+/// socket open across payload `exec`, but the payload controls its own
+/// descriptor table. Payload code can `close(2)` or `dup2(2)`/`dup3(2)` over
+/// the inherited lock descriptor (or close all descriptors), releasing the
+/// kernel abstract-address ownership even while the payload keeps running, or
+/// `dup(2)`/`fork(2)` it to extend/alias ownership beyond the intended holder.
+/// Linux abstract `bind` exclusivity only means some open socket still owns
+/// the name in the network namespace; it cannot distinguish the gate child
+/// from payload code. An inherited lock alone is therefore not an
+/// enforcement/isolation boundary against same-UID payloads: keeping a lock
+/// descriptor only signals/prevents concurrent gate attempts while it remains
+/// open. Stronger exclusion requires an invariant holder outside payload
+/// control (for example a supervisor retaining the non-inheritable parent lock
+/// until verified teardown) and is separate gate policy that is not
+/// implemented here.
+///
+/// Scope boundary: this module performs the kernel abstract bind/fcntl/close
+/// and descriptor-collision validation for the scope child. It writes no
+/// filesystem lock/metadata, launches no scope or payload, mutates no
+/// environment, sends no signals, and owns no handshake pipe.
+namespace heavy_job_host;
+
+/// Historical fixed per-user abstract lock name prefix (`ABSTRACT_LOCK_PREFIX`).
+pub const CHILD_LOCK_PREFIX: str = "bloodos-coordination-heavy-job-uid-";
+
+/// Historical maximum encoded abstract address length: leading NUL + name
+/// (`len(("\0" + name).encode("utf-8")) <= 107`).
+pub const CHILD_LOCK_ADDRESS_MAX_BYTES: u64 = 107u64;
+
+/// Maximum abstract lock name length in bytes (address cap minus leading NUL).
+pub const CHILD_LOCK_NAME_MAX_BYTES: u64 = 106u64;
+
+/// Fail-closed child credential, checked-argv, descriptor, and lock refusals.
+@derive(Eq, Show, Copy)
+pub enum ChildLockError {
+    /// Real UID retrieval is unavailable (unsupported target or missing API).
+    RealUidUnavailable,
+    /// Effective UID retrieval is unavailable.
+    EffectiveUidUnavailable,
+    /// Retrieval returned the reserved invalid `uid_t` sentinel `u32.MAX`.
+    InvalidUidSentinel { uid: u32 },
+    /// Real and effective UIDs differ, so lock identity would be ambiguous.
+    AmbiguousCredentials { real_uid: u32, effective_uid: u32 },
+    /// `heavy_job.parse_spawned_child_argv` rejected the helper/UID/nonce/fd/command
+    /// layout.
+    InvalidChildArgs { error: heavy_job.ChildArgError },
+    /// Empty, NUL-containing, or not the fixed UID-derived lock name.
+    InvalidLockName,
+    /// Name exceeds [[CHILD_LOCK_NAME_MAX_BYTES]].
+    LockNameTooLong,
+    /// Abstract Unix sockets are unavailable on this target (`ENOSYS`).
+    LockUnsupported,
+    /// Another holder owns the abstract address (`EADDRINUSE`).
+    LockBusy,
+    /// Any other bind/fcntl failure, preserving the raw `errno`.
+    LockAcquireFailed { code: i32 },
+    /// Newly bound lock descriptor is `<3` or aliases a checked handshake pipe
+    /// descriptor. The conflicting descriptor was closed before failing.
+    InvalidLockDescriptor {
+        raw_fd: i32,
+        ready_fd: i32,
+        release_fd: i32,
+    },
+}
+
+/// Pure credential resolver: refuses missing real/effective IDs, the invalid
+/// `uid_t` sentinel on either side, and any real/effective mismatch. Returns
+/// the unambiguous real UID widened to `u64` only when both are present, valid,
+/// and equal.
+pub fn resolve_child_uid(
+    real_uid: Option<u32>,
+    effective_uid: Option<u32>,
+) -> u64 fails { ChildLockError } {
+    let real: u32 = match real_uid {
+        Option.Some(value) => value,
+        Option.None => fail ChildLockError.RealUidUnavailable,
+    }
+    let effective: u32 = match effective_uid {
+        Option.Some(value) => value,
+        Option.None => fail ChildLockError.EffectiveUidUnavailable,
+    }
+    if real == std.u32.MAX {
+        fail ChildLockError.InvalidUidSentinel { uid: real }
+    }
+    if effective == std.u32.MAX {
+        fail ChildLockError.InvalidUidSentinel { uid: effective }
+    }
+    if real != effective {
+        fail ChildLockError.AmbiguousCredentials {
+            real_uid: real,
+            effective_uid: effective,
+        }
+    }
+    real.to_u64()
+}
+
+/// Historical fixed per-user abstract lock name, derived only from the resolved
+/// real UID (`bloodos-coordination-heavy-job-uid-<uid>`).
+pub fn default_child_lock_name(uid: u64) -> str {
+    let prefix: str = CHILD_LOCK_PREFIX
+    "${prefix}${uid}"
+}
+
+/// Pure validation of an arbitrary abstract lock name: non-empty, no embedded
+/// NUL, and at most [[CHILD_LOCK_NAME_MAX_BYTES]] bytes, checked in the same
+/// empty/NUL/length order as the candidate `std.os` bind helper. Returns
+/// `None` when valid.
+pub fn validate_abstract_child_lock_name(name: str) -> Option<ChildLockError> {
+    if name.len == 0u64 { return Option.Some(ChildLockError.InvalidLockName) }
+    let i: u64 = 0u64
+    while i < name.len {
+        if name.byte(i) == 0u8 {
+            return Option.Some(ChildLockError.InvalidLockName)
+        }
+        i += 1u64
+    }
+    if name.len > CHILD_LOCK_NAME_MAX_BYTES {
+        return Option.Some(ChildLockError.LockNameTooLong)
+    }
+    Option.None
+}
+
+/// Pure validation of a fixed UID lock name: `candidate` must equal
+/// [[default_child_lock_name]] for `uid` (rejecting custom names, wrong UIDs,
+/// near misses, and NUL/suffix variants) and pass
+/// [[validate_abstract_child_lock_name]]. Returns `None` when valid.
+pub fn validate_child_lock_name(uid: u64, candidate: str) -> Option<ChildLockError> {
+    if candidate != default_child_lock_name(uid) {
+        return Option.Some(ChildLockError.InvalidLockName)
+    }
+    validate_abstract_child_lock_name(candidate)
+}
+
+/// Pure predicate for a newly bound child lock descriptor. True means the
+/// descriptor is unusable: it is a standard stream descriptor (`<3`, including
+/// negative values) or equals either checked handshake pipe descriptor. Equal
+/// descriptors would let lock close/dup handling alias payload handshake I/O,
+/// so callers must close the bound descriptor safely and fail closed on true.
+pub fn child_lock_fd_conflicts(
+    bound_fd: i32,
+    ready_fd: i32,
+    release_fd: i32,
+) -> bool {
+    bound_fd < 3i32 || bound_fd == ready_fd || bound_fd == release_fd
+}
+
+priv fn map_child_lock_errno(code: i32) -> ChildLockError {
+    if code == std.os.EADDRINUSE { return ChildLockError.LockBusy }
+    if code == std.os.EINVAL { return ChildLockError.InvalidLockName }
+    if code == std.os.ENAMETOOLONG { return ChildLockError.LockNameTooLong }
+    if code == std.os.ENOSYS { return ChildLockError.LockUnsupported }
+    ChildLockError.LockAcquireFailed { code: code }
+}
+
+/// Resolve this process's unambiguous real UID from pinned std. Takes no caller
+/// input; fails closed on unavailable, sentinel, or mismatched credentials.
+pub fn current_child_uid() -> u64 fails { ChildLockError } {
+    let real: Option<u32> = std.os.current_uid()
+    let effective: Option<u32> = std.os.current_euid()
+    resolve_child_uid(real, effective)?
+}
+
+/// Derive the fixed child lock name from the process real UID. Takes no caller
+/// input, so near-miss or custom names cannot enter through this entry point.
+pub fn current_child_lock_name() -> str fails { ChildLockError } {
+    let uid: u64 = current_child_uid()?
+    default_child_lock_name(uid)
+}
+
+/// Pure credential + checked-child-argv integration used by acquisition and
+/// tests. The UID and fixed lock name are derived from observed real/effective
+/// credentials; `heavy_job.parse_spawned_child_argv` must accept the fixed UID-derived
+/// lock name, helper, handshake descriptors, nonce, and payload layout. The
+/// checked descriptors come only from `heavy_job.child_fds(args)`.
+priv fn prepare_checked_child_argv(
+    real_uid: Option<u32>,
+    effective_uid: Option<u32>,
+    trusted_helper: str,
+    argv: [str],
+) -> (u64, str, heavy_job.ChildArgs, i32, i32) fails { ChildLockError } {
+    let uid: u64 = resolve_child_uid(real_uid, effective_uid)?
+    let name: str = default_child_lock_name(uid)
+    if validate_child_lock_name(uid, name.clone()) is Option.Some(error) {
+        fail error
+    }
+    let args: heavy_job.ChildArgs = heavy_job.parse_spawned_child_argv(
+        uid,
+        trusted_helper,
+        argv,
+    ) catch {
+        error => fail ChildLockError.InvalidChildArgs { error: error },
+    }
+    let fds: heavy_job.ScopeHandshakeFds = heavy_job.child_fds(args)
+    let ready_fd: i32 = heavy_job.scope_ready_fd(fds)
+    let release_fd: i32 = heavy_job.scope_release_fd(fds)
+    (uid, name, args, ready_fd, release_fd)
+}
+
+/// Acquire an inheritable abstract lock on a validated arbitrary `name`. Used
+/// by the fixed UID acquisition entry point and same-package isolated tests;
+/// callers of the gate entry must not supply custom names.
+priv fn acquire_named_child_lock(
+    name: str,
+) -> std.os.Fd needs { std.os.Libc } fails { ChildLockError } {
+    if validate_abstract_child_lock_name(name.clone()) is Option.Some(error) {
+        fail error
+    }
+    let fd: std.os.Fd = try {
+        std.os.unix_abstract_bind_inheritable(name)?
+    } catch {
+        std.os.Errno { code } => fail map_child_lock_errno(code),
+    }
+    fd
+}
+
+/// Verify a newly bound descriptor against the standard-stream floor and both
+/// checked handshake pipes. On conflict, close the linear descriptor before
+/// returning the typed refusal so the abstract address is released and no
+/// descriptor leaks; otherwise return the descriptor unchanged.
+priv fn verify_bound_child_lock(
+    move lock: std.os.Fd,
+    ready_fd: i32,
+    release_fd: i32,
+) -> std.os.Fd needs { std.os.Libc } fails { ChildLockError } {
+    let raw_fd: i32 = lock.borrow().raw_fd()
+    if child_lock_fd_conflicts(raw_fd, ready_fd, release_fd) {
+        std.os.close_quiet(move lock)
+        fail ChildLockError.InvalidLockDescriptor {
+            raw_fd: raw_fd,
+            ready_fd: ready_fd,
+            release_fd: release_fd,
+        }
+    }
+    lock
+}
+
+/// A checked scope-child argv and the live UID-wide abstract lock acquired for
+/// it. `linear`: the holder owns the descriptor and cannot forget to either
+/// keep it alive across payload `exec` or release it explicitly. Fields are
+/// `priv` so external callers cannot forge checked argv or swap the lock.
+/// `args` stays a private-field `heavy_job.ChildArgs` checked proof and is
+/// observed only through `heavy_job.child_fds`, `heavy_job.child_nonce`, and
+/// `heavy_job.child_command_index`.
+pub linear struct ChildLock {
+    priv lock: std.os.Fd,
+    priv args: heavy_job.ChildArgs,
+    priv uid: u64,
+    priv lock_name: str,
+}
+
+/// Resolve the process real UID, validate checked child argv against that real
+/// UID and `trusted_helper` through the pure `heavy_job` public methods, acquire
+/// the fixed UID-derived abstract lock in inheritable form, and fail closed
+/// after closing it if the new descriptor is `<3` or aliases either checked
+/// handshake pipe. No UID or lock-name parameter exists; invalid credentials or
+/// argv fail before any bind. The returned linear `ChildLock` owns the lock
+/// until payload `exec` replaces the process or `release_child_lock` closes it.
+/// See the module header for why inherited lock ownership alone is not an
+/// exclusivity boundary against payload-controlled `close`/`dup`.
+pub fn acquire_child_lock(
+    trusted_helper: str,
+    argv: [str],
+) -> ChildLock needs { std.os.Libc } fails { ChildLockError } {
+    let real: Option<u32> = std.os.current_uid()
+    let effective: Option<u32> = std.os.current_euid()
+    let (uid, name, args, ready_fd, release_fd) =
+        prepare_checked_child_argv(real, effective, trusted_helper, argv)?
+    let bound: std.os.Fd = acquire_named_child_lock(name.clone())?
+    let lock: std.os.Fd = verify_bound_child_lock(move bound, ready_fd, release_fd)?
+    ChildLock {
+        lock: lock,
+        args: args,
+        uid: uid,
+        lock_name: name,
+    }
+}
+
+/// Consume and close the held child lock, releasing the abstract address.
+/// Uses best-effort close cleanup like the historical failure/teardown path;
+/// after successful payload `exec` the process is replaced and the inherited
+/// descriptor stays open until the payload and descendants close or exit.
+pub fn release_child_lock(move held: ChildLock) needs { std.os.Libc } {
+    let ChildLock { lock, args: _, uid: _, lock_name: _ } = move held
+    std.os.close_quiet(move lock)
+}
+
+/// The resolved real UID bound to the checked child argv.
+pub fn child_lock_uid(held: ChildLock) -> u64 {
+    held.uid
+}
+
+/// The fixed UID-derived abstract lock name bound to the checked child argv.
+pub fn child_lock_name(held: ChildLock) -> str {
+    held.lock_name.clone()
+}
+
+/// Checked readiness-pipe descriptor from `heavy_job.child_fds`.
+pub fn child_lock_ready_fd(held: ChildLock) -> i32 {
+    let fds: heavy_job.ScopeHandshakeFds = heavy_job.child_fds(held.args)
+    heavy_job.scope_ready_fd(fds)
+}
+
+/// Checked release-pipe descriptor from `heavy_job.child_fds`.
+pub fn child_lock_release_fd(held: ChildLock) -> i32 {
+    let fds: heavy_job.ScopeHandshakeFds = heavy_job.child_fds(held.args)
+    heavy_job.scope_release_fd(fds)
+}
+
+/// Handshake nonce from `heavy_job.child_nonce`.
+pub fn child_lock_nonce(held: ChildLock) -> str {
+    heavy_job.child_nonce(held.args)
+}
+
+/// Index of the opaque payload command from `heavy_job.child_command_index`.
+pub fn child_lock_command_index(held: ChildLock) -> u64 {
+    heavy_job.child_command_index(held.args)
+}
+
+/// Raw descriptor number borrowed from the held lock (expected `>=3` and
+/// distinct from both checked handshake pipe descriptors); ownership remains
+/// with `held`.
+pub fn child_lock_raw_fd(held: ChildLock) -> i32 {
+    held.lock.borrow().raw_fd()
+}
