@@ -1,7 +1,7 @@
 /// Boundary regressions for the pure readiness handshake policy.
 ///
 /// These tests are deterministic policy tests only: no pipes, selects, clocks,
-/// JSON decode, host files, scopes, locks, processes, signals, or execs are
+/// host files, scopes, locks, processes, signals, or execs are
 /// touched, and no compiler, booted-OS, or enforcement claim is made.
 ///
 /// `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
@@ -189,6 +189,46 @@ priv fn child_awaiting_release(
         start,
         heavy_job.ChildHandshakeEvent.ReadyWritten { frame_bytes: 128u64 },
     )?
+}
+
+test "native wire frames bind the observed bytes to the correct transition" {
+    let child = heavy_job.child_handshake_start(nonce_a(), scope_rel())?
+    let ready = heavy_job.child_ready_line(child)?
+    let parent = heavy_job.parent_handshake_start(nonce_a())?
+    let received = heavy_job.receive_ready_line(parent, ready, true)?
+    assert received.stage == heavy_job.ParentHandshakeStage.ReadyReceived
+    assert received.child_cgroup == scope_rel()
+    assert (try heavy_job.parent_release_line(received)) is .Err(_)
+    let permitted = parent_ready_to_release(nonce_a())?
+    let release = heavy_job.parent_release_line(permitted)?
+    let waiting = child_awaiting_release(nonce_a())?
+    let verified = heavy_job.receive_release_line(waiting, release, true)?
+    assert verified.stage == heavy_job.ChildHandshakeStage.ReleaseVerified
+    let stale = child_awaiting_release(nonce_b())?
+    assert (try heavy_job.receive_release_line(stale, release, true))
+        is .Err(heavy_job.HandshakeError.InvalidWireFrame)
+    let wrong = child_awaiting_release(nonce_a())?
+    assert (try heavy_job.receive_release_line(wrong, ready, true))
+        is .Err(heavy_job.HandshakeError.InvalidWireFrame)
+}
+
+test "native wire rejects missing EOF, duplicate keys, invalid UTF8 and stale tokens" {
+    let child = heavy_job.child_handshake_start(nonce_a(), scope_rel())?
+    let ready = heavy_job.child_ready_line(child)?
+    let pending = heavy_job.parent_handshake_start(nonce_a())?
+    assert (try heavy_job.receive_ready_line(pending, ready, false))
+        is .Err(heavy_job.HandshakeError.InvalidWireFrame)
+    let stale = heavy_job.parent_handshake_start(nonce_b())?
+    assert (try heavy_job.receive_ready_line(stale, ready, true))
+        is .Err(heavy_job.HandshakeError.InvalidWireFrame)
+    let duplicate = "{\"cgroup\":\"a\",\"cgroup\":\"b\",\"nonce\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"schema\":1,\"type\":\"heavy_job_scope_ready\"}\n"
+    let parent = heavy_job.parent_handshake_start(nonce_a())?
+    assert (try heavy_job.receive_ready_line(parent, duplicate, true))
+        is .Err(heavy_job.HandshakeError.InvalidWireFrame)
+    let malformed = [255u8, 10u8]
+    let fresh = heavy_job.parent_handshake_start(nonce_a())?
+    assert (try heavy_job.receive_ready_line(fresh, malformed, true))
+        is .Err(heavy_job.HandshakeError.InvalidWireFrame)
 }
 
 test "handshake constants, frame bounds, fds, nonce, and safe child exit codes match policy" {

@@ -133,7 +133,14 @@ Historical test anchors:
   any extra byte. Only actual EOF after LF permits decoding. Pass the total
   wire length including LF to the transition checks. Raw controls inside
   the line are refused. `framing_tests.blood` covers split and duplicate
-  records, EOF, truncation and the byte limit. Host I/O remains unwired.
+  records, EOF, truncation and the byte limit. `wire.blood` connects the
+  frame check to the parent and child transitions. Use `child_ready_line`
+  and `parent_release_line` to send, `receive_ready_line` and
+  `receive_release_line` to receive. Only compact, byte-identical native
+  JSON is accepted, with keys in cgroup, nonce, schema, type order.
+  The receiver derives length from the bytes and nonce from its state.
+  `handshake_tests.blood` has synthetic round trips and refusal cases.
+  Host I/O remains unwired.
 - **Handshake model only, no pipe/process enforcement.** The handshake module
   models decoded payload validation and pure parent/child state transitions.
   `ParentHandshakeState` and `ChildHandshakeState` fields are `priv` under the
@@ -144,8 +151,7 @@ Historical test anchors:
   exec-ready state. This privacy rule is compiler-enforced and is not
   runtime-tested in the static-only authoring pass. Callers must still perform
   and pass in pipe/fd creation and closing,
-  `select`/partial-write/full-frame I/O, framing integration, JSON
-  encode/decode and object shape checks, monotonic timeout measurements,
+  `select`/partial-write/full-frame I/O, wire integration, monotonic timeout measurements,
   child-exit observation/reaping, actual cgroup pinning, kernel limit reads,
   monitor attachment/PID observation, pinned-scope identity checks, and payload
   execution. Parent loss is an explicit event mapped to a fail-closed refusal

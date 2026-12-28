@@ -1,0 +1,71 @@
+/// Dedicated native pipe protocol. Decode only the variable cgroup string;
+/// compare the entire record against the expected canonical JSON encoding.
+namespace heavy_job;
+
+priv fn wire_line(cgroup: str, nonce: str, tag: str) -> str fails { HandshakeError } {
+    if cgroup.len() > HEAVY_JOB_HANDSHAKE_MAX_BYTES {
+        fail HandshakeError.InvalidWireFrame
+    }
+    let path = std.json.encode(cgroup)
+    let line = "{\"cgroup\":${path},\"nonce\":\"${nonce}\",\"schema\":${HANDSHAKE_SCHEMA},\"type\":\"${tag}\"}\n"
+    validate_handshake_payload_size(line.len())?
+    line
+}
+
+pub fn child_ready_line(state: ChildHandshakeState) -> str fails { HandshakeError } {
+    if state.stage != ChildHandshakeStage.ReadyToSend {
+        fail HandshakeError.UnexpectedChildEvent { stage: state.stage }
+    }
+    wire_line(state.cgroup.clone(), state.nonce.clone(), "heavy_job_scope_ready")?
+}
+
+pub fn parent_release_line(state: ParentHandshakeState) -> str fails { HandshakeError } {
+    let message = parent_release_message(state)?
+    wire_line(message.cgroup.clone(), message.nonce.clone(), "heavy_job_scope_release")?
+}
+
+priv fn wire_text(data: [u8], eof: bool) -> str fails { HandshakeError } {
+    match (try inspect_handshake_frame(data, eof)) {
+        .Ok(FrameProgress.Complete { .. }) => {}
+        _ => fail HandshakeError.InvalidWireFrame,
+    }
+    match (try std.text.from_utf8_slice(data)) {
+        .Ok(text) => text,
+        .Err(_) => fail HandshakeError.InvalidWireFrame,
+    }
+}
+
+/// State supplies the nonce. No caller-supplied decoded fields or length.
+pub fn receive_ready_line(
+    state: ParentHandshakeState, data: [u8], eof: bool,
+) -> ParentHandshakeState fails { HandshakeError } {
+    let text = wire_text(data, eof)?
+    let prefix = "{\"cgroup\":"
+    let suffix = ",\"nonce\":\"${state.nonce}\",\"schema\":${HANDSHAKE_SCHEMA},\"type\":\"heavy_job_scope_ready\"}\n"
+    if data.len() <= prefix.len() + suffix.len() || !text.starts_with(prefix.clone()) {
+        fail HandshakeError.InvalidWireFrame
+    }
+    let end = data.len() - suffix.len()
+    let path = match (try std.json.decode_bytes<str>(data[prefix.len()..end])) {
+        .Ok(value) => value,
+        .Err(_) => fail HandshakeError.InvalidWireFrame,
+    }
+    let message = build_scope_ready_message(state.nonce.clone(), path)?
+    let expected = wire_line(message.cgroup.clone(), state.nonce.clone(), "heavy_job_scope_ready")?
+    if text != expected { fail HandshakeError.InvalidWireFrame }
+    advance_parent_handshake(state, ParentHandshakeEvent.ReadyFrame {
+        frame_bytes: data.len(), message: message,
+    })?
+}
+
+pub fn receive_release_line(
+    state: ChildHandshakeState, data: [u8], eof: bool,
+) -> ChildHandshakeState fails { HandshakeError } {
+    let text = wire_text(data, eof)?
+    let expected = wire_line(state.cgroup.clone(), state.nonce.clone(), "heavy_job_scope_release")?
+    if text != expected { fail HandshakeError.InvalidWireFrame }
+    let message = build_scope_release_message(state.nonce.clone(), state.cgroup.clone())?
+    advance_child_handshake(state, ChildHandshakeEvent.ReleaseFrame {
+        frame_bytes: data.len(), message: message,
+    })?
+}
