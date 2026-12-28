@@ -157,7 +157,9 @@ Historical test anchors:
   reads field 22 after the final comm delimiter from bounded input. The
   second observation must match the original PID and start time. See
   `proc_stat_tests.blood` and the pre-release refusal cases. The host must
-  supply complete fresh stat reads and retain a validated pidfd: same-tick
+  supply one fresh raw stat record including its final LF. The userspace
+  helper name is limited to 15 bytes; embedded LF is allowed only inside
+  that name. Retain a validated pidfd: same-tick
   PID reuse and races after observation remain possible. It must establish the
   helper's identity independently, read through EOF, and recheck identity
   before release. A PID match cannot establish ownership or prevent reuse.

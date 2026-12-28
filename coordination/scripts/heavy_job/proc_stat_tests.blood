@@ -137,7 +137,7 @@ test "proc stat handles tricky comm with spaces, parens, newlines, and unicode" 
 
 test "proc stat comm with embedded ) cannot shift PID or starttime fields" {
     // A first-')' parser would see the fake "S 999 123 (x" fields here.
-    let comm_a: str = "evil) S 999 123 (x"
+    let comm_a: str = "evil) S 99 (x"
     assert_proc_stat(
         proc_stat_text(4242u64, comm_a, "987654321"),
         4242u64,
@@ -146,7 +146,7 @@ test "proc stat comm with embedded ) cannot shift PID or starttime fields" {
     )?
 
     // A first-')' parser or line splitter would misparse this multiline comm.
-    let comm_b: str = "evil)\nS 999 1 2\n(nested"
+    let comm_b: str = "evil)\nS 99\n(x"
     assert_proc_stat(
         proc_stat_text(4243u64, comm_b, "123456789"),
         4243u64,
@@ -175,6 +175,18 @@ test "proc stat comm with embedded ) cannot shift PID or starttime fields" {
         "foo)",
         31415u64,
     )?
+}
+
+test "proc stat binds PID and start time to one bounded userspace record" {
+    let a = proc_stat_text(42u64, "a", "100")
+    let b = proc_stat_text(43u64, "b", "200")
+    let err = heavy_job.ProcStatError.InvalidRecordBoundary
+    assert proc_stat_error_matches("${a}${b}", err)
+    assert proc_stat_error_matches("${a}123\n", err)
+    assert proc_stat_error_matches(proc_stat_text(42u64, "a\0b", "100"), err)
+    assert proc_stat_error_matches(proc_stat_text(42u64, "1234567890123456", "100"), err)
+    let name = "123456789012345"
+    assert_proc_stat(proc_stat_text(42u64, name, "100"), 42u64, name, 100u64)?
 }
 
 test "proc stat refuses malformed PID prefixes and comm delimiters" {

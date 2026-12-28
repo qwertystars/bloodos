@@ -27,6 +27,7 @@ pub const PROC_STAT_STARTTIME_FIELD_INDEX: u64 = 19u64;
 @derive(Eq, Show, Copy)
 pub enum ProcStatError {
     StatTooLong,
+    InvalidRecordBoundary,
     /// No opening `(` delimiter follows the PID prefix.
     MissingOpenParen,
     /// PID prefix is not strictly `<digits><single ASCII space>`.
@@ -144,6 +145,19 @@ pub fn parse_proc_stat(text: str) -> ProcStat fails { ProcStatError } {
     }
     if close == text.len() {
         fail ProcStatError.MissingClosingParen
+    }
+    // The supervised userspace helper has at most TASK_COMM_LEN - 1
+    // name bytes. A second full record would move the last ')' beyond it.
+    if close - open - 1u64 > 15u64 {
+        fail ProcStatError.InvalidRecordBoundary
+    }
+    let at = open + 1u64
+    while at < text.len() {
+        let byte = text.byte(at)
+        if byte == 0u8 || (byte == 10u8 && at > close && at + 1u64 != text.len()) {
+            fail ProcStatError.InvalidRecordBoundary
+        }
+        at += 1u64
     }
 
     let rest: str = text[close + 1u64..text.len()].clone()
