@@ -205,6 +205,55 @@ priv fn parent_monitor_attached(
     )?
 }
 
+test "both parent observations accept one leading slash and reject incomplete snapshots" {
+    let limits = parent_limits_verified(nonce_a())?
+    let attached = heavy_job.advance_parent_handshake(
+        limits,
+        heavy_job.ParentHandshakeEvent.MonitorAttached {
+            pre_attach_identity_matches: true, observed_cgroup: scope_abs_rel(),
+            expected_pid: 42i32, procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
+        },
+    )?
+    let ready = heavy_job.advance_parent_handshake(
+        attached,
+        heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked {
+            matches: true, observed_cgroup: scope_abs_rel(),
+            procs: "42\n", reached_eof: true, stat: helper_stat(900u64),
+        },
+    )?
+    assert ready.stage == heavy_job.ParentHandshakeStage.ReadyToRelease
+    let zeros = std.text.repeat(" 0", 17u64)
+    for i in 0u64..8u64 {
+        let path = if i == 0u64 { "//user.slice" } else if i == 1u64 {
+            "other.scope"
+        } else { scope_rel() }
+        let stat = if i == 2u64 { "43 (gate) S 1${zeros} 900\n" }
+            else if i == 3u64 { "42 (gate) S 1${zeros} 900" }
+            else if i == 4u64 { "" }
+            else if i == 5u64 { "bad\n" }
+            else { helper_stat(900u64) }
+        let procs = if i == 6u64 { "42\n42\n" } else { "42\n" }
+        assert parent_error_matches(
+            limits,
+            heavy_job.ParentHandshakeEvent.MonitorAttached {
+                pre_attach_identity_matches: true, observed_cgroup: path.clone(),
+                expected_pid: 42i32, procs: procs.clone(), reached_eof: i != 7u64, stat: stat.clone(),
+            },
+            heavy_job.HandshakeError.InvalidProcessSnapshot,
+        )
+        assert parent_error_matches(
+            attached,
+            heavy_job.ParentHandshakeEvent.PreReleaseIdentityChecked {
+                matches: true, observed_cgroup: path, procs: procs, reached_eof: i != 7u64, stat: stat,
+            },
+            heavy_job.HandshakeError.InvalidProcessSnapshot,
+        )
+    }
+    assert parent_error_matches(
+        attached, release_check(true, "", 900u64), heavy_job.HandshakeError.NoObservedChildPids,
+    )
+}
+
 priv fn parent_ready_to_release(
     nonce: str,
 ) -> heavy_job.ParentHandshakeState fails { heavy_job.HandshakeError } {

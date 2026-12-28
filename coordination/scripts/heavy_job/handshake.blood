@@ -349,13 +349,12 @@ pub fn advance_parent_handshake(
                             gate: HandshakeIdentityGate.BeforeMonitorAttach,
                         }
                     }
-                    if observed_cgroup != child_cgroup {
-                        fail HandshakeError.InvalidProcessSnapshot
-                    }
-                    verify_child_membership(expected_pid, procs, reached_eof)?
+                    let identity = observed_helper(
+                        child_cgroup, observed_cgroup, expected_pid, procs, reached_eof, stat,
+                    )?
                     ParentHandshakeState {
                         stage: ParentHandshakeStage.MonitorAttached,
-                        helper: Option.Some(observed_helper(expected_pid, stat)?),
+                        helper: Option.Some(identity),
                         nonce: nonce.clone(),
                         child_cgroup: child_cgroup.clone(),
                     }
@@ -376,11 +375,9 @@ pub fn advance_parent_handshake(
                         .Some(value) => value,
                         .None => fail HandshakeError.InvalidProcessSnapshot,
                     }
-                    if observed_cgroup != child_cgroup {
-                        fail HandshakeError.InvalidProcessSnapshot
-                    }
-                    verify_child_membership(helper.pid, procs, reached_eof)?
-                    let current = observed_helper(helper.pid, stat)?
+                    let current = observed_helper(
+                        child_cgroup, observed_cgroup, helper.pid, procs, reached_eof, stat,
+                    )?
                     if current != helper {
                         fail HandshakeError.IdentityChanged {
                             gate: HandshakeIdentityGate.BeforeRelease,

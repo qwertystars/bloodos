@@ -55,7 +55,16 @@ pub struct HelperIdentity {
     priv starttime: u64,
 }
 
-priv fn observed_helper(expected_pid: i32, stat: str) -> HelperIdentity fails { HandshakeError } {
+/// Require the same pinned scope, complete membership and raw stat at both gates.
+priv fn observed_helper(
+    pinned: str, observed: str, expected_pid: i32, procs: str, reached_eof: bool, stat: str,
+) -> HelperIdentity fails { HandshakeError } {
+    let canonical = match (try canonical_cgroup_rel(observed)) {
+        .Ok(value) => value,
+        .Err(_) => fail HandshakeError.InvalidProcessSnapshot,
+    }
+    if canonical != pinned { fail HandshakeError.InvalidProcessSnapshot }
+    verify_child_membership(expected_pid, procs, reached_eof)?
     if expected_pid <= 0i32 || !stat.ends_with("\n") {
         fail HandshakeError.InvalidProcessSnapshot
     }
