@@ -239,8 +239,10 @@ for ((i = 0; i < 512; i++)); do
     paddr=$((i * PAGE))
     if ((i == 0x100)); then
         check_leaf "$e" "PT_BOOT[0x100]" "$boot_rw" "$boot_nx"
-        if ((e & RW_BIT)) || ((e & NX_MASK)); then
-            fail "PT_BOOT[0x100] must be RX $(hx "$e")"
+        # The emitter maps the entry page to itself. RX alone could alias
+        # a writable data frame through a second virtual address.
+        if ((e != (paddr | P_BIT))); then
+            fail "PT_BOOT[0x100] identity RX mapping required, got $(hx "$e")"
         fi
     elif ((i == 0x101)); then
         want=$((paddr | 3 | NX_MASK))
